@@ -297,3 +297,62 @@ fn owner_death_quarantines_leased_rows_until_the_lease_ends() {
         assert_eq!(pin::quarantined_pages(), before);
     });
 }
+
+/// The VFS (a `RETAINS_OUTER_CALLER` provider) slices a Grant it owns whether
+/// or not it is serving a request, and that publishes no request lease; a
+/// Grant another task shared to it still resolves only for its owner's request.
+#[test]
+fn a_caller_retaining_service_slices_its_own_grant_in_and_out_of_a_request() {
+    const OWN_BASE: usize = 0x5b40_0000;
+    with_leasable_rows(|| {
+        let generation = SCHEDULER
+            .lock()
+            .as_ref()
+            .and_then(|sched| sched.tasks.get(&HOLDER_TID))
+            .map(|task| task.cell_generation)
+            .expect("holder task");
+        assert!(crate::cell::service_registry::register_as(
+            crate::cell::service_registry::Registrar::Namespace,
+            abi::syscall::service::VFS,
+            HOLDER_TID,
+            81,
+            generation,
+            abi::syscall::service_flags::RETAINS_OUTER_CALLER,
+        )
+        .is_ok());
+        let own = Region::grant(
+            RegionOwner::task(HOLDER_TID, CellId(81), generation),
+            super::grant_run(OWN_BASE, SIZE / 4096),
+            SIZE,
+            None,
+        );
+        assert!(grant_table_lock()
+            .lock()
+            .get_or_insert_with(RegionTable::new)
+            .insert(OWN_BASE, own)
+            .is_none());
+
+        assert_eq!(slice(OWN_BASE, 0, 0), OWN_BASE, "between requests");
+        assert_eq!(slice(PAGE_BASE, 0, 0), usize::MAX, "no request to serve");
+        SCHEDULER
+            .lock()
+            .as_mut()
+            .and_then(|sched| sched.tasks.get_mut(&HOLDER_TID))
+            .expect("holder task")
+            .set_current_caller_context(OTHER_TID, 83, 1);
+        assert_eq!(slice(OWN_BASE, 0, 0), OWN_BASE, "serving a request");
+        assert_eq!(holds(OWN_BASE), None, "no request lease on its own Grant");
+        assert_eq!(
+            slice(PAGE_BASE, 0, 0),
+            usize::MAX,
+            "a Grant of someone other than the requester"
+        );
+
+        crate::cell::service_registry::clear_tid(HOLDER_TID);
+        let own = grant_table_lock()
+            .lock()
+            .as_mut()
+            .and_then(|map| map.remove(&OWN_BASE));
+        own.map(Region::discard_synthetic);
+    });
+}

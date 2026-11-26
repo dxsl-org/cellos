@@ -1073,7 +1073,20 @@ pub(super) struct GrantSliceRequest {
     /// ABI a3 `LEASE`; the handler has already required a nonzero
     /// `expected_owner_tid`, which keys the lease.
     pub(super) lease: bool,
-    pub(super) vfs_context: Option<VfsGrantContext>,
+    pub(super) vfs: VfsScope,
+}
+
+/// Which Grants a GrantSlice may resolve for a caller-retaining service (the
+/// VFS). Its own Grants are its own memory and always resolve, as for any
+/// owner; a requester's Grant resolves only while that request is served.
+#[derive(Clone, Copy)]
+pub(super) enum VfsScope {
+    /// Not such a service: its own Grants and the Grants shared to it.
+    NotVfs,
+    /// Between requests, or while the current one is being revoked.
+    OwnOnly,
+    /// Serving this request: also the requester's Grants shared to it.
+    Request(VfsGrantContext),
 }
 
 pub(super) struct GrantSliceAccess {
@@ -1928,11 +1941,14 @@ pub(super) fn authorize_grant_slice_locked(
         );
         return Ok(None);
     }
-    let authorized = if let Some(context) = request.vfs_context {
-        grant_owner == context.grant_owner && shared_to_tid == Some(request.caller_id)
-    } else {
-        grant_owner == request.caller_id || shared_to_tid == Some(request.caller_id)
-    };
+    let own = grant_owner == request.caller_id;
+    let shared_to_caller = shared_to_tid == Some(request.caller_id);
+    let authorized = own
+        || match request.vfs {
+            VfsScope::NotVfs => shared_to_caller,
+            VfsScope::OwnOnly => false,
+            VfsScope::Request(context) => grant_owner == context.grant_owner && shared_to_caller,
+        };
     if !authorized {
         return Ok(None);
     }
@@ -1950,7 +1966,13 @@ pub(super) fn authorize_grant_slice_locked(
     {
         return Ok(None);
     }
-    if request.vfs_context.is_some_and(|context| {
+    // A request lease pins the requester's Grant; a Grant the service owns
+    // needs none, as the service alone can free it.
+    let request_context = match request.vfs {
+        VfsScope::Request(context) if !own => Some(context),
+        _ => None,
+    };
+    if request_context.is_some_and(|context| {
         !install_vfs_lease_if_context_live(request.caller_id, context, base, size, request.grant_id)
     }) {
         // Still under the resolving table lock: the row (and so the owner) is
@@ -2582,11 +2604,11 @@ pub(super) fn grant_slice(
             &receiver,
         );
     }
-    let vfs_context = match current_vfs_grant_lookup(caller_id) {
-        VfsGrantLookup::NotVfs => None,
-        VfsGrantLookup::MissingContext => return Ok(usize::MAX),
-        VfsGrantLookup::Active(context) if context.pending_revoke => return Ok(usize::MAX),
-        VfsGrantLookup::Active(context) => Some(context),
+    let vfs = match current_vfs_grant_lookup(caller_id) {
+        VfsGrantLookup::NotVfs => VfsScope::NotVfs,
+        VfsGrantLookup::MissingContext => VfsScope::OwnOnly,
+        VfsGrantLookup::Active(context) if context.pending_revoke => VfsScope::OwnOnly,
+        VfsGrantLookup::Active(context) => VfsScope::Request(context),
     };
     let Some(access) = resolve_and_lease_grant(GrantSliceRequest {
         caller_id,
@@ -2594,7 +2616,7 @@ pub(super) fn grant_slice(
         size_out_ptr,
         expected_owner_tid,
         lease,
-        vfs_context,
+        vfs,
     })?
     else {
         return Ok(usize::MAX);
