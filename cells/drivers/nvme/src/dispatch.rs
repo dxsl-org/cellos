@@ -4,9 +4,9 @@
 
 use crate::bounce::BounceBuffer;
 use crate::controller::{IoFailure, NvmeController};
-use types::block_wire::{self, BlockOutcome, ReadRunRequest, SECTOR_SIZE};
+use types::block_wire::{self, BlockOutcome, ReadGrantRequest, SECTOR_SIZE};
 
-pub const REPLY_SIZE: usize = block_wire::MAX_REPLY_SIZE;
+pub const REPLY_SIZE: usize = block_wire::REPLY_SIZE;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DrvOp {
@@ -46,15 +46,15 @@ fn failed(bounce: &mut BounceBuffer, failure: IoFailure, out: &mut [u8; REPLY_SI
     status(out, BlockOutcome::Indeterminate)
 }
 
-/// `OP_READ_RUN`: one NVMe read of `count` blocks into the bounce page, copied
-/// into the reply after the outcome byte. `count <= MAX_RUN_SECTORS` (7) keeps
-/// the transfer inside the page, so PRP1 alone describes it.
-fn read_run(
+/// `OP_READ_GRANT`: NVMe reads into the bulk buffer, each as long as MDTS allows
+/// (the whole run when the device takes 64 KiB), gathered and copied into the
+/// VFS's Grant once every piece completed.
+fn read_grant(
     ctrl: &mut NvmeController,
-    bounce: &mut BounceBuffer,
-    request: &ReadRunRequest,
-    out: &mut [u8; REPLY_SIZE],
-) -> usize {
+    bulk: &mut BounceBuffer,
+    request: &ReadGrantRequest,
+    vfs_tid: usize,
+) -> BlockOutcome {
     let in_range = request
         .sector
         .checked_add(u64::from(request.count))
@@ -64,38 +64,57 @@ fn read_run(
             "[nvme] out-of-range run: sector={} count={} namespace_sectors={}\n",
             request.sector, request.count, ctrl.n_sectors
         ));
-        return status(out, BlockOutcome::NotIssued);
+        return BlockOutcome::NotIssued;
     }
-    let Some((page, iova)) = bounce.page().map(|buf| (buf.inner().virt(), buf.iova())) else {
-        return status(out, BlockOutcome::NotIssued);
-    };
-    if usize::from(request.count) > crate::layout::blocks_in_one_prp(iova) {
-        return status(out, BlockOutcome::NotIssued);
-    }
-    if let Err(failure) = ctrl.read_sectors(request.sector, request.count, iova) {
-        return failed(bounce, failure, out);
-    }
-    let len = request.reply_len();
-    out[0] = BlockOutcome::Completed.to_byte();
-    // SAFETY: the read completed, so the bounce page holds `len - 1` stable
-    // bytes (`count` blocks, checked to fit the page above).
-    unsafe {
-        core::ptr::copy_nonoverlapping(page as *const u8, out[1..len].as_mut_ptr(), len - 1);
-    }
-    len
+    let sectors = ctrl.n_sectors;
+    let piece_sectors = ctrl
+        .max_blocks
+        .min(usize::from(block_wire::MAX_GRANT_SECTORS)) as u16;
+    let mut staging = alloc::vec![0u8; request.byte_len()];
+    block_wire::serve_read_grant(
+        request,
+        sectors,
+        piece_sectors,
+        &mut staging,
+        |lba, piece| {
+            let (Some(buf), Some(prps)) = (bulk.page(), bulk.prps(piece.len())) else {
+                return Err(BlockOutcome::NotIssued);
+            };
+            let data = buf.inner().virt();
+            if let Err(failure) = ctrl.read_blocks(lba, (piece.len() / SECTOR_SIZE) as u16, prps) {
+                // A timed-out command still owns its buffer: quarantine it.
+                if failure == IoFailure::TimedOut {
+                    bulk.quarantine();
+                }
+                return Err(BlockOutcome::Indeterminate);
+            }
+            // SAFETY: the read completed, so the bulk buffer's data pages hold
+            // `piece.len()` stable bytes from their start (`prps` refused a piece
+            // longer than those pages).
+            unsafe {
+                core::ptr::copy_nonoverlapping(data as *const u8, piece.as_mut_ptr(), piece.len());
+            }
+            Ok(())
+        },
+        |run| {
+            ostd::syscall::sys_grant_copy_from_slice_owned_by(request.grant as usize, vfs_tid, run)
+        },
+    )
 }
 
-/// Handle one incoming IPC message. Writes the reply into `out` and returns
-/// the number of bytes to send back: the outcome byte plus the sectors of a
-/// completed read, else 1.
+/// Handle one incoming IPC message from the VFS (`vfs_tid`, already checked).
+/// Writes the reply into `out` and returns the number of bytes to send back:
+/// the outcome byte plus the sector of a completed `OP_READ`, else 1.
 pub fn handle(
     ctrl: &mut NvmeController,
     bounce: &mut BounceBuffer,
+    bulk: &mut BounceBuffer,
+    vfs_tid: usize,
     data: &[u8],
     out: &mut [u8; REPLY_SIZE],
 ) -> usize {
-    if let Some(request) = ReadRunRequest::decode(data) {
-        return read_run(ctrl, bounce, &request, out);
+    if let Some(request) = ReadGrantRequest::decode(data) {
+        return status(out, read_grant(ctrl, bulk, &request, vfs_tid));
     }
     let Some((op, sector)) = parse_op(data) else {
         return status(out, BlockOutcome::NotIssued);

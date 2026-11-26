@@ -11,7 +11,7 @@
 use crate::blk_router::{blk_flush, blk_read, blk_read_sectors, blk_write, DeviceRef};
 use crate::page_cache::{CacheBudget, PageCache, SectorDevice};
 use alloc::vec::Vec;
-use types::block_wire::{BlockOutcome, MAX_RUN_SECTORS};
+use types::block_wire::{BlockOutcome, PIECE_SECTORS};
 
 const SECTOR_SIZE: u64 = 512;
 
@@ -259,10 +259,11 @@ pub struct CachedBlockStream {
     last: Option<(u64, [u8; 512])>,
 }
 
-/// Fills are whole `OP_READ_RUN`s: the sectors past the request in the last
-/// run cost no extra round trip, and reading further ahead would make a random
-/// read pay for data nobody asked for.
-const RUN_SECTORS: u64 = MAX_RUN_SECTORS as u64;
+/// Fills are whole device commands (`PIECE_SECTORS` each, the most a driver
+/// moves per command): the sectors past the request in the last one cost no
+/// extra command, and reading further ahead would make a random read pay for
+/// data nobody asked for.
+const RUN_SECTORS: u64 = PIECE_SECTORS as u64;
 
 /// The last bulk read: `data` holds the partition-relative sectors from `first`.
 /// Filled from the device and dropped on any write, so it never differs from the
@@ -296,7 +297,7 @@ impl CachedBlockStream {
     /// File data: fatfs reads a sector-aligned run of whole sectors (up to a
     /// cluster) straight into the caller's buffer. Serve it from the read-ahead
     /// window, refilling it with the requested sectors rounded up to whole
-    /// [`RUN_SECTORS`] runs, instead of one device round trip per 512 bytes. The data
+    /// [`RUN_SECTORS`] pieces, instead of one device round trip per 512 bytes. The data
     /// bypasses the sector cache, which stays for metadata (FAT, directories).
     fn read_bulk(&mut self, buf: &mut [u8]) -> Result<usize, StreamError> {
         let pos = self.inner.pos;

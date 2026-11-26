@@ -47,6 +47,8 @@ const ADMIN_OPC_CREATE_CQ: u8 = 0x05;
 const ADMIN_OPC_IDENTIFY: u8 = 0x06;
 const CNS_IDENTIFY_NS: u32 = 0;
 const CNS_IDENTIFY_CTRL: u32 = 1;
+/// Identify Controller byte holding MDTS, the maximum data transfer size.
+const IDENTIFY_CTRL_MDTS: usize = 77;
 const NVM_OPC_WRITE: u8 = 0x01;
 const NVM_OPC_READ: u8 = 0x02;
 const NVM_OPC_FLUSH: u8 = 0x00;
@@ -133,6 +135,8 @@ pub struct NvmeController {
     doorbells: Doorbells,
     pub n_sectors: u64,
     pub vwc: bool,
+    /// Most 512-byte blocks one I/O command may move (Identify Controller MDTS).
+    pub max_blocks: usize,
     // reason: only read at construction (to authorize admin/IO queue DMA);
     // kept on the struct for a planned re-authorization path if read/write_sector
     // start allocating DmaBufs directly on the controller instead of via Queue.
@@ -266,6 +270,7 @@ impl NvmeController {
             doorbells,
             n_sectors: 0,
             vwc: false,
+            max_blocks: crate::layout::PAGE_SIZE / types::block_wire::SECTOR_SIZE,
             bdf,
             irq,
             #[cfg(feature = "fault-inject")]
@@ -307,6 +312,12 @@ impl NvmeController {
             // SAFETY: id_buf is DMA memory we own; VWC is byte 525 in the Identify Controller data.
             let vwc_byte = unsafe { *(id_buf.inner().virt().add(525)) };
             ctrl.vwc = vwc_byte & 1 != 0;
+            let mut mdts = [0u8; 1];
+            ctrl.max_blocks = if id_buf.inner().read_bytes(IDENTIFY_CTRL_MDTS, &mut mdts) {
+                crate::layout::mdts_blocks(mdts[0])
+            } else {
+                crate::layout::PAGE_SIZE / types::block_wire::SECTOR_SIZE
+            };
             id_buf.into_inner().free();
         }
 
@@ -529,6 +540,7 @@ impl NvmeController {
         lba: u64,
         nlb: u16,
         prp1: u64,
+        prp2: u64,
     ) -> Result<(), IoFailure> {
         let depth = self.io.depth as usize;
         let tail = self.io.sq_tail as usize;
@@ -540,6 +552,7 @@ impl NvmeController {
         sqe.cdw0 = (opc as u32) | ((cid as u32) << 16);
         sqe.nsid = nsid;
         sqe.prp1 = prp1;
+        sqe.prp2 = prp2;
         sqe.cdw10 = (lba & 0xFFFF_FFFF) as u32;
         sqe.cdw11 = (lba >> 32) as u32;
         sqe.cdw12 = nlb as u32;
@@ -592,23 +605,27 @@ impl NvmeController {
 
     /// Read one 512-byte block into the page at `iova`. The namespace format is
     /// 512-byte blocks without metadata (`layout::validate_lba_format`) and NLB=0,
-    /// so the transfer is 512 bytes and PRP1 alone describes it as long as it does
-    /// not cross a page (`layout::blocks_in_one_prp`, enforced by `BounceBuffer`).
+    /// so the transfer is 512 bytes and PRP1 alone describes it: `BounceBuffer`
+    /// pages are page-aligned.
     pub fn read_sector(&mut self, sector: u64, iova: u64) -> Result<(), IoFailure> {
-        self.submit_io(NVM_OPC_READ, 1, sector, 0, iova)
+        self.submit_io(NVM_OPC_READ, 1, sector, 0, iova, 0)
     }
 
-    /// Read `count` 512-byte blocks into the page at `iova`. The caller keeps the
-    /// transfer inside that page (`layout::blocks_in_one_prp`), so PRP1 alone
-    /// describes it, as for [`Self::read_sector`].
-    pub fn read_sectors(&mut self, sector: u64, count: u16, iova: u64) -> Result<(), IoFailure> {
-        debug_assert!(count >= 1 && usize::from(count) <= crate::layout::blocks_in_one_prp(iova));
-        self.submit_io(NVM_OPC_READ, 1, sector, count - 1, iova)
+    /// Read `count` (1..=[`Self::max_blocks`]) 512-byte blocks into the buffer
+    /// `prps` describe (`BounceBuffer::prps`).
+    pub fn read_blocks(
+        &mut self,
+        sector: u64,
+        count: u16,
+        prps: (u64, u64),
+    ) -> Result<(), IoFailure> {
+        debug_assert!(count >= 1 && usize::from(count) <= self.max_blocks);
+        self.submit_io(NVM_OPC_READ, 1, sector, count - 1, prps.0, prps.1)
     }
 
     /// Write one 512-byte block from the page at `iova`; see [`Self::read_sector`].
     pub fn write_sector(&mut self, sector: u64, iova: u64) -> Result<(), IoFailure> {
-        self.submit_io(NVM_OPC_WRITE, 1, sector, 0, iova)
+        self.submit_io(NVM_OPC_WRITE, 1, sector, 0, iova, 0)
     }
 
     /// Fault-injection builds only: exit (70) right after ringing the SQ tail
@@ -620,6 +637,6 @@ impl NvmeController {
 
     /// Send an NVMe flush command for the namespace.
     pub fn flush(&mut self) -> Result<(), IoFailure> {
-        self.submit_io(NVM_OPC_FLUSH, 1, 0, 0, 0)
+        self.submit_io(NVM_OPC_FLUSH, 1, 0, 0, 0, 0)
     }
 }

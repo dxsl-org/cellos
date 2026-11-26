@@ -110,7 +110,7 @@ fn handler(_ctx: &mut AppContext, event: AppEvent) {
                 reply[0] = types::block_wire::BlockOutcome::NotIssued.to_byte();
                 1
             } else if let Some(dev) = STATE.lock().as_mut() {
-                dispatch::handle(dev, data.as_ref(), &mut reply)
+                dispatch::handle(dev, sender_tid, data.as_ref(), &mut reply)
             } else {
                 reply[0] = types::block_wire::BlockOutcome::NotIssued.to_byte(); // not initialised
                 1

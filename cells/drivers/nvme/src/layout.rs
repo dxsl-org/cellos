@@ -1,7 +1,8 @@
 //! Device-reported geometry checked before the driver trusts it (audit 08 S-3, S-4):
-//! the doorbell span inside the claimed BAR0 window and the namespace LBA format.
+//! the doorbell span inside the claimed BAR0 window and the namespace LBA format;
+//! and the PRP entries of the bulk read buffer.
 
-use types::block_wire::SECTOR_SIZE;
+use types::block_wire::{GRANT_BYTES, SECTOR_SIZE};
 
 /// First doorbell register (NVMe 1.x §3.1.10).
 const REG_DB_BASE: usize = 0x1000;
@@ -9,10 +10,15 @@ const REG_DB_BASE: usize = 0x1000;
 pub(crate) const MAX_QID: usize = 1;
 /// Memory page size programmed in CC.MPS (4 KiB) and the size of the bounce buffer.
 pub(crate) const PAGE_SIZE: usize = 4096;
+/// Data pages of the bulk read buffer: one whole `OP_READ_GRANT`.
+pub(crate) const BULK_PAGES: usize = GRANT_BYTES / PAGE_SIZE;
+/// Bytes of the bulk buffer's PRP list: one entry per data page after the first.
+pub(crate) const BULK_PRP_LIST_BYTES: usize = (BULK_PAGES - 1) * 8;
 
-// Every I/O command uses PRP1 only, so its transfer must never cross into a second
-// memory page, which would need PRP2: at most one page of 512-byte blocks.
+// A single-sector command uses PRP1 only, inside one page-aligned page.
 const _: () = assert!(SECTOR_SIZE <= PAGE_SIZE);
+// The PRP list fits the one page after the data pages.
+const _: () = assert!(BULK_PRP_LIST_BYTES <= PAGE_SIZE);
 
 /// Doorbell offsets for queues `0..=MAX_QID`, proven to lie inside the BAR0 window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,10 +112,39 @@ pub(crate) fn validate_lba_format(flbas: u8, nlbaf: u8, lbaf: u32) -> Result<(),
     Ok(())
 }
 
-/// Whole 512-byte blocks one PRP1-only transfer starting at `iova` can carry
-/// before it would cross into the next memory page.
-pub(crate) fn blocks_in_one_prp(iova: u64) -> usize {
-    (PAGE_SIZE - iova as usize % PAGE_SIZE) / SECTOR_SIZE
+/// Most 512-byte blocks one command may move under Identify Controller MDTS: a
+/// power of two in units of CAP.MPSMIN, 0 = no limit. MPSMIN is at least 4 KiB,
+/// so counting 4 KiB units never overstates the device's limit.
+pub(crate) fn mdts_blocks(mdts: u8) -> usize {
+    match mdts {
+        0 => usize::MAX,
+        // 8 << 32 blocks is already past any transfer this driver makes.
+        1..=32 => (PAGE_SIZE / SECTOR_SIZE) << mdts,
+        _ => usize::MAX,
+    }
+}
+
+/// PRP1 and PRP2 of a transfer of `bytes` (1..=`BULK_PAGES` pages) from the start
+/// of the bulk buffer at page-aligned `iova`, whose PRP list ([`bulk_prp_list`])
+/// sits at `list_iova`: PRP2 is unused for one page, names the second page for
+/// two, and points to the list for more (NVMe 1.4 §4.3).
+pub(crate) fn bulk_prps(iova: u64, bytes: usize, list_iova: u64) -> (u64, u64) {
+    match bytes.div_ceil(PAGE_SIZE) {
+        0 | 1 => (iova, 0),
+        2 => (iova, iova + PAGE_SIZE as u64),
+        _ => (iova, list_iova),
+    }
+}
+
+/// The bulk buffer's PRP list, little-endian: entry `k` names data page `k + 1`
+/// of the buffer at page-aligned `iova`. A transfer of `n` pages uses the first
+/// `n - 1` entries.
+pub(crate) fn bulk_prp_list(iova: u64) -> [u8; BULK_PRP_LIST_BYTES] {
+    let mut list = [0u8; BULK_PRP_LIST_BYTES];
+    for (k, entry) in list.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        *entry = (iova + ((k + 1) * PAGE_SIZE) as u64).to_le_bytes();
+    }
+    list
 }
 
 #[cfg(test)]
@@ -171,10 +206,43 @@ mod tests {
     }
 
     #[test]
-    fn multi_block_transfers_stop_at_the_page_end() {
-        assert_eq!(blocks_in_one_prp(0x1_0000), 8);
-        assert_eq!(blocks_in_one_prp(0x1_0000 + 512), 7);
-        assert_eq!(blocks_in_one_prp(0x1_0000 + 3584), 1);
-        assert_eq!(blocks_in_one_prp(0x1_0000 + 3585), 0);
+    fn mdts_caps_blocks_per_command() {
+        assert_eq!(mdts_blocks(0), usize::MAX, "no limit");
+        assert_eq!(mdts_blocks(1), 16);
+        assert_eq!(mdts_blocks(4), 128, "64 KiB in 4 KiB units");
+        assert_eq!(mdts_blocks(7), 1024, "QEMU's default, 512 KiB");
+        assert_eq!(mdts_blocks(255), usize::MAX);
+    }
+
+    #[test]
+    fn bulk_transfers_name_their_pages_in_order() {
+        let (iova, list_iova) = (0x8_0000, 0x9_0000);
+        assert_eq!(bulk_prps(iova, 512, list_iova), (iova, 0));
+        assert_eq!(bulk_prps(iova, PAGE_SIZE, list_iova), (iova, 0));
+        assert_eq!(
+            bulk_prps(iova, PAGE_SIZE + 512, list_iova),
+            (iova, iova + 0x1000)
+        );
+        assert_eq!(bulk_prps(iova, 3 * PAGE_SIZE, list_iova), (iova, list_iova));
+        assert_eq!(bulk_prps(iova, GRANT_BYTES, list_iova), (iova, list_iova));
+
+        let list = bulk_prp_list(iova);
+        let entries: Vec<u64> = list
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|e| u64::from_le_bytes(*e))
+            .collect();
+        assert_eq!(entries.len(), BULK_PAGES - 1);
+        assert_eq!(
+            entries[0],
+            iova + 0x1000,
+            "the list starts at the second page"
+        );
+        assert_eq!(
+            entries[BULK_PAGES - 2],
+            iova + 0xF000,
+            "and ends at the last"
+        );
     }
 }

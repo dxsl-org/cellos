@@ -11,8 +11,9 @@
 //! disk of boards where no Driver Cell registers a route (kernel-resident MMC).
 
 mod discovery;
+mod read_grant;
 #[cfg(test)]
-mod read_run_tests;
+mod read_grant_tests;
 mod requests;
 mod router;
 #[cfg(test)]
@@ -74,6 +75,12 @@ pub trait BlockSys {
     fn kernel_read(&mut self, lba: u64, buf: &mut [u8; SECTOR_SIZE]) -> bool;
     fn kernel_write(&mut self, lba: u64, data: &[u8; SECTOR_SIZE]) -> bool;
     fn kernel_flush(&mut self) -> bool;
+    /// A fresh Grant of `len` bytes owned by this VFS; its id.
+    fn grant_alloc(&mut self, len: usize) -> Option<usize>;
+    /// Share Grant `id` with provider `tid` for writing (it fills the Grant).
+    fn grant_share(&mut self, id: usize, tid: usize) -> bool;
+    /// Copy the first `dst.len()` bytes of Grant `id` into `dst`.
+    fn grant_read(&mut self, id: usize, dst: &mut [u8]) -> bool;
     fn log(&mut self, line: &str);
 }
 
@@ -126,6 +133,16 @@ impl BlockSys for Syscalls {
     fn kernel_flush(&mut self) -> bool {
         sys::sys_blk_flush()
     }
+    fn grant_alloc(&mut self, len: usize) -> Option<usize> {
+        sys::sys_grant_alloc(len)
+    }
+    fn grant_share(&mut self, id: usize, tid: usize) -> bool {
+        const WRITE_ONLY: u8 = 1;
+        sys::sys_grant_share(id, tid, WRITE_ONLY)
+    }
+    fn grant_read(&mut self, id: usize, dst: &mut [u8]) -> bool {
+        sys::sys_grant_copy_to_slice(id, dst) == Some(dst.len())
+    }
     fn log(&mut self, line: &str) {
         ostd::io::println(line);
     }
@@ -150,6 +167,15 @@ impl BlockSys for Syscalls {
         false
     }
     fn kernel_flush(&mut self) -> bool {
+        false
+    }
+    fn grant_alloc(&mut self, _len: usize) -> Option<usize> {
+        None
+    }
+    fn grant_share(&mut self, _id: usize, _tid: usize) -> bool {
+        false
+    }
+    fn grant_read(&mut self, _id: usize, _dst: &mut [u8]) -> bool {
         false
     }
     fn log(&mut self, _line: &str) {}
@@ -205,7 +231,7 @@ pub fn blk_flush(dev: DeviceRef) -> BlockOutcome {
 
 /// Read `count` 512-byte sectors starting at absolute LBA `abs_lba` of `dev` into `buf`.
 ///
-/// Up to [`types::block_wire::MAX_RUN_SECTORS`] sectors move per request.
+/// Up to [`types::block_wire::MAX_GRANT_SECTORS`] sectors move per request.
 pub fn blk_read_sectors(dev: DeviceRef, abs_lba: u64, count: u32, buf: &mut [u8]) -> bool {
     let Some(buf) = buf.get_mut(..(count as usize) * SECTOR_SIZE) else {
         return false;

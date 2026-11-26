@@ -2279,15 +2279,37 @@ pub fn sys_grant_copy_rows_owned_by(
 /// resolves the mapping and its registered bound together, limits the write to
 /// that bound, and uses an overlap-safe copy if `src` aliases the Grant mapping.
 pub fn sys_grant_copy_from_slice(grant_id: usize, src: &[u8]) -> Option<usize> {
-    let (ptr, len) = sys_grant_slice_with_len(grant_id)?;
+    Some(copy_into_grant(sys_grant_slice_with_len(grant_id)?, src))
+}
+
+/// Copy all of `src` to the start of a Grant owned by `owner_tid` and shared
+/// to the caller (a block driver filling the VFS's read Grant).
+///
+/// # Returns
+/// `true` once every byte of `src` is in the Grant. `false`, with nothing
+/// copied, when the Grant is not resolvable as `owner_tid`'s, is shorter than
+/// `src`, or `owner_tid` is 0 (which would disable the kernel's owner check).
+pub fn sys_grant_copy_from_slice_owned_by(grant_id: usize, owner_tid: usize, src: &[u8]) -> bool {
+    if owner_tid == 0 {
+        return false;
+    }
+    match grant_slice_with_len(grant_id, owner_tid, 0) {
+        Some(grant) if grant.1 >= src.len() => copy_into_grant(grant, src) == src.len(),
+        _ => false,
+    }
+}
+
+/// Copy the prefix of `src` that fits into a resolved Grant `(ptr, len)`.
+fn copy_into_grant((ptr, len): (*mut u8, usize), src: &[u8]) -> usize {
     let n = src.len().min(len);
-    // SAFETY: GrantSlice validation and VFS lease publication are atomic in the
-    // kernel; `len` is the registered destination bound and `src` is valid for
-    // `n` bytes. `copy` deliberately permits source/destination overlap.
+    // SAFETY: `(ptr, len)` comes from one GrantSlice, whose validation and VFS
+    // lease publication are atomic in the kernel; `len` is the registered
+    // destination bound and `src` is valid for `n` bytes. `copy` deliberately
+    // permits source/destination overlap.
     unsafe {
         core::ptr::copy(src.as_ptr(), ptr, n);
     }
-    Some(n)
+    n
 }
 
 /// Release a Grant region (owner-only): unmaps its pages and frees the frames.

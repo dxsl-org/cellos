@@ -8,9 +8,9 @@
 use crate::controller::AhciController;
 use crate::dma::AuthorizedDma;
 use ostd::dma::DmaBuf;
-use types::block_wire::{self, BlockOutcome, ReadRunRequest, SECTOR_SIZE};
+use types::block_wire::{self, BlockOutcome, ReadGrantRequest, SECTOR_SIZE};
 
-pub const REPLY_SIZE: usize = block_wire::MAX_REPLY_SIZE;
+pub const REPLY_SIZE: usize = block_wire::REPLY_SIZE;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DrvOp {
@@ -41,29 +41,48 @@ fn status(out: &mut [u8; REPLY_SIZE], outcome: BlockOutcome) -> usize {
     1
 }
 
-/// Handle one incoming IPC message. Writes the reply into `out` and returns
-/// the number of bytes to send back: the outcome byte plus the sectors of a
-/// completed read, else 1.
+/// Handle one incoming IPC message from the VFS (`vfs_tid`, already checked).
+/// Writes the reply into `out` and returns the number of bytes to send back:
+/// the outcome byte plus the sector of a completed `OP_READ`, else 1.
 pub fn handle(
     ctrl: &mut AhciController,
     io_buf: &AuthorizedDma<DmaBuf>,
+    vfs_tid: usize,
     data: &[u8],
     out: &mut [u8; REPLY_SIZE],
 ) -> usize {
-    if let Some(request) = ReadRunRequest::decode(data) {
+    if let Some(request) = ReadGrantRequest::decode(data) {
         let capacity = ctrl.capacity_sectors();
-        // One READ DMA EXT for the whole run: at most 3584 bytes, inside the
-        // one-page io_buf.
-        return block_wire::serve_read_run(&request, capacity, out, |lba, run| {
-            ctrl.read_sectors(lba, request.count, io_buf.iova())?;
-            // SAFETY: read_sectors completed; the DMA payload is now stable in
-            // the CPU mapping retained by io_buf, which covers one page and so
-            // the whole run.
-            unsafe {
-                core::ptr::copy_nonoverlapping(io_buf.inner().virt(), run.as_mut_ptr(), run.len());
-            }
-            Ok(())
-        });
+        let mut staging = alloc::vec![0u8; request.byte_len()];
+        // One READ DMA EXT per piece: at most 4096 bytes, the one-page io_buf.
+        let outcome = block_wire::serve_read_grant(
+            &request,
+            capacity,
+            block_wire::PIECE_SECTORS,
+            &mut staging,
+            |lba, piece| {
+                ctrl.read_sectors(lba, (piece.len() / SECTOR_SIZE) as u16, io_buf.iova())?;
+                // SAFETY: read_sectors completed; the DMA payload is now stable in
+                // the CPU mapping retained by io_buf, which covers one page and so
+                // the whole piece.
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        io_buf.inner().virt(),
+                        piece.as_mut_ptr(),
+                        piece.len(),
+                    );
+                }
+                Ok(())
+            },
+            |run| {
+                ostd::syscall::sys_grant_copy_from_slice_owned_by(
+                    request.grant as usize,
+                    vfs_tid,
+                    run,
+                )
+            },
+        );
+        return status(out, outcome);
     }
     let Some((op, sector)) = parse_op(data) else {
         return status(out, BlockOutcome::NotIssued);

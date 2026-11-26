@@ -51,6 +51,8 @@ const NVME_BAR0_LEN: usize = 0x4000; // 16 KiB
 struct NvmeState {
     ctrl: NvmeController,
     bounce: BounceBuffer,
+    /// `OP_READ_GRANT` runs: 64 KiB of data pages and their PRP list.
+    bulk: BounceBuffer,
 }
 
 static STATE: Mutex<Option<NvmeState>> = Mutex::new(None);
@@ -117,17 +119,25 @@ fn handler(_ctx: &mut AppContext, event: AppEvent) {
                 }
             };
 
-            // Allocate the one-page I/O bounce buffer and retain the
-            // device-visible address returned by authorization.
-            let bounce = match BounceBuffer::new(bdf) {
-                Ok(bounce) => bounce,
-                Err(why) => {
+            // Allocate the one-page I/O bounce buffer and the bulk read buffer,
+            // retaining the device-visible addresses returned by authorization.
+            let (bounce, bulk) = match (
+                BounceBuffer::new(bdf, 1),
+                BounceBuffer::new(bdf, layout::BULK_PAGES),
+            ) {
+                (Ok(bounce), Ok(bulk)) => (bounce, bulk),
+                (Err(why), _) | (_, Err(why)) => {
                     let _ = print_fmt(format_args!("[nvme] io buffer {}\n", why));
                     ostd::syscall::sys_exit(1)
                 }
             };
-            if let Some(page) = bounce.page() {
-                let _ = print_fmt(format_args!("[nvme] io buffer iova=0x{:x}\n", page.iova()));
+            if let (Some(page), Some(bulk)) = (bounce.page(), bulk.page()) {
+                let _ = print_fmt(format_args!(
+                    "[nvme] io buffer iova=0x{:x} bulk iova=0x{:x} max blocks/command={}\n",
+                    page.iova(),
+                    bulk.iova(),
+                    ctrl.max_blocks
+                ));
             }
             let _ = print_fmt(format_args!(
                 "[nvme] DMA authorized for bus {} device {} function {}\n",
@@ -138,7 +148,7 @@ fn handler(_ctx: &mut AppContext, event: AppEvent) {
 
             // Publish state before registration: VFS may route requests as soon
             // as the syscall succeeds.
-            *STATE.lock() = Some(NvmeState { ctrl, bounce });
+            *STATE.lock() = Some(NvmeState { ctrl, bounce, bulk });
             if let Err(error) = sys_register_block_device(BlockDevice::Pci { bdf: bdf as u16 }) {
                 *STATE.lock() = None;
                 let _ = print_fmt(format_args!(
@@ -168,6 +178,8 @@ fn handler(_ctx: &mut AppContext, event: AppEvent) {
                 dispatch::handle(
                     &mut state.ctrl,
                     &mut state.bounce,
+                    &mut state.bulk,
+                    sender_tid,
                     data.as_ref(),
                     &mut reply,
                 )

@@ -27,7 +27,7 @@ use core::sync::atomic::{fence, Ordering};
 use ostd::dma::DmaBuf;
 use ostd::io::print_fmt;
 use ostd::mmio::MmioRegion;
-use types::block_wire::{BlockOutcome, MAX_RUN_SECTORS};
+use types::block_wire::{BlockOutcome, PIECE_SECTORS};
 use types::{ViError, ViResult};
 
 // ── Generic host control (ABAR offsets) ───────────────────────────────────────
@@ -461,7 +461,7 @@ impl AhciController {
     }
 
     /// Program command slot 0 for a READ/WRITE DMA EXT of `count` sectors
-    /// (`1..=MAX_RUN_SECTORS`, one PRDT entry) and poll it to completion.
+    /// (`1..=PIECE_SECTORS`, one PRDT entry) and poll it to completion.
     fn issue_dma(
         &mut self,
         cmd: u8,
@@ -477,7 +477,7 @@ impl AhciController {
         // Reject a transfer beyond the IDENTIFY-reported capacity instead of
         // letting the device answer with an opaque ABRT and no address.
         let capacity = self.capacity_sectors();
-        if !(1..=MAX_RUN_SECTORS).contains(&count)
+        if !(1..=PIECE_SECTORS).contains(&count)
             || lba
                 .checked_add(u64::from(count))
                 .is_none_or(|end| end > capacity)

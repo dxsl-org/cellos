@@ -6,12 +6,12 @@
 //! - read  (10 B):  `[op=0 (2B)] [sector (8B)]`
 //! - write (522 B): `[op=1 (2B)] [sector (8B)] [data (512B)]`
 //! - flush (2 B):   `[op=2 (2B)]`
-//! - read a run (16 B): `[op=3 (2B)] [count (2B)] [reserved=0 (4B)] [sector (8B)]`
-//!   — see [`ReadRunRequest`].
+//! - read into a Grant (24 B): `[op=4 (2B)] [count (2B)] [reserved=0 (4B)]
+//!   [sector (8B)] [grant (8B)]` — see [`ReadGrantRequest`].
 //!
 //! Reply byte 0 is a [`BlockOutcome`]. A completed `OP_READ` appends the
-//! 512-byte sector (513 B); a completed `OP_READ_RUN` appends its `count`
-//! sectors; every other reply is 1 byte.
+//! 512-byte sector (513 B); every other reply is 1 byte. Opcode 3 (the
+//! retired inline multi-sector read) is not reused.
 //!
 //! The outcome reports **issue certainty**, not error cause. Once the device
 //! has been notified (AHCI `PxCI`, NVMe SQ doorbell, virtio queue notify), a
@@ -25,95 +25,107 @@ pub const OP_READ: u16 = 0;
 pub const OP_WRITE: u16 = 1;
 /// Request opcode: flush the device write cache.
 pub const OP_FLUSH: u16 = 2;
-/// Request opcode: read `count` consecutive sectors, returned inline.
-pub const OP_READ_RUN: u16 = 3;
-/// Most sectors one `OP_READ_RUN` may name: the reply (outcome byte plus the
-/// sectors) must fit one 4096-byte IPC message (`wire::ipc::IPC_BUF_SIZE`).
-pub const MAX_RUN_SECTORS: u16 = 7;
+/// Request opcode: read `count` consecutive sectors into a Grant the client
+/// shared with the driver.
+pub const OP_READ_GRANT: u16 = 4;
+/// Most sectors one `OP_READ_GRANT` may name: 64 KiB, the client's Grant.
+pub const MAX_GRANT_SECTORS: u16 = 128;
+/// Sectors in one 4 KiB page: the piece a driver whose bounce buffer is one
+/// page moves per device command while serving an `OP_READ_GRANT`.
+pub const PIECE_SECTORS: u16 = 8;
 
 /// Sector size carried by one request.
 pub const SECTOR_SIZE: usize = 512;
-/// Reply to a one-sector `OP_READ`: outcome byte plus the sector.
+/// Reply to a one-sector `OP_READ`: outcome byte plus the sector, the largest reply.
 pub const REPLY_SIZE: usize = 1 + SECTOR_SIZE;
-/// Largest reply: a completed `OP_READ_RUN` of `MAX_RUN_SECTORS`.
-pub const MAX_REPLY_SIZE: usize = 1 + MAX_RUN_SECTORS as usize * SECTOR_SIZE;
-const _: () = assert!(MAX_REPLY_SIZE <= 4096);
+/// Bytes of the largest `OP_READ_GRANT`.
+pub const GRANT_BYTES: usize = MAX_GRANT_SECTORS as usize * SECTOR_SIZE;
 
-/// `OP_READ_RUN`: read `count` consecutive sectors starting at `sector`; a
-/// completed reply carries them inline after the outcome byte.
-///
-/// Inline because the VFS cannot take data back through a Grant: while it serves
-/// a request the kernel resolves only Grants the requesting client owns, never
-/// one the VFS allocated itself.
+/// `OP_READ_GRANT`: read `count` consecutive sectors starting at `sector` into
+/// the first `count * 512` bytes of Grant `grant`, which the client (the VFS)
+/// owns and shared with the driver. The reply is the outcome byte alone; the
+/// Grant holds the sectors only when it is `Completed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReadRunRequest {
+pub struct ReadGrantRequest {
     pub sector: u64,
     pub count: u16,
+    pub grant: u64,
 }
 
-impl ReadRunRequest {
-    pub const LEN: usize = 16;
+impl ReadGrantRequest {
+    pub const LEN: usize = 24;
 
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
-        out[0..2].copy_from_slice(&OP_READ_RUN.to_le_bytes());
+        out[0..2].copy_from_slice(&OP_READ_GRANT.to_le_bytes());
         out[2..4].copy_from_slice(&self.count.to_le_bytes());
         out[8..16].copy_from_slice(&self.sector.to_le_bytes());
+        out[16..24].copy_from_slice(&self.grant.to_le_bytes());
         out
     }
 
     /// Decode a request; `None` for another opcode, a short frame, non-zero
-    /// reserved bytes, or `count` outside `1..=MAX_RUN_SECTORS`.
+    /// reserved bytes, or `count` outside `1..=MAX_GRANT_SECTORS`.
     pub fn decode(frame: &[u8]) -> Option<Self> {
         let frame = frame.get(..Self::LEN)?;
-        if u16::from_le_bytes([frame[0], frame[1]]) != OP_READ_RUN || frame[4..8] != [0; 4] {
+        if u16::from_le_bytes([frame[0], frame[1]]) != OP_READ_GRANT || frame[4..8] != [0; 4] {
             return None;
         }
         let count = u16::from_le_bytes([frame[2], frame[3]]);
-        if !(1..=MAX_RUN_SECTORS).contains(&count) {
+        if !(1..=MAX_GRANT_SECTORS).contains(&count) {
             return None;
         }
         Some(Self {
             count,
             sector: u64::from_le_bytes(frame[8..16].try_into().ok()?),
+            grant: u64::from_le_bytes(frame[16..24].try_into().ok()?),
         })
     }
 
-    /// Length of the completed reply: outcome byte plus the sectors.
-    pub fn reply_len(&self) -> usize {
-        1 + usize::from(self.count) * SECTOR_SIZE
+    /// Bytes the request reads into the Grant.
+    pub fn byte_len(&self) -> usize {
+        usize::from(self.count) * SECTOR_SIZE
     }
 }
 
-/// Serve an `OP_READ_RUN` with `read_run`, which fills the whole run (`count`
-/// sectors from the first) in one device command. Writes the reply into `out`
-/// (at least [`MAX_REPLY_SIZE`] bytes) and returns its length: the outcome byte
-/// plus the sectors when the read completed, else its outcome alone. A run past
-/// `sectors` (the device size) is `NotIssued` before any read.
-pub fn serve_read_run(
-    request: &ReadRunRequest,
+/// Serve an `OP_READ_GRANT`: read the run into `staging` with `read_piece`, one
+/// device command per at most `piece_sectors` sectors (the most the driver's DMA
+/// buffer and device take; at least 1), then hand the whole run to `deliver`,
+/// which copies it into the request's Grant.
+///
+/// A run past `sectors` (the device size) or longer than `staging` is
+/// `NotIssued` before any read. The first piece that fails ends the request
+/// with its outcome. A Grant `deliver` cannot fill is `NotIssued`: a read never
+/// changes the medium, and no data reached the client.
+pub fn serve_read_grant(
+    request: &ReadGrantRequest,
     sectors: u64,
-    out: &mut [u8],
-    read_run: impl FnOnce(u64, &mut [u8]) -> Result<(), BlockOutcome>,
-) -> usize {
+    piece_sectors: u16,
+    staging: &mut [u8],
+    mut read_piece: impl FnMut(u64, &mut [u8]) -> Result<(), BlockOutcome>,
+    deliver: impl FnOnce(&[u8]) -> bool,
+) -> BlockOutcome {
     let in_range = request
         .sector
         .checked_add(u64::from(request.count))
         .is_some_and(|end| end <= sectors);
-    let len = request.reply_len();
-    if !in_range || out.len() < len {
-        out[0] = BlockOutcome::NotIssued.to_byte();
-        return 1;
+    let Some(run) = staging
+        .get_mut(..request.byte_len())
+        .filter(|_| in_range && piece_sectors > 0)
+    else {
+        return BlockOutcome::NotIssued;
+    };
+    let piece_bytes = usize::from(piece_sectors) * SECTOR_SIZE;
+    for (k, piece) in run.chunks_mut(piece_bytes).enumerate() {
+        let lba = request.sector + (k * usize::from(piece_sectors)) as u64;
+        if let Err(outcome) = read_piece(lba, piece) {
+            return outcome;
+        }
     }
-    match read_run(request.sector, &mut out[1..len]) {
-        Ok(()) => {
-            out[0] = BlockOutcome::Completed.to_byte();
-            len
-        }
-        Err(outcome) => {
-            out[0] = outcome.to_byte();
-            1
-        }
+    if deliver(run) {
+        BlockOutcome::Completed
+    } else {
+        BlockOutcome::NotIssued
     }
 }
 
@@ -161,64 +173,133 @@ impl BlockOutcome {
 #[cfg(test)]
 mod tests {
     use super::{
-        serve_read_run, BlockOutcome, ReadRunRequest, MAX_REPLY_SIZE, MAX_RUN_SECTORS, OP_READ,
+        serve_read_grant, BlockOutcome, ReadGrantRequest, GRANT_BYTES, MAX_GRANT_SECTORS, OP_READ,
+        PIECE_SECTORS,
     };
 
     #[test]
-    fn read_run_requests_round_trip_and_bad_frames_are_refused() {
-        let request = ReadRunRequest {
+    fn read_grant_requests_round_trip_and_bad_frames_are_refused() {
+        let request = ReadGrantRequest {
             sector: 0x1_0000_0002,
-            count: MAX_RUN_SECTORS,
+            count: MAX_GRANT_SECTORS,
+            grant: 0x7654_3000,
         };
         let frame = request.encode();
-        assert_eq!(ReadRunRequest::decode(&frame), Some(request));
-        assert_eq!(request.reply_len(), MAX_REPLY_SIZE);
+        assert_eq!(ReadGrantRequest::decode(&frame), Some(request));
+        assert_eq!(request.byte_len(), GRANT_BYTES);
 
-        assert_eq!(ReadRunRequest::decode(&frame[..15]), None, "short frame");
+        assert_eq!(ReadGrantRequest::decode(&frame[..23]), None, "short frame");
         let mut reserved = frame;
         reserved[5] = 1;
-        assert_eq!(ReadRunRequest::decode(&reserved), None, "reserved bytes");
-        for count in [0, MAX_RUN_SECTORS + 1] {
+        assert_eq!(ReadGrantRequest::decode(&reserved), None, "reserved bytes");
+        for count in [0, MAX_GRANT_SECTORS + 1] {
             let mut bad = frame;
             bad[2..4].copy_from_slice(&count.to_le_bytes());
-            assert_eq!(ReadRunRequest::decode(&bad), None, "count {count}");
+            assert_eq!(ReadGrantRequest::decode(&bad), None, "count {count}");
         }
         let mut other_op = frame;
         other_op[0..2].copy_from_slice(&OP_READ.to_le_bytes());
-        assert_eq!(ReadRunRequest::decode(&other_op), None, "another opcode");
+        assert_eq!(ReadGrantRequest::decode(&other_op), None, "another opcode");
     }
 
     #[test]
-    fn a_served_run_is_all_sectors_or_the_failure_alone() {
-        let request = ReadRunRequest {
+    fn a_served_grant_read_moves_pieces_and_delivers_only_a_whole_run() {
+        let request = ReadGrantRequest {
             sector: 10,
-            count: 3,
+            count: 20,
+            grant: 1,
         };
-        let mut out = [0u8; MAX_REPLY_SIZE];
-        let len = serve_read_run(&request, 13, &mut out, |lba, run| {
-            assert_eq!((lba, run.len()), (10, 3 * 512));
-            run.fill(7);
-            Ok(())
-        });
-        assert_eq!(len, 1 + 3 * 512);
-        assert_eq!(out[0], BlockOutcome::Completed.to_byte());
-        assert!(out[1..len].iter().all(|&b| b == 7));
+        let mut staging = [0u8; GRANT_BYTES];
+        let mut pieces = std::vec::Vec::new();
+        let mut delivered = std::vec::Vec::new();
+        let outcome = serve_read_grant(
+            &request,
+            30,
+            PIECE_SECTORS,
+            &mut staging,
+            |lba, piece| {
+                pieces.push((lba, piece.len() / 512));
+                piece.fill(lba as u8);
+                Ok(())
+            },
+            |run| {
+                delivered.extend_from_slice(run);
+                true
+            },
+        );
+        assert_eq!(outcome, BlockOutcome::Completed);
+        assert_eq!(pieces, [(10, 8), (18, 8), (26, 4)]);
+        assert_eq!(delivered.len(), 20 * 512);
+        assert_eq!(delivered[8 * 512], 18, "pieces land at their sector offset");
 
+        let mut delivered = false;
         let mut reads = 0;
-        let len = serve_read_run(&request, 12, &mut out, |_, _| {
-            reads += 1;
-            Ok(())
-        });
+        let outcome = serve_read_grant(
+            &request,
+            30,
+            PIECE_SECTORS,
+            &mut staging,
+            |_, _| {
+                reads += 1;
+                if reads == 2 {
+                    Err(BlockOutcome::Indeterminate)
+                } else {
+                    Ok(())
+                }
+            },
+            |_| {
+                delivered = true;
+                true
+            },
+        );
         assert_eq!(
-            (len, out[0], reads),
-            (1, BlockOutcome::NotIssued.to_byte(), 0),
-            "past the end"
+            (outcome, reads, delivered),
+            (BlockOutcome::Indeterminate, 2, false)
         );
 
-        let len = serve_read_run(&request, 13, &mut out, |_, _| {
-            Err(BlockOutcome::Indeterminate)
-        });
-        assert_eq!((len, out[0]), (1, BlockOutcome::Indeterminate.to_byte()));
+        let whole = serve_read_grant(
+            &request,
+            30,
+            MAX_GRANT_SECTORS,
+            &mut staging,
+            |lba, piece| {
+                assert_eq!((lba, piece.len()), (10, 20 * 512), "one piece for the run");
+                Ok(())
+            },
+            |_| true,
+        );
+        assert_eq!(whole, BlockOutcome::Completed);
+
+        let refused = |sectors, piece_sectors, staging: &mut [u8], deliver: bool| {
+            serve_read_grant(
+                &request,
+                sectors,
+                piece_sectors,
+                staging,
+                |_, _| Ok(()),
+                |_| deliver,
+            )
+        };
+        assert_eq!(
+            refused(29, 8, &mut staging, true),
+            BlockOutcome::NotIssued,
+            "past the end"
+        );
+        assert_eq!(
+            refused(30, 8, &mut staging[..512], true),
+            BlockOutcome::NotIssued,
+            "short staging"
+        );
+        assert_eq!(
+            refused(30, 0, &mut staging, true),
+            BlockOutcome::NotIssued,
+            "empty pieces"
+        );
+        assert_eq!(
+            refused(30, 8, &mut staging, false),
+            BlockOutcome::NotIssued,
+            "Grant not filled"
+        );
     }
 
     #[test]

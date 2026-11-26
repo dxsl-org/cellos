@@ -6,13 +6,13 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use types::block_wire::{
-    BlockOutcome, ReadRunRequest, OP_READ, OP_READ_RUN, OP_WRITE, SECTOR_SIZE,
+    BlockOutcome, ReadGrantRequest, OP_READ, OP_READ_GRANT, OP_WRITE, SECTOR_SIZE,
 };
 
 pub(super) const AHCI: u64 = 0xFA; // 00:1f.2
 pub(super) const NVME: u64 = 0x300; // 03:00.0
 
-fn route(kind: u16, id: u64, tid: u64, cell: u64) -> ViBlockRouteV1 {
+pub(super) fn route(kind: u16, id: u64, tid: u64, cell: u64) -> ViBlockRouteV1 {
     let flags = if tid == 0 { 0 } else { FLAG_PROVIDER_LIVE };
     let (cell, generation) = if tid == 0 { (0, 0) } else { (cell, 1) };
     ViBlockRouteV1 {
@@ -29,13 +29,13 @@ fn route(kind: u16, id: u64, tid: u64, cell: u64) -> ViBlockRouteV1 {
 /// Kernel route table plus one medium per provider tid.
 #[derive(Default)]
 pub(super) struct Fake {
-    routes: Vec<ViBlockRouteV1>,
+    pub routes: Vec<ViBlockRouteV1>,
     pub media: BTreeMap<usize, BTreeMap<u64, [u8; SECTOR_SIZE]>>,
     /// Provider that exits right after accepting its next request.
     dies_after_send: Option<usize>,
     /// Provider that is alive but never answers: every call runs out its
     /// bound, `dispatched` saying whether it had taken the request.
-    frozen: Option<(usize, bool)>,
+    pub frozen: Option<(usize, bool)>,
     /// The scheduler clock `now_ticks` reports.
     now: u64,
     sent: Vec<usize>,
@@ -43,8 +43,10 @@ pub(super) struct Fake {
     pub ops: Vec<u16>,
     kernel_calls: usize,
     logs: Vec<String>,
-    /// Outcome an `OP_READ_RUN` reports (default `Completed`).
-    pub read_run_outcome: Option<BlockOutcome>,
+    /// Outcome an `OP_READ_GRANT` reports (default `Completed`).
+    pub read_grant_outcome: Option<BlockOutcome>,
+    /// VFS-owned Grants by id: their bytes and the tid each is shared with.
+    pub grants: BTreeMap<usize, (Vec<u8>, Option<usize>)>,
 }
 
 impl Fake {
@@ -62,7 +64,7 @@ impl Fake {
             *r = route(r.kind, r.id, 0, 0);
         }
     }
-    fn logged(&self, needle: &str) -> bool {
+    pub fn logged(&self, needle: &str) -> bool {
         self.logs.iter().any(|l| l.contains(needle))
     }
 }
@@ -95,19 +97,32 @@ impl BlockSys for Fake {
                 buf[1..].copy_from_slice(&medium.get(&lba).copied().unwrap_or([0; SECTOR_SIZE]))
             }
             OP_WRITE => drop(medium.insert(lba, req[10..].try_into().unwrap())),
-            OP_READ_RUN => {
-                let request = ReadRunRequest::decode(req).expect("well-formed request");
-                assert_eq!(buf.len(), request.reply_len(), "reply buffer fits the run");
-                let outcome = self.read_run_outcome.unwrap_or(BlockOutcome::Completed);
+            OP_READ_GRANT => {
+                let request = ReadGrantRequest::decode(req).expect("well-formed request");
+                assert_eq!(buf.len(), 1, "a one-byte reply");
+                let (grant, shared_with) = self
+                    .grants
+                    .get_mut(&(request.grant as usize))
+                    .expect("a Grant the VFS allocated");
+                let outcome = match self.read_grant_outcome {
+                    // A provider resolves only a Grant shared with it.
+                    _ if *shared_with != Some(tid) => BlockOutcome::NotIssued,
+                    outcome => outcome.unwrap_or(BlockOutcome::Completed),
+                };
                 buf[0] = outcome.to_byte();
                 if outcome.is_completed() {
-                    for (k, out) in buf[1..].chunks_exact_mut(SECTOR_SIZE).enumerate() {
+                    for (k, out) in grant[..request.byte_len()]
+                        .as_chunks_mut::<SECTOR_SIZE>()
+                        .0
+                        .iter_mut()
+                        .enumerate()
+                    {
                         let lba = request.sector + k as u64;
-                        out.copy_from_slice(&medium.get(&lba).copied().unwrap_or([0; SECTOR_SIZE]));
+                        *out = medium.get(&lba).copied().unwrap_or([0; SECTOR_SIZE]);
                     }
                 } else {
                     // Garbage a careless client might copy out.
-                    buf[1..].fill(0xA5);
+                    grant.fill(0xA5);
                 }
             }
             _ => {}
@@ -126,6 +141,28 @@ impl BlockSys for Fake {
     /// Every kernel-path call lands here and is counted.
     fn kernel_flush(&mut self) -> bool {
         self.kernel_calls += 1;
+        true
+    }
+    fn grant_alloc(&mut self, len: usize) -> Option<usize> {
+        let id = 0x10_0000 + self.grants.len() * 0x1_0000;
+        self.grants.insert(id, (alloc::vec![0; len], None));
+        Some(id)
+    }
+    fn grant_share(&mut self, id: usize, tid: usize) -> bool {
+        self.grants
+            .get_mut(&id)
+            .map(|(_, shared_with)| *shared_with = Some(tid))
+            .is_some()
+    }
+    fn grant_read(&mut self, id: usize, dst: &mut [u8]) -> bool {
+        let Some(src) = self
+            .grants
+            .get(&id)
+            .and_then(|(bytes, _)| bytes.get(..dst.len()))
+        else {
+            return false;
+        };
+        dst.copy_from_slice(src);
         true
     }
     fn log(&mut self, line: &str) {

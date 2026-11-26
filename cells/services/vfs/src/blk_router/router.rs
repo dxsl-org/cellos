@@ -10,6 +10,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::discovery::device_name;
+use super::read_grant::ReadGrant;
 use super::{BlockSys, Call, DeviceRef, BLOCK_REPLY_TICKS, STALL_RETRY_TICKS};
 
 /// A live provider as named by a route record.
@@ -45,6 +46,8 @@ pub struct Device {
     /// [`STALL_RETRY_TICKS`] pass, so a frozen driver costs one bound per
     /// window, not one per request or retry.
     stalled: Option<(usize, u64)>,
+    /// The Grant multi-sector reads land in; allocated on the first one.
+    pub(super) read_grant: Option<ReadGrant>,
 }
 
 impl Device {
@@ -92,6 +95,10 @@ impl Router {
         &self.devices
     }
 
+    pub(super) fn device_mut(&mut self, i: usize) -> &mut Device {
+        &mut self.devices[i]
+    }
+
     /// Append the device of route slot `route`, resolved to the provider `record` names.
     pub fn add(&mut self, route: u32, record: &ViBlockRouteV1) -> DeviceRef {
         let key = record.device();
@@ -103,6 +110,7 @@ impl Router {
             cached: provider,
             announced: provider,
             stalled: None,
+            read_grant: None,
         });
         DeviceRef::Device((self.devices.len() - 1) as u8)
     }

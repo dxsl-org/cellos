@@ -226,7 +226,13 @@ fn handler(_ctx: &mut AppContext, event: AppEvent) {
                 reply[0] = types::block_wire::BlockOutcome::NotIssued.to_byte();
                 1
             } else if let Some(state) = STATE.lock().as_mut() {
-                dispatch::handle(&mut state.ctrl, &state.io_buf, data.as_ref(), &mut reply)
+                dispatch::handle(
+                    &mut state.ctrl,
+                    &state.io_buf,
+                    sender_tid,
+                    data.as_ref(),
+                    &mut reply,
+                )
             } else {
                 reply[0] = types::block_wire::BlockOutcome::NotIssued.to_byte();
                 1 // not initialised

@@ -10,9 +10,9 @@ use crate::scan::Disk;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use ostd::sync::Mutex;
 use scsi_block::ScsiError;
-use types::block_wire::{self, BlockOutcome, ReadRunRequest, SECTOR_SIZE};
+use types::block_wire::{self, BlockOutcome, ReadGrantRequest, SECTOR_SIZE};
 
-pub const REPLY_SIZE: usize = block_wire::MAX_REPLY_SIZE;
+pub const REPLY_SIZE: usize = block_wire::REPLY_SIZE;
 
 /// Tid of the registered VFS once a request from it was accepted. Tids are
 /// never reissued, so a cached match stays valid for the life of that VFS.
@@ -42,7 +42,7 @@ pub fn serve(state: &Mutex<Option<Disk>>, sender_tid: usize, data: &[u8]) {
         ));
         status(&mut reply, BlockOutcome::NotIssued)
     } else if let Some(disk) = state.lock().as_mut() {
-        handle(disk, data, &mut reply)
+        handle(disk, sender_tid, data, &mut reply)
     } else {
         status(&mut reply, BlockOutcome::NotIssued)
     };
@@ -90,16 +90,29 @@ fn status(out: &mut [u8; REPLY_SIZE], outcome: BlockOutcome) -> usize {
     1
 }
 
-/// Handle one incoming IPC message. Writes the reply into `out` and returns
-/// the number of bytes to send back: the outcome byte plus the sectors of a
-/// completed read, else 1.
-pub fn handle(disk: &mut Disk, data: &[u8], out: &mut [u8; REPLY_SIZE]) -> usize {
-    if let Some(request) = ReadRunRequest::decode(data) {
-        // One READ(16) for the run unless the device's transfer limit is
-        // smaller; the device refuses a block past its capacity itself.
-        return block_wire::serve_read_run(&request, u64::MAX, out, |lba, run| {
-            disk.read_split(lba, run).map_err(|error| outcome(&error))
-        });
+/// Handle one incoming IPC message from the VFS (`vfs_tid`, already checked).
+/// Writes the reply into `out` and returns the number of bytes to send back:
+/// the outcome byte plus the sector of a completed `OP_READ`, else 1.
+pub fn handle(disk: &mut Disk, vfs_tid: usize, data: &[u8], out: &mut [u8; REPLY_SIZE]) -> usize {
+    if let Some(request) = ReadGrantRequest::decode(data) {
+        // One READ(16) per piece unless the device's transfer limit is smaller;
+        // the device refuses a block past its capacity itself.
+        let mut staging = alloc::vec![0u8; request.byte_len()];
+        let served = block_wire::serve_read_grant(
+            &request,
+            u64::MAX,
+            block_wire::PIECE_SECTORS,
+            &mut staging,
+            |lba, piece| disk.read_split(lba, piece).map_err(|error| outcome(&error)),
+            |run| {
+                ostd::syscall::sys_grant_copy_from_slice_owned_by(
+                    request.grant as usize,
+                    vfs_tid,
+                    run,
+                )
+            },
+        );
+        return status(out, served);
     }
     let Some((op, sector)) = parse_op(data) else {
         return status(out, BlockOutcome::NotIssued);
