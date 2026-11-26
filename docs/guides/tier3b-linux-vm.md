@@ -508,9 +508,13 @@ trip each. The two-boot lane passed once with it, run unpinned on QEMU 11.1.3
 Where the Chrome guest's start goes (guest uptime markers `up=` in the serial
 log, KVM on a WSL2 host): cage starts 5–9 s after the guest boots, then
 Chromium reads ~130 MiB of its squashfs root. With multi-sector block reads
-(`OP_READ_RUN`, ABI record §20) and per-file FAT extent maps, those reads keep
-the vCPU busy for ~12–15 s in total. On a quiet host the lane reports the UI
-after 29–32 s (three runs; it polls every 10 s). The same build took 60–94 s
+(`OP_READ_RUN`, ABI record §20) and per-file FAT extent maps, those reads kept
+the vCPU busy for ~12–15 s in total. Since 2026-11-26 a read moves 64 KiB per
+VFS→driver round trip and NVMe reads 64 KiB per command (`OP_READ_GRANT`, §29):
+the hypervisor Cell's virtio-blk time per launch fell from ~7.0 to ~2.9 s and
+the bench reports Chromium's UI after 20–21 s (24.5 s before, same rounds). On
+a quiet host the lane reports the UI after 29–32 s (three runs before that
+change; it polls every 10 s). The same build took 60–94 s
 while the host was busy (parallel builds, or load on the Windows side), so
 compare startup times only between runs made back to back. The squashfs stays
 xz: the 254 MB root already fills the 256 MiB `/mnt/sd` partition.
