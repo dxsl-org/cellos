@@ -53,6 +53,10 @@ class QualifiedRoute:
     binaries: frozenset[str]        # every basename a batch on this route may contain
     in_repo_root: str | None = None  # None: the root must be outside the repository (candidate
                                      # routes); else the root must be exactly this repo-relative path
+    # (binary, repository-relative path, pinned SHA-256) for every helper the recipe runs to
+    # build that binary: when the batch signs the binary, editing a helper is as much a
+    # change to the signed bytes as editing the recipe.
+    helpers: tuple[tuple[str, str, str], ...] = ()
 
 
 # The x86 packaging routes: only the pinned assembler running as the program itself
@@ -62,7 +66,7 @@ class QualifiedRoute:
 # assembler, is a reviewed source change of this table.
 X86_CANONICAL_ROOT = "kernel/src/embedded-x86_64"
 X86_CANDIDATE_RECIPE = "scripts/assemble-x86-image.py"
-X86_CANDIDATE_RECIPE_SHA256 = "7a89eb68708d1220a21d8d96ed4f95e25a818cb47734bcb2c6b3a34982464526"
+X86_CANDIDATE_RECIPE_SHA256 = "3fb979a2cf71273a15adeea98f80e8b481a91f08226c9b3ab79e85685c4ac854"
 _X86_HEADLESS_SIGNED = frozenset({
     "cellbox", "service-vfs", "service-config", "service-input", "service-net", "platform",
     "driver-nvme", "driver-e1000", "driver-igb", "driver-e1000e", "driver-ahci", "driver-xhci",
@@ -73,18 +77,31 @@ _X86_HEADLESS_SIGNED = frozenset({
 _X86_DESKTOP_SIGNED = _X86_HEADLESS_SIGNED | frozenset({
     "service-compositor", "fb-console", "desktop", "files", "terminal", "chrome", "ocel",
     "hypervisor", "driver-virtio-snd",
+    # Monty P1: the rust-std `python` cell, only when CELLOS_PYTHON enables it.
+    "python",
 })
+# The desktop recipe builds `python` through this script chain (build-python-cell.sh ->
+# build-x86_64-monty-smoke-ci.sh --link-only -> build-cellos-sysroot.sh).
+_X86_DESKTOP_HELPERS = (
+    ("python", "scripts/build-python-cell.sh",
+     "15ba34ab8f7e0f23c3735c801ff9fab6b78b68e98b405705531e28e70bdaa7c7"),
+    ("python", "scripts/build-x86_64-monty-smoke-ci.sh",
+     "2cb3ef7820b1d7b64a3b0cbfb23568d8e510aee3ea1e5760dde3990971eb35d1"),
+    ("python", "scripts/build-cellos-sysroot.sh",
+     "437735a2277b5431e5d151f1ce7b47da7c7a363a630dd8426f5a51b13b99641e"),
+)
 QUALIFIED_ROUTES = {
     "x86-candidate-headless": QualifiedRoute(
         X86_CANDIDATE_RECIPE, X86_CANDIDATE_RECIPE_SHA256, _X86_HEADLESS_SIGNED),
     "x86-candidate-desktop": QualifiedRoute(
-        X86_CANDIDATE_RECIPE, X86_CANDIDATE_RECIPE_SHA256, _X86_DESKTOP_SIGNED),
+        X86_CANDIDATE_RECIPE, X86_CANDIDATE_RECIPE_SHA256, _X86_DESKTOP_SIGNED,
+        helpers=_X86_DESKTOP_HELPERS),
     "x86-canonical-headless": QualifiedRoute(
         X86_CANDIDATE_RECIPE, X86_CANDIDATE_RECIPE_SHA256, _X86_HEADLESS_SIGNED,
         X86_CANONICAL_ROOT),
     "x86-canonical-desktop": QualifiedRoute(
         X86_CANDIDATE_RECIPE, X86_CANDIDATE_RECIPE_SHA256, _X86_DESKTOP_SIGNED,
-        X86_CANONICAL_ROOT),
+        X86_CANONICAL_ROOT, helpers=_X86_DESKTOP_HELPERS),
 }
 
 
@@ -175,6 +192,13 @@ def route_admits(route: Route, targets: list[Path], seed_hex: str | None) -> Non
             refuse(f"{spec.recipe} differs from its reviewed SHA-256 pin")
     if seed_hex is not None:
         refuse("routes sign with the dev key only (no seed)")
+    names = {name for target in targets for name in (target.name, Path(os.path.realpath(target)).name)}
+    for binary, helper, pinned in spec.helpers:
+        if binary not in names:
+            continue
+        with (repo / helper).open("rb") as script:
+            if hashlib.file_digest(script, "sha256").hexdigest() != pinned:
+                refuse(f"{helper}, which builds {binary}, differs from its reviewed SHA-256 pin")
     root = Path(os.path.realpath(route.candidate_root))
     if not root.is_dir():
         refuse(f"candidate root is not a directory: {route.candidate_root}")

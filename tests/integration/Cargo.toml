@@ -28,6 +28,10 @@ name = "tier2-fault-isolation"
 path = "tests/tier2_fault_isolation.rs"
 
 [[test]]
+name = "python-cell"
+path = "tests/python_cell.rs"
+
+[[test]]
 name = "fastpath-ipc"
 path = "tests/fastpath_ipc.rs"
 

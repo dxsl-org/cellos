@@ -19,7 +19,8 @@ ISO="build/cellos-x86_64-desktop.qcow2"
 # release or qualification artifact. Signing needs a passing F1/F5 for the whole tree.
 # The image is assembled in CELLOS_DESKTOP_WORK (default /tmp/cellos-desktop-fixture):
 # the assembler's dev-key route refuses an output or cargo target directory inside
-# the repository.
+# the repository. CELLOS_PYTHON=auto|require (default off) adds /bin/python
+# (`assemble-x86-image.py`; needs `bash scripts/fetch-monty.sh` first).
 if [[ "${1:-}" == "--rebuild" ]]; then
     WORK="${CELLOS_DESKTOP_WORK:-/tmp/cellos-desktop-fixture}"
     KFS="$WORK/embedded/kernel_fs.img"
@@ -72,7 +73,9 @@ if [[ -w /dev/kvm ]]; then
     ACCEL_OPTS=(-enable-kvm -cpu host)
 else
     echo "  [Accel]    /dev/kvm không khả dụng, sử dụng phần mềm giả lập TCG (qemu64)..."
-    ACCEL_OPTS=(-cpu "qemu64,+pdpe1gb")
+    # +rdrand: this kernel (qemu-dev-https) has no weak RNG fallback, and GetRandom
+    # (python, TLS) needs RDRAND under TCG.
+    ACCEL_OPTS=(-cpu "qemu64,+pdpe1gb,+rdrand")
 fi
 
 echo "=========================================================================="

@@ -210,6 +210,30 @@ if [[ $BUILD_CELLS -eq 1 ]]; then
     fi
 fi
 
+# Monty P1 phase 6: /bin/python, a Tier 2 rust-std cell, behind CELLOS_PYTHON
+# (off | auto | require, default off). It has its own build (sysroot overlay, json
+# target) and is never part of the `cargo build --target $TARGET` groups above.
+# The previous artifact goes first in every mode, so `off` can never ship one.
+rm -f "$REL/python"
+case "${CELLOS_PYTHON:-off}" in
+    off) ;;
+    auto|require)
+        if [[ "${CELLOS_PYTHON}" == auto && ! -f third_party/monty-src/crates/monty/Cargo.toml ]]; then
+            echo "==> CELLOS_PYTHON=auto: Monty sources missing (run scripts/fetch-monty.sh); no /bin/python"
+        else
+            echo "==> building python (rust-std, riscv64)"
+            # The job-wide CARGO_BUILD_TARGET / RUSTFLAGS would override the cell's own
+            # target and backend selection.
+            python_out=$(env -u CARGO_BUILD_TARGET -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_TARGET_DIR \
+                bash scripts/build-python-cell.sh riscv64)
+            python_elf=$(sed -n 's/^PYTHON_ELF=//p' <<<"$python_out")
+            [[ -s "$python_elf" ]] || { echo "FAIL: build-python-cell.sh produced no ELF" >&2; exit 1; }
+            cp "$python_elf" "$REL/python"
+        fi
+        ;;
+    *) echo "FAIL: CELLOS_PYTHON must be off, auto or require" >&2; exit 1 ;;
+esac
+
 # ── 2. Flavour assertions (see the header) ───────────────────────────────────
 # `strings` markers, not sizes: the test-hooks flavour adds `access/selftest.rs`
 # to service-vfs and the `rdir-quota` / `quota:` scenarios to vfs-test, and both
@@ -293,7 +317,7 @@ for cell in app-init cellbox platform service-vfs service-config service-net ser
             vfs-test fixture-launcher backend-supervisor backend-worker hotswap-demo-v1 hotswap-demo-v2 \
             recovery-authority recovery-worker recovery-client ls cat \
             echo ps kill shutdown free hotswap posix-shim-test tier2-smoke tier2-exploit tetris \
-            tetris-c tetris-lua doom lua micropython; do
+            tetris-c tetris-lua doom lua python; do
     add_signable "$REL/$cell"
 done
 [[ "${CELLOS_NO_OCEL_QUICKJS:-0}" == "1" ]] || add_signable "$REL/ocel-quickjs"
@@ -399,6 +423,8 @@ add_kfs "$REL/tier2-exploit"        "/bin/tier2-exploit"
 # httpd, the ELF-route fallback refuses a network edge, so VIFS1 is its only
 # source. Omitted with /bin/lua when the optional Lua cell did not build.
 add_kfs "$REL/lua"                  "/bin/lua-net"
+# The shell's foreground launch resolves only through the kernel loader (see above).
+add_kfs "$REL/python"               "/bin/python"
 if [[ "${CELLOS_INCLUDE_CAPACITY_PROBE:-0}" == "1" ]]; then
     add_kfs "$REL/capacity-probe"   "/bin/capacity-probe"
     # Heavy cells for the D5 gate's M-resident baselines; same guard as the probe
@@ -415,7 +441,6 @@ table_args=(
 add_row() { [[ -f $1 ]] && table_args+=("$2=$1"); return 0; }
 
 add_row "$REL/lua"                    "/bin/lua"
-add_row "$REL/micropython"            "/bin/python"
 add_row "$REL/doom"                   "/bin/doom"
 add_row "$REL/tetris"                 "/bin/tetris"
 add_row "$REL/tetris-c"               "/bin/tetris-c"
@@ -521,6 +546,21 @@ if ! grep -q -- '--- /bin ---' "$KFS_TMP/fat-layout.txt" ||
     exit 1
 fi
 assert_policy_in_image "$KFS_TMP/fat-layout.txt"
+# verify_row covers P2 table rows only; /bin/python is VIFS1-resident, so its
+# bytes are read back from the image and must be the ELF signed above.
+if [[ -f "$REL/python" ]]; then
+    "$PYTHON_BIN" - "$KFS" "$REL/python" <<'PY' || exit 1
+import hashlib, importlib.util, sys
+spec = importlib.util.spec_from_file_location("bootcfg", "scripts/generate-boot-config.py")
+reader = importlib.util.module_from_spec(spec); spec.loader.exec_module(reader)
+image, elf = sys.argv[1], sys.argv[2]
+got = reader.image_files(image, wanted={"/bin/python"}).get("/bin/python")
+want = open(elf, "rb").read()
+if got is None or hashlib.sha256(got).digest() != hashlib.sha256(want).digest():
+    sys.exit("FAIL: VIFS1 /bin/python is not the signed python ELF")
+print(f"==> VIFS1 /bin/python verified ({len(want)} bytes)")
+PY
+fi
 
 # ── 5. Kernel (embeds VIFS1 via include_bytes!) ───────────────────────────────
 # EMBEDDED_OVERRIDE points the build script at our staging dir. The copies below

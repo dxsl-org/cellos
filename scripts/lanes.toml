@@ -412,6 +412,17 @@ arch = "x86_64"
 tier = "pr"
 
 [[lane]]
+path = "scripts/x86/qemu-python-smoke.sh"
+arch = "x86_64"
+tier = "pr"
+
+[[lane]]
+path = "scripts/x86/qemu-python-desktop.sh"
+arch = "x86_64"
+tier = "manual"
+reason = "drives the desktop Terminal over QMP (GUI, ~15 min ISO build); run before enabling python in the desktop image"
+
+[[lane]]
 path = "scripts/x86/qemu-release-posture-test.sh"
 arch = "x86_64"
 tier = "pr"
@@ -765,6 +776,11 @@ reason = "not named by any workflow as of 2026-11-10; current pass/fail unknown"
 [[test]]
 name = "pvscsi-x86"
 arch = "x86_64"
+tier = "pr"
+
+[[test]]
+name = "python-cell"
+arch = "default"
 tier = "pr"
 
 [[test]]

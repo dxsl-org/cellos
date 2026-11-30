@@ -14,10 +14,14 @@ class Vm:
     """The CellOS desktop machine. `screen` is what the tablet's axes span."""
     screen = (SCREEN_W, SCREEN_H)
 
+    # TCG has no `host` CPU; +rdrand because the desktop kernel has no weak RNG fallback.
+    TCG = ("-accel", "tcg", "-cpu", "qemu64,+pdpe1gb,+rdrand")
+    KVM = ("-accel", "kvm", "-cpu", "host")
+
     def __init__(self, qemu: str, iso: Path, work: Path, name: str, memory: str = "1G",
-                 extra: tuple = ()):
+                 extra: tuple = (), accel: tuple = KVM):
         self.start(work, name, [
-            qemu, "-machine", "q35", "-accel", "kvm", "-cpu", "host", "-m", memory,
+            qemu, "-machine", "q35", *accel, "-m", memory,
             "-cdrom", str(iso), "-boot", "d",
             # User-mode network: the host stack and every guest each get a lease.
             "-nic", "user,model=e1000,mac=52:54:00:12:34:56",
@@ -122,10 +126,16 @@ class Vm:
         time.sleep(0.1)
 
     def type_text(self, text: str) -> None:
-        """Type URL-like text (letters, digits, space, `.:/-_?=`) key by key; capitals with Shift."""
+        """Type shell-like text (letters, digits, space, Enter as `\\n`, and the ASCII
+        punctuation below) key by key on a US layout; capitals with Shift."""
         named = {".": ("dot",), "/": ("slash",), ":": ("shift", "semicolon"),
                  "-": ("minus",), "_": ("shift", "minus"), "?": ("shift", "slash"),
-                 "=": ("equal",), " ": ("spc",)}
+                 "=": ("equal",), " ": ("spc",), "\n": ("ret",),
+                 "'": ("apostrophe",), '"': ("shift", "apostrophe"), ";": ("semicolon",),
+                 ",": ("comma",), "(": ("shift", "9"), ")": ("shift", "0"),
+                 "*": ("shift", "8"), "+": ("shift", "equal"), ">": ("shift", "dot"),
+                 "<": ("shift", "comma"), "$": ("shift", "4"), "[": ("bracket_left",),
+                 "]": ("bracket_right",)}
         for char in text:
             if char.isascii() and (char.isdigit() or char.islower()):
                 self.press(char)

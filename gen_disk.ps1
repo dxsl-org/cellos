@@ -206,6 +206,38 @@ Write-Host "Building Tetris-Lua cell..."
 Remove-Item "$rel_dir/tetris-lua" -Force -ErrorAction SilentlyContinue
 Build-Cargo -What "tetris-lua" -Mode optional -Tail 3 -Packages @('tetris-lua')
 
+# /bin/python (Monty P1 phase 6): a Tier 2 rust-std cell behind CELLOS_PYTHON
+# (off | auto | require, default off), same contract as scripts/gen-disk-ci.sh.
+# Its build is bash-only (sysroot overlay, json target). The previous artifact goes
+# first in every mode, so `off` or a skipped `auto` can never ship one.
+Remove-Item "$rel_dir/python" -Force -ErrorAction SilentlyContinue
+$python_mode = if ($env:CELLOS_PYTHON) { $env:CELLOS_PYTHON } else { "off" }
+if ($python_mode -notin @("off", "auto", "require")) {
+    Write-Host "ERROR: CELLOS_PYTHON must be off, auto or require" -ForegroundColor Red
+    exit 1
+}
+if ($python_mode -ne "off") {
+    $monty_ready = Test-Path "third_party/monty-src/crates/monty/Cargo.toml"
+    $bash_ready = [bool](Get-Command bash -ErrorAction SilentlyContinue)
+    if ($python_mode -eq "auto" -and -not ($monty_ready -and $bash_ready)) {
+        Write-Host "CELLOS_PYTHON=auto: Monty sources or bash missing; no /bin/python"
+    } else {
+        Write-Host "Building python cell (rust-std, riscv64)..."
+        $saved_target = $env:CARGO_BUILD_TARGET; $saved_flags = $env:RUSTFLAGS
+        Remove-Item Env:CARGO_BUILD_TARGET, Env:RUSTFLAGS -ErrorAction SilentlyContinue
+        $python_out = & bash scripts/build-python-cell.sh riscv64 2>&1
+        $python_status = $LASTEXITCODE
+        $env:CARGO_BUILD_TARGET = $saved_target; $env:RUSTFLAGS = $saved_flags
+        $python_out | ForEach-Object { Write-Host $_ }
+        $python_elf = ($python_out | Select-String '^PYTHON_ELF=(.+)$' | Select-Object -Last 1).Matches.Groups[1].Value
+        if ($python_status -ne 0 -or -not $python_elf -or -not (Test-Path $python_elf)) {
+            Write-Host "ERROR: build-python-cell.sh failed (CELLOS_PYTHON=$python_mode)" -ForegroundColor Red
+            exit 1
+        }
+        Copy-Item $python_elf "$rel_dir/python" -Force
+    }
+}
+
 # 1c. Build Zig cells (optional — requires zig 0.13+ in PATH).
 $zig_elfs = @{}
 $zig_output = & pwsh "$kernel_root/scripts/build-zig-cells.ps1" 2>&1
@@ -324,7 +356,7 @@ if (Test-Path "$rel_dir/doom")         { Add-CellToSign "$rel_dir/doom" }
 if (Test-Path "$rel_dir/tetris")       { Add-CellToSign "$rel_dir/tetris" }
 if (Test-Path "$rel_dir/tetris-c")     { Add-CellToSign "$rel_dir/tetris-c" }
 if (Test-Path "$rel_dir/tetris-lua")   { Add-CellToSign "$rel_dir/tetris-lua" }
-if (Test-Path "$rel_dir/micropython")  { Add-CellToSign "$rel_dir/micropython" }
+if (Test-Path "$rel_dir/python")       { Add-CellToSign "$rel_dir/python" }
 if (Test-Path "$rel_dir/posix-shim-test") { Add-CellToSign "$rel_dir/posix-shim-test" }
 # Sign Zig cells
 foreach ($zig_path in $zig_elfs.Values) {
@@ -366,7 +398,6 @@ $doom_wad   = "doom1.wad"                  # shareware WAD — place at d:/ViCel
 $tetris_bin     = "$rel_dir/tetris"        # Tetris — pure Rust, no external deps
 $tetris_c_bin   = "$rel_dir/tetris-c"     # Tetris-C — Banaxi-Tech/Tetris-OS port
 $tetris_lua_bin = "$rel_dir/tetris-lua"   # Tetris-Lua — Lua 5.4 embedded, tetris.lua included
-$upy_bin    = "$rel_dir/micropython"       # Phase 18: MicroPython runtime cell
 $bench_bin       = "$rel_dir/bench"             # Phase 22 benchmark cell
 $bench_probe_bin = "$rel_dir/bench-probe"      # bench probe/load child (VA 0x19000000)
 $capacity_probe_bin = "$rel_dir/capacity-probe" # A2/A3 OOM + MemInfo runtime probe
@@ -549,6 +580,9 @@ if ((Test-Path "$rel_dir/ocel-quickjs") -and ($env:CELLOS_NO_OCEL_QUICKJS -ne "1
 }
 if (Test-Path $hotswap_demo_v1_bin) { $kfs_args += @($hotswap_demo_v1_bin, "/bin/hotswap-demo-v1") }
 if (Test-Path $hotswap_demo_v2_bin) { $kfs_args += @($hotswap_demo_v2_bin, "/bin/hotswap-demo-v2") }
+# The shell's foreground launch reads the boot ramdisk; the hotswap CLI must be
+# there, next to the demos it drives (a cell-table-only copy fails with Io).
+if (Test-Path $hotswap_bin) { $kfs_args += @($hotswap_bin, "/bin/hotswap") }
 # B0 actor/supervisor witness: the supervisor carries SpawnCap, and the shell's
 # ELF route deliberately refuses a non-empty ceiling to caller-supplied bytes
 # (launch_profile::authorize). An authority-bearing cell therefore has to resolve
@@ -597,6 +631,8 @@ if (Test-Path $tier2_exploit_bin)   { $kfs_args += @($tier2_exploit_bin,   "/bin
 # (D-N3; user decision 2026-11-10). Like httpd, the ELF-route fallback refuses a
 # network edge, so VIFS1 is its only source.
 if ($lua_bin)                       { $kfs_args += @($lua_bin,             "/bin/lua-net") }
+# The shell's foreground launch resolves /bin/python only through the kernel loader.
+if (Test-Path "$rel_dir/python")    { $kfs_args += @("$rel_dir/python",    "/bin/python") }
 if ($include_capacity_probe -and (Test-Path $capacity_probe_bin)) {
     $kfs_args += @($capacity_probe_bin, "/bin/capacity-probe")
 }
@@ -607,7 +643,6 @@ $table_args = @(
     "/bin/cellbox=$shell_bin"
 )
 if ($lua_bin)   { $table_args += "/bin/lua=$lua_bin" }
-if ($upy_bin)   { $table_args += "/bin/python=$upy_bin" }
 # Games moved off VIFS1 (G2 kernel-shrink) — spawn from the cell-store via VFS.
 # DOOM's WAD stays in VIFS1 (/doom1.wad — kernel-FD read path); only the binary
 # moves here.

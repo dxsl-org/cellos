@@ -1727,6 +1727,34 @@ class CandidateRouteTests(unittest.TestCase):
             with self.as_recipe(), mock.patch.dict(signing.QUALIFIED_ROUTES, stale):
                 self.assert_refused(targets, self.route(), "differs from its reviewed SHA-256 pin")
 
+    def test_helper_pins_are_the_reviewed_scripts(self):
+        import hashlib
+        for name in (self.DESKTOP, self.CANON_DESKTOP):
+            helpers = signing.QUALIFIED_ROUTES[name].helpers
+            self.assertEqual({path for _, path, _ in helpers}, {
+                "scripts/build-python-cell.sh", "scripts/build-x86_64-monty-smoke-ci.sh",
+                "scripts/build-cellos-sysroot.sh"})
+            for binary, path, pinned in helpers:
+                self.assertEqual(binary, "python")
+                self.assertEqual(hashlib.sha256((REPO_ROOT / path).read_bytes()).hexdigest(), pinned,
+                                 f"{path} changed: re-review and re-pin the desktop routes")
+        for name in (self.HEADLESS, self.CANON_HEADLESS):
+            self.assertEqual(signing.QUALIFIED_ROUTES[name].helpers, ())
+
+    def test_a_modified_python_helper_refuses_python_only(self):
+        spec = signing.QUALIFIED_ROUTES[self.DESKTOP]
+        modified = tuple((binary, path, "0" * 64 if path.endswith("build-python-cell.sh") else pinned)
+                         for binary, path, pinned in spec.helpers)
+        stale = {self.DESKTOP: signing.QualifiedRoute(
+            spec.recipe, spec.recipe_sha256, spec.binaries, helpers=modified)}
+        with self.env(), self.as_recipe(), mock.patch.dict(signing.QUALIFIED_ROUTES, stale):
+            self.assert_refused(self.batch("cellbox", "python", "app-init"), self.route(self.DESKTOP),
+                                "build-python-cell.sh, which builds python, differs")
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(os.path.realpath(tmp))
+                self.assertTrue(self.reaches(self.batch("cellbox", "terminal", root=root),
+                                             self.route(self.DESKTOP, root)))
+
     def test_routes_take_the_dev_key_only(self):
         targets = self.batch("cellbox")
         for seed in ("11" * 32, signing.DEV_SEED_HEX):

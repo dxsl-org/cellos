@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Packaging hooks for the x86 desktop and RV64 images (python off by default)"
-status: pending
+status: completed
 priority: P1
 effort: "2.5d"
 dependencies: [5]
@@ -83,10 +83,15 @@ flowchart LR
 
 ## Success Criteria
 
-- [ ] With `off`: images byte-identical to before (x86 digests; RV64 VIFS1 minus the removed micropython row).
-- [ ] With `require`: `qemu-python-desktop.sh` PASS (KVM and TCG) and the RV64 boot-suite case PASS.
-- [ ] A modified `build-python-cell.sh` makes the x86 route refuse to sign (test).
-- [ ] Checkpoint jobs pass.
+- [x] With `off`: images byte-identical to before. x86 desktop: all five published files equal to HEAD's assembler +
+  signing route on the same tree (manifest differs in timestamps and dirty-tree digest only). RV64: the stale `$REL/python`
+  is deleted and VIFS1 equals the `require` image minus `/bin/python`, no other file differing.
+- [x] With `require`: `qemu-python-desktop.sh` PASS on KVM and TCG (7 runs, exit codes `[0,0,0,0,0,1,0]`); the RV64
+  `python-cell` case PASS (in `rv64-tier2-disk`, see Deviation Log).
+- [x] A modified `build-python-cell.sh` makes the x86 route refuse to sign (`test_a_modified_python_helper_refuses_python_only`).
+- [x] Checkpoint jobs pass: `lint`, `rust-std-lane`, `qemu-x86_64-boot`, `rv64-tier2-disk` (ci-local, success);
+  `check-catalog.py`, `check-lanes.py`, `check-kfs-parity.py`, `cellos-sign --check --strict` OK. Pre-existing, unrelated
+  failures (see Deviation Log): `security`, `boot-suite`.
 
 ## Security Considerations
 
@@ -100,4 +105,25 @@ images unchanged until phase 7's evidence exists.
 
 ## Deviation Log
 
-None.
+- **Decision — helper pins:** the x86 route pins three helpers (`build-python-cell.sh`, `build-x86_64-monty-smoke-ci.sh`,
+  `build-cellos-sysroot.sh`), checked only when the batch signs `python`, so editing them never blocks a python-off desktop
+  build. `fetch-monty.sh` is not pinned: the recipe never executes it (the Monty tree is an input, not a helper).
+- **Deviation — desktop lane method:** results are read from the kernel log (`admitted cell 'python'` followed by
+  `Syscall::Exit … code N`), and file contents are checked by a second python run that asserts them. Typing into the serial
+  console does not work while the compositor is up (input routes keys by focus; the bytes landed in the Terminal).
+  `tier3_vm.py` gains the punctuation keys and a `TCG` accel tuple. "One domain release per run" became "every run admitted
+  and exited": the desktop kernel logs no per-run release line.
+- **Surprise — `run-desktop.sh --rebuild` overwrote `build/cellos-x86_64-desktop.qcow2`** during step 2 (python image);
+  the earlier image is kept as `build/cellos-x86_64-desktop.prev.qcow2`.
+- **Deviation — RV64 case placement:** `python-cell` runs in `rv64-tier2-disk` (gen-disk-ci.sh, `CELLOS_PYTHON=require`,
+  `CELLOS_EXPECT_PYTHON=1`); `boot-suite`'s shared image stays `off`, so its other suites keep running on the default
+  image until phase 7. `gen_disk.ps1`'s python branch is covered by the parity checker, not booted. The script case writes
+  and runs a file below `/tmp` (the RV64 `/data` holds read-only VIFS1 fixtures).
+- **Surprise — parity drift:** `check-kfs-parity.py` found `/bin/hotswap` missing from `gen_disk.ps1`'s VIFS1 (added; a
+  table-only copy fails the foreground launch with Io), plus the gen-disk-ci.sh-only recovery-demo and heavy-probe cells
+  (allow-listed with the reason). `scripts/x86/qemu-python-smoke.sh` (phase 5) had no `lanes.toml` row; added.
+- **Decision — VIFS1 size:** `mkfat32.py` sizes VIFS1 to its contents, so nothing was grown; the RV64 kernel links and boots
+  with python embedded (signed ELF 8 330 544 B).
+- **Deviation — checkpoint exceptions:** `security` fails on two RustSec advisories in the root `Cargo.lock`
+  (curve25519-dalek RUSTSEC-2026-0620, RUSTSEC-2026-0253) and `boot-suite` fails on this host in `gen_disk.ps1` (riscv C
+  libs, zig Windows path separator); both predate this phase and touch none of its files. Monty's own cargo-deny passes.

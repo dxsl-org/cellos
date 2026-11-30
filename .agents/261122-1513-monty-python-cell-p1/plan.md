@@ -31,7 +31,7 @@ no `python-net`). Codebase map: [scout report](./scout-report.md).
 | 3 | [Spawn large ELFs: in-place signature check](./phase-03-streaming-signature-verify.md) | completed | ✓ |
 | 4 | [Counting allocator and Monty resource limits](./phase-04-memory-limits.md) | completed | |
 | 5 | [`python` runtime cell: session I/O, cwd files, script/-c/REPL](./phase-05-python-runtime-cell.md) | completed | ✓ |
-| 6 | [Packaging hooks for desktop and RV64 (python off by default)](./phase-06-image-packaging-hooks.md) | pending | ✓ |
+| 6 | [Packaging hooks for desktop and RV64 (python off by default)](./phase-06-image-packaging-hooks.md) | completed | ✓ |
 | 7 | [Hostile suite on the shipping kernels, then enable by default](./phase-07-hostile-suite-and-ship.md) | pending | ✓ |
 
 Slice A (1–3): platform capacity. Slice B (4–5): the runtime. Slice C (6): packaging, off. Slice D (7): evidence, then on.

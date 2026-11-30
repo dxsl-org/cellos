@@ -18,7 +18,9 @@ Steps, stopping at the first failure:
     verify they are gone, so a failed build cannot leave stale bytes to package;
  3. build the profile packages, then `app-init` with the profile features; a
     non-zero exit, a missing artifact, an artifact this cargo run did not report
-    or one placed before the build started aborts;
+    or one placed before the build started aborts; with `CELLOS_PYTHON=auto|require`
+    (default `off`) the desktop profile also builds the rust-std `/bin/python` cell
+    with `scripts/build-python-cell.sh x86_64` (pinned on the signing route);
  4. copy the inputs into the work directory, then sign the copies of every
     signed cell and `app-init` in one batch: the dev key through the named
     route `x86-candidate-<profile>` (S10-2a; out-dir outside the repository) or
@@ -51,7 +53,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -85,6 +87,8 @@ class Cell:
     signed: bool = True
     # Cargo features of `package` itself, built into this profile's binary.
     features: tuple[str, ...] = ()
+    # Built by its own rust-std script (Assembler.build_python), not the cells' cargo run.
+    rust_std: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,12 +101,13 @@ class Profile:
 
     def packages(self) -> list[str]:
         """Cargo `-p` list in manifest order, each package once."""
-        return list(dict.fromkeys(cell.package for cell in self.cells))
+        return list(dict.fromkeys(cell.package for cell in self.cells if not cell.rust_std))
 
     def package_features(self) -> list[str]:
         """`package/feature` list for the cells' own features, in manifest order."""
         return list(dict.fromkeys(f"{cell.package}/{feature}"
-                                  for cell in self.cells for feature in cell.features))
+                                  for cell in self.cells if not cell.rust_std
+                                  for feature in cell.features))
 
     def image_paths(self) -> set[str]:
         """Every image path the profile packages, without the generated config."""
@@ -186,6 +191,35 @@ PROFILES = {
     "desktop": Profile("desktop", DESKTOP_CELLS, ("input", "ui", "supervisor"),
                        (GUEST_VMLINUX_PATH, GUEST_CHROME_INITRD_PATH)),
 }
+
+# Monty P1 phase 6: the `python` command, a Tier 2 rust-std cell, ships in the desktop
+# profile only and only when CELLOS_PYTHON enables it (default off). The canonical
+# headless kernel (`policy-required`) refuses Tier 2 cells.
+PYTHON_CELL = Cell("python", "python", ("/bin/python",), rust_std=True)
+PYTHON_MODES = ("off", "auto", "require")
+PYTHON_BUILD = "scripts/build-python-cell.sh"
+PYTHON_ELF = "cells/runtimes/python/target/x86_64-unknown-cellos/release/python"
+MONTY_SOURCES = ("third_party/monty-src/crates/monty/Cargo.toml", "third_party/monty-deps")
+
+
+def with_python(profile: Profile, mode: str, repo: Path = REPO) -> Profile:
+    """`profile` plus `/bin/python` when CELLOS_PYTHON=`mode` asks for it.
+
+    `auto` adds it only when `scripts/fetch-monty.sh` has populated the Monty
+    sources; `require` always adds it, so missing inputs fail the build."""
+    if mode not in PYTHON_MODES:
+        raise AssemblyError(f"CELLOS_PYTHON must be one of {', '.join(PYTHON_MODES)}: {mode!r}")
+    if mode == "off":
+        return profile
+    if profile.name != "desktop":
+        if mode == "require":
+            raise AssemblyError("CELLOS_PYTHON=require: python ships only in the desktop profile")
+        return profile
+    if mode == "auto" and not all((repo / path).exists() for path in MONTY_SOURCES):
+        print("CELLOS_PYTHON=auto: Monty sources missing (run scripts/fetch-monty.sh); "
+              "building the image without /bin/python", flush=True)
+        return profile
+    return replace(profile, cells=profile.cells + (PYTHON_CELL,))
 
 
 class AssemblyError(RuntimeError):
@@ -461,7 +495,27 @@ class Assembler:
     # ---- steps -------------------------------------------------------------------
 
     def binary(self, name: str) -> Path:
+        if any(cell.rust_std and cell.binary == name for cell in self.profile.cells):
+            return self.repo / PYTHON_ELF
         return self.rel / name
+
+    def build_python(self) -> None:
+        """Build the rust-std `python` cell with its own script (sysroot overlay, json
+        target; it fails over its size budget). Its cargo uplifts the ELF again after
+        `invalidate` removed it, so the file existing afterwards is this run's."""
+        env = dict(os.environ)
+        # The cell's own .cargo/config.toml selects its target backends; RUSTFLAGS would
+        # replace them, and CARGO_TARGET_DIR would move the ELF away from PYTHON_ELF.
+        for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET"):
+            env.pop(name, None)
+        command = ["bash", str(self.repo / PYTHON_BUILD), "x86_64"]
+        print("+ " + " ".join(command), flush=True)
+        process = subprocess.run(command, cwd=self.repo, env=env, stdout=subprocess.PIPE, text=True)
+        print(process.stdout, end="", flush=True)
+        reported = [line.split("=", 1)[1] for line in process.stdout.splitlines()
+                    if line.startswith("PYTHON_ELF=")]
+        if process.returncode != 0 or reported != [PYTHON_ELF]:
+            raise AssemblyError(f"{PYTHON_BUILD} x86_64 failed (exit {process.returncode})")
 
     def invalidate(self) -> None:
         stale = [self.binary(cell.binary) for cell in self.profile.cells]
@@ -484,7 +538,8 @@ class Assembler:
         init = self.cargo_build(["-p", INIT_PACKAGE, "--features",
                                  ",".join(self.profile.init_features)])
         reported = cells | init
-        for name in dict.fromkeys([cell.binary for cell in self.profile.cells] + [INIT_BINARY]):
+        cargo_built = [cell.binary for cell in self.profile.cells if not cell.rust_std]
+        for name in dict.fromkeys(cargo_built + [INIT_BINARY]):
             artifact = self.binary(name)
             if not artifact.is_file():
                 raise AssemblyError(f"build produced no artifact: {artifact}")
@@ -493,6 +548,10 @@ class Assembler:
             placed = self.placed_ns(artifact)
             if started is not None and placed is not None and placed < started:
                 raise AssemblyError(f"artifact older than the build start: {artifact}")
+        if any(cell.rust_std for cell in self.profile.cells):
+            self.build_python()
+            if not self.binary(PYTHON_CELL.binary).is_file():
+                raise AssemblyError(f"build produced no artifact: {PYTHON_ELF}")
 
     def check_isolation(self) -> None:
         """Dev-key runs write outside the repository, except the canonical route (S10-2b):
@@ -570,7 +629,8 @@ class Assembler:
         check_image(files, expected, self.profile, self.blocked)
 
         packages = {path: {"package": cell.package, "binary": cell.binary, "signed": cell.signed,
-                           **({"features": list(cell.features)} if cell.features else {})}
+                           **({"features": list(cell.features)} if cell.features else {}),
+                           **({"build": "rust-std"} if cell.rust_std else {})}
                     for cell in self.profile.cells for path in cell.paths}
         manifest = {
             "schema": "cellos-x86-image-manifest/1",
@@ -626,7 +686,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    profile = PROFILES[args.profile]
+    try:
+        profile = with_python(PROFILES[args.profile], os.environ.get("CELLOS_PYTHON", "off"))
+    except AssemblyError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
     extra_pairs = []
     for item in args.test_inject:
         source, separator, destination = item.partition("=")

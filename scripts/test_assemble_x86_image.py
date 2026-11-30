@@ -547,7 +547,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_route_table_matches_the_profiles(self):
         for kind in ("candidate", "canonical"):
-            for profile in (HEADLESS, DESKTOP):
+            for profile in (HEADLESS, asm.with_python(DESKTOP, "require")):
                 with self.subTest(kind=kind, profile=profile.name):
                     route = signing.QUALIFIED_ROUTES[f"x86-{kind}-" + profile.name]
                     self.assertEqual(route.binaries, {cell.binary for cell in profile.cells
@@ -558,6 +558,26 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(set(signing.QUALIFIED_ROUTES),
                          {"x86-candidate-headless", "x86-candidate-desktop",
                           "x86-canonical-headless", "x86-canonical-desktop"})
+
+    def test_python_mode_switch(self):
+        self.assertIs(asm.with_python(DESKTOP, "off"), DESKTOP)
+        self.assertIs(asm.with_python(HEADLESS, "auto"), HEADLESS)
+        with self.assertRaisesRegex(asm.AssemblyError, "desktop profile"):
+            asm.with_python(HEADLESS, "require")
+        with self.assertRaisesRegex(asm.AssemblyError, "one of off, auto, require"):
+            asm.with_python(DESKTOP, "yes")
+        required = asm.with_python(DESKTOP, "require")
+        self.assertEqual(required.image_paths() - DESKTOP.image_paths(), {"/bin/python"})
+        # The rust-std cell never joins the x86_64-unknown-none cargo run.
+        self.assertEqual(required.packages(), DESKTOP.packages())
+        with tempfile.TemporaryDirectory() as empty:
+            self.assertIs(asm.with_python(DESKTOP, "auto", Path(empty)), DESKTOP)
+        with tempfile.TemporaryDirectory() as tmp:
+            fetched = Path(tmp)
+            for path in asm.MONTY_SOURCES:
+                (fetched / path).parent.mkdir(parents=True, exist_ok=True)
+                (fetched / path).write_text("")
+            self.assertEqual(asm.with_python(DESKTOP, "auto", fetched), required)
 
 
 class CommandLine(unittest.TestCase):
