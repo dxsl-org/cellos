@@ -1463,6 +1463,17 @@ rationale = "Spinlock<u64> gives cross-CPU uniqueness without relying on 64-bit 
 review = "kernel/src/task/tcb.rs:next_cell_generation; kernel/src/task/tcb.rs:706"
 
 [[global]]
+key = "kernel::task::live_limit::LIVE"
+lifetime = "global"
+mutation = "atomic"
+owner = "kernel::task::live_limit: admit increments under SCHEDULER at publication; LiveSlot::drop decrements when the root's Task is dropped"
+contexts = ["normal", "irq"]
+seal = "none: mutated for the whole run"
+retirement = "never: lives for the whole run; each admitted slot is released exactly once by its LiveSlot"
+rationale = "One AtomicUsize per limited program. admit uses try_update so the check and the increment are one step; the release is a lock-free fetch_sub, safe wherever a Task is dropped (yield_cpu, the hart-0 reaper)."
+review = "kernel/src/task/live_limit.rs:admit; kernel/src/task/live_limit.rs:LiveSlot::drop; kernel/src/task/launch.rs:admit_live"
+
+[[global]]
 key = "kernel::task::syscall::DMA_PUBLICATIONS"
 lifetime = "global"
 mutation = "spinlock"

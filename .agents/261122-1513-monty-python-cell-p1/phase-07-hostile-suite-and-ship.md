@@ -33,7 +33,7 @@ with the user guide and changelog.
   - REPL: 64 KiB+ pasted line, Ctrl-D mid-block, Ctrl-C in a busy loop (130, domain released);
   - marker spoofing: a script printing `DOMAIN-FRAME-RELEASE: PASS` and the runner's markers does not change the verdict;
   - `os.urandom` twice returns different bytes (RV64 xorshift re-seeds per call from ticks, `ipc.rs:1466-1486`);
-  - N = 4 concurrent python cells (desktop Terminals + serial): quota refusals are clean, all frames return (phase 2 charging);
+  - 5 concurrent python cells (desktop Terminals + serial): the fifth is refused cleanly (`[loader] /bin/python: 4 of 4`, phase 2), all frames return;
   - `max_suspensions` flood; `eval`/`exec` of the above.
   Symlink cases are dropped: the VFS has no symlinks (logged, verify with `rg -i symlink cells/services/vfs/src`).
 - Functional, runner `scripts/qemu-python-hostile.sh --target desktop|rv64`: one boot per target; verdicts from Cellbox exit statuses and

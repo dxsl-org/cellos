@@ -69,7 +69,7 @@ flowchart LR
 ## Security Considerations
 
 The soft limit is the sandbox's main defence against memory bombs. The link-time PAL heap is the hard ceiling inside the cell, and
-phase 2's child-charged quota bounds the frames behind it, so a bomb cannot take memory beyond the cell's quota.
+phase 2's live-instance limit bounds how many such heaps exist at once.
 
 ## Risk Notes
 

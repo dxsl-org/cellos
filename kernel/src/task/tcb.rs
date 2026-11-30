@@ -304,6 +304,10 @@ pub struct Task {
     /// its signed image name is its launch identity (`caller_launch_state`).
     /// False for caller-supplied ELF/Mem bytes, sandbox paths and aliases.
     pub(crate) launch_named: bool,
+    /// Admission of this root against its program's live-instance limit
+    /// (`task::live_limit`); released when the Task, and so its image, is
+    /// dropped. `None` for threads and unlimited programs.
+    pub(crate) live_slot: Option<super::live_limit::LiveSlot>,
     /// `(cell_id, generation)` of the Cell whose governed launch published this
     /// root, fixed at publication; `None` for kernel/boot spawns and threads.
     /// Keys the narrow "a launcher registers its own child" rules
@@ -575,6 +579,7 @@ impl Task {
             inherited_argv: None,
             image: None,
             launch_named: false,
+            live_slot: None,
             spawner: None,
             child_context: None,
             child_stdio: [abi::cell_session::ObjectRefV1::ZERO; 4],

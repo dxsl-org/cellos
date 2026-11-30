@@ -452,6 +452,7 @@
 "kernel/src/task/ipc_wire_selftest/race_case.rs" = { category = "test", owner = "task" }
 "kernel/src/task/ipc_wire_selftest/scatter_case.rs" = { category = "test", owner = "task" }
 "kernel/src/task/launch.rs" = { category = "B", owner = "task" }
+"kernel/src/task/live_limit.rs" = { category = "B", owner = "task" }
 "kernel/src/task/manifest_v2_selftest.rs" = { category = "test", owner = "task" }
 "kernel/src/task/mmio_revoke_selftest.rs" = { category = "test", owner = "task" }
 "kernel/src/task/net_rx_selftest.rs" = { category = "test", owner = "task" }

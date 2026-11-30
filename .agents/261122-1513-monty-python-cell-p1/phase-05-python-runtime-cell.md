@@ -56,7 +56,8 @@ follows wget, `sys-tools` and `input-test`. The phase ends by signing the PAL re
   `.gitignore:10,84-85`, `ci.yml:589,2858-2861`, `scripts/unsafe-allowlist.toml:637-660`, `scripts/lanes.toml:76,410`, `deny.toml`,
   `build-x86_64-monty-smoke-ci.sh`, `catalog.rs:503-504`).
 - Size: `scripts/build-python-cell.sh ARCH` prints the ELF size and the PT_LOAD total, and fails above budget = min(phase 3 spawn
-  limit, VA slot − heap − 2 MiB). Pick the PAL heap per arch here (phase 1 helper), and feed image + heap to phase 2's quota.
+  limit, VA slot − heap − 2 MiB). Pick the PAL heap per arch here (phase 1 helper) so that 4 instances (phase 2 limit) fit the
+  smallest target's RAM beside the rest of the image.
 
 ## Architecture
 

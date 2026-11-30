@@ -160,6 +160,7 @@ pub fn publish_prepared(
     {
         return Err(ViError::PermissionDenied);
     }
+    let live_slot = admit_live(&state)?;
 
     // The quota row carries the task's generation, so it is minted first.
     let generation = super::tcb::next_cell_generation();
@@ -209,6 +210,7 @@ pub fn publish_prepared(
         task.bind_image(measurement.image);
         task.launch_named = measurement.launch_named;
     }
+    task.live_slot = live_slot;
     let owner = abi::cell_owner::CellOwner::new(cell_id.0, task.cell_generation, tid as u64);
     state.granted.apply_to(&mut task);
     #[cfg(feature = "test-hooks")]
@@ -318,6 +320,16 @@ pub fn publish_prepared(
     }
     sched.push_ready(tid);
     Ok((tid, load_base))
+}
+
+/// Admit the root against its program's live-instance limit (`live_limit`),
+/// before any publication mutation. A launch with no measurement (kernel test
+/// fixtures only) names no program and is never limited.
+fn admit_live(state: &TaskLaunchState) -> Result<Option<super::live_limit::LiveSlot>, ViError> {
+    match state.measurement.as_ref() {
+        Some(measurement) => super::live_limit::admit(&measurement.path, &measurement.image),
+        None => Ok(None),
+    }
 }
 
 /// Creator-quota claim for resources a prepared child will retain or briefly
@@ -543,6 +555,7 @@ impl SessionPublication {
         if state.routes.development_silo {
             return Err(ViError::PermissionDenied);
         }
+        let live_slot = admit_live(&state)?;
         // Heap bookkeeping for the unpublished task is kernel memory, exactly as
         // in `publish_prepared`; per-principal accounting is the explicit claim.
         let _kernel =
@@ -570,6 +583,7 @@ impl SessionPublication {
             task.bind_image(measurement.image);
             task.launch_named = measurement.launch_named;
         }
+        task.live_slot = live_slot;
         let domain_lease = if state.is_domain {
             let path = state.measurement.as_ref().map_or("", |m| m.path.as_str());
             Some(admit_and_bind_domain(&mut task, path, state.granted)?)

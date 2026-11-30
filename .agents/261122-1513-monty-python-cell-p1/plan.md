@@ -27,7 +27,7 @@ no `python-net`). Codebase map: [scout report](./scout-report.md).
 | Phase | Name | Status | Checkpoint |
 |-------|------|--------|------------|
 | 1 | [PAL heap: per-cell size, faster allocator, governance repair](./phase-01-pal-heap-size.md) | completed | |
-| 2 | [Charge segment frames to the child; quota and large stack for `/bin/python`](./phase-02-python-path-quota-and-stack.md) | pending | |
+| 2 | [Live-instance limit and large stack for `/bin/python`](./phase-02-python-path-quota-and-stack.md) | completed | |
 | 3 | [Spawn large ELFs: in-place signature check, unbilled VIFS1 read](./phase-03-streaming-signature-verify.md) | pending | ✓ |
 | 4 | [Counting allocator and Monty resource limits](./phase-04-memory-limits.md) | pending | |
 | 5 | [`python` runtime cell: session I/O, cwd files, script/-c/REPL](./phase-05-python-runtime-cell.md) | pending | ✓ |
@@ -38,7 +38,7 @@ Slice A (1–3): platform capacity. Slice B (4–5): the runtime. Slice C (6): p
 
 ## Dependencies
 
-- 2 needs 1 (quota sized from the heap). 3 is independent kernel work; it closes slice A. 4 needs 1.
+- 2 needs 1 (the limit exists because of the link-time heap). 3 is independent kernel work; it closes slice A. 4 needs 1.
 - 5 needs 2, 3 and 4. 6 needs 5. 7 needs 6: the hostile suite runs on the desktop/RV64 kernels built by phase 6 hooks, and only then
   does the default flip (user decision: hostile suite passes before any regular image carries python).
 - **Required authority:**
@@ -66,7 +66,7 @@ byte-identical). Phases 5–6: remove `cells/runtimes/python` (restoring `cells/
 ## Red Team Review (2026-11-30)
 
 4 lenses (security, assumptions, failure modes, dependencies); all findings accepted. Critical: segment/heap frames bypass quota and
-the ELF copy is billed to Cellbox (→ phases 2, 3; user chose child charging in P1); cwd `/` exposes most of the VFS (→ read-only
+the ELF copy is billed to Cellbox (→ phase 3; phase 2 became a live-instance limit after measurement, user 2026-11-30); cwd `/` exposes most of the VFS (→ read-only
 without `--write`, user decision); PAL gate already 31/33 and patch not an approval input (→ phase 1 repair, single signing in phase 5).
 Major: O(n) PAL allocator; shared linker script; per-arch heap sizing; RNG wrong per image (desktop no weak fallback, RV64 xorshift);
 hostile suite on the wrong kernel (→ phases 6/7 swapped, default off until evidence); helper scripts unpinned in the signing route;
@@ -75,5 +75,5 @@ Minor: no script args; `/tmp`/`/srv` fill; dead OOM branch; symlink cases droppe
 
 ## Validation Log (2026-11-30)
 
-User decisions: segment charging for **all** cells; timeout 60 s (`--timeout 0` = none); writes > 4 KiB/append/offset → `OSError` if
+User decisions: ~~segment charging for all cells~~ → live-instance limit for `/bin/python` (phase 2, after measurement); timeout 60 s (`--timeout 0` = none); writes > 4 KiB/append/offset → `OSError` if
 `WriteHandleGrant` is unusable; PAL allocator `linked_list_allocator`. No `[UNVERIFIED]` left outside phase Assumptions.

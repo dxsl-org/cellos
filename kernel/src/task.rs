@@ -64,6 +64,7 @@ pub mod thread_user_entry_selftest;
 pub(crate) mod tls;
 pub use elf_prepare::{prepare_elf_task, prepare_elf_task_with_user_stack, PreparedElfTask};
 pub mod launch;
+pub(crate) mod live_limit;
 pub use launch::{
     publish_prepared, CallerLaunchAuthority, LaunchRoutes, StagedMeasurement, TaskLaunchState,
 };
@@ -719,7 +720,7 @@ pub(crate) fn stack_pages_for(name: &str) -> usize {
 /// (`loader::va_alloc` large-stack arena).
 pub(crate) fn user_stack_pages_for(path: &str, kernel_resolved: bool, name: &str) -> usize {
     match path {
-        "/bin/monty-smoke" if kernel_resolved => LARGE_STACK_PAGES,
+        "/bin/monty-smoke" | "/bin/python" if kernel_resolved => LARGE_STACK_PAGES,
         _ => stack_pages_for(name),
     }
 }
@@ -735,6 +736,9 @@ pub(crate) fn stack_sizing_policy_self_test() -> bool {
         && user_stack_pages_for("/bin/monty-smoke", true, "monty-smoke") == LARGE_STACK_PAGES
         && user_stack_pages_for("/bin/monty-smoke", false, "monty-smoke") == STACK_PAGES
         && user_stack_pages_for("/apps/x/monty-smoke", true, "monty-smoke") == STACK_PAGES
+        && user_stack_pages_for("/bin/python", true, "python") == LARGE_STACK_PAGES
+        && user_stack_pages_for("/bin/python", false, "python") == STACK_PAGES
+        && user_stack_pages_for("/tmp/python", true, "python") == STACK_PAGES
         && user_stack_pages_for("/bin/cellbox", true, "cellbox") == MEASURED_STACK_PAGES
 }
 
