@@ -10,6 +10,14 @@
 /// Verify an Ed25519 signature. Returns `false` on any malformed input or
 /// mismatch — never panics.
 pub fn verify(pubkey: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
+    verify_parts(pubkey, &[msg], sig)
+}
+
+/// [`verify`] over a message given as consecutive `parts`, hashed in order
+/// without joining them: the signed message is `parts[0] ‖ parts[1] ‖ …`.
+/// Pure Ed25519 (not Ed25519ph), so it accepts exactly what [`verify`] accepts
+/// for the concatenation. Allocates nothing.
+pub fn verify_parts(pubkey: &[u8; 32], parts: &[&[u8]], sig: &[u8; 64]) -> bool {
     use ed25519_compact::{PublicKey, Signature};
     let Ok(pk) = PublicKey::from_slice(pubkey) else {
         return false;
@@ -17,7 +25,13 @@ pub fn verify(pubkey: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
     let Ok(s) = Signature::from_slice(sig) else {
         return false;
     };
-    pk.verify(msg, &s).is_ok()
+    let Ok(mut state) = pk.verify_incremental(&s) else {
+        return false;
+    };
+    for part in parts {
+        state.absorb(part);
+    }
+    state.verify().is_ok()
 }
 
 /// RFC 8032 §7.1 self-test (TEST 1, empty message) + a tamper-negative.

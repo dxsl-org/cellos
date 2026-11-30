@@ -70,35 +70,23 @@ fn prepare_gated(
     // established boundary: structural classification first, task creation later.
     let signature = crate::signing::extract_sig(elf);
     let is_domain = match signature {
-        Some(sig) => match crate::signing::verify_cell(elf, &sig) {
-            Ok(true) => {
-                crate::audit::log_event(
-                    crate::audit::AuditEvent::CellSignatureVerified,
-                    &crate::audit::encode_u32x2(0, 0),
-                );
-                manifest.as_ref().is_some_and(|m| {
-                    m.protection_class() == abi::manifest::PROTECTION_CLASS_FFI
-                        || m.protection_class() == abi::manifest::PROTECTION_CLASS_UNTRUSTED
-                })
-            }
-            Ok(false) => {
+        Some(sig) => {
+            if !crate::signing::verify_cell(elf, &sig) {
                 crate::audit::log_event(
                     crate::audit::AuditEvent::CellSignatureFailed,
                     &crate::audit::encode_u32x2(0, 0),
                 );
                 return Err(ViError::PermissionDenied);
             }
-            // Verification could not run (no room for the signed payload): refuse the
-            // cell and report capacity. An unperformed check must not read as a
-            // signature mismatch, and it must not halt the kernel either.
-            Err(err) => {
-                crate::audit::log_event(
-                    crate::audit::AuditEvent::CellSpawnDenied,
-                    &crate::audit::encode_subject(spawner_subject(&request), 3, 0),
-                );
-                return Err(err);
-            }
-        },
+            crate::audit::log_event(
+                crate::audit::AuditEvent::CellSignatureVerified,
+                &crate::audit::encode_u32x2(0, 0),
+            );
+            manifest.as_ref().is_some_and(|m| {
+                m.protection_class() == abi::manifest::PROTECTION_CLASS_FFI
+                    || m.protection_class() == abi::manifest::PROTECTION_CLASS_UNTRUSTED
+            })
+        }
         None => {
             // This explicitly selected image runs only signed browser engines;
             // an advisory launch path must never authorize unsigned ELF bytes.

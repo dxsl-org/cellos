@@ -28,7 +28,7 @@ no `python-net`). Codebase map: [scout report](./scout-report.md).
 |-------|------|--------|------------|
 | 1 | [PAL heap: per-cell size, faster allocator, governance repair](./phase-01-pal-heap-size.md) | completed | |
 | 2 | [Live-instance limit and large stack for `/bin/python`](./phase-02-python-path-quota-and-stack.md) | completed | |
-| 3 | [Spawn large ELFs: in-place signature check, unbilled VIFS1 read](./phase-03-streaming-signature-verify.md) | pending | ✓ |
+| 3 | [Spawn large ELFs: in-place signature check](./phase-03-streaming-signature-verify.md) | completed | ✓ |
 | 4 | [Counting allocator and Monty resource limits](./phase-04-memory-limits.md) | pending | |
 | 5 | [`python` runtime cell: session I/O, cwd files, script/-c/REPL](./phase-05-python-runtime-cell.md) | pending | ✓ |
 | 6 | [Packaging hooks for desktop and RV64 (python off by default)](./phase-06-image-packaging-hooks.md) | pending | ✓ |

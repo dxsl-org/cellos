@@ -94,10 +94,10 @@ mod tests {
         snapshot.bytes_mut().copy_from_slice(&source);
         source[120] ^= 0xff; // Rewrite the PT_LOAD code bytes after capture.
 
-        assert!(!crate::signing::verify_cell(&source, &sig).expect("verifier has memory"));
+        assert!(!crate::signing::verify_cell(&source, &sig));
         let admitted = bytes(snapshot.bytes()).expect("aligned view");
         assert!(matches!(admitted, AlignedElf::Borrowed(_)));
-        assert!(crate::signing::verify_cell(admitted.as_ref(), &sig).expect("verifier has memory"));
+        assert!(crate::signing::verify_cell(admitted.as_ref(), &sig));
         assert_eq!(crate::sha256::sha256(admitted.as_ref()), original_digest);
         assert_eq!(admitted.as_ref()[120], 0);
     }

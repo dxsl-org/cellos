@@ -43,7 +43,8 @@ the child" design (see Deviation Log).
 - [x] Host tests: refused past the limit until an instance ends; the signed `python` image counts under any path, other programs never.
 - [x] Kernel host tests 788/788; mutable-globals `--check` 0 problems; kernel residents OK; `check-catalog.py` OK; rustfmt/clippy clean.
 - [x] Test-hooks boot: `stack-sizing policy self-test PASS` (covers `/bin/python` resolved, unresolved and `/tmp/python`); Monty witness PASS.
-- [ ] Runtime refusal of a fifth `/bin/python`: needs the cell (phase 5); covered by the phase 7 hostile case.
+
+Not run here: refusing a fifth `/bin/python` at runtime needs the cell (phase 5); it is the phase 7 hostile case.
 
 ## Evidence (2026-11-30)
 

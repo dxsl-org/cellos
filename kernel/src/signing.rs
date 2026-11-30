@@ -13,21 +13,6 @@
 //!
 //! Verify-only: the kernel never signs (private key lives offline).
 
-use alloc::vec::Vec;
-use types::{ViError, ViResult};
-
-/// Reused buffer for the signed payload (the ELF minus its 64 signature bytes).
-///
-/// The message a verification hashes is a *transient*: it exists for one
-/// `verify_cell` call. Allocating it per spawn put two 78 KiB buffers in flight at
-/// once (the ELF read plus this copy), and at ~194 parked cells the payload's
-/// 78,760-byte request was the one that could no longer find a contiguous run
-/// (measured 2026-10-03: 289 KiB free, no 78 KiB hole — the refusal that ended the
-/// capacity sweep). One shared buffer, grown once and never shrunk, removes that
-/// per-spawn churn; verification itself is unchanged (same bytes, same order).
-static PAYLOAD_SCRATCH: crate::sync::Spinlock<Vec<u8>> =
-    crate::sync::Spinlock::ranked(Vec::new(), crate::sync::rank::PAYLOAD_SCRATCH);
-
 /// Dev Ed25519 **public** key — derived from the fixed dev seed in
 /// `scripts/sign-cell.py` (seed `[0x43]*32`, reproducible; never shipped in release).
 #[cfg(all(feature = "dev-signing-key", feature = "release-signing-key"))]
@@ -175,14 +160,11 @@ pub fn extract_sig(elf_bytes: &[u8]) -> Option<[u8; 64]> {
 
 /// Verify the Ed25519 signature of a cell ELF binary.
 ///
-/// Returns `Ok(false)` on any malformed input, missing section, or signature
-/// mismatch — never panics. The signature covers every final ELF byte except
-/// its own 64-byte payload, including all relocation section headers and data.
-///
-/// Returns `Err(ViError::OutOfMemory)` when the signed payload cannot be
-/// allocated: the caller must fail closed *and* report capacity, because a
-/// verification that never ran is not a signature mismatch.
-pub fn verify_cell(elf_bytes: &[u8], sig: &[u8; 64]) -> ViResult<bool> {
+/// Returns `false` on any malformed input, missing section, or signature
+/// mismatch — never panics and never allocates. The signature covers every
+/// final ELF byte except its own 64-byte payload, including all relocation
+/// section headers and data.
+pub fn verify_cell(elf_bytes: &[u8], sig: &[u8; 64]) -> bool {
     verify_cell_with_key(elf_bytes, sig, &CELL_SIGNER_PUBKEY)
 }
 
@@ -211,54 +193,44 @@ fn signature_range(elf_bytes: &[u8]) -> Option<(usize, usize)> {
     signature
 }
 
-/// Inner implementation; accepts an explicit key so `self_test` can use
-/// the precomputed test key without touching `CELL_SIGNER_PUBKEY`.
-fn verify_cell_with_key(elf_bytes: &[u8], sig: &[u8; 64], pubkey: &[u8; 32]) -> ViResult<bool> {
+/// Inner implementation; takes the key explicitly so host tests can verify
+/// against a test key without touching `CELL_SIGNER_PUBKEY`.
+fn verify_cell_with_key(elf_bytes: &[u8], sig: &[u8; 64], pubkey: &[u8; 32]) -> bool {
     let (signature_offset, signature_size) = match signature_range(elf_bytes) {
         Some(range @ (_, 64)) => range,
-        _ => return Ok(false),
+        _ => return false,
     };
     if extract_sig(elf_bytes).as_ref() != Some(sig) {
-        return Ok(false);
+        return false;
     }
-
     // The signature section itself is the only excluded interval. Its header
     // and placement stay in the signed byte stream, so no parser-selected
-    // relocation data can move outside authenticated bytes.
-    //
-    // The payload is a full copy of the ELF minus its 64 signature bytes, so it
-    // must stay fallible: `Vec::with_capacity` reaches the infallible alloc error
-    // handler, which halts the kernel instead of refusing the spawn. It is built
-    // in `PAYLOAD_SCRATCH` rather than a fresh buffer because a per-spawn 78 KiB
-    // allocation interleaved with the retained per-cell state is what fragmented
-    // the heap: at 194 parked cells this exact request (78 760 bytes for
-    // `/bin/bench-probe`) was the one that no longer found a contiguous run
-    // (289 KiB free), and it ended the capacity sweep.
-    let mut scratch = PAYLOAD_SCRATCH.lock();
-    // Retained verification workspace is shared signing state, not an
-    // exclusive object of the unpublished task being verified.
-    #[cfg(feature = "p01-trace")]
-    let _semantic = crate::memory::heap::p01_owner::creation(
-        None,
-        crate::memory::heap::p01_owner::SIGNING_SHARED,
-    );
-    let payload = &mut *scratch;
-    payload.clear();
-    payload
-        .try_reserve_exact(elf_bytes.len() - signature_size)
-        .map_err(|_| {
-            log::error!(
-                "[signing] OOM: signed payload of {} bytes",
-                elf_bytes.len() - signature_size
-            );
-            ViError::OutOfMemory
-        })?;
-    payload.extend_from_slice(&elf_bytes[..signature_offset]);
-    payload.extend_from_slice(&elf_bytes[signature_offset + signature_size..]);
-    #[cfg(feature = "p01-trace")]
-    drop(_semantic);
-    Ok(crate::ed25519::verify(pubkey, payload, sig))
+    // relocation data can move outside authenticated bytes. The two ranges
+    // around it are hashed in place, in order: the signed message is exactly
+    // the ELF with those 64 bytes removed, and no copy of it is ever made.
+    crate::ed25519::verify_parts(
+        pubkey,
+        &[
+            &elf_bytes[..signature_offset],
+            &elf_bytes[signature_offset + signature_size..],
+        ],
+        sig,
+    )
 }
+
+/// Precomputed vector — seed [0x43]*32, payload b"CellosSigningTest".
+/// Regenerate: `python scripts/sign-cell.py --emit-test-vector`
+const TEST_PUBKEY: [u8; 32] = [
+    0x22, 0xfc, 0x29, 0x77, 0x92, 0xf0, 0xb6, 0xff, 0xc0, 0xbf, 0xcf, 0xdb, 0x7e, 0xdb, 0x0c, 0x0a,
+    0xa1, 0x4e, 0x02, 0x5a, 0x36, 0x5e, 0xc0, 0xe3, 0x42, 0xe8, 0x6e, 0x38, 0x29, 0xcb, 0x74, 0xb6,
+];
+const TEST_SIG: [u8; 64] = [
+    0x22, 0xf6, 0x2e, 0xba, 0x53, 0x9c, 0x66, 0xa0, 0xc1, 0xed, 0x39, 0xc8, 0x90, 0x04, 0xf8, 0xfc,
+    0x46, 0xb0, 0xe5, 0x42, 0xc9, 0x97, 0x22, 0x2d, 0x3f, 0x10, 0x17, 0xf3, 0xa4, 0x56, 0x67, 0x58,
+    0x9b, 0x49, 0x98, 0x2b, 0x4a, 0x48, 0x23, 0x11, 0x90, 0x09, 0x25, 0xe3, 0x9f, 0x02, 0x0b, 0x0e,
+    0x34, 0x70, 0x25, 0xfa, 0x10, 0xe3, 0x7e, 0xac, 0xd4, 0xb1, 0x6c, 0x66, 0xcf, 0x7b, 0x1e, 0x0a,
+];
+const TEST_PAYLOAD: &[u8] = b"CellosSigningTest";
 
 /// Boot-time self-test using a precomputed RFC-style test vector.
 ///
@@ -266,29 +238,68 @@ fn verify_cell_with_key(elf_bytes: &[u8], sig: &[u8; 64], pubkey: &[u8; 32]) -> 
 /// key in the kernel**. Returns `true` iff the known-good vector verifies AND
 /// a flipped-byte payload is rejected.
 pub fn self_test() -> bool {
-    // Precomputed vector — seed [0x43]*32, payload b"CellosSigningTest".
-    // Regenerate: `python scripts/sign-cell.py --emit-test-vector`
-    const TEST_PUBKEY: [u8; 32] = [
-        0x22, 0xfc, 0x29, 0x77, 0x92, 0xf0, 0xb6, 0xff, 0xc0, 0xbf, 0xcf, 0xdb, 0x7e, 0xdb, 0x0c,
-        0x0a, 0xa1, 0x4e, 0x02, 0x5a, 0x36, 0x5e, 0xc0, 0xe3, 0x42, 0xe8, 0x6e, 0x38, 0x29, 0xcb,
-        0x74, 0xb6,
-    ];
-    const TEST_SIG: [u8; 64] = [
-        0x22, 0xf6, 0x2e, 0xba, 0x53, 0x9c, 0x66, 0xa0, 0xc1, 0xed, 0x39, 0xc8, 0x90, 0x04, 0xf8,
-        0xfc, 0x46, 0xb0, 0xe5, 0x42, 0xc9, 0x97, 0x22, 0x2d, 0x3f, 0x10, 0x17, 0xf3, 0xa4, 0x56,
-        0x67, 0x58, 0x9b, 0x49, 0x98, 0x2b, 0x4a, 0x48, 0x23, 0x11, 0x90, 0x09, 0x25, 0xe3, 0x9f,
-        0x02, 0x0b, 0x0e, 0x34, 0x70, 0x25, 0xfa, 0x10, 0xe3, 0x7e, 0xac, 0xd4, 0xb1, 0x6c, 0x66,
-        0xcf, 0x7b, 0x1e, 0x0a,
-    ];
-    const TEST_PAYLOAD: &[u8] = b"CellosSigningTest";
-
     // Positive: known-good vector must verify.
     if !crate::ed25519::verify(&TEST_PUBKEY, TEST_PAYLOAD, &TEST_SIG) {
         return false;
     }
     // Negative: flipped byte in payload must be rejected.
-    let mut bad_payload = alloc::vec![0u8; TEST_PAYLOAD.len()];
+    let mut bad_payload = [0u8; TEST_PAYLOAD.len()];
     bad_payload.copy_from_slice(TEST_PAYLOAD);
     bad_payload[0] ^= 0x01;
     !crate::ed25519::verify(&TEST_PUBKEY, &bad_payload, &TEST_SIG)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hashing the message in two parts accepts and refuses exactly what the
+    /// one-shot check does, wherever the split falls: the property
+    /// `verify_cell_with_key` relies on when it skips the signature bytes.
+    #[test]
+    fn split_verification_matches_one_shot_at_every_offset() {
+        for split in 0..=TEST_PAYLOAD.len() {
+            let (head, tail) = TEST_PAYLOAD.split_at(split);
+            assert!(crate::ed25519::verify_parts(
+                &TEST_PUBKEY,
+                &[head, tail],
+                &TEST_SIG
+            ));
+            let mut bad = [0u8; TEST_PAYLOAD.len()];
+            bad.copy_from_slice(TEST_PAYLOAD);
+            bad[split.min(TEST_PAYLOAD.len() - 1)] ^= 0x01;
+            let (head, tail) = bad.split_at(split);
+            assert!(!crate::ed25519::verify_parts(
+                &TEST_PUBKEY,
+                &[head, tail],
+                &TEST_SIG
+            ));
+        }
+        let mut bad_sig = TEST_SIG;
+        bad_sig[63] ^= 0x01;
+        assert!(!crate::ed25519::verify_parts(
+            &TEST_PUBKEY,
+            &[TEST_PAYLOAD],
+            &bad_sig
+        ));
+        let mut other_key = TEST_PUBKEY;
+        other_key[0] ^= 0x01;
+        assert!(!crate::ed25519::verify_parts(
+            &other_key,
+            &[TEST_PAYLOAD],
+            &TEST_SIG
+        ));
+        // A dropped or reordered part is a different message.
+        let (head, tail) = TEST_PAYLOAD.split_at(5);
+        assert!(!crate::ed25519::verify_parts(
+            &TEST_PUBKEY,
+            &[tail, head],
+            &TEST_SIG
+        ));
+        assert!(!crate::ed25519::verify_parts(
+            &TEST_PUBKEY,
+            &[head],
+            &TEST_SIG
+        ));
+    }
 }

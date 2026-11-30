@@ -1821,17 +1821,6 @@ review = "kernel/src/task/cap.rs:reserve_platform; kernel/src/task/cap.rs:Platfo
 # Re-review those four declarations when that profile becomes a shipping one.
 
 [[global]]
-key = "kernel::signing::PAYLOAD_SCRATCH"
-lifetime = "global"
-mutation = "spinlock"
-owner = "signing: verify_cell_with_key reuses it as the signed-payload buffer for every spawn-time signature check (loader::governed_spawn)"
-contexts = ["boot", "normal"]
-seal = "none: cleared and refilled on every verification for the whole run (grown once, never shrunk)"
-retirement = "never: shared buffer lives for the whole run"
-rationale = "Spawn-path only (governed_spawn at boot and from spawn syscalls), so a Spinlock is sufficient; note the lock is held with IRQs masked across a full ed25519 verification of the ELF payload (tens of KiB), a long IRQ-off window on that hart but not a correctness hazard."
-review = "kernel/src/signing.rs:verify_cell_with_key; kernel/src/loader/governed_spawn.rs:61"
-
-[[global]]
 key = "kernel::resource_registry::REGISTRY"
 lifetime = "per-cell"
 mutation = "spinlock"
