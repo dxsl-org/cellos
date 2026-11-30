@@ -198,6 +198,19 @@ const fn spawner_target(path: &'static str) -> Cell {
     }
 }
 
+/// A reviewed launch target that may only mutate the VFS: none of the
+/// legacy task/memory observation (an `UNTRUSTED` interpreter, `/bin/python`).
+const fn vfs_target(path: &'static str) -> Cell {
+    Cell {
+        path,
+        user_target: Some(CapSet {
+            vfs_mutate: true,
+            ..CapSet::EMPTY
+        }),
+        ..ROW
+    }
+}
+
 /// Every production catalog row.
 pub const CELLS: &[Cell] = &[
     // ── root authority ──────────────────────────────────────────────────────
@@ -541,7 +554,9 @@ pub const CELLS: &[Cell] = &[
     target("/bin/tetris-c"),
     target("/bin/tetris-lua"),
     target("/bin/wx-test"),
-    target("/bin/python"),
+    // Runs untrusted Python: it writes files below the shell's cwd and observes
+    // nothing (no task or memory listing).
+    vfs_target("/bin/python"),
     // `/bin/lua` keeps no network right (annex S2-N D-N3); `/bin/lua-net` is
     // the same signed binary on a client-network edge (user decision 2026-11-10).
     target("/bin/lua"),

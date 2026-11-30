@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+mod handle_ops;
 mod read_file;
 mod stream;
 

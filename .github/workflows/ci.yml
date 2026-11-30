@@ -590,17 +590,18 @@ jobs:
       - name: Fetch Monty at the pin and apply the Cellos patches
         run: bash scripts/fetch-monty.sh
 
-      - name: Monty witness host tests (entropy shim fails closed)
-        working-directory: cells/demos/monty-smoke
-        run: cargo test --locked --target x86_64-unknown-linux-gnu --bin monty-smoke
+      - name: Monty cells host tests (entropy, allocator, path policy, args, syscall pin)
+        working-directory: cells/runtimes/python
+        run: cargo test --locked --target x86_64-unknown-linux-gnu
 
-      - name: Link the Monty witness (riscv64 + aarch64)
+      - name: Link the Monty cells (riscv64 + aarch64)
         run: bash scripts/build-x86_64-monty-smoke-ci.sh --link-only riscv64 aarch64
 
-      - name: Boot the Monty Tier 2 witness (QEMU x86_64)
+      - name: Boot the Monty Tier 2 witness and python (QEMU x86_64)
         run: |
           bash scripts/build-x86_64-monty-smoke-ci.sh
           X86_ACCEL=tcg BOOT_WINDOW=300 bash scripts/x86/qemu-monty-smoke.sh
+          X86_ACCEL=tcg BOOT_WINDOW=1800 bash scripts/x86/qemu-python-smoke.sh
 
   c2c-broker-oracle-single-guest-local-runtime:
     name: C2C Broker Oracle (single-guest local-runtime QEMU)
@@ -2860,10 +2861,10 @@ jobs:
 
       # The Monty witness is its own workspace (pinned pydantic/monty plus the
       # patched jiter), checked against the root policy.
-      - name: cargo-deny (Monty witness workspace)
+      - name: cargo-deny (Monty cells workspace)
         run: |
           bash scripts/fetch-monty.sh
-          cargo deny --manifest-path cells/demos/monty-smoke/Cargo.toml --config deny.toml check
+          cargo deny --manifest-path cells/runtimes/python/Cargo.toml --config deny.toml check
 
       - name: Copyleft leaf check (ADR-0030)
         run: scripts/check-copyleft-leaves.sh

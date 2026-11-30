@@ -273,14 +273,21 @@ fn network_worker_edges_carry_only_their_grant() {
     );
     // D-N2/D-N3: scripting runtimes and the user sandbox get no network right;
     // the sandbox (D-TW1) gets nothing at all.
-    for target in ["/bin/lua", "/bin/python"] {
-        for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-            assert_eq!(
-                shell_edge(route, target).child_ceiling,
-                LEGACY,
-                "{target} must hold only the legacy rights on {route:?}"
-            );
-        }
+    for route in [LaunchRoute::Path, LaunchRoute::Elf] {
+        assert_eq!(
+            shell_edge(route, "/bin/lua").child_ceiling,
+            LEGACY,
+            "/bin/lua must hold only the legacy rights on {route:?}"
+        );
+        // The Python runtime keeps only VFS mutation: no task or memory observation.
+        assert_eq!(
+            shell_edge(route, "/bin/python").child_ceiling,
+            CapSet {
+                vfs_mutate: true,
+                ..CapSet::EMPTY
+            },
+            "/bin/python must hold only vfs_mutate on {route:?}"
+        );
     }
     for target in ["/apps/demo", "/data/bin/tool", "/home/user/app"] {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
@@ -1250,7 +1257,6 @@ fn every_pre_annex_target_row_keeps_observe_mutate() {
         "/bin/vm-runner",
         "/bin/files",
         "/bin/terminal",
-        "/bin/python",
         "/bin/lua",
         "/bin/tool-fs",
         "/bin/tool-sys",
@@ -1327,6 +1333,15 @@ fn every_pre_annex_target_row_keeps_observe_mutate() {
             "{path}: the pre-annex row must keep its ceiling plus X/M/W"
         );
     }
+    // The one narrowed row: the Python runtime runs untrusted code and keeps
+    // only VFS mutation (no X/M).
+    assert_eq!(
+        reviewed_user_target_ceiling("/bin/python"),
+        Some(CapSet {
+            vfs_mutate: true,
+            ..CapSet::EMPTY
+        })
+    );
     for path in [
         "/apps/demo",
         "/data/bin/tool",

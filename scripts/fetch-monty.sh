@@ -40,7 +40,7 @@ for patch in "$PATCH_DIR"/*.patch; do
 done
 echo "monty @ $(git -C "$SRC_DIR" rev-parse HEAD)"
 
-# Patched dependency crates, wired in by cells/demos/monty-smoke's [patch.crates-io].
+# Patched dependency crates, wired in by cells/runtimes/python's [patch.crates-io].
 # Each is the crates.io tarball at the exact version and checksum pinned here (a
 # path-patched crate has no checksum in Cargo.lock), re-extracted on every run,
 # then patched.

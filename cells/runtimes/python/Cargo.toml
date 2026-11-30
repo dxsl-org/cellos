@@ -1,16 +1,34 @@
 [package]
-name = "monty-smoke"
+name = "python"
 version = "0.1.0"
 edition = "2021"
 license = "MPL-2.0"
 
 # Built only with the CellOS std sysroot overlay and a json target spec
-# (scripts/build-x86_64-monty-smoke-ci.sh), so it stays out of the root workspace.
+# (scripts/build-python-cell.sh, scripts/build-x86_64-monty-smoke-ci.sh), so it
+# stays out of the root workspace.
 [workspace]
+
+# What both cells share: the counted allocator, the limits table and entropy.
+[lib]
+name = "pycell"
+path = "src/lib.rs"
+
+# The `python` shell command.
+[[bin]]
+name = "python"
+path = "src/main.rs"
+
+# The Tier 2 port witness (scripts/x86/qemu-monty-smoke.sh).
+[[bin]]
+name = "monty-smoke"
+path = "src/bin/monty-smoke.rs"
 
 [dependencies]
 ostd = { path = "../../../libs/ostd", version = "0.2.0" }
 abi = { path = "../../../libs/abi", version = "0.1.0" }
+wire = { path = "../../../libs/wire", version = "0.1.0" }
+terminal-sdk = { path = "../../../libs/terminal", version = "0.1.0" }
 # Populated by scripts/fetch-monty.sh (pin + Cellos platform patches).
 monty = { path = "../../../third_party/monty-src/crates/monty", version = "=1.7.0-beta.1" }
 monty-types = { path = "../../../third_party/monty-src/crates/monty-types", version = "=1.7.0-beta.1" }
@@ -24,8 +42,8 @@ cell-build = { path = "../../../libs/cell-build", version = "0.2.0" }
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("cellos"))'] }
 
-# Size-first: the kernel copies a signed ELF into its heap to verify it
-# (kernel/src/signing.rs), and a default -O3 build of Monty (12.9 MB) did not fit.
+# Size-first: the image ships on disks with little room (RV64 VIFS1 ~9.9 MB
+# free) and every instance maps its own copy; -O3 is ~11 MB against ~7 MB here.
 [profile.release]
 panic = "abort"
 opt-level = "s"

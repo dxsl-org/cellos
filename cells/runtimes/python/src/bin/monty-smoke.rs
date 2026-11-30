@@ -2,29 +2,22 @@
 //! `UNTRUSTED` std cell on the CellOS rust-std PAL.
 //!
 //! Proves the port, not the sandbox: the Python here is trusted. Memory is
-//! counted (`counting_alloc`) so `max_memory` raises `MemoryError`; the PAL
-//! heap is the hard limit. Boot it with `scripts/x86/qemu-monty-smoke.sh`.
-//!
-//! Every compile uses `source_scan_threshold = 0`: on cellos ruff's parser has no
-//! `stacker` (third_party/monty patch 0001), so Monty's nesting pre-scan is what
-//! bounds parser recursion on this cell's native stack.
+//! counted (`pycell::counting_alloc`) so `max_memory` raises `MemoryError`;
+//! the PAL heap is the hard limit. Boot it with `scripts/x86/qemu-monty-smoke.sh`.
 #![cfg_attr(not(test), no_main)]
 #![deny(unsafe_code)]
 
 extern crate ostd;
 
-mod counting_alloc;
-mod entropy;
-mod limits;
-
 #[cfg(not(test))]
 #[global_allocator]
-static ALLOCATOR: counting_alloc::Counting = counting_alloc::Counting;
+static ALLOCATOR: pycell::counting_alloc::Counting = pycell::counting_alloc::Counting;
 
 use std::time::Duration;
 
 use monty::MontyRun;
-use monty_types::{CompileOptions, MontyObject, PrintWriter, ResourceLimits, ResourceTracker};
+use monty_types::{MontyObject, PrintWriter, ResourceLimits, ResourceTracker};
+use pycell::{compile_options, limits};
 
 abi::declare_manifest!(
     block_io = false,
@@ -50,13 +43,6 @@ ostd::cell_main!(extern "C" cell_main);
 
 /// Release builds accept up to this depth (`monty::parse::MAX_NESTING_DEPTH`).
 const NESTING_LIMIT: usize = 200;
-
-fn compile_options() -> CompileOptions {
-    CompileOptions {
-        source_scan_threshold: 0,
-        ..CompileOptions::default()
-    }
-}
 
 fn run(name: &str, code: String, limits: ResourceLimits) -> Result<MontyObject, String> {
     let mut runner =

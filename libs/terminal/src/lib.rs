@@ -16,6 +16,7 @@ pub mod controls;
 pub mod error;
 pub mod host;
 pub mod input;
+pub mod line_reader;
 pub mod mode;
 pub mod pipe_child;
 pub mod raw_input;

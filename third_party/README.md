@@ -78,7 +78,7 @@ RUSTFLAGS="-C relocation-model=pic" \
 **Upstream**: https://github.com/pydantic/monty  
 **Pin**: `5f4a3dfc493538bb9dc319974393391ba9e7cf14` (tag `v1.7.0-beta.1`, 2026-11-20), set in `scripts/fetch-monty.sh`  
 **License**: MIT  
-**Purpose**: Python sandbox interpreter for Tier-2 `UNTRUSTED` std cells (witness: `cells/demos/monty-smoke`)
+**Purpose**: Python sandbox interpreter for Tier-2 `UNTRUSTED` std cells (`cells/runtimes/python`: the `python` command and the `monty-smoke` witness)
 
 Not vendored. `scripts/fetch-monty.sh` fetches the pin into the gitignored `third_party/monty-src/`
 and applies `third_party/monty/patches/*.patch` in order. Cells depend on

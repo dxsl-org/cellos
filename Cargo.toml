@@ -21,8 +21,9 @@ exclude = [
     "cells/apps/vove",
     # std-smoke is a Tier 1 std cell built with custom sysroot and json-target-spec
     "cells/demos/std-smoke",
-    # monty-smoke is a Tier 2 std cell (Monty witness), same build shape as std-smoke
-    "cells/demos/monty-smoke",
+    # The Monty cells (python, monty-smoke) are Tier 2 std cells, same build
+    # shape as std-smoke.
+    "cells/runtimes/python",
     # Spec 26 design skeletons (owner decision D1, 2026-11-10): not wired, fail-open,
     # no consumer. Source is kept for P08; never package them as an enforcing TCB.
     "cells/services/budget-authority",

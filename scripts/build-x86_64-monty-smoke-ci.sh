@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Build the x86_64 image for the Monty Tier-2 witness (cells/demos/monty-smoke).
+# Build the x86_64 test-hooks image for the Monty cells (cells/runtimes/python):
+# the Tier-2 witness /bin/monty-smoke and the shell command /bin/python.
 #
 # Produces:
-#   cells/demos/monty-smoke/target/x86_64-unknown-cellos/release/monty-smoke
+#   cells/runtimes/python/target/x86_64-unknown-cellos/release/{monty-smoke,python}
 #   target/x86-monty-smoke/x86_64-unknown-none/release/cellos-kernel-monty-smoke
 #   target/x86-monty-smoke-embedded/{init,kernel_fs.img}
-# Boot it with: bash scripts/x86/qemu-monty-smoke.sh
+# Boot it with: bash scripts/x86/qemu-monty-smoke.sh (or scripts/qemu-python-smoke.sh)
 #
 # Same shape as scripts/build-x86_64-cpp-hosted-ci.sh: a `test-hooks` kernel, so
 # the Tier-2 admission posture is open, in its own CARGO_TARGET_DIR with its own
@@ -17,8 +18,8 @@
 # Prerequisites: bash scripts/fetch-monty.sh
 #
 # Usage: bash scripts/build-x86_64-monty-smoke-ci.sh [--link-only [riscv64|aarch64|x86_64]...]
-#   --link-only  build the witness for the named architectures (default: all
-#                three) and check the ELF has no undefined symbols; no image
+#   --link-only  build both cells for the named architectures (default: all
+#                three) and check each ELF has no undefined symbols; no image
 
 set -euo pipefail
 
@@ -27,7 +28,7 @@ REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 TOOLCHAIN="nightly-2026-11-21"
-CELL_DIR="cells/demos/monty-smoke"
+CELL_DIR="cells/runtimes/python"
 STAGING_DIR="$REPO_ROOT/target/cellos-rust-src/library"
 
 LINK_ONLY=0
@@ -54,8 +55,8 @@ sysroot_target() {
     esac
 }
 
-# build_witness <arch>: builds the std cell; prints the ELF path.
-build_witness() {
+# build_cells <arch>: builds the workspace's std cells; prints the target dir.
+build_cells() {
     local target
     target="$(sysroot_target "$1")"
     bash scripts/build-cellos-sysroot.sh "$target" >&2
@@ -67,19 +68,20 @@ build_witness() {
             -Z json-target-spec \
             --target "$REPO_ROOT/targets/$target.json" >&2
     )
-    local elf="$CELL_DIR/target/$target/release/monty-smoke"
-    [[ -s "$elf" ]] || { echo "FAIL: witness not produced at $elf" >&2; exit 1; }
-    # Capture before matching: under pipefail, `nm | grep -q` fails when grep exits early.
-    local undefined
-    undefined="$(nm -u "$elf" | awk '$1 == "U" { print $2 }')"
-    [[ -z "$undefined" ]] || { echo "FAIL: $elf has unresolved symbols: $undefined" >&2; exit 1; }
-    echo "MONTY-SMOKE-LINK: PASS ($1, $(stat -c %s "$elf") bytes)" >&2
-    echo "$elf"
+    local dir="$CELL_DIR/target/$target/release" elf undefined
+    for elf in "$dir/monty-smoke" "$dir/python"; do
+        [[ -s "$elf" ]] || { echo "FAIL: cell not produced at $elf" >&2; exit 1; }
+        # Capture before matching: under pipefail, `nm | grep -q` fails when grep exits early.
+        undefined="$(nm -u "$elf" | awk '$1 == "U" { print $2 }')"
+        [[ -z "$undefined" ]] || { echo "FAIL: $elf has unresolved symbols: $undefined" >&2; exit 1; }
+        echo "MONTY-SMOKE-LINK: PASS ($1, $(basename "$elf"), $(stat -c %s "$elf") bytes)" >&2
+    done
+    echo "$dir"
 }
 
 if [[ "$LINK_ONLY" -eq 1 ]]; then
     for arch in "${ARCHES[@]}"; do
-        build_witness "$arch" >/dev/null
+        build_cells "$arch" >/dev/null
     done
     exit 0
 fi
@@ -90,8 +92,8 @@ KERNEL_TARGET_DIR="target/x86-monty-smoke"
 TH_DIR="target/x86-monty-smoke-embedded"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 
-echo "==> Building the monty-smoke witness..."
-WITNESS="$(build_witness x86_64)"
+echo "==> Building the Monty cells (monty-smoke, python)..."
+CELLS="$(build_cells x86_64)"
 
 export CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS="-C relocation-model=pic"
 export CC_x86_64_unknown_none="${CC_x86_64_unknown_none:-cc}"
@@ -109,12 +111,12 @@ cargo build --release --target "$TARGET" -Z build-std=core,alloc \
 CELL_BINARIES=(
     "$REL/cellbox" "$REL/service-vfs" "$REL/service-machine-pin" "$REL/service-config" "$REL/service-input"
     "$REL/platform" "$REL/ls" "$REL/cat" "$REL/echo" "$REL/ps" "$REL/free"
-    "$WITNESS"
+    "$CELLS/monty-smoke" "$CELLS/python"
 )
 CELL_IMAGE_PATHS=(
     /bin/cellbox /bin/vfs /bin/machine-pin /bin/config /bin/input
     /bin/platform /bin/ls /bin/cat /bin/echo /bin/ps /bin/free
-    /bin/monty-smoke
+    /bin/monty-smoke /bin/python
 )
 FAT_CELL_ARGS=()
 for index in "${!CELL_BINARIES[@]}"; do

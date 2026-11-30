@@ -635,18 +635,18 @@ review_by = "2027-05-28"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): apps and tests group"
 
 [[file]]
-path = "cells/demos/monty-smoke/src/entropy.rs"
+path = "cells/runtimes/python/src/entropy.rs"
 class = "c-ffi"
-reason = "Tier 2 (UNTRUSTED manifest) Monty witness. Exports `__getrandom_v03_custom` (#[unsafe(no_mangle)]), the symbol getrandom 0.3/0.4's `custom` backend calls, and forms one `slice::from_raw_parts_mut(dest, len)` over the buffer getrandom passes (valid for `len` writes, unaliased for the call). All logic is in the safe `fill`, which fails closed (Err, never zero-fill) when GetRandom yields 0 bytes; host tests in the same file cover that and chunking."
+reason = "Tier 2 (UNTRUSTED manifest) Monty cells (python, monty-smoke; moved from cells/demos/monty-smoke in Monty P1 phase 5, unchanged). Exports `__getrandom_v03_custom` (#[unsafe(no_mangle)]), the symbol getrandom 0.3/0.4's `custom` backend calls, and forms one `slice::from_raw_parts_mut(dest, len)` over the buffer getrandom passes (valid for `len` writes, unaliased for the call). All logic is in the safe `fill`, which fails closed (Err, never zero-fill) when GetRandom yields 0 bytes; host tests in the same file cover that and chunking."
 approver = "dmin"
 date = "2026-11-22"
 review_by = "2027-05-22"
 tracking = ".agents/261122-1036-monty-thin-port-p0 phase 6 (approved plan)"
 
 [[file]]
-path = "cells/demos/monty-smoke/src/counting_alloc.rs"
+path = "cells/runtimes/python/src/counting_alloc.rs"
 class = "legacy-raw-ptr"
-reason = "Tier 2 (UNTRUSTED manifest) Monty witness. `unsafe impl GlobalAlloc for Counting` forwards every call's pointer and layout unchanged to `std::alloc::System` (the PAL heap) and only adds the live-byte count Monty's `max_memory` reads; a null result never reaches the caller (the cell logs and `sys_exit(137)`s). Four `unsafe` call sites, one per method, plus the impl. Host test in the same file balances the count over alloc, alloc_zeroed, realloc grow/shrink and dealloc."
+reason = "Tier 2 (UNTRUSTED manifest) Monty cells (python, monty-smoke). `unsafe impl GlobalAlloc for Counting` forwards every call's pointer and layout unchanged to `std::alloc::System` (the PAL heap) and only adds the live-byte count Monty's `max_memory` reads; a null result never reaches the caller (the cell reports through a non-allocating hook or the log, then `sys_exit(137)`s). Four `unsafe` call sites, one per method, plus the impl. Host test in the same file balances the count over alloc, alloc_zeroed, realloc grow/shrink and dealloc."
 approver = "dmin"
 date = "2026-11-30"
 review_by = "2027-05-30"
@@ -660,9 +660,9 @@ tracking = ".agents/261122-1513-monty-python-cell-p1 phase 4 (approved plan)"
 # reports it as unused.
 
 [[crate]]
-name = "monty-smoke"
+name = "python"
 class = "c-ffi"
-reason = "The root cannot carry #![forbid(unsafe_code)] because src/entropy.rs holds the allowlisted getrandom export (see its [[file]] entry); the root itself is #![deny(unsafe_code)] and has none. Manifest class UNTRUSTED (Tier 2)."
+reason = "The lib root (src/lib.rs) and both bin roots cannot carry #![forbid(unsafe_code)] because src/entropy.rs and src/counting_alloc.rs hold the allowlisted getrandom export and GlobalAlloc impl (see their [[file]] entries); every root is #![deny(unsafe_code)] and has none. Manifest class UNTRUSTED (Tier 2). Renamed from crate monty-smoke in Monty P1 phase 5."
 approver = "dmin"
 date = "2026-11-22"
 review_by = "2027-05-22"

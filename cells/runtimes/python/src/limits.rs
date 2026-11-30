@@ -3,6 +3,9 @@
 //! The soft memory limit is the PAL heap less Monty's own headroom, so a
 //! `MemoryError` is raised while the heap can still carry the exception
 //! machinery; past it the heap itself is the hard limit (`counting_alloc`).
+//! The PAL never resizes in place: growing one buffer holds the old and new
+//! copies at once, so a single growing object reaches only about half the
+//! heap before the hard limit (exit 137) instead of the soft one.
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;

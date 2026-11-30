@@ -14,11 +14,26 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::Ordering;
+use std::sync::OnceLock;
 
 use monty_types::LIVE_MEMORY;
 
 /// Exit status when the PAL heap is exhausted (128 + 9, the usual "killed").
 pub const HARD_LIMIT_EXIT: usize = 137;
+
+/// Why the cell ends at the hard limit.
+pub const HARD_LIMIT_REASON: &str =
+    "[monty] hard memory limit: the PAL heap is exhausted; exiting 137\n";
+
+/// Where the reason goes; the UART when unset.
+static REPORTER: OnceLock<fn(&str)> = OnceLock::new();
+
+/// Send the hard-limit reason to `report` (e.g. the session's stderr) instead
+/// of the UART. `report` runs inside the allocator with the heap exhausted: it
+/// must not allocate. Set once, before the first run.
+pub fn set_reporter(report: fn(&str)) {
+    let _ = REPORTER.set(report);
+}
 
 /// `System`, counted. Install with `#[global_allocator]`.
 pub struct Counting;
@@ -73,7 +88,10 @@ fn checked(ptr: *mut u8, size: usize) -> *mut u8 {
 fn exhausted() -> ! {
     #[cfg(target_os = "cellos")]
     {
-        ostd::io::println("[monty] hard memory limit: the PAL heap is exhausted; exiting 137");
+        match REPORTER.get() {
+            Some(report) => report(HARD_LIMIT_REASON),
+            None => ostd::io::print(HARD_LIMIT_REASON),
+        }
         ostd::syscall::sys_exit(HARD_LIMIT_EXIT)
     }
     #[cfg(not(target_os = "cellos"))]

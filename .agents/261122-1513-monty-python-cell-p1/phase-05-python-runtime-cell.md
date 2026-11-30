@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "`python` runtime cell: session I/O, cwd files, script/-c/REPL"
-status: pending
+status: in-progress
 priority: P1
 effort: "4.5d"
 dependencies: [2, 3, 4]
@@ -114,10 +114,29 @@ Modules (< 200 lines each): `main.rs`, `args.rs`, `output.rs`, `repl.rs`, `oscal
 
 ## Success Criteria
 
-- [ ] Host tests (path policy, args, dispatch, line reader, syscall pin, allocator) pass.
-- [ ] `qemu-python-smoke.sh` PASS with every step 2–4 case; output only in the session stream (no `USER:` lines from python).
-- [ ] ELF within budget on x86_64 and riscv64; aarch64 links; `tests/rust-std-promotion` 33/33 after signing.
-- [ ] Checkpoint ci-local jobs pass.
+- [x] Host tests (path policy, args, clock, line reader, syscall pin, allocator, entropy) pass.
+- [x] `qemu-python-smoke.sh` PASS with every step 2–4 case. The "no `USER:` lines" half moved to phase 7 (see Deviation Log).
+- [x] ELF within budget on x86_64, riscv64 and aarch64 (`build-python-cell.sh`).
+- [ ] `tests/rust-std-promotion` 33/33 after signing (step 6: awaits the COMPILER-INTEGRATION signatures).
+- [x] Checkpoint ci-local jobs pass: `lint`, `qemu-x86_64-boot`, `rust-std-lane`; `security` fails only on two new RustSec
+  advisories in the root `Cargo.lock` (curve25519-dalek RUSTSEC-2026-0620, RUSTSEC-2026-0253), unchanged by this phase; the
+  Monty workspace's own cargo-deny passes.
+
+## Evidence
+
+- Host tests: `cells/runtimes/python` 13/13 (lib 4, bin 9), `libs/terminal` line reader 5/5, kernel 789/789 (catalog row
+  narrowed to `vfs_mutate`; `catalog.generated.json` regenerated; `check-catalog.py` OK).
+- `X86_ACCEL=kvm scripts/x86/qemu-python-smoke.sh`: `PYTHON-SMOKE: PASS (runs: 27)`, 25 cases: help, `-c` stdout/stderr,
+  uncaught 1, script args 2, `MemoryError`, `TimeoutError`, clock, urandom; write ≤4 KB, write 5000 B → `OSError [Errno 27]`,
+  append, mkdir/listdir/stat/unlink/rmdir, rename refused on `/tmp`, escapes (write and `..` read) → `PermissionError`, 1 000
+  failing opens then a read, 40-deep → `OSError`, script file, import, 1 MB+ read, `/` read-only and `--write`; REPL state,
+  block, value echo, Ctrl-D 0, Ctrl-C 130; every run released its domain. `MONTY-SMOKE: PASS` ×2 from the new workspace.
+- Sizes (`build-python-cell.sh`): x86_64 ELF 8 327 080 B, PT_LOAD 24 084 347 B (16 MiB heap); riscv64 9 077 736 / 15 231 030
+  (8 MiB); aarch64 8 831 960 / 15 610 576 (8 MiB). Budgets 10 MiB ELF, 28 MiB PT_LOAD.
+- PAL review (`PalHeapReview`, independent): no blocking findings. Should-fix: no host test for `alloc.rs` (lock, setup from
+  linker symbols, abort on bad free). Notes: `realloc` never resizes in place (one growing object reaches ~half the heap, now
+  documented in `limits.rs`); a misaligned `__cellos_heap_start` leaves the heap silently empty; the 30 MiB ASSERT covers only
+  sections before it.
 
 ## Security Considerations
 
@@ -131,4 +150,31 @@ ceiling (`vfs_mutate` only). Environment and Cellbox state are never exposed. RN
 
 ## Deviation Log
 
-None.
+- **Surprise → fallback taken:** a Tier 2 cell cannot share a grant with the VFS (`[grant] GrantShare denied: caller N or target
+  3 is not a live private root`), so `WriteHandleGrant`/`WriteGrant` are unusable (Assumption 1 was low confidence). Every write
+  is one whole-file `WriteAt`; the limit is the encoded request (~4 KB). Larger results raise `OSError [Errno 27] File too
+  large`. **Broader than the 2026-11-30 fallback:** append and offset writes on small files work by read-modify-write of the
+  whole file (still one `WriteAt`, not atomic against a concurrent writer) instead of raising. Grant syscalls are not declared.
+- **Surprise:** the VFS renames only under `/srv/` and `/mnt/disk/` (`cells/services/vfs/src/dir_ops.rs:88-95`); on `/tmp` and
+  other areas `RenameAt` answers `Denied`, which python raises as `PermissionError`. Not a cell limit; the runner asserts the
+  refusal on `/tmp`.
+- **Decision:** the clock is `DateTimeSource::CallHost`: the PAL has no `SystemTime` (`unsupported::SystemTime`, jiff's
+  `Timestamp::now` would panic). The cell answers from the RTC sampled once at start plus the monotonic timer (`clock.rs`), so
+  reads never go backwards and keep sub-second resolution with a whole-second or absent RTC. Sleep stays `SleepMode::System`
+  (the host still receives `SystemSleep`; PAL `thread::sleep` exists).
+- **Decision:** Monty's `set_cwd` gets the shell's cwd, so every path reaches the cell absolute; `policy` normalizes and checks
+  `below(cwd)`. `os.getcwd()` reports the real cwd.
+- **Deviation:** imports search the cwd (Monty's `SEARCH_PATH` is the working directory), not the script's directory.
+- **Deviation:** `os.walk`/`os.scandir`/`glob` (`Path.scan`) raise `NotImplementedError` naming `os.listdir`; Monty's default
+  answer for a path call would be a misleading `PermissionError`. No exhaustive dispatch-table test: unhandled calls get Monty's
+  own `no_handler_result`, and the runner exercises every handled family.
+- **Decision:** the hard-limit reason goes to the session stderr through `counting_alloc::set_reporter` (a non-allocating
+  `fn(&str)` writing a static string with `OutputStream::write_all`, stack buffers only); `monty-smoke` keeps the UART line.
+- **Deviation:** the runner is `scripts/x86/qemu-python-smoke.sh` (x86 runners live there) on the existing test-hooks image
+  (`build-x86_64-monty-smoke-ci.sh` now ships `/bin/python` too). On this serial image the session frontend is the UART, so
+  "no python output in the kernel log" cannot be told apart there (both carry `USER: `); it moves to phase 7 (desktop Terminal).
+  The no-session and no-entropy refusals are not reachable on this image (the shell always passes a session; the kernel has
+  dev-weak-rng); phase 7's TCG desktop without `+rdrand` covers no-entropy.
+- **Decision:** the shared code is a lib target `pycell` (`counting_alloc`, `entropy`, `limits`, `compile_options`) used by both
+  bins; `ostd::clients::vfs` gained `handle_ops.rs` (`open_dir`, `stat_at`, `write_at`, `unlink_at`, `mkdir_at`, `rmdir_at`,
+  `rename_at`) instead of growing `vfs.rs` (already > 200 lines).
