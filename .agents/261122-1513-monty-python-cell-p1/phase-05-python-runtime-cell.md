@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "`python` runtime cell: session I/O, cwd files, script/-c/REPL"
-status: in-progress
+status: completed
 priority: P1
 effort: "4.5d"
 dependencies: [2, 3, 4]
@@ -117,7 +117,9 @@ Modules (< 200 lines each): `main.rs`, `args.rs`, `output.rs`, `repl.rs`, `oscal
 - [x] Host tests (path policy, args, clock, line reader, syscall pin, allocator, entropy) pass.
 - [x] `qemu-python-smoke.sh` PASS with every step 2–4 case. The "no `USER:` lines" half moved to phase 7 (see Deviation Log).
 - [x] ELF within budget on x86_64, riscv64 and aarch64 (`build-python-cell.sh`).
-- [ ] `tests/rust-std-promotion` 33/33 after signing (step 6: awaits the COMPILER-INTEGRATION signatures).
+- [x] `tests/rust-std-promotion` 33/33 after signing: COMPILER-INTEGRATION re-decision signed 2026-11-30 by dmin (both roles,
+  over `PalHeapReview`); `patches/rust-std-cellos.patch`, `libs/cell-build/src/cell.ld.in` and `libs/cell-build/src/lib.rs`
+  added as approval inputs (114); manifest `c1c2f037…` → `d445a5ed…`, bound with `--bind-records`.
 - [x] Checkpoint ci-local jobs pass: `lint`, `qemu-x86_64-boot`, `rust-std-lane`; `security` fails only on two new RustSec
   advisories in the root `Cargo.lock` (curve25519-dalek RUSTSEC-2026-0620, RUSTSEC-2026-0253), unchanged by this phase; the
   Monty workspace's own cargo-deny passes.
