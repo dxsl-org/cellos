@@ -7,7 +7,7 @@ Recommendation: **CONDITIONAL GO — PAL-IMPLEMENTATION-CHECKPOINT is unblocked 
 
 | Input manifest | SHA-256 | Inputs | State |
 |---|---|---:|---|
-| `artifacts/approval-input-manifest.json` | `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392` | 111 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
+| `artifacts/approval-input-manifest.json` | `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6` | 111 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
 
 The canonical manifest binds all six package plans, three upstream plans, six contracts including the hook/source map and governed GetRandom hostile-evidence report, 46 pinned Rust sources, nine other cited Cellos backing sources, the exact eleven-file kernel security-backing inventory, three hostile-evidence fixture sources, the hostile-evidence runner, eight benchmark sources, six tools, both tests, all eight fixtures, and both expected reports. It explicitly excludes itself, this decision record, and all approval/checkpoint records so those records can embed the manifest digest without a hash cycle. No individual digest substitution outside that manifest is an approval input.
 
@@ -36,7 +36,7 @@ Final verification passed 33/33 feasibility tests, 57/57 validator adversarial a
 | `BENCHMARK-CONTRACT-APPROVAL` | performance owner; independent measurement reviewer | GRANTED (APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT 2026-09-16) |
 | `PAL-IMPLEMENTATION-CHECKPOINT` | all six roles above plus umbrella Phase 03 production-gate owner | UNBLOCKED / CONDITIONAL GO (2026-09-16) |
 
-All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392` as of 2026-09-16.
+All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6` as of 2026-09-16.
 
 ## Non-Waivable Blockers and Risks
 
@@ -57,3 +57,5 @@ Digest re-bound a third time 2026-11-20 under condition 6, owner-approved for th
 Digest re-bound 2026-11-21 under condition 6, owner-approved for the carried-residual fixes: `kernel/src/task/syscall/grant.rs` (a refused grant-table insert now unmaps its pages, `dfca888274`) `b3d4d8a3…` → `6136da53…`, and `kernel/src/task/syscall/mod.rs` (unmap loop shared as `unmap_owner_pages`) `38fdc74a…` → `5f70a7d6…`. Inventory digest → `37a64431…`, support map → `819ce064…`, manifest `3482dc3a…` → `ecb06f80…`; still eleven paths and 111 inputs. Not a new signer decision.
 
 Digest re-bound 2026-11-22 under condition 6, owner-approved for the 2026-11-05 security-audit fixes (batches A–E): `kernel/src/task/syscall/grant.rs` (grants charged to the caller's memory quota, 01 S-7) `6136da53…` → `52330961…`, `mod.rs` (shared reservation helper) `5f70a7d6…` → `088d0d5e…`, `fs.rs` (pipe close wakes peers, 01 S-10) `5027f334…` → `57faed7b…`, `ipc.rs` (NET_RX waits only by the registered NET provider, 03 S-6) `0ebc8c96…` → `97f3b465…`. Inventory digest `37a64431…` → `d869e5ea…`, manifest `ecb06f80…` → `baf51459…`; still eleven paths and 111 inputs. Not a new signer decision.
+
+Digest re-bound 2026-11-30 under condition 6, owner-approved (dmin) for the 64 KiB VFS Grant reads (`754639f5c3`, `18e6a5e31a`): `kernel/src/task/syscall/grant.rs` (GrantSlice resolves a VFS's own Grants outside a request, `VfsScope`; teardown and lock order unchanged) `52330961…` → `49792ba7…`, `libs/abi/src/syscall.rs` (service id `AUDIO = 22`; opcodes and the GetRandom bit unchanged) `034c045f…` → `f445dfdf…`, `libs/ostd/src/syscall.rs` (`sys_grant_copy_from_slice_owned_by`; the GetRandom wrapper unchanged) `43dc8e3c…` → `a44ee7b9…`. Inventory digest `d869e5ea…` → `9751dcf0…`, support map `3ad12ba0…` → `842341d9…`, manifest `75debede…` → `c1c2f037…`; still eleven paths and 111 inputs. Not a new signer decision.

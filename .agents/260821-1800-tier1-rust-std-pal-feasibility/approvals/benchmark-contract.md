@@ -2,12 +2,12 @@
 
 Artifacts: `artifacts/workload-parity-spec.md`, `artifacts/benchmark-validator-contract.md`
 Canonical approval input: `artifacts/approval-input-manifest.json`
-Approval-input-manifest SHA-256: `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392`
+Approval-input-manifest SHA-256: `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6`
 
 | Named signer role | Decision | Approval-input-manifest digest | Date | Independence |
 |---|---|---|---|---|
-| Performance owner (maintainer) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392` | 2026-09-16 | workload owner permitted |
-| Independent measurement reviewer (maintainer approval recorded) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392` | 2026-09-16 | ratified under solo-first governance |
+| Performance owner (maintainer) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6` | 2026-09-16 | workload owner permitted |
+| Independent measurement reviewer (maintainer approval recorded) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6` | 2026-09-16 | ratified under solo-first governance |
 
 Both named human signers must explicitly approve this same independently verified manifest digest only after the `PAL-019` production entropy tuple and `PAL-031` hostile direct-syscall pointer cases are part of the required live evidence plan. Approval covers fixture behavior only; synthetic reports remain non-promotional and cannot replace authenticated live evidence.
 

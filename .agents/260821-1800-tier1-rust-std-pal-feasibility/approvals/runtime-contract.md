@@ -2,12 +2,12 @@
 
 Artifact: `artifacts/runtime-api-contract.md`
 Canonical approval input: `artifacts/approval-input-manifest.json`
-Approval-input-manifest SHA-256: `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392`
+Approval-input-manifest SHA-256: `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6`
 
 | Named signer role | Decision | Approval-input-manifest digest | Date | Independence |
 |---|---|---|---|---|
-| SDK/runtime owner (maintainer) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392` | 2026-09-16 | contract owner permitted |
-| Security owner (maintainer approval recorded) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `75debedee4c0f03e08f7f4c4dd6d9d12c7f37a45a86d5acf17e11fb32903c392` | 2026-09-16 | ratified under solo-first governance |
+| SDK/runtime owner (maintainer) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6` | 2026-09-16 | contract owner permitted |
+| Security owner (maintainer approval recorded) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `c1c2f037e36c809e9ff93d88909639ce8e67f4a32d044b1d0eabedcd882ecdc6` | 2026-09-16 | ratified under solo-first governance |
 
 Both named human signers must explicitly approve this same independently verified manifest digest. PAL-019 production zero/error evidence and PAL-031 bounded caller-owned writable/hostile direct-syscall evidence are complete and bound; approval accepts only the frozen contract and does not authorize PAL/runtime work. Any frozen ABI change separately requires 2× explicit confirmation.
 
