@@ -25,12 +25,22 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Python call depth.
 const MAX_RECURSION_DEPTH: usize = 1000;
 
-/// Total time `time.sleep`/`asyncio.sleep` may block across one run.
-const MAX_TOTAL_SLEEP: Duration = Duration::from_secs(60);
+/// Total time `time.sleep`/`asyncio.sleep` may block across one run, charged
+/// by the cell's host (`budget`): Monty's own charge runs only in `MontyRun::run`.
+pub const MAX_TOTAL_SLEEP: Duration = Duration::from_secs(60);
 
 /// The soft memory limit Monty checks against.
 pub const fn max_memory() -> usize {
     PAL_HEAP.saturating_sub(HEADROOM)
+}
+
+/// What Python may still allocate under the soft limit: the bound for one
+/// host-side buffer (a file read) built before Monty's next check.
+pub fn memory_left() -> usize {
+    let used = LIVE_MEMORY
+        .load(Ordering::Relaxed)
+        .saturating_sub(BASELINE_MEMORY.load(Ordering::Relaxed));
+    max_memory().saturating_sub(used)
 }
 
 /// The defaults with a feed timeout of `timeout` (`None`: no time limit).

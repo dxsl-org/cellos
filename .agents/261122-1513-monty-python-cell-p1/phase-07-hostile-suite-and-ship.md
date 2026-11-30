@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "Hostile suite on the shipping kernels, then enable python by default"
-status: pending
+status: completed
 priority: P1
 effort: "2.5d"
 dependencies: [6]
@@ -69,9 +69,15 @@ with the user guide and changelog.
 
 ## Success Criteria
 
-- [ ] Hostile runner PASS on desktop (KVM and TCG) and RV64: every case meets its expectation, one release per run, no unexpected writes.
-- [ ] Independent security review: no unresolved blocking or major findings.
-- [ ] Default `run-desktop.sh --rebuild` and `gen-disk-ci.sh` images carry `/bin/python` in VIFS1; checkpoint jobs pass; guide linked.
+- [x] Hostile runner PASS on desktop (KVM and TCG) and RV64: every case meets its expectation; RV64 `memory-returned`
+  (111 412 -> 111 412 KiB) and `no-unexpected-writes` (`/`, `/tmp`, `/srv`) stand in for the per-run release line the
+  shipping kernels do not print (see Deviation Log for the SKIPs and their reasons).
+- [x] Independent security review (`PythonCellSecReview`): no blocking finding; the major M1 fixed and re-reviewed closed;
+  minors and notes fixed or accepted by the owner (2026-12-01).
+- [x] Default `run-desktop.sh --rebuild` (51 files, `/bin/python` included, Tier 2 admission enabled) and `gen-disk-ci.sh` images
+  carry `/bin/python` in VIFS1; `qemu-python-desktop.sh` PASS on the default build; checkpoint jobs `lint`, `rust-std-lane`,
+  `qemu-x86_64-boot`, `x86-c2c`, `rv64-tier2-disk` success; kernel tests 789/789; guide linked. `security` and `boot-suite`
+  keep their pre-existing host failures (phase 6 Deviation Log).
 
 ## Security Considerations
 
@@ -85,4 +91,47 @@ and recorded in the Deviation Log before step 4.
 
 ## Deviation Log
 
-None.
+- **Deviation — corpus format:** each case states its expectation in leading `# key: value` lines of its own `.py` file
+  (`exit`, `output`, `cwd`, `args`, `interrupt`, `targets`, `role`), not a separate expected-outcome file.
+- **Deviation — runner shape:** `scripts/qemu-python-hostile.sh --target rv64|desktop` builds the default image plus the corpus at
+  `/hostile` in VIFS1 and rebuilds the kernel with the same features (RV64: default features; desktop: `lib-tier3-desktop-iso.sh`).
+  Shared session `scripts/python_hostile_session.py`; drivers `python_hostile_rv64.py` (serial, status from a nonce'd `echo`
+  on the same line, output checked) and `python_hostile_desktop.py` (Terminal over QMP, status from the kernel log's
+  admission + `Syscall::Exit` pair; output not visible, so output expectations are RV64-only).
+- **Surprise — no per-run release line on the shipping kernels:** "one domain release per run" became `memory-returned` on
+  RV64 (`free` before and after the whole session, 2 MiB slack): 111 412 KiB → 111 412 KiB over ~40 runs.
+- **Surprise — RV64 weak RNG repeated:** two `os.urandom(16)` calls in one tick returned the same bytes (the RV64 default kernel
+  serves `dev-weak-rng` xorshift reseeded from ticks ^ caller; virtio-rng was attached but not used). Fixed in
+  `kernel/src/task/syscall/ipc.rs` with a per-call counter in the seed; `urandom_differs` now passes. Still weak (guide says so).
+- **Surprise — no background in session shells:** cellbox refuses `&` for SDK session cells, so five concurrent instances
+  run as interactive prompts in five desktop Terminals (each taskbar click spawns one), last in the session; RV64 reports SKIP
+  (one serial shell). The live-instance limit is kernel loader code shared by both targets.
+- **Decision — interrupted writes:** `open('w')` truncates before `write()` (as CPython), so Ctrl-C between them leaves an empty
+  file; the invariant checked is "old, new or empty, never a mix" plus `write_stopped_check` (the writer is gone).
+- **Surprise — cancelled cells log no exit line:** a Ctrl-C'd run has no `Syscall::Exit` on either kernel; the desktop driver
+  reports 130 for an interrupted run without one, backed by `write_stopped_check` and RV64's 130 for the same case.
+- **Deviation — desktop-only skips:** `repl-64k-line` (65 536 key events over QMP) and `memory-returned` (no visible `free`
+  output) are RV64-only; `fill_srv` is RV64-only (the desktop image mounts no `/srv`).
+- **Surprise — Monty facts:** release builds allow 200 nested levels (debug 30), `OSError` has no `errno`, `+` modes are
+  unsupported, one `time.sleep` is capped at 10 s, resource-limit exceptions are uncatchable.
+- **Decision — review M1 fixed (major):** the 60 s timeout did not bound a run (Monty's feed timer pauses during host calls;
+  `max_total_sleep` was never charged). New `cells/runtimes/python/src/budget.rs`: a wall-clock deadline and a 60 s sleep
+  budget per run/REPL line, checked before every OS call, ending the run with an uncatchable `TimeoutError`. Corpus cases
+  `sleep_loop`, `sleep_budget`, `host_call_loop`.
+- **Decision — review m2 partly fixed:** file reads are capped at the memory still free under the soft limit
+  (`limits::memory_left`). Accepted residual: output and REPL `repr` copies are host-side and can still end a run with 137.
+- **Decision — review m1 accepted:** `open(p, 'x')` is not atomic (no exclusive-create in VFS `WriteAt`); documented in the guide.
+- **Decision — review notes accepted:** unbounded REPL continuation buffer (user input, ends in 137), one 30 s output deadline per
+  buffered write (141), admission after image preparation, weak RV64 RNG; none lets a script escape or reach the kernel log.
+- **Review follow-up (same reviewer, after the fix):** M1 closed (every OS call is checked in both drivers, all four sleep
+  variants charged, the abort uncatchable, the REPL budget reset per line, no regression); m2's read cap correct. Notes added to
+  the residuals: `time.sleep(0)` is refused once the 60 s sleep budget is spent; imports and the script text are copied once
+  more after the capped read (a file near the cap can end in 137); with no monotonic clock the deadline never fires (output
+  would already fail with 141). Owner acceptance of every residual above: dmin, 2026-12-01.
+- **Decision — PAL approval re-signed (owner, 2026-12-01):** `ipc.rs` is a pinned approval input, so the RNG fix broke the
+  promotion tests. `regen_pal_inventory.py --write --bind-records` re-pinned the manifest (`d445a5ed…` -> `016aa9a5…`; no hook
+  evidence in the changed lines) and dmin re-signed both COMPILER-INTEGRATION roles over `PythonCellSecReview`
+  (`approvals/compiler-integration.md`); promotion tests 33/33. The new static `WEAK_RNG_CALLS` is classified in
+  `scripts/mutable-globals.toml`.
+- **Note — desktop runs predate the directory diff:** `no-unexpected-writes` was added after the desktop KVM/TCG runs; on the
+  desktop it reports SKIP (no visible `ls` output) by construction, so those runs were not repeated.

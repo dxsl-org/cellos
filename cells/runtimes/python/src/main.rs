@@ -11,6 +11,7 @@
 extern crate ostd;
 
 mod args;
+mod budget;
 mod clock;
 mod cwd_fs;
 mod fs_calls;
@@ -115,6 +116,7 @@ fn status() -> usize {
             fs: cwd_fs::CwdFs::new(ViDirHandle(grant.id)),
         },
         clock: clock::Clock::new(ostd::syscall::sys_get_wall_time(), oscall::monotonic_ns()),
+        budget: budget::Budget::unlimited(),
     };
     let limits = limits::defaults(invocation.timeout);
     let (name, source) = match invocation.mode {

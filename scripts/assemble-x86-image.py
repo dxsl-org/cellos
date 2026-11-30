@@ -18,9 +18,9 @@ Steps, stopping at the first failure:
     verify they are gone, so a failed build cannot leave stale bytes to package;
  3. build the profile packages, then `app-init` with the profile features; a
     non-zero exit, a missing artifact, an artifact this cargo run did not report
-    or one placed before the build started aborts; with `CELLOS_PYTHON=auto|require`
-    (default `off`) the desktop profile also builds the rust-std `/bin/python` cell
-    with `scripts/build-python-cell.sh x86_64` (pinned on the signing route);
+    or one placed before the build started aborts; the desktop profile also builds
+    the rust-std `/bin/python` cell with `scripts/build-python-cell.sh x86_64`
+    (pinned on the signing route) unless `CELLOS_PYTHON` says `off` or `auto`;
  4. copy the inputs into the work directory, then sign the copies of every
     signed cell and `app-init` in one batch: the dev key through the named
     route `x86-candidate-<profile>` (S10-2a; out-dir outside the repository) or
@@ -192,14 +192,19 @@ PROFILES = {
                        (GUEST_VMLINUX_PATH, GUEST_CHROME_INITRD_PATH)),
 }
 
-# Monty P1 phase 6: the `python` command, a Tier 2 rust-std cell, ships in the desktop
-# profile only and only when CELLOS_PYTHON enables it (default off). The canonical
-# headless kernel (`policy-required`) refuses Tier 2 cells.
+# The `python` command, a Tier 2 rust-std cell, ships in the desktop profile:
+# CELLOS_PYTHON defaults to `require` there and to `off` everywhere else (the
+# canonical headless kernel, `policy-required`, refuses Tier 2 cells).
 PYTHON_CELL = Cell("python", "python", ("/bin/python",), rust_std=True)
 PYTHON_MODES = ("off", "auto", "require")
 PYTHON_BUILD = "scripts/build-python-cell.sh"
 PYTHON_ELF = "cells/runtimes/python/target/x86_64-unknown-cellos/release/python"
 MONTY_SOURCES = ("third_party/monty-src/crates/monty/Cargo.toml", "third_party/monty-deps")
+
+
+def default_python_mode(profile_name: str) -> str:
+    """CELLOS_PYTHON when the environment does not set it."""
+    return "require" if profile_name == "desktop" else "off"
 
 
 def with_python(profile: Profile, mode: str, repo: Path = REPO) -> Profile:
@@ -687,7 +692,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        profile = with_python(PROFILES[args.profile], os.environ.get("CELLOS_PYTHON", "off"))
+        mode = os.environ.get("CELLOS_PYTHON", default_python_mode(args.profile))
+        profile = with_python(PROFILES[args.profile], mode)
     except AssemblyError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1

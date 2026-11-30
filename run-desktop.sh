@@ -19,8 +19,8 @@ ISO="build/cellos-x86_64-desktop.qcow2"
 # release or qualification artifact. Signing needs a passing F1/F5 for the whole tree.
 # The image is assembled in CELLOS_DESKTOP_WORK (default /tmp/cellos-desktop-fixture):
 # the assembler's dev-key route refuses an output or cargo target directory inside
-# the repository. CELLOS_PYTHON=auto|require (default off) adds /bin/python
-# (`assemble-x86-image.py`; needs `bash scripts/fetch-monty.sh` first).
+# the repository. The image carries /bin/python (`assemble-x86-image.py`; needs
+# `bash scripts/fetch-monty.sh` first); CELLOS_PYTHON=off builds it without.
 if [[ "${1:-}" == "--rebuild" ]]; then
     WORK="${CELLOS_DESKTOP_WORK:-/tmp/cellos-desktop-fixture}"
     KFS="$WORK/embedded/kernel_fs.img"

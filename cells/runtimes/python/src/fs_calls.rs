@@ -79,7 +79,7 @@ impl Files {
             .read(path)
             .map_err(|r| refusal(r, &self.policy, path))?;
         self.fs
-            .read(&components, limits::max_memory())
+            .read(&components, limits::memory_left())
             .map_err(|e| fs_error(e, path))
     }
 

@@ -1507,6 +1507,17 @@ rationale = "Spinlock ordered after PAGE_GRANT_TABLE and before SCHEDULER; relea
 review = "kernel/src/task/syscall/mod.rs:reg_grant_table_lock; kernel/src/task/syscall/mod.rs:release_deferred_domain_row; kernel/src/task/syscall/mod.rs:reap_grants_for_task"
 
 [[global]]
+key = "kernel::task::syscall::ipc::get_random()::WEAK_RNG_CALLS"
+lifetime = "global"
+mutation = "atomic"
+owner = "kernel::task::syscall GetRandom weak-xorshift fallback per-call seed counter (feature dev-weak-rng, not qemu-dev-https)"
+contexts = ["normal"]
+seal = "never sealed: advanced by every weak GetRandom"
+retirement = "never: lives for the whole run"
+rationale = "fetch_add(odd step, Relaxed) so two calls in one tick seed differently; the value is only mixed into a weak seed, so any interleaving across CPUs is acceptable. Only the GetRandom syscall arm touches it."
+review = "kernel/src/task/syscall/ipc.rs:1478"
+
+[[global]]
 key = "kernel::task::syscall::ipc::get_random()::WEAK_RNG_WARNED"
 lifetime = "global"
 mutation = "atomic"

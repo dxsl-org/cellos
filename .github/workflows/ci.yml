@@ -2603,6 +2603,16 @@ jobs:
       - name: Prepare authenticated software evidence logs
         run: mkdir -p software-evidence
 
+      # The default RV64 image carries /bin/python (gen_disk.ps1 and the
+      # ocel-static gen-disk-ci.sh run below build it, CELLOS_PYTHON=require).
+      - name: Fetch Monty at the pin and apply the Cellos patches
+        run: bash scripts/fetch-monty.sh
+
+      - name: Cache the python cell build (std overlay + Monty)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cells/runtimes/python/target
+          key: python-cell-rv64-nightly-2026-11-21-${{ hashFiles('patches/rust-std-cellos.patch', 'cells/runtimes/python/Cargo.lock', 'third_party/monty/**') }}
 
       - name: Build cells + kernel + disk images (gen_disk)
         shell: bash

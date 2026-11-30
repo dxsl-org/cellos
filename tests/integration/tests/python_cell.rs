@@ -1,8 +1,8 @@
 //! `/bin/python` (Monty, Tier 2 rust-std cell) on the RV64 image.
 //!
-//! Runs only against a disk built with `CELLOS_PYTHON=require` and announces it
-//! with `CELLOS_EXPECT_PYTHON=1`: the default image (`off`) carries no python, so
-//! without the variable the suite skips rather than failing on a missing command.
+//! Runs only when `CELLOS_EXPECT_PYTHON=1` announces a disk that carries python
+//! (the default since `gen-disk-ci.sh` builds with `CELLOS_PYTHON=require`; a disk
+//! built with `off` has none), so a local run on such a disk skips instead of failing.
 //! One boot, the shell at `/`: `python -c`, a script written and run below the cwd,
 //! a REPL session ended with Ctrl-D, and `/` refused without `--write`. Every
 //! printed token is spelled differently in the typed command, so the shell's echo

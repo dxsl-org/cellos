@@ -15,7 +15,8 @@ use monty_types::{
 use terminal_sdk::line_reader::{LineEnd, LineReader};
 use terminal_sdk::session::TerminalSession;
 
-use crate::oscall::Host;
+use crate::budget::Budget;
+use crate::oscall::{monotonic_ns, Host};
 use crate::output::Output;
 use crate::run::{no_futures, os_policy};
 
@@ -89,6 +90,11 @@ fn feed(
     if let Some(timeout) = timeout {
         repl.tracker_mut().set_max_feed_duration(timeout);
     }
+    host.budget = Budget::start(
+        monotonic_ns(),
+        timeout,
+        Some(pycell::limits::MAX_TOTAL_SLEEP),
+    );
     let mut step = repl.feed_start(code, vec![], PrintWriter::Callback(out));
     loop {
         step = match step {
@@ -98,9 +104,10 @@ fn feed(
                 }
                 return repl;
             }
-            Ok(ReplProgress::OsCall(call)) => {
-                call.resume_with(PrintWriter::Callback(out), |c| host.answer(c))
-            }
+            Ok(ReplProgress::OsCall(call)) => match host.refuse(&call.function_call) {
+                Some(end) => call.abort(end, PrintWriter::Callback(out)),
+                None => call.resume_with(PrintWriter::Callback(out), |c| host.answer(c)),
+            },
             Ok(ReplProgress::NameLookup(lookup)) => {
                 lookup.resume(NameLookupResult::Undefined, PrintWriter::Callback(out))
             }

@@ -206,12 +206,13 @@ Write-Host "Building Tetris-Lua cell..."
 Remove-Item "$rel_dir/tetris-lua" -Force -ErrorAction SilentlyContinue
 Build-Cargo -What "tetris-lua" -Mode optional -Tail 3 -Packages @('tetris-lua')
 
-# /bin/python (Monty P1 phase 6): a Tier 2 rust-std cell behind CELLOS_PYTHON
-# (off | auto | require, default off), same contract as scripts/gen-disk-ci.sh.
-# Its build is bash-only (sysroot overlay, json target). The previous artifact goes
-# first in every mode, so `off` or a skipped `auto` can never ship one.
+# /bin/python: a Tier 2 rust-std cell behind CELLOS_PYTHON (off | auto | require),
+# same contract as scripts/gen-disk-ci.sh. Its build is bash-only (sysroot overlay,
+# json target), so the default is `require` on Linux and `auto` on Windows, where a
+# missing toolchain skips python. The previous artifact goes first in every mode,
+# so `off` or a skipped `auto` can never ship one.
 Remove-Item "$rel_dir/python" -Force -ErrorAction SilentlyContinue
-$python_mode = if ($env:CELLOS_PYTHON) { $env:CELLOS_PYTHON } else { "off" }
+$python_mode = if ($env:CELLOS_PYTHON) { $env:CELLOS_PYTHON } elseif ($IsLinux) { "require" } else { "auto" }
 if ($python_mode -notin @("off", "auto", "require")) {
     Write-Host "ERROR: CELLOS_PYTHON must be off, auto or require" -ForegroundColor Red
     exit 1

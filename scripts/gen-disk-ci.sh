@@ -210,12 +210,13 @@ if [[ $BUILD_CELLS -eq 1 ]]; then
     fi
 fi
 
-# Monty P1 phase 6: /bin/python, a Tier 2 rust-std cell, behind CELLOS_PYTHON
-# (off | auto | require, default off). It has its own build (sysroot overlay, json
-# target) and is never part of the `cargo build --target $TARGET` groups above.
-# The previous artifact goes first in every mode, so `off` can never ship one.
+# /bin/python, a Tier 2 rust-std cell, behind CELLOS_PYTHON (off | auto | require,
+# default require). It has its own build (sysroot overlay, json target) and is
+# never part of the `cargo build --target $TARGET` groups above; it needs
+# `bash scripts/fetch-monty.sh` first. The previous artifact goes first in every
+# mode, so `off` can never ship one.
 rm -f "$REL/python"
-case "${CELLOS_PYTHON:-off}" in
+case "${CELLOS_PYTHON:=require}" in
     off) ;;
     auto|require)
         if [[ "${CELLOS_PYTHON}" == auto && ! -f third_party/monty-src/crates/monty/Cargo.toml ]]; then

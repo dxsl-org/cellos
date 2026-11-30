@@ -135,7 +135,7 @@ class Vm:
                  ",": ("comma",), "(": ("shift", "9"), ")": ("shift", "0"),
                  "*": ("shift", "8"), "+": ("shift", "equal"), ">": ("shift", "dot"),
                  "<": ("shift", "comma"), "$": ("shift", "4"), "[": ("bracket_left",),
-                 "]": ("bracket_right",)}
+                 "]": ("bracket_right",), "&": ("shift", "7")}
         for char in text:
             if char.isascii() and (char.isdigit() or char.islower()):
                 self.press(char)

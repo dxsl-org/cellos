@@ -103,6 +103,7 @@ this paragraph.
 - **[Development Silo provider](guides/tier1-silo.md)** — KMS-mediated `DEV_REFERENCE` AArch64 QEMU evidence only; no public Silo API or production/hardware custody claim.
 - **[Tier 1 FFI/POSIX profile](guides/tier1b-c-zig.md)** — legacy `Tier 1b` guide: POSIX shim vs mlibc.
 - **[Tier 1 Lua profile](guides/tier1b-lua.md)** — legacy `Tier 1b` guide: interpreter cell, VFS bindings, restricted stdlib.
+- **[Tier 2 Python (`python`)](guides/tier2-python.md)** — Monty in an `UNTRUSTED` rust-std cell: files below the working directory, limits, exit statuses, which images carry it.
 - **[Tier 3 Linux guest profile](guides/tier3b-linux-vm.md)** — legacy `Tier 3b` guide: full kernel in hypervisor.
 
 ---

@@ -1379,7 +1379,7 @@
     "closure": "exact-set",
     "digest_algorithm": "sha256(canonical-json(entries))",
     "entry_count": 11,
-    "inventory_digest": "9751dcf02fd903e6f5041108ede78f92d632cc5b8d0de92d469f663b32bab28f",
+    "inventory_digest": "c34aa9fed01ac74c0b4b31d4c116728d9a4aa4e0d77705c39672e83456253072",
     "entries": [
       {
         "path": "kernel/Cargo.toml",
@@ -1430,7 +1430,7 @@
         "roles": [
           "GetRandom handler"
         ],
-        "sha256": "97f3b465aeef9b86ebbad9bdddf6e2fa544373fe354d7d83cea36a61c77f8045"
+        "sha256": "51464266c439a6c05430f2332e48cb0d185b676fc41df1b4499d1215bbd8e431"
       },
       {
         "path": "kernel/src/task/syscall/misc.rs",

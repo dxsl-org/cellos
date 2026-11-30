@@ -88,11 +88,11 @@ upstream; this patch set carries platform fixes only.
 | Patch | Purpose | Upstreamable |
 |---|---|---|
 | `0001-gate-ruff-stacker-off-cellos.patch` | Enables `ruff_python_parser/stacker` everywhere except `target_os = "cellos"`; `stacker`/`psm` need `mmap`/`mprotect` and per-OS asm. Hosts on cellos must compile with `source_scan_threshold = 0`, so Monty's nesting pre-scan bounds parser recursion; the parser then recurses on the cell's native stack, which is why the kernel gives Monty paths a 2 MiB user stack (`task::LARGE_STACK_PAGES`). | Yes. Upstream carries a TODO to drop stacker for recursion limits (`Cargo.toml:81-83`). |
-| `jiter/0001-gate-x86_64-simd-on-sse2.patch` | jiter 0.19.0 (Monty's JSON parser, crates.io tarball checked against the cell's `Cargo.lock` checksum) uses SSE2 intrinsics on every x86_64 target; the cellos x86_64 spec is soft-float with SSE disabled, where LLVM cannot lower them. The patch requires `target_feature = "sse2"` for those paths, so cellos takes jiter's scalar fallback. Wired in by `cells/demos/monty-smoke` `[patch.crates-io]`. | Yes, to jiter: SSE2 is not part of every x86_64 target. |
+| `jiter/0001-gate-x86_64-simd-on-sse2.patch` | jiter 0.19.0 (Monty's JSON parser, crates.io tarball checked against the cell's `Cargo.lock` checksum) uses SSE2 intrinsics on every x86_64 target; the cellos x86_64 spec is soft-float with SSE disabled, where LLVM cannot lower them. The patch requires `target_feature = "sse2"` for those paths, so cellos takes jiter's scalar fallback. Wired in by `cells/runtimes/python` `[patch.crates-io]`. | Yes, to jiter: SSE2 is not part of every x86_64 target. |
 
-The witness cell also selects `sha1`/`sha2`'s portable backends (`--cfg sha{1,2}_backend="soft"`) for the same
-reason, and builds at `opt-level = "s"`: the kernel copies a signed ELF into its heap to verify it, and a 12.9 MB
-`-O3` image did not fit (8.2 MB does).
+The cells also select `sha1`/`sha2`'s portable backends (`--cfg sha{1,2}_backend="soft"`) for the same
+reason, and build at `opt-level = "s"`: Cellbox holds one copy of the signed ELF while it spawns
+it, so `scripts/build-python-cell.sh` refuses an ELF over 10 MiB (an `-O3` build is 12.9 MB).
 
 Moving the pin: edit `MONTY_PIN`, run the script (each patch must `git apply` cleanly), then rerun
 the witness `scripts/x86/qemu-monty-smoke.sh` and `--link-only` for riscv64/aarch64.

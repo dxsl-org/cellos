@@ -560,6 +560,9 @@ class EndToEnd(unittest.TestCase):
                           "x86-canonical-headless", "x86-canonical-desktop"})
 
     def test_python_mode_switch(self):
+        # Unset CELLOS_PYTHON: the desktop image carries python, headless never.
+        self.assertEqual(asm.default_python_mode("desktop"), "require")
+        self.assertEqual(asm.default_python_mode("headless"), "off")
         self.assertIs(asm.with_python(DESKTOP, "off"), DESKTOP)
         self.assertIs(asm.with_python(HEADLESS, "auto"), HEADLESS)
         with self.assertRaisesRegex(asm.AssemblyError, "desktop profile"):

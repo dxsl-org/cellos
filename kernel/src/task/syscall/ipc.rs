@@ -1473,8 +1473,14 @@ pub(super) fn get_random(caller_id: usize, buf_ptr: usize, len: usize) -> Syscal
                              (dev-weak-rng). NOT cryptographically secure; never ship this."
                 );
             }
-            let seed =
-                crate::task::system_ticks() as u32 ^ (caller_id as u32).wrapping_mul(0x9e37_79b9);
+            // Ticks and caller alone repeat within one tick, so two calls in a row
+            // returned the same bytes; a per-call counter keeps every seed distinct.
+            static WEAK_RNG_CALLS: core::sync::atomic::AtomicU32 =
+                core::sync::atomic::AtomicU32::new(0);
+            let call = WEAK_RNG_CALLS.fetch_add(0x6d2b_79f5, core::sync::atomic::Ordering::Relaxed);
+            let seed = crate::task::system_ticks() as u32
+                ^ (caller_id as u32).wrapping_mul(0x9e37_79b9)
+                ^ call;
             let mut state = if seed == 0 { 1 } else { seed };
             for byte in kbuf[..capped].iter_mut() {
                 state ^= state << 13;

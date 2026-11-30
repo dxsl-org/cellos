@@ -2,16 +2,18 @@
 
 Artifact: `artifacts/compiler-strategy-decision.md`
 Canonical approval input: `artifacts/approval-input-manifest.json`
-Approval-input-manifest SHA-256: `d445a5ed10795fc39c8e2d0d0d94ee0344918aa7541731fb67c8906511f3d9f8`
+Approval-input-manifest SHA-256: `016aa9a5341687b3816373ce93850ce9d8f4c97d2681fac72b1d2f8d8291f0df`
 
 | Named signer role | Decision | Approval-input-manifest digest | Date | Independence |
 |---|---|---|---|---|
-| Compiler/toolchain owner (maintainer: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `d445a5ed10795fc39c8e2d0d0d94ee0344918aa7541731fb67c8906511f3d9f8` | 2026-11-30 | implementation owner permitted |
-| Independent PAL reviewer (maintainer approval recorded: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `d445a5ed10795fc39c8e2d0d0d94ee0344918aa7541731fb67c8906511f3d9f8` | 2026-11-30 | ratified under solo-first governance over the independent reviewer report `PalHeapReview` (no blocking findings; the PAL heap author did not review) |
+| Compiler/toolchain owner (maintainer: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `016aa9a5341687b3816373ce93850ce9d8f4c97d2681fac72b1d2f8d8291f0df` | 2026-12-01 | implementation owner permitted |
+| Independent PAL reviewer (maintainer approval recorded: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `016aa9a5341687b3816373ce93850ce9d8f4c97d2681fac72b1d2f8d8291f0df` | 2026-12-01 | ratified under solo-first governance over the independent reviewer report `PythonCellSecReview` (no blocking findings; the change's author did not review) |
 
 Re-decision signed 2026-11-22 by dmin for both roles: the base moves from nightly 2026-05-01 (rustc 1.97, commit f53b654a8) to nightly 2026-11-21 (rustc 1.102, commit c7d5ba59d), per [`../artifacts/compiler-strategy-decision.md`](../artifacts/compiler-strategy-decision.md) section "Re-decision 2026-11-22". This is a new signer decision, not a condition-6 re-bind: the original 2026-09-16 signatures covered the previous base, and the rows above now bind the re-pinned approval-input manifest.
 
 Re-decision signed 2026-11-30 by dmin for both roles (Monty P1, `.agents/261122-1513-monty-python-cell-p1/phase-05-python-runtime-cell.md` step 6): the PAL heap changed in Monty P1 phase 1 (`d244c16e9a`): a linked_list_allocator 0.10 HoleList port (`pal/cellos/hole_list.rs`, `alloc.rs` in `patches/rust-std-cellos.patch`) replaces the fixed 4 MiB bump region, and `libs/cell-build` places a per-cell heap at the end of `.bss` with a 30 MiB image-and-heap ASSERT. Those three files join the approval inputs as `cellos-backing-source` (114 inputs); the toolchain and the 46 pinned Rust sources are unchanged. Accepted residuals from `PalHeapReview`: `alloc.rs` has no host test (lock, first-use setup from linker symbols, abort on a refused free); `realloc` never resizes in place (one growing object reaches about half the heap); a misaligned `__cellos_heap_start` leaves the heap empty without a message; the image ASSERT counts only sections placed before it.
+
+Re-decision signed 2026-12-01 by dmin for both roles (Monty P1, `.agents/261122-1513-monty-python-cell-p1/phase-07-hostile-suite-and-ship.md`): `kernel/src/task/syscall/ipc.rs` `get_random` changed in its `dev-weak-rng` branch only, where a per-call counter now enters the xorshift seed (two calls in one tick returned the same bytes). The production tuple (no `dev-weak-rng`) and the entropy pointer contract are unchanged; no hook's evidence points into the changed lines (`regen_pal_inventory.py`). The independent reviewer report `PythonCellSecReview` found the change correct.
 
 This record approves nothing until both rows name a human signer, say `APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT`, bind this same independently verified manifest digest/date, satisfy independence, and confirm the exact kernel security-backing path set plus the no-`dev-weak-rng` production tuple are bound into the compiler/sysroot/kernel evidence tuple. It never authorizes target publication or promotion.
 

@@ -11,6 +11,7 @@ use monty_types::{
     MontyPath, OsFunctionCall,
 };
 
+use crate::budget::Budget;
 use crate::clock::{now_reply, time_reply, today_reply, Clock};
 use crate::fs_calls::Files;
 
@@ -20,9 +21,22 @@ const MAX_URANDOM: u64 = 1024 * 1024;
 pub struct Host {
     pub files: Files,
     pub clock: Clock,
+    /// Bounds of the run in progress (`Budget::start` at each run and REPL line).
+    pub budget: Budget,
 }
 
 impl Host {
+    /// Before `call` is answered: the uncatchable end of a run that is out of
+    /// time or sleep (`budget`). The caller aborts the run with it.
+    pub fn refuse(&self, call: &OsFunctionCall) -> Option<MontyException> {
+        use OsFunctionCall as C;
+        let sleeping = matches!(
+            call,
+            C::Sleep(_) | C::SystemSleep(_) | C::AsyncSleep(_) | C::AsyncSystemSleep(_)
+        );
+        self.budget.refuse(monotonic_ns(), sleeping)
+    }
+
     pub fn answer(&mut self, call: OsFunctionCall) -> ExtFunctionResult {
         use OsFunctionCall as C;
         let call = match self.files.answer(call) {
@@ -48,12 +62,13 @@ impl Host {
             C::DateToday => today_reply(self.now()).into(),
             C::DateTimeNow(tz) => now_reply(self.now(), tz).into(),
             C::Urandom(args) => urandom(args.size),
-            // The sandbox has charged and capped these delays already.
+            // Monty caps one delay (10 s); the run's own sleep and time
+            // budgets are charged here (`budget`).
             C::Sleep(delay)
             | C::SystemSleep(delay)
             | C::AsyncSleep(delay)
             | C::AsyncSystemSleep(delay) => {
-                sleep(delay);
+                sleep(self.budget.grant(monotonic_ns(), delay));
                 MontyObject::none().into()
             }
             // `os.walk`, `os.scandir`, `glob`: one bounded subtree read that
