@@ -7,8 +7,10 @@ Invalidation"). This tool does the mechanical half of the re-inventory so the
 reviewers and signers judge content, not hashes:
 
 * `pal-hook-support-map.json`: toolchain block, every `source_manifest` hash and
-  its `source_digest`, and the `sys/mod.rs` module manifest (order, line,
-  visibility, source hash) re-read from the new tree;
+  its `source_digest`, the `sys/mod.rs` module manifest (order, line,
+  visibility, source hash) re-read from the new tree, and every
+  `kernel_security_backing_inventory` hash (repository paths) with its
+  `inventory_digest`;
 * `approval-input-manifest.json`: every input hash (rust-src and repository)
   and the rust-src root, written in its canonical form;
 * the new manifest digest replaces the old one in every excluded record.
@@ -120,6 +122,17 @@ def regen_support_map(support: dict, root: Path, channel: str, commit: str, rele
         "channel": channel, "commit_hash": commit, "rustc_version": release, "rust_src_root": str(root),
         "source_digest": hashlib.sha256(canonical(support["source_manifest"])).hexdigest(),
     })
+    inventory = support["kernel_security_backing_inventory"]
+    for entry in inventory["entries"]:
+        path = ROOT / entry["path"]
+        if not path.is_file():
+            raise SystemExit(f"kernel security-backing path missing: {entry['path']} (map it with --rename)")
+        digest = sha256(path)
+        if digest != entry["sha256"]:
+            changed.append(entry["path"])
+        entry["sha256"] = digest
+    inventory["inventory_digest"] = hashlib.sha256(
+        json.dumps(inventory["entries"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return changed
 
 

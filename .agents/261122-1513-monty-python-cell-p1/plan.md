@@ -26,7 +26,7 @@ no `python-net`). Codebase map: [scout report](./scout-report.md).
 
 | Phase | Name | Status | Checkpoint |
 |-------|------|--------|------------|
-| 1 | [PAL heap: per-cell size, faster allocator, governance repair](./phase-01-pal-heap-size.md) | pending | |
+| 1 | [PAL heap: per-cell size, faster allocator, governance repair](./phase-01-pal-heap-size.md) | completed | |
 | 2 | [Charge segment frames to the child; quota and large stack for `/bin/python`](./phase-02-python-path-quota-and-stack.md) | pending | |
 | 3 | [Spawn large ELFs: in-place signature check, unbilled VIFS1 read](./phase-03-streaming-signature-verify.md) | pending | ✓ |
 | 4 | [Counting allocator and Monty resource limits](./phase-04-memory-limits.md) | pending | |

@@ -65,6 +65,7 @@ SECTIONS
         *(.bss .bss.*)
         *(.sbss .sbss.*)
         *(COMMON)
+@STD_HEAP@
         __bss_end = .;
     }
 
@@ -83,4 +84,5 @@ SECTIONS
     __ViCell_cluster : ALIGN(8) {
         KEEP(*(__ViCell_cluster))
     }
+@SLOT_ASSERT@
 }

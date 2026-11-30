@@ -130,6 +130,30 @@ fn cell_main() {
                 other => Err(format!("expected TimeoutError, got {other:?}")),
             },
         ),
+        // More than the old fixed 4 MiB PAL heap, live at once.
+        check(
+            "heap-over-4mib",
+            expect_value(
+                "s = 'x' * (5 * 1024 * 1024)\nlen(s)",
+                MontyObject::int(5 * 1024 * 1024),
+            ),
+        ),
+        // 100 000 live objects: an allocator that walks every block per call
+        // (the pre-P1 PAL heap) cannot finish this inside the bound.
+        check(
+            "heap-throughput",
+            match run(
+                "many.py",
+                "items = [str(i) for i in range(100000)]\nlen(items)".to_owned(),
+                ResourceLimits {
+                    max_feed_duration: Some(Duration::from_secs(30)),
+                    ..ResourceLimits::default()
+                },
+            ) {
+                Ok(v) if v == MontyObject::int(100_000) => Ok(()),
+                other => Err(format!("got {other:?}")),
+            },
+        ),
     ];
 
     if results.iter().all(|&ok| ok) {

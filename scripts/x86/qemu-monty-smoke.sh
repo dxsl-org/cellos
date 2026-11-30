@@ -79,7 +79,7 @@ fail() {
     exit 1
 }
 
-CASES=(fib nesting-at-limit nesting-over-limit random json feed-timeout)
+CASES=(fib nesting-at-limit nesting-over-limit random json feed-timeout heap-over-4mib heap-throughput)
 PASS="\[monty-smoke\] PASS$"
 BAD="\[monty-smoke\] .*FAIL"
 FAULT="KERNEL PANIC|panicked at|\[fault\] Cell"

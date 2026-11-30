@@ -106,8 +106,9 @@ Modules (< 200 lines each): `main.rs`, `args.rs`, `output.rs`, `repl.rs`, `oscal
 4. Imports; REPL (state, multi-line, Ctrl-D 0, Ctrl-C 130).
 5. `scripts/qemu-python-smoke.sh` asserts all of the above via Cellbox exit statuses and kernel lines anchored at line start with a
    per-run nonce (a script cannot print them), plus one domain release per run.
-6. Sign the PAL re-decision (phase 1): regen tool `--write`, independent review of the PAL diff, both COMPILER-INTEGRATION
-   signatures, `--bind-records`; `tests/rust-std-promotion` 33/33.
+6. Sign the PAL re-decision (phase 1): add `patches/rust-std-cellos.patch` and `libs/cell-build/src/cell.ld.in` to the approval
+   inputs, regen tool `--write`, independent review of the PAL diff (`hole_list.rs`, `alloc.rs`, the linker heap), both
+   COMPILER-INTEGRATION signatures, `--bind-records`; `tests/rust-std-promotion` 33/33.
 7. Checkpoint: `--link-only` riscv64/aarch64; `rust-std-lane`, `lint`, `security`, `qemu-x86_64-boot`.
 
 ## Success Criteria

@@ -18,11 +18,32 @@
 //!     cell_build::emit_linker_script_entry("_start");
 //! }
 //! ```
+//!
+//! Rust `std` cells (`*-unknown-cellos` targets) also get the PAL heap: a
+//! region at the end of `.bss` bounded by `__cellos_heap_start`/`__cellos_heap_end`,
+//! [`DEFAULT_STD_HEAP`] unless the cell asks for another size:
+//! ```no_run
+//! fn main() {
+//!     cell_build::emit_linker_script_heap(20 * 1024 * 1024);
+//! }
+//! ```
+//! `no_std` cells (`*-unknown-none`) get neither the heap nor its size check,
+//! so their images are unchanged.
 
 use std::{env, fs, path::PathBuf};
 
 /// Arch-neutral linker script template.  `OUTPUT_ARCH` is prepended per-arch.
 const TEMPLATE: &str = include_str!("cell.ld.in");
+
+/// PAL heap of a std cell that does not choose one: the size the PAL's fixed
+/// array had before the heap moved into the linker script.
+pub const DEFAULT_STD_HEAP: usize = 4 * 1024 * 1024;
+
+/// The highest end address a std cell's image (heap included) may reach: the
+/// kernel's default 32 MiB cell VA slot (`kernel/src/loader/va_alloc.rs`,
+/// `CELL_VA_STRIDE`) less a 2 MiB margin. `large-cell-va` kernels have larger
+/// slots; a std cell is sized for the default so it runs on every kernel.
+const STD_IMAGE_LIMIT: usize = 30 * 1024 * 1024;
 
 /// Emit the Cargo directives to build this cell as a PIE entered at `_start`.
 ///
@@ -39,7 +60,21 @@ const TEMPLATE: &str = include_str!("cell.ld.in");
 /// `lla`, aarch64 `adrp`/`add`, x86 RIP-relative `lea`) so it links clean under
 /// `-pie` — the ABS64 landmine that once forced `ENTRY(main)` is gone (Spec 17).
 pub fn emit_linker_script() {
-    emit_linker_script_entry("_start");
+    emit("_start", None);
+}
+
+/// Like [`emit_linker_script`], for a Rust `std` cell whose PAL heap is `bytes`
+/// long instead of [`DEFAULT_STD_HEAP`]. The link fails when image + heap passes
+/// the default VA slot less its margin.
+///
+/// # Panics
+/// When `bytes` is zero or not a multiple of 16 (the PAL heap's block size).
+pub fn emit_linker_script_heap(bytes: usize) {
+    assert!(
+        bytes != 0 && bytes % 16 == 0,
+        "cell-build: PAL heap must be a non-zero multiple of 16"
+    );
+    emit("_start", Some(bytes));
 }
 
 /// Emit the Cargo directives to build this cell as a PIE with a custom entry.
@@ -47,6 +82,10 @@ pub fn emit_linker_script() {
 /// Use this for cells whose entry symbol is not `main` (e.g. C cells that
 /// define `_start` or `cell_main`).
 pub fn emit_linker_script_entry(entry: &str) {
+    emit(entry, None);
+}
+
+fn emit(entry: &str, heap: Option<usize>) {
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os != "none" && target_os != "cellos" {
         return;
@@ -64,10 +103,33 @@ pub fn emit_linker_script_entry(entry: &str) {
         }
     };
 
-    // Replace ENTRY(main) with the requested entry point.
+    // Replace ENTRY(main) with the requested entry point; only std cells get
+    // the PAL heap and the image-size check.
+    let (std_heap, slot_assert) = if target_os == "cellos" {
+        let bytes = heap.unwrap_or(DEFAULT_STD_HEAP);
+        (
+            format!(
+                "        . = ALIGN(16);\n        PROVIDE_HIDDEN(__cellos_heap_start = .);\n        \
+                 . += {bytes:#x};\n        PROVIDE_HIDDEN(__cellos_heap_end = .);"
+            ),
+            format!(
+                "    ASSERT(. <= {STD_IMAGE_LIMIT:#x}, \"cell-build: image + PAL heap exceed the \
+                 default 32 MiB cell VA slot less 2 MiB\")"
+            ),
+        )
+    } else {
+        assert!(
+            heap.is_none(),
+            "cell-build: a PAL heap needs a *-unknown-cellos (std) target"
+        );
+        (String::new(), String::new())
+    };
     let content = format!(
         "OUTPUT_ARCH({output_arch})\n{}",
-        TEMPLATE.replace("ENTRY(main)", &format!("ENTRY({entry})"))
+        TEMPLATE
+            .replace("ENTRY(main)", &format!("ENTRY({entry})"))
+            .replace("@STD_HEAP@", &std_heap)
+            .replace("@SLOT_ASSERT@", &slot_assert)
     );
 
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR not set by Cargo");

@@ -558,6 +558,11 @@ jobs:
       - name: Promotion validator contract tests
         run: python3 -m unittest discover -s tests/rust-std-promotion -p 'test_*.py'
 
+      # The PAL heap's hole list, compiled from the patch itself (build.rs
+      # extracts it), so the tested bytes are the shipped bytes.
+      - name: PAL heap host tests
+        run: cargo test --manifest-path tests/rust-std-pal-heap/Cargo.toml --target x86_64-unknown-linux-gnu
+
       # The overlay must apply to a pristine rust-src and compile std for every
       # published target spec: the patch and the three target JSONs are exactly
       # what this job exists to keep honest.

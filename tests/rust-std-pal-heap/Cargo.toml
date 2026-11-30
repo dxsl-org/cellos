@@ -1,0 +1,16 @@
+# Host tests for the rust-std PAL heap (`pal/cellos/hole_list.rs`).
+#
+# build.rs extracts the file from `patches/rust-std-cellos.patch`, so the tested
+# bytes are the shipped bytes. Run (the root .cargo/config.toml defaults to a
+# bare-metal target):
+#   cargo test --manifest-path tests/rust-std-pal-heap/Cargo.toml --target x86_64-unknown-linux-gnu
+
+[package]
+name = "rust-std-pal-heap"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+# Standalone: the PAL file is std-internal code, not a workspace crate.
+[workspace]
