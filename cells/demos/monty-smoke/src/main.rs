@@ -1,9 +1,9 @@
 //! Tier 2 witness: Monty (pydantic/monty) running fixed Python in an
 //! `UNTRUSTED` std cell on the CellOS rust-std PAL.
 //!
-//! Proves the port, not the sandbox: the Python here is trusted and there is no
-//! `max_memory` cap (that needs an allocator hook). Boot it with
-//! `scripts/x86/qemu-monty-smoke.sh`.
+//! Proves the port, not the sandbox: the Python here is trusted. Memory is
+//! counted (`counting_alloc`) so `max_memory` raises `MemoryError`; the PAL
+//! heap is the hard limit. Boot it with `scripts/x86/qemu-monty-smoke.sh`.
 //!
 //! Every compile uses `source_scan_threshold = 0`: on cellos ruff's parser has no
 //! `stacker` (third_party/monty patch 0001), so Monty's nesting pre-scan is what
@@ -13,7 +13,13 @@
 
 extern crate ostd;
 
+mod counting_alloc;
 mod entropy;
+mod limits;
+
+#[cfg(not(test))]
+#[global_allocator]
+static ALLOCATOR: counting_alloc::Counting = counting_alloc::Counting;
 
 use std::time::Duration;
 
@@ -30,7 +36,14 @@ abi::declare_manifest!(
 // Monty runs single-threaded: no Spawn/Wait. The PAL still needs TLS, futex,
 // time, yield and entropy.
 abi::declare_syscalls![
-    Log, Yield, GetTime, GetRandom, SetTlsBase, FutexWait, FutexWake, GetCpuCount
+    Log,
+    Yield,
+    GetTime,
+    GetRandom,
+    SetTlsBase,
+    FutexWait,
+    FutexWake,
+    GetCpuCount
 ];
 
 ostd::cell_main!(extern "C" cell_main);
@@ -82,6 +95,7 @@ fn expect_value(code: &str, want: MontyObject) -> Result<(), String> {
 
 fn cell_main() {
     println!("[monty-smoke] start");
+    limits::arm();
     let fib = "def fib(n):\n    return n if n <= 1 else fib(n - 1) + fib(n - 2)\nfib(10)";
 
     let results = [
@@ -116,15 +130,13 @@ fn cell_main() {
                 MontyObject::bool(true),
             ),
         ),
+        // The defaults table with a short `--timeout`.
         check(
             "feed-timeout",
             match run(
                 "spin.py",
                 "while True: pass".to_owned(),
-                ResourceLimits {
-                    max_feed_duration: Some(Duration::from_millis(500)),
-                    ..ResourceLimits::default()
-                },
+                limits::defaults(Some(Duration::from_millis(500))),
             ) {
                 Err(e) if e.contains("feed time limit exceeded") => Ok(()),
                 other => Err(format!("expected TimeoutError, got {other:?}")),
@@ -154,6 +166,26 @@ fn cell_main() {
                 other => Err(format!("got {other:?}")),
             },
         ),
+        // The defaults the python cell runs with: ordinary code is unaffected...
+        check(
+            "defaults-run",
+            match run("fib.py", fib.to_owned(), limits::defaults(Some(limits::DEFAULT_TIMEOUT))) {
+                Ok(v) if v == MontyObject::int(55) => Ok(()),
+                other => Err(format!("got {other:?}")),
+            },
+        ),
+        // ...and a request past the soft limit is a Python MemoryError.
+        check(
+            "memory-soft",
+            match run(
+                "big.py",
+                "x = [0] * 100_000_000".to_owned(),
+                limits::defaults(Some(limits::DEFAULT_TIMEOUT)),
+            ) {
+                Err(e) if e.contains("MemoryError") => Ok(()),
+                other => Err(format!("expected MemoryError, got {other:?}")),
+            },
+        ),
     ];
 
     if results.iter().all(|&ok| ok) {
@@ -161,4 +193,14 @@ fn cell_main() {
     } else {
         println!("[monty-smoke] FAIL");
     }
+
+    // Last, because it ends the cell: with no soft limit, exhausting the PAL
+    // heap must exit 137 with a reason (counting_alloc), not fault.
+    println!("[monty-smoke] hard-limit start");
+    let outcome = run(
+        "bomb.py",
+        "s = 'x' * (64 * 1024 * 1024)".to_owned(),
+        ResourceLimits::default(),
+    );
+    println!("[monty-smoke] hard-limit FAIL: returned {outcome:?}");
 }

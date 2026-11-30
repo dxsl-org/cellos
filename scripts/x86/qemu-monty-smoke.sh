@@ -6,6 +6,8 @@
 #   * every case marker and the final "[monty-smoke] PASS" (Monty running Python
 #     in a Tier-2 UNTRUSTED rust-std Cell);
 #   * no "[monty-smoke] ... FAIL" marker;
+#   * the run ends at the last case with "[monty] hard memory limit: ...
+#     exiting 137" (the PAL heap exhausted, the cell exits rather than faults);
 #   * no "KERNEL PANIC", "panicked at" or "[fault] Cell" line;
 #   * the run's Tier-2 domain is released: DOMAIN-FRAME-RELEASE: PASS rises by
 #     exactly one per run (the marker names no Cell, so it is counted).
@@ -79,26 +81,30 @@ fail() {
     exit 1
 }
 
-CASES=(fib nesting-at-limit nesting-over-limit random json feed-timeout heap-over-4mib heap-throughput)
+CASES=(fib nesting-at-limit nesting-over-limit random json feed-timeout heap-over-4mib heap-throughput defaults-run memory-soft)
 PASS="\[monty-smoke\] PASS$"
+# Printed by the allocator when the last case exhausts the PAL heap; the run
+# then exits 137, so this line, not PASS, ends a run.
+HARD="\[monty\] hard memory limit: .*exiting 137"
 BAD="\[monty-smoke\] .*FAIL"
 FAULT="KERNEL PANIC|panicked at|\[fault\] Cell"
 
 wait_for "Cellos > " 120 || fail "shell prompt not reached"
 released_before="$(count "DOMAIN-FRAME-RELEASE: PASS")"
 for ((run = 1; run <= RUNS; run++)); do
-    before_pass="$(count "$PASS")"
+    before_hard="$(count "$HARD")"
     sleep 1
     printf 'monty-smoke\n' >&9
     for ((i = 0; i < 2 * BOOT_WINDOW; i++)); do
-        [[ "$(count "$PASS")" -gt "$before_pass" ]] && break
+        [[ "$(count "$HARD")" -gt "$before_hard" ]] && break
         [[ "$(count "$BAD")" -gt 0 ]] && fail "run $run printed a FAIL marker"
         [[ "$(count "$FAULT")" -gt 0 ]] && fail "run $run: kernel or Cell fault"
         kill -0 "$QEMU_PID" 2>/dev/null || fail "QEMU exited during run $run"
         sleep 0.5
     done
-    [[ "$(count "$PASS")" -gt "$before_pass" ]] || fail "run $run did not print '[monty-smoke] PASS'"
+    [[ "$(count "$HARD")" -gt "$before_hard" ]] || fail "run $run did not end at the hard memory limit"
 done
+[[ "$(count "$PASS")" -eq "$RUNS" ]] || fail "'[monty-smoke] PASS' was not printed on every run"
 for case in "${CASES[@]}"; do
     [[ "$(count "\[monty-smoke\] $case PASS")" -eq "$RUNS" ]] || fail "case $case did not pass on every run"
 done

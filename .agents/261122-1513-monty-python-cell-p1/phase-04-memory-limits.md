@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "Counting allocator and Monty resource limits"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: [1]
@@ -63,8 +63,17 @@ flowchart LR
 
 ## Success Criteria
 
-- [ ] The witness `memory-soft` case prints `MemoryError`; the hard-limit case exits 137 with a released domain and no fault line.
-- [ ] Wrapper host tests pass.
+- [x] The witness `memory-soft` case prints `MemoryError`; the hard-limit case exits 137 with a released domain and no fault line.
+- [x] Wrapper host tests pass.
+
+## Evidence
+
+- `cargo test --target x86_64-unknown-linux-gnu --bin monty-smoke`: 4/4 (count balance over alloc, alloc_zeroed, realloc
+  grow/shrink, dealloc; soft limit = heap − headroom; timeout plumbing).
+- `X86_ACCEL=kvm MONTY_SMOKE_RUNS=2 scripts/x86/qemu-monty-smoke.sh`: `MONTY-SMOKE: PASS`, all 10 cases ×2 incl. `defaults-run`,
+  `memory-soft`, `feed-timeout` (defaults table); each run then logs `[monty] hard memory limit: the PAL heap is exhausted;
+  exiting 137`, `Syscall::Exit: task N exited with code 137`, `DOMAIN-FRAME-RELEASE: PASS ... leaked=0`, no `[fault] Cell`.
+- `--link-only riscv64` and `aarch64` link; `cellos-sign --check --strict` OK (70 allowlisted files); code metrics current.
 
 ## Security Considerations
 
@@ -78,4 +87,14 @@ phase 2's live-instance limit bounds how many such heaps exist at once.
 
 ## Deviation Log
 
-None.
+- **Decision:** the hard limit is PAL heap exhaustion itself, not a separate byte ceiling. The wrapper turns `System`'s null into
+  the reason line + `sys_exit(137)`. A separate ceiling below the heap could still be overtaken by fragmentation (null before the
+  ceiling, then the alloc-error handler faults the cell); intercepting null covers both. Soft limit = heap − 4 MiB
+  (`limits::max_memory`, heap size from `build.rs` via `CELLOS_PAL_HEAP_BYTES`).
+- **Surprise:** Monty measures `LIVE_MEMORY − BASELINE_MEMORY`, and an unset baseline (`usize::MAX`) makes that 0, so `max_memory`
+  never fires. `limits::arm()` stores the start-up live count as the baseline; the python cell must call it before its first run.
+- **Deviation:** no zero-size host test: `GlobalAlloc` callers never pass size 0 and `System` with size 0 is UB. Underflow cannot
+  occur because the wrapper is the global allocator from the first allocation. `--timeout 1` is phase 5's flag; the witness
+  exercises the same `limits::defaults(Some(..))` path with 500 ms.
+- **Deviation:** the reason goes to `sys_log` (UART) for now; phase 5 routes it to session stderr. New unsafe file allowlisted as
+  `legacy-raw-ptr` (no allocator class exists), approver per approved plan — owner to confirm at commit.

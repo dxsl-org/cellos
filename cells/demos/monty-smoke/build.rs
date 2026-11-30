@@ -6,4 +6,6 @@ const PAL_HEAP: usize = 8 * 1024 * 1024;
 
 fn main() {
     cell_build::emit_linker_script_heap(PAL_HEAP);
+    // `limits` derives the soft memory limit from the heap actually linked.
+    println!("cargo:rustc-env=CELLOS_PAL_HEAP_BYTES={PAL_HEAP}");
 }

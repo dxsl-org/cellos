@@ -643,6 +643,15 @@ date = "2026-11-22"
 review_by = "2027-05-22"
 tracking = ".agents/261122-1036-monty-thin-port-p0 phase 6 (approved plan)"
 
+[[file]]
+path = "cells/demos/monty-smoke/src/counting_alloc.rs"
+class = "legacy-raw-ptr"
+reason = "Tier 2 (UNTRUSTED manifest) Monty witness. `unsafe impl GlobalAlloc for Counting` forwards every call's pointer and layout unchanged to `std::alloc::System` (the PAL heap) and only adds the live-byte count Monty's `max_memory` reads; a null result never reaches the caller (the cell logs and `sys_exit(137)`s). Four `unsafe` call sites, one per method, plus the impl. Host test in the same file balances the count over alloc, alloc_zeroed, realloc grow/shrink and dealloc."
+approver = "dmin"
+date = "2026-11-30"
+review_by = "2027-05-30"
+tracking = ".agents/261122-1513-monty-python-cell-p1 phase 4 (approved plan)"
+
 # ── Crate exemptions from the attribute rule ─────────────────────────────────────
 #
 # Derived from the [[file]] entries above: a crate owning an allowlisted
