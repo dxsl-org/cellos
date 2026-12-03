@@ -9,6 +9,9 @@
     jsN     the same loop in four Web Workers at once (wall time)
     scroll  a long text page scrolled by script for 5 s
     paint   a full-window canvas redrawn for 5 s
+    rtt     50 small GETs one after another: p50/p95 round trip
+    fetchN  100 small GETs at once, as a page's resources load (wall time)
+    down    one 8 MiB GET: wall time and MiB/s
 -->
 <meta charset="utf-8">
 <title>CellOS Chrome guest bench</title>
@@ -133,6 +136,40 @@ async function painting() {
   return result;
 }
 
+// Network, against the server that served this page: `n` keeps every request
+// out of Chromium's cache.
+let nonce = 0;
+const get = async path => {
+  const response = await fetch(`${path}${path.includes('?') ? '&' : '?'}n=${nonce++}`, { cache: 'no-store' });
+  return response.arrayBuffer();
+};
+
+async function roundTrips() {
+  const times = [];
+  for (let i = 0; i < 50; i++) {
+    const start = performance.now();
+    await get('/blob?bytes=64');
+    times.push(performance.now() - start);
+  }
+  times.sort((a, b) => a - b);
+  return { p50: percentile(times, 0.5), p95: percentile(times, 0.95) };
+}
+
+async function manyFetches() {
+  const start = performance.now();
+  await Promise.all(Array.from({ length: 100 }, () => get('/blob?bytes=8192')));
+  return { ms: performance.now() - start };
+}
+
+async function download() {
+  const bytes = 8 << 20;
+  const start = performance.now();
+  const body = await get(`/blob?bytes=${bytes}`);
+  const ms = performance.now() - start;
+  if (body.byteLength !== bytes) throw new Error(`download: ${body.byteLength} of ${bytes} bytes`);
+  return { ms, mibs: bytes / (1 << 20) / (ms / 1000) };
+}
+
 async function main() {
   const report = { cores: navigator.hardwareConcurrency };
   const put = (name, values) => {
@@ -146,6 +183,9 @@ async function main() {
   await step('jsN', async () => ({ ms: await workers(WORKERS, LOOP) }));
   await step('scroll', scrolling);
   await step('paint', painting);
+  await step('rtt', roundTrips);
+  await step('fetchN', manyFetches);
+  await step('down', download);
   statusLine.textContent = 'reporting';
   await fetch('/report?' + new URLSearchParams(report));
   statusLine.textContent = 'done';

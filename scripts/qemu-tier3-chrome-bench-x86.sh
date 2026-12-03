@@ -3,8 +3,9 @@
 # its guest. Boots the desktop image as shipped with the guest root disk, opens
 # Chrome, loads tests/guests/chrome-bench/bench.html from this host, and records
 # what the page measures (frame pacing, timer lateness, single- and multi-thread
-# JavaScript, scrolling, canvas painting), the time to Chromium's UI, and the
-# hypervisor's VM-exit statistics.
+# JavaScript, scrolling, canvas painting, and against this host's server: small
+# request round trips, 100 parallel requests, an 8 MiB download), the time to
+# Chromium's UI, and the hypervisor's VM-exit statistics.
 #
 # Targets are run in turns, one of each per round, because numbers from a busy
 # build host only compare side by side:

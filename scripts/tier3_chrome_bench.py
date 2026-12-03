@@ -47,7 +47,10 @@ CELL_EXITS = re.compile(r"\[hv-x86\] exits to the Cell: (.*)")
 TROUBLE = re.compile(r"soft lockup|hard LOCKUP|detected stalls?|rcu: INFO|segfault|Oops|BUG: ")
 # Printed first; every other key follows in name order.
 HEADLINE = ("host_ms", "ui_s", "report_s", "cores", "raf_frames", "raf_p95", "timer_p95",
-            "js1_ms", "jsN_ms", "scroll_frames", "scroll_p95", "paint_frames", "paint_p95")
+            "js1_ms", "jsN_ms", "scroll_frames", "scroll_p95", "paint_frames", "paint_p95",
+            "rtt_p50", "rtt_p95", "fetchN_ms", "down_ms", "down_mibs")
+# Largest `/blob` the page may ask for.
+BLOB_LIMIT = 64 << 20
 
 
 class ReferenceVm(Vm):
@@ -69,6 +72,9 @@ class ReferenceVm(Vm):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    # Keep-alive, as a web server does: the page's requests reuse connections.
+    protocol_version = "HTTP/1.1"
+
     def do_GET(self):
         url = urlsplit(self.path)
         if url.path == "/report":
@@ -76,14 +82,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
         elif url.path == "/":
-            body = PAGE.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.send_body(PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif url.path == "/blob":
+            size = int(dict(parse_qsl(url.query)).get("bytes", "0"))
+            if not 0 <= size <= BLOB_LIMIT:
+                self.send_error(400)
+                return
+            self.send_body(bytes(size), "application/octet-stream")
         else:
             self.send_error(404)
+
+    def send_body(self, body: bytes, kind: str):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass
