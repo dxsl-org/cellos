@@ -2,10 +2,11 @@
 //!
 //! Ephemeral X25519 keys remain local to the broker. Static-key operations use
 //! only a KMS handle and binding epoch; the node private scalar is never stored
-//! in this representation.
+//! in this representation. Local X25519 is computed here with `x25519-dalek` 3
+//! (curve25519-dalek 5.1+, RUSTSEC-2026-0620) instead of clatter's `use-25519`,
+//! which pins x25519-dalek 2.
 
 use clatter::bytearray::{ByteArray, SensitiveByteArray};
-use clatter::crypto::dh::X25519;
 use clatter::error::{DhError, DhResult};
 use clatter::traits::{CryptoComponent, Dh, Rng};
 use clatter::KeyPair;
@@ -13,6 +14,7 @@ use kms_codec::{
     AcquireNodeIdentityPayload, BindingEpoch, BrokerBindingPayload, KmsProviderKind,
     NodeIdentityHandle, NodeIdentityState, NodeIdentityStatusPayload,
 };
+use x25519_dalek::{x25519, X25519_BASEPOINT_BYTES};
 
 const PRIVATE_REPR_LEN: usize = 77;
 const TAG_LOCAL: u8 = 1;
@@ -23,16 +25,18 @@ const BINDING_EPOCH: core::ops::Range<usize> = 5..13;
 const PUBLIC_KEY: core::ops::Range<usize> = 45..77;
 
 type PrivateRepr = SensitiveByteArray<[u8; PRIVATE_REPR_LEN]>;
-type PublicKey = <X25519 as Dh>::PubKey;
-type DhOutput = <X25519 as Dh>::Output;
+type PublicKey = [u8; 32];
+type DhOutput = SensitiveByteArray<[u8; 32]>;
+type LocalSecret = SensitiveByteArray<[u8; 32]>;
 
 /// X25519 implementation whose static private-key representation is opaque.
 #[derive(Clone)]
 pub struct KmsBackedX25519;
 
 impl CryptoComponent for KmsBackedX25519 {
+    /// The Noise protocol-name token for X25519 (as clatter's own `X25519`).
     fn name() -> &'static str {
-        X25519::name()
+        "25519"
     }
 }
 
@@ -42,12 +46,13 @@ impl Dh for KmsBackedX25519 {
     type Output = DhOutput;
 
     fn genkey_rng<R: Rng>(rng: &mut R) -> DhResult<KeyPair<PublicKey, PrivateRepr>> {
-        let local = X25519::genkey_rng(rng)?;
         let mut encoded = PrivateRepr::new_zero();
         encoded[0] = TAG_LOCAL;
-        encoded[LOCAL_SECRET].copy_from_slice(local.secret.as_slice());
-        encoded[PUBLIC_KEY].copy_from_slice(&local.public);
-        Ok(KeyPair::new(local.public, encoded))
+        rng.fill_bytes(&mut encoded[LOCAL_SECRET]);
+        let secret = LocalSecret::from_slice(&encoded[LOCAL_SECRET]);
+        let public = x25519(*secret, X25519_BASEPOINT_BYTES);
+        encoded[PUBLIC_KEY].copy_from_slice(&public);
+        Ok(KeyPair::new(public, encoded))
     }
 
     fn pubkey(key: &PrivateRepr) -> PublicKey {
@@ -62,8 +67,8 @@ impl Dh for KmsBackedX25519 {
     fn dh(key: &PrivateRepr, peer: &PublicKey) -> DhResult<DhOutput> {
         match key[0] {
             TAG_LOCAL => {
-                let local = <X25519 as Dh>::PrivateKey::from_slice(&key[LOCAL_SECRET]);
-                X25519::dh(&local, peer).and_then(require_nonzero_output)
+                let secret = LocalSecret::from_slice(&key[LOCAL_SECRET]);
+                require_nonzero_output(DhOutput::new(x25519(*secret, *peer)))
             }
             TAG_OPAQUE => opaque_static_dh(key, peer),
             _ => Err(DhError::KeyGeneration),

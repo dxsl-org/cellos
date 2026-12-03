@@ -107,6 +107,37 @@ fn local_ephemeral_dh_rejects_all_zero_output() {
     ));
 }
 
+/// RFC 7748 §6.1: the local path must agree with standard X25519 so peers on
+/// any implementation derive the same Noise keys.
+#[test]
+fn local_dh_matches_rfc7748_vectors() {
+    let hex = |s: &str| -> [u8; 32] {
+        core::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+    };
+    let alice_secret = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+    let alice_public = hex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
+    let bob_public = hex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f");
+    let shared = hex("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
+
+    let mut local = PrivateRepr::new_zero();
+    local[0] = TAG_LOCAL;
+    local[LOCAL_SECRET].copy_from_slice(&alice_secret);
+    local[PUBLIC_KEY].copy_from_slice(&alice_public);
+    assert_eq!(KmsBackedX25519::pubkey(&local), alice_public);
+    assert_eq!(
+        KmsBackedX25519::dh(&local, &bob_public).unwrap().as_slice(),
+        &shared
+    );
+}
+
+#[test]
+fn generated_public_key_is_the_secret_times_the_basepoint() {
+    let pair = KmsBackedX25519::genkey_rng(&mut TestRng::default()).unwrap();
+    let secret: [u8; 32] = pair.secret[LOCAL_SECRET].try_into().unwrap();
+    assert_eq!(pair.public, x25519(secret, X25519_BASEPOINT_BYTES));
+    assert_eq!(KmsBackedX25519::pubkey(&pair.secret), pair.public);
+}
+
 fn ready_snapshot() -> (
     BrokerBindingPayload,
     NodeIdentityStatusPayload,
