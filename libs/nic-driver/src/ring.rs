@@ -12,7 +12,7 @@ use core::mem::{align_of, size_of};
 use ostd::dma::DmaBuf;
 use types::{ViError, ViResult};
 
-const PAGE: usize = 4096;
+pub(crate) const PAGE: usize = 4096;
 
 /// Zero a whole DMA buffer.
 pub fn zero(buf: &DmaBuf) {
@@ -79,43 +79,52 @@ const fn fits<D>(n: usize, bytes: usize) -> bool {
         }
 }
 
-/// `N` one-page frame buffers.
+/// `N` one-page frame buffers in one contiguous DMA buffer: one allocation and
+/// one DMA authorization (one kernel pin) however many slots a ring has.
 pub struct FrameBufs<const N: usize> {
-    bufs: [DmaBuf; N],
+    buf: DmaBuf,
 }
 
 impl<const N: usize> FrameBufs<N> {
-    /// Allocate `N` single-page buffers.
+    /// Allocate the `N` pages.
     pub fn alloc() -> ViResult<Self> {
-        let bufs = crate::dma::try_init_array(|_| DmaBuf::alloc(1).ok_or(ViError::OutOfMemory))?;
-        Ok(Self { bufs })
+        let buf = DmaBuf::alloc(N).ok_or(ViError::OutOfMemory)?;
+        Ok(Self { buf })
     }
 
-    /// Buffer `index` (to authorize it).
-    pub fn dma(&self, index: usize) -> &DmaBuf {
-        &self.bufs[index]
+    /// The whole buffer (to authorize it); slot `i` is page `i` of it.
+    pub fn dma(&self) -> &DmaBuf {
+        &self.buf
     }
 
-    /// Copy `frame` into buffer `index`; `InvalidArgument` when it does not
+    /// CPU address of slot `index` (< `N`, else panics).
+    fn slot(&self, index: usize) -> *mut u8 {
+        assert!(index < N, "frame slot {index} outside {N}");
+        self.buf.virt().wrapping_add(index * PAGE)
+    }
+
+    /// Copy `frame` into slot `index`; `InvalidArgument` when it does not
     /// fit, and nothing is copied.
     pub fn copy_in(&self, index: usize, frame: &[u8]) -> ViResult<()> {
-        let buf = &self.bufs[index];
-        if frame.len() > buf.size() {
+        let slot = self.slot(index);
+        if frame.len() > PAGE {
             return Err(ViError::InvalidArgument);
         }
-        // SAFETY: `frame.len()` bytes fit the owned, writable buffer (checked
-        // above), and a cell slice never aliases a DMA page.
-        unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), buf.virt(), frame.len()) };
+        // SAFETY: `frame.len()` bytes fit slot `index`, one page inside the
+        // owned, writable `N`-page buffer (both checked above), and a cell
+        // slice never aliases a DMA page.
+        unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), slot, frame.len()) };
         Ok(())
     }
 
-    /// Copy up to `len` received bytes of buffer `index` into `out`; returns
-    /// the count copied, bounded by `len`, `out` and the buffer.
+    /// Copy up to `len` received bytes of slot `index` into `out`; returns
+    /// the count copied, bounded by `len`, `out` and the slot's page.
     pub fn copy_out(&self, index: usize, out: &mut [u8], len: usize) -> usize {
-        let buf = &self.bufs[index];
-        let n = copy_len(len, out.len(), buf.size());
-        // SAFETY: `n` bytes lie inside both the owned buffer and `out`.
-        unsafe { core::ptr::copy_nonoverlapping(buf.virt(), out.as_mut_ptr(), n) };
+        let slot = self.slot(index);
+        let n = copy_len(len, out.len(), PAGE);
+        // SAFETY: `n` bytes lie inside both slot `index` (one page of the
+        // owned buffer) and `out`.
+        unsafe { core::ptr::copy_nonoverlapping(slot, out.as_mut_ptr(), n) };
         n
     }
 }

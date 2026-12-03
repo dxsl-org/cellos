@@ -71,5 +71,7 @@ abi::declare_syscalls![
     Exit,
     GrantAlloc,
     GrantDma,
-    GrantFree
+    GrantFree,
+    // `OP_RX_BATCH` writes into the net service's Grant.
+    GrantSlice
 ];

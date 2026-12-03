@@ -66,5 +66,7 @@ abi::declare_syscalls![
     Exit,
     // DMA: `DmaBuf::alloc` -> GrantAlloc, `DmaBuf::authorize` -> GrantDma.
     GrantAlloc,
-    GrantDma
+    GrantDma,
+    // `OP_RX_BATCH` writes into the net service's Grant.
+    GrantSlice
 ];

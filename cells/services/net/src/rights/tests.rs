@@ -229,3 +229,24 @@ fn bytes_no_handler_accepts_have_nothing_to_gate() {
     assert_eq!(admit(&[tls::CONNECT], 0), Ok(()));
     assert_eq!(admit(&[], 0), Ok(()));
 }
+
+/// Raw L2 batches move guest frames like `L2Send`/`L2Recv`: the L2 right only.
+#[test]
+fn raw_l2_batches_need_the_l2_right() {
+    use abi::caller_identity::CALLER_FLAG_NET_L2;
+    use wire::l2_batch::{RecvRequest, OP_SEND};
+    let recv = RecvRequest {
+        guest_mac: [0x52, 0x54, 0, 0, 0, 1],
+        max_frames: 8,
+        grant: 0x1000,
+    }
+    .encode();
+    for request in [&[OP_SEND][..], &recv[..]] {
+        assert_eq!(admit(request, 0), Err(Denial::Typed));
+        assert_eq!(
+            admit(request, CALLER_FLAG_NET_RIGHTS_MASK & !CALLER_FLAG_NET_L2),
+            Err(Denial::Typed)
+        );
+        assert_eq!(admit(request, CALLER_FLAG_NET_L2), Ok(()));
+    }
+}

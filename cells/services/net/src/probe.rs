@@ -70,7 +70,7 @@ impl Probe {
             if now.wrapping_sub(self.last) >= LOOP_TRACE_INTERVAL_TICKS {
                 self.last = now;
                 println(&alloc::format!(
-                    "[net-loop] turns={} recv={} l2send={} l2recv={} drv_cmd={} drv_to={} rx_q={} guest_q={}",
+                    "[net-loop] turns={} recv={} l2send={} l2recv={} drv_cmd={} drv_to={} rx_q={} guest_q={} guest_dropped={} tx_full={}",
                     self.turns,
                     self.recv,
                     crate::handlers::L2_SEND_REQUESTS.load(Ordering::Relaxed),
@@ -79,6 +79,8 @@ impl Probe {
                     crate::interface::DRV_TIMEOUTS.load(Ordering::Relaxed),
                     device.rx_queue_len(),
                     device.bridge_queued(),
+                    device.bridge_dropped(),
+                    crate::interface::L2_TX_QUEUE_FULL.load(Ordering::Relaxed),
                 ));
             }
         }

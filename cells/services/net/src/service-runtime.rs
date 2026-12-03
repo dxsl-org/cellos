@@ -759,8 +759,14 @@ impl NetState<'_> {
     /// gone: consumed by the kernel with the death, or cancelled when a newer
     /// generation was watched.
     fn release_owner(&mut self, owner: SocketOwner) {
-        if self.device.release_port(owner) {
-            println("[net-bridge] guest port released");
+        if let Some(dropped) = self.device.release_port(owner) {
+            // What the guest's network lost on this side, for a slow-network
+            // question: inbound frames past a full port queue, and guest
+            // frames refused by a full transmit queue (all ports).
+            println(&alloc::format!(
+                "[net-bridge] guest port released: inbound dropped={dropped} tx queue-full={}",
+                crate::interface::L2_TX_QUEUE_FULL.load(Ordering::Relaxed)
+            ));
         }
         let (aborted, released) = reclaim_owner_state(
             owner,

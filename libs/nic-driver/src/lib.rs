@@ -38,6 +38,7 @@ pub mod irq;
 mod probe;
 pub mod regs;
 pub mod ring;
+mod rx_batch;
 
 pub use cell::{on_event, State, FIND_ATTEMPTS, FRAME_MAX};
 pub use probe::Probe;

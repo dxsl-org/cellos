@@ -882,6 +882,10 @@ pub enum NetRequest<'a> {
     },
     /// Queue FIN after accepted TCP output; net reclaims at terminal/deadline.
     /// Legacy TcpClose remains an immediate abort and is unchanged.
+    ///
+    /// Last variant: its discriminant (0x14) is the highest a `NetRequest` may
+    /// have, because raw requests begin with bytes from 0x15 up (`proto::tls`,
+    /// `l2_batch`) and the service tells them apart by that first byte.
     TcpCloseGraceful {
         cap_id: u32,
     },
@@ -903,10 +907,18 @@ pub enum NetResponse<'a> {
     State(u8),
     Ok,
     Err(u8),
-    TcpReady { events: &'a [u8], next_cursor: u16 },
+    TcpReady {
+        events: &'a [u8],
+        next_cursor: u16,
+    },
     NotReady,
     Eof,
     WriteProgress(u32),
+    /// A batched L2 request moved `count` frames, `bytes` of records.
+    Frames {
+        count: u16,
+        bytes: u32,
+    },
 }
 
 // ── Input service ─────────────────────────────────────────────────────────────

@@ -61,7 +61,11 @@ const EERD_DONE: u32 = 1 << 4;
 const RAH_AV: u32 = 1 << 31;
 
 const N_TX: usize = 16;
-const N_RX: usize = 16;
+/// A full descriptor page. The net service drains the ring between its turns,
+/// and the chip drops every frame that arrives while no descriptor is free:
+/// with 16, a TCP sender's burst overran the ring (an 8 MiB guest download ran
+/// at 0.7 MiB/s; 5.7 MiB/s with 256, same build otherwise).
+const N_RX: usize = 256;
 const BUF_SIZE: usize = 2048;
 
 // ── Descriptor types ──────────────────────────────────────────────────────────

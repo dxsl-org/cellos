@@ -114,8 +114,15 @@ fn replies_follow_the_address_the_guest_sends_from() {
 #[test]
 fn a_released_port_frees_its_address_and_queue() {
     let mut bridge = two_guests();
-    assert!(!bridge.route(&frame(GUEST_A, PEER)));
-    assert!(bridge.release(A));
+    for _ in 0..PORT_RX_LIMIT + 2 {
+        assert!(!bridge.route(&frame(GUEST_A, PEER)));
+    }
+    assert_eq!(
+        bridge.release(A),
+        Some(2),
+        "frames past a full queue are counted"
+    );
+    assert_eq!(bridge.release(A), None, "already closed");
     assert!(bridge.pop(A).is_none());
     assert!(bridge.route(&frame(GUEST_A, PEER)), "nobody owns it now");
     bridge.open(B, GUEST_B, HOST).expect("B unaffected");

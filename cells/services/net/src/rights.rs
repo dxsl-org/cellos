@@ -121,11 +121,13 @@ impl Denial {
 ///
 /// Classification mirrors dispatch exactly: a buffer that decodes as a
 /// `NetRequest` is typed (both intercepts and `handle_request` decode it the same
-/// way); otherwise a first byte at or above [`tls::CLOSE`] goes to the raw TLS
-/// handler. Anything else reaches no handler and has no effect to gate.
+/// way); otherwise a raw L2 batch (`wire::l2_batch`) needs the L2 right, and a
+/// first byte at or above [`tls::CLOSE`] goes to the raw TLS handler. Anything
+/// else reaches no handler and has no effect to gate.
 pub(crate) fn admit(buffer: &[u8], flags: u32) -> Result<(), Denial> {
     let (right, denial) = match ipc::decode::<NetRequest<'_>>(buffer) {
         Ok(request) => (required_right(&request), Denial::Typed),
+        Err(_) if wire::l2_batch::is_batch(buffer) => (Some(Right::L2), Denial::Typed),
         Err(_) if buffer.first().copied().unwrap_or(0) >= tls::CLOSE => {
             match parse_raw_tls_request(buffer) {
                 Ok(request) => (raw_tls_required_right(&request), Denial::RawTlsConnect),

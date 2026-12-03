@@ -8,7 +8,9 @@
 //!
 //! The order is: extra slots placed [`Position::Before`] (i40e's admin
 //! queues), TX ring, TX buffers, RX ring, RX buffers, extra slots placed
-//! [`Position::After`] (bcm57xx's status block). The chip programs its own
+//! [`Position::After`] (bcm57xx's status block). Each buffer set is one
+//! contiguous allocation authorized once, so a ring's size does not count
+//! against the kernel's per-task pin limit. The chip programs its own
 //! registers from the returned [`Iovas`].
 
 use crate::ring::{self, DescRing, FrameBufs};
@@ -67,9 +69,11 @@ pub enum Slot {
     /// The chip's extra slot `i`, in declaration order.
     Extra(usize),
     TxRing,
-    TxBuffer(usize),
+    /// Every TX frame buffer: one contiguous buffer, page `i` for slot `i`.
+    TxBuffers,
     RxRing,
-    RxBuffer(usize),
+    /// Every RX frame buffer, as [`Slot::TxBuffers`].
+    RxBuffers,
 }
 
 /// Device-visible addresses returned by authorization.
@@ -98,7 +102,8 @@ impl<const E: usize> Layout<E> {
     }
 
     /// Authorize every slot in layout order. The first refusal is returned
-    /// at once; later slots are never offered.
+    /// at once; later slots are never offered. A frame-buffer slot's IOVA is
+    /// its buffer's base: buffer `i` is the page `i` pages above it.
     pub fn authorize<const TX: usize, const RX: usize, Er>(
         &self,
         mut authorize: impl FnMut(Slot) -> Result<u64, Er>,
@@ -106,15 +111,9 @@ impl<const E: usize> Layout<E> {
         let mut extra = [0u64; E];
         self.extras_at(Position::Before, &mut extra, &mut authorize)?;
         let tx_ring = authorize(Slot::TxRing)?;
-        let mut tx_bufs = [0u64; TX];
-        for (index, iova) in tx_bufs.iter_mut().enumerate() {
-            *iova = authorize(Slot::TxBuffer(index))?;
-        }
+        let tx_bufs = pages(authorize(Slot::TxBuffers)?);
         let rx_ring = authorize(Slot::RxRing)?;
-        let mut rx_bufs = [0u64; RX];
-        for (index, iova) in rx_bufs.iter_mut().enumerate() {
-            *iova = authorize(Slot::RxBuffer(index))?;
-        }
+        let rx_bufs = pages(authorize(Slot::RxBuffers)?);
         self.extras_at(Position::After, &mut extra, &mut authorize)?;
         Ok(Iovas {
             tx_ring,
@@ -140,6 +139,11 @@ impl<const E: usize> Layout<E> {
     }
 }
 
+/// The IOVA of each of `N` consecutive pages starting at `base`.
+fn pages<const N: usize>(base: u64) -> [u64; N] {
+    core::array::from_fn(|index| base + (index * crate::ring::PAGE) as u64)
+}
+
 /// A chip's rings, frame buffers and extra pages, every one authorized for
 /// the controller and the rings and extra pages zeroed. Nothing has been
 /// programmed into the device yet.
@@ -153,9 +157,10 @@ pub struct DmaSet<T: Copy, R: Copy, const TX: usize, const RX: usize, const E: u
 }
 
 impl<T: Copy, R: Copy, const TX: usize, const RX: usize, const E: usize> DmaSet<T, R, TX, RX, E> {
-    /// Allocate one page per ring, buffer and extra slot, then authorize them
-    /// all for `bdf` in `layout` order. `OutOfMemory` on an allocation
-    /// failure, `PermissionDenied` on the first refused authorization.
+    /// Allocate one page per ring and extra slot and one contiguous buffer per
+    /// frame-buffer set, then authorize them all for `bdf` in `layout` order.
+    /// `OutOfMemory` on an allocation failure, `PermissionDenied` on the
+    /// first refused authorization.
     ///
     /// On failure the pages are not freed (`DmaBuf` has no drop cleanup):
     /// the cell exits and task teardown reclaims its grants.
@@ -171,9 +176,9 @@ impl<T: Copy, R: Copy, const TX: usize, const RX: usize, const E: usize> DmaSet<
             let buf = match slot {
                 Slot::Extra(index) => &extra[index],
                 Slot::TxRing => tx_ring.dma(),
-                Slot::TxBuffer(index) => tx_bufs.dma(index),
+                Slot::TxBuffers => tx_bufs.dma(),
                 Slot::RxRing => rx_ring.dma(),
-                Slot::RxBuffer(index) => rx_bufs.dma(index),
+                Slot::RxBuffers => rx_bufs.dma(),
             };
             buf.authorize(bdf).map_err(|_| ViError::PermissionDenied)
         })?;
@@ -208,9 +213,9 @@ mod tests {
     fn nonidentity_iova(slot: Slot) -> u64 {
         let offset = match slot {
             Slot::TxRing => 0,
-            Slot::TxBuffer(index) => 0x1000 * (index as u64 + 1),
+            Slot::TxBuffers => 0x1000,
             Slot::RxRing => 0x20_000,
-            Slot::RxBuffer(index) => 0x21_000 + 0x1000 * index as u64,
+            Slot::RxBuffers => 0x21_000,
             Slot::Extra(index) => 0x40_000 + 0x1000 * index as u64,
         };
         0x8000_0000 + offset
@@ -228,11 +233,7 @@ mod tests {
     }
 
     fn rings() -> Vec<Slot> {
-        let mut slots = vec![Slot::TxRing];
-        slots.extend((0..TX).map(Slot::TxBuffer));
-        slots.push(Slot::RxRing);
-        slots.extend((0..RX).map(Slot::RxBuffer));
-        slots
+        vec![Slot::TxRing, Slot::TxBuffers, Slot::RxRing, Slot::RxBuffers]
     }
 
     #[test]
@@ -243,25 +244,28 @@ mod tests {
 
         assert_eq!(iovas.tx_ring, nonidentity_iova(Slot::TxRing));
         assert_eq!(iovas.rx_ring, nonidentity_iova(Slot::RxRing));
+        // Buffer `i` is page `i` of its set's authorized base, never anything else.
         for index in 0..TX {
+            let page = 0x1000 * index as u64;
             assert_eq!(
                 iovas.tx_bufs[index],
-                nonidentity_iova(Slot::TxBuffer(index))
+                nonidentity_iova(Slot::TxBuffers) + page
             );
         }
         for index in 0..RX {
+            let page = 0x1000 * index as u64;
             assert_eq!(
                 iovas.rx_bufs[index],
-                nonidentity_iova(Slot::RxBuffer(index))
+                nonidentity_iova(Slot::RxBuffers) + page
             );
         }
     }
 
     #[test]
     fn stops_at_first_authorization_rejection() {
-        let rejected = Slot::RxBuffer(3);
+        let rejected = Slot::RxBuffers;
         let mut visited = Vec::new();
-        let result = Layout::PLAIN.authorize::<TX, RX, _>(|slot| {
+        let result = Layout::new([Position::After]).authorize::<TX, RX, _>(|slot| {
             visited.push(slot);
             if slot == rejected {
                 Err("denied")
@@ -271,9 +275,11 @@ mod tests {
         });
 
         assert!(matches!(result, Err("denied")));
-        assert_eq!(visited.last(), Some(&rejected));
-        assert_eq!(visited.len(), 1 + TX + 1 + 4);
-        assert!(!visited.contains(&Slot::RxBuffer(4)));
+        assert_eq!(
+            visited,
+            rings(),
+            "the status block after it is never offered"
+        );
     }
 
     #[test]

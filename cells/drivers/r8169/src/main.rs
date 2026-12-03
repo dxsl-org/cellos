@@ -43,5 +43,7 @@ abi::declare_syscalls![
     RegisterNicDriver,
     Exit,
     GrantAlloc,
-    GrantDma
+    GrantDma,
+    // `OP_RX_BATCH` writes into the net service's Grant.
+    GrantSlice
 ];

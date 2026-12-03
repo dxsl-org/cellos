@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+mod l2;
 pub(crate) mod tcp;
 #[cfg(test)]
 mod tests;
@@ -113,6 +114,9 @@ pub fn handle_request(
     resolver: &Resolver,
     local_ip: &[u8; 4],
 ) {
+    if l2::handle_batch(buf, sender, owner, device) {
+        return;
+    }
     // Prevent typed TCP access to a TLS-owned socket while its future holds
     // the transport. Raw TLS Close is the cancellation/teardown path.
     if let Ok(req) = ipc::decode::<NetRequest<'_>>(buf) {
@@ -274,8 +278,13 @@ pub(crate) fn handle_typed(
             if !FIRST_GUEST_POLL.swap(true, core::sync::atomic::Ordering::Relaxed) {
                 ostd::io::println("[net-bridge] first guest L2Recv — guest port open");
             }
-            let _ = device.pump_rx_split();
-            let frame = device.pop_port_rx(owner);
+            // A queued frame answers at once; only an empty port asks the
+            // driver, which costs a round trip per frame and one more to learn
+            // it has none. Every turn pumps before its receive regardless.
+            let frame = device.pop_port_rx(owner).or_else(|| {
+                let _ = device.pump_rx_split();
+                device.pop_port_rx(owner)
+            });
             if let Some(frame) = &frame {
                 static FIRST_GUEST_RX: core::sync::atomic::AtomicBool =
                     core::sync::atomic::AtomicBool::new(false);
@@ -290,20 +299,25 @@ pub(crate) fn handle_typed(
                 Some(frame) => R::Data(frame),
                 None => R::Ok,
             };
-            let mut rb = [0u8; IPC_BUF_SIZE];
-            if let Ok(s) = ipc::encode(&response, &mut rb) {
-                if let Some(operation) = operation {
-                    let _ = ostd::ipc::reply(operation, s);
-                } else {
-                    let _ = post(sender, s);
-                }
-            }
+            reply_on(operation, sender, &response);
         }
         _ => {}
     }
 }
 
-fn port_error_code(error: PortError) -> u8 {
+/// Answer on `operation` when the request came as one, else post to `sender`.
+fn reply_on(operation: Option<ostd::ipc::IpcOpId>, sender: usize, response: &NetResponse<'_>) {
+    let mut rb = [0u8; IPC_BUF_SIZE];
+    if let Ok(s) = ipc::encode(response, &mut rb) {
+        if let Some(operation) = operation {
+            let _ = ostd::ipc::reply(operation, s);
+        } else {
+            let _ = post(sender, s);
+        }
+    }
+}
+
+pub(super) fn port_error_code(error: PortError) -> u8 {
     match error {
         PortError::NotStation => NetError::Failure as u8,
         PortError::AddressInUse => NetError::AddrInUse as u8,
@@ -313,7 +327,7 @@ fn port_error_code(error: PortError) -> u8 {
 
 /// Once per service lifetime: a refused port or frame is an operator question
 /// ("why has this guest no network?") whose answer must not need a trace image.
-fn report_port_refusal(what: &str, error: PortError) {
+pub(super) fn report_port_refusal(what: &str, error: PortError) {
     static REPORTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
     if !REPORTED.swap(true, core::sync::atomic::Ordering::Relaxed) {
         ostd::io::println(&alloc::format!("[net-bridge] {what} refused: {error:?}"));

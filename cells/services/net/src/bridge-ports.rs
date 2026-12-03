@@ -19,9 +19,11 @@ use crate::socket_table::SocketOwner;
 
 /// Ports open at once (one per running guest).
 pub(crate) const MAX_PORTS: usize = 8;
-/// Frames held for one port between its polls. A guest that stops polling
-/// loses its own newest frames, never the host stack's.
-const PORT_RX_LIMIT: usize = 64;
+/// Frames held for one port between its polls: a NIC receive ring's worth
+/// (e1000's 256 descriptors), so a burst the driver drained in one turn is not
+/// lost here. A guest that stops polling loses its own newest frames, never
+/// the host stack's.
+const PORT_RX_LIMIT: usize = 256;
 
 /// Why a port could not open or a guest frame was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,12 +40,16 @@ struct Port {
     owner: SocketOwner,
     mac: [u8; 6],
     rx: VecDeque<Box<[u8]>>,
+    /// Frames for this port lost because its queue was full.
+    dropped: u64,
 }
 
 impl Port {
     fn offer(&mut self, frame: &[u8]) {
         if self.rx.len() < PORT_RX_LIMIT {
             self.rx.push_back(Box::from(frame));
+        } else {
+            self.dropped += 1;
         }
     }
 }
@@ -90,6 +96,7 @@ impl Bridge {
             owner,
             mac,
             rx: VecDeque::new(),
+            dropped: 0,
         });
         Ok(())
     }
@@ -130,11 +137,12 @@ impl Bridge {
         }
     }
 
-    /// Close `owner`'s port and drop its queued frames.
-    pub(crate) fn release(&mut self, owner: SocketOwner) -> bool {
-        let before = self.ports.len();
-        self.ports.retain(|port| port.owner != owner);
-        self.ports.len() != before
+    /// Close `owner`'s port and drop its queued frames. Returns how many
+    /// frames the port lost to a full queue while it was open, or `None`
+    /// when `owner` had no port.
+    pub(crate) fn release(&mut self, owner: SocketOwner) -> Option<u64> {
+        let index = self.ports.iter().position(|port| port.owner == owner)?;
+        Some(self.ports.swap_remove(index).dropped)
     }
 
     /// Deliver one received frame to the ports it is for. Returns whether the
@@ -167,6 +175,16 @@ impl Bridge {
         self.port_mut(owner)?.rx.pop_front()
     }
 
+    /// Next frame queued for `owner`'s port if it is at most `room` bytes;
+    /// a longer one stays at the head.
+    pub(crate) fn pop_within(&mut self, owner: SocketOwner, room: usize) -> Option<Box<[u8]>> {
+        let rx = &mut self.port_mut(owner)?.rx;
+        if rx.front()?.len() > room {
+            return None;
+        }
+        rx.pop_front()
+    }
+
     /// The address `owner`'s port answers to (host tests).
     #[cfg(test)]
     pub(crate) fn mac(&self, owner: SocketOwner) -> Option<[u8; 6]> {
@@ -180,6 +198,12 @@ impl Bridge {
     #[cfg(feature = "loop-trace")]
     pub(crate) fn queued(&self) -> usize {
         self.ports.iter().map(|port| port.rx.len()).sum()
+    }
+
+    /// Frames lost to full port queues across every open port (`loop-trace`).
+    #[cfg(feature = "loop-trace")]
+    pub(crate) fn dropped(&self) -> u64 {
+        self.ports.iter().map(|port| port.dropped).sum()
     }
 }
 

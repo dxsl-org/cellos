@@ -8,7 +8,7 @@ use ostd::sync::Mutex;
 use ostd::syscall::{
     sys_exit, sys_find_pcie_device_by_vendor, sys_register_nic_driver, sys_try_send, PcieDeviceInfo,
 };
-use wire::proto::nic::{NicStatus, OP_GETMAC, OP_RX, OP_TX};
+use wire::proto::nic::{NicStatus, OP_GETMAC, OP_RX, OP_RX_BATCH, OP_TX};
 
 /// Bounded wait for the Platform Cell / kernel ECAM scan to publish the device
 /// table. The cell names its controller exactly, so this is not a sibling
@@ -155,20 +155,27 @@ fn serve<D: NicDevice>(state: &State<D>, sender_tid: usize, data: &[u8]) {
     let mut out = [0u8; REPLY_CAP];
     match state.0.lock().as_mut() {
         Some(dev) => {
-            let len = handle(dev, data, &mut out);
+            let len = handle(dev, sender_tid, data, &mut out);
             reply(&out[..len]);
         }
         None => reply(&[NicStatus::Failed as u8]),
     }
 }
 
-/// Dispatch one NIC wire request; the reply is `out[..returned]`.
+/// Dispatch one NIC wire request from the net service (`sender_tid`); the
+/// reply is `out[..returned]`.
 ///
 /// `OP_TX` is `[op, len u16 LE, frame]`, the length bounding the frame inside
 /// the (padded) IPC buffer, and replies one status byte. `OP_RX` replies
-/// `[len u16 LE, frame]` (`len == 0`: nothing ready). `OP_GETMAC` replies the
-/// six address bytes. Anything else is `Failed`.
-fn handle<D: NicDevice>(dev: &mut D, data: &[u8], out: &mut [u8; REPLY_CAP]) -> usize {
+/// `[len u16 LE, frame]` (`len == 0`: nothing ready). `OP_RX_BATCH` replies
+/// `[status, count u16 LE]` ([`crate::rx_batch`]). `OP_GETMAC` replies the six
+/// address bytes. Anything else is `Failed`.
+fn handle<D: NicDevice>(
+    dev: &mut D,
+    sender_tid: usize,
+    data: &[u8],
+    out: &mut [u8; REPLY_CAP],
+) -> usize {
     const { assert!(D::MAX_TX <= FRAME_MAX) };
     let status = |out: &mut [u8; REPLY_CAP], status: NicStatus| {
         out[0] = status as u8;
@@ -196,6 +203,7 @@ fn handle<D: NicDevice>(dev: &mut D, data: &[u8], out: &mut [u8; REPLY_CAP]) -> 
             out[..2].copy_from_slice(&(n as u16).to_le_bytes());
             2 + n
         }
+        Some(&OP_RX_BATCH) => crate::rx_batch::serve(dev, sender_tid, data, out),
         Some(&OP_GETMAC) => {
             out[..6].copy_from_slice(&dev.mac());
             6
@@ -264,7 +272,7 @@ mod tests {
 
     fn run(dev: &mut FakeNic, data: &[u8]) -> Vec<u8> {
         let mut out = [0u8; REPLY_CAP];
-        let len = handle(dev, data, &mut out);
+        let len = handle(dev, 0, data, &mut out);
         out[..len].to_vec()
     }
 

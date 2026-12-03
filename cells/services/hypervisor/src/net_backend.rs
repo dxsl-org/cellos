@@ -1,18 +1,24 @@
 //! Raw L2 frame IPC bridge: hypervisor cell ↔ Net Cell.
 //!
-//! `transmit`: guest TX frame → Net Cell L2Send → kernel NIC TX.
-//! `try_receive`: Net Cell L2Recv → one inbound frame for the guest RX queue, or None.
+//! [`batch`]: guest TX frames, many per request (`wire::l2_batch`), and the
+//! x86 guest's RX the same way.
+//! `try_receive`: Net Cell L2Recv → one inbound frame for the guest RX queue,
+//! or None (the aarch64 guest's RX).
 //!
 //! Every request uses bounded IPC and refreshes the supervised service generation.
 
 extern crate alloc;
 
+#[cfg(target_arch = "aarch64")]
 use alloc::boxed::Box;
 use ostd::service::provider_tid;
 use wire::ipc::{NetRequest, NetResponse, IPC_BUF_SIZE};
 use wire::proto::net::NetError;
 
 const BACKEND_TIMEOUT_TICKS: u64 = 200;
+
+pub mod batch;
+
 /// First guest address (locally administered). Session `n` of those running at
 /// once gets `n` added to the last byte, so a guest reuses the address (and the
 /// upstream DHCP lease) of a session that has ended.
@@ -28,6 +34,9 @@ pub struct Connection {
     force_unavailable_once: bool,
     /// The guest's address: this session's bridge port in the net service.
     guest_mac: [u8; 6],
+    /// The Grant batched receives land in, once allocated (see [`batch`]).
+    #[cfg(target_arch = "x86_64")]
+    rx_grant: Option<batch::RxGrant>,
 }
 
 impl Connection {
@@ -39,6 +48,8 @@ impl Connection {
             recovery_pending: false,
             force_unavailable_once: false,
             guest_mac: GUEST_MAC_BASE,
+            #[cfg(target_arch = "x86_64")]
+            rx_grant: None,
         }
     }
 
@@ -138,104 +149,6 @@ impl Connection {
     }
 }
 
-/// Forward a raw Ethernet frame to the active Net Cell for NIC TX.
-///
-/// Returns `true` only after the active service generation acknowledges the
-/// frame with `NetResponse::Ok`. Failed bounded IPC leaves recovery pending.
-pub fn transmit(connection: &mut Connection, frame: &[u8]) -> bool {
-    // Once-only, and deliberately not behind `l2-trace`: this is the first half of
-    // the answer to "did the command I typed in the guest leave the guest at all",
-    // which an operator asks on an interactive image (no trace features) as well
-    // as on a diagnostic one. `[net-bridge] first guest L2Recv` / `first RX frame
-    // into the guest` carry the other halves the same way.
-    {
-        static FIRST_FRAME: core::sync::atomic::AtomicBool =
-            core::sync::atomic::AtomicBool::new(false);
-        if !FIRST_FRAME.swap(true, core::sync::atomic::Ordering::Relaxed) {
-            ostd::io::println(&alloc::format!(
-                "[hv-net-tx] guest TX frame reached the backend len={}",
-                frame.len()
-            ));
-        }
-    }
-    if connection.force_unavailable_once {
-        connection.force_unavailable_once = false;
-        return false;
-    }
-    let Some(active_tid) = connection.active_tid() else {
-        return false;
-    };
-    let request = NetRequest::L2Send { data: frame };
-    let mut send_buffer = [0u8; IPC_BUF_SIZE];
-    let mut response_buffer = [0u8; IPC_BUF_SIZE];
-    // One accepted kernel operation owns both admission and the exact reply.
-    let result = ostd::ipc::service_call_typed_bounded(
-        active_tid,
-        &request,
-        &mut send_buffer,
-        &mut response_buffer,
-        BACKEND_TIMEOUT_TICKS,
-    );
-    let ok = matches!(&result, Ok(NetResponse::Ok));
-    if ok {
-        // Unconditional and once, like the RX half (`[hv-l2] … L2Recv … result=ok`):
-        // "did the guest's frame leave the guest" is asked on an interactive image
-        // too, and with the witness behind `l2-trace` a quiet run could only infer
-        // the TX direction from `[hv-virtio-host] net-tx-complete`.
-        {
-            static FIRST_ACCEPTED: core::sync::atomic::AtomicBool =
-                core::sync::atomic::AtomicBool::new(false);
-            if !FIRST_ACCEPTED.swap(true, core::sync::atomic::Ordering::Relaxed) {
-                ostd::io::println(&alloc::format!(
-                    "[hv-net-tx] L2Send accepted len={} tid={}",
-                    frame.len(),
-                    active_tid
-                ));
-            }
-        }
-        if connection.recovery_pending {
-            #[cfg(feature = "hostile-backend-recovery")]
-            ostd::io::println(&alloc::format!(
-                "[hv-backend-fault-host] recovered service=net new_tid={}",
-                active_tid
-            ));
-            connection.recovery_pending = false;
-        }
-    } else {
-        #[cfg(feature = "l2-trace")]
-        trace_l2_outcome("L2Send", active_tid, &result);
-        // The RX direction has had an unconditional once-only witness since the
-        // board first showed the guest's poll reaching the service
-        // (`[hv-net-rx] first L2Recv … result=…`); the TX direction had none, so
-        // "the guest's ping never left the guest" could only be inferred from a
-        // missing `[hv-virtio-host] net-tx-complete` while the reason — deadline,
-        // foreign sender, decode — stayed hidden behind `l2-trace`. The reason is
-        // precisely what decides the next fix, so it is named once here too.
-        #[cfg(not(feature = "l2-trace"))]
-        {
-            static REPORTED: core::sync::atomic::AtomicBool =
-                core::sync::atomic::AtomicBool::new(false);
-            if !REPORTED.swap(true, core::sync::atomic::Ordering::Relaxed) {
-                ostd::io::println(&alloc::format!(
-                    "[hv-net-tx] first L2Send failure: {} tid={}",
-                    l2_status(&result),
-                    active_tid
-                ));
-            }
-        }
-        connection.mark_unavailable(
-            active_tid,
-            matches!(
-                &result,
-                Err(ostd::ipc::IpcError::Recv
-                    | ostd::ipc::IpcError::PeerGone
-                    | ostd::ipc::IpcError::Indeterminate)
-            ),
-        );
-    }
-    ok
-}
-
 /// Name an L2 exchange result for the console.
 ///
 /// The *response* is half of the answer, and the board showed why: the line read
@@ -306,6 +219,7 @@ fn trace_l2_outcome(
 ///
 /// A successful poll may refresh the service generation, but recovery remains
 /// pending until a later TX receives `NetResponse::Ok`.
+#[cfg(target_arch = "aarch64")]
 pub fn try_receive(connection: &mut Connection) -> Option<Box<[u8]>> {
     let active_tid = match connection.active_tid() {
         Some(tid) => tid,

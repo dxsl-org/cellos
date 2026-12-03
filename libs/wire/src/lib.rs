@@ -32,6 +32,7 @@ pub use abi::fs;
 pub mod hostile_backend_recovery;
 pub mod input;
 pub mod ipc;
+pub mod l2_batch;
 pub mod machine_pin;
 pub mod mime;
 pub mod net;

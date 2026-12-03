@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use ostd::service::provider_tid;
 use ostd::{
     io::println,
-    syscall::{sys_recv_timeout, sys_try_send, SyscallResult},
+    syscall::{sys_try_send, SyscallResult},
 };
 use smoltcp::{
     phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken},
@@ -23,18 +23,20 @@ use wire::proto::nic::{NicStatus, MIN_FRAME, OP_GETMAC, OP_RX, OP_TX};
 use crate::bridge_ports::{Bridge, PortError};
 use crate::socket_table::SocketOwner;
 
-/// Driver replies are untagged, so only one command may be in flight. A lost
-/// reply must not block TCP dispatch; the finite deadline retires that driver
-/// TID before any further commands are admitted.
+mod rx_batch;
+
+/// How long one driver command may take end to end, in scheduler ticks. A
+/// command is one exact operation (`ostd::ipc::call_bytes`): its reply can only
+/// answer it, never a later command, and a driver that is busy (inside a USB
+/// transfer) or wedged costs one bound, not the service's liveness.
 const DRV_REPLY_TIMEOUT_TICKS: u64 = 20;
-/// How long one request may wait for the driver to be receiving.
-///
-/// The driver parks in `Recv` for one tick per turn and spends the rest of the
-/// turn inside USB transfers, so an unbounded wait parks this cell for as long
-/// as the transfer lasts — past its own liveness window.
-const DRV_ACCEPT_TIMEOUT_TICKS: u64 = 20;
+/// Raw ticks per scheduler tick, for the deferred `L2Send` reply bound.
 const DRIVER_TICKS_PER_SCHEDULER_TICK: u64 = 100_000;
-const TX_QUEUE_LIMIT: usize = 32;
+/// Frames waiting for the NIC driver: a guest's `L2SendBatch` queues a whole
+/// virtqueue notify's worth at once.
+const TX_QUEUE_LIMIT: usize = 128;
+/// Frames offered to the driver per turn before reception is polled.
+const TX_BURST: usize = 32;
 const RX_QUEUE_LIMIT: usize = 32;
 /// ARP packets held for the link-local engine between loop turns. Probing
 /// traffic is a handful of frames; a flood past this bound is dropped from the
@@ -63,6 +65,8 @@ static FIRST_BRIDGE_TX_OK: AtomicBool = AtomicBool::new(false);
 static FIRST_REPLY_FAILURE: AtomicBool = AtomicBool::new(false);
 static FIRST_BRIDGE_RX: AtomicBool = AtomicBool::new(false);
 static NO_DRIVER_LOGS: AtomicUsize = AtomicUsize::new(0);
+/// Guest frames `send_l2` refused because the transmit queue was full.
+pub(crate) static L2_TX_QUEUE_FULL: AtomicUsize = AtomicUsize::new(0);
 /// Driver commands issued, and how many burned their deadline (`loop-trace`).
 ///
 /// The Net Cell shares one loop between its own smoltcp traffic and the L2
@@ -203,6 +207,8 @@ pub struct VirtioNetDevice {
     frame_pool: alloc::vec::Vec<Box<[u8]>>,
     /// ARP seen on RX, for the RFC 3927 link-local engine.
     arp_rx: VecDeque<crate::arp::ArpPacket>,
+    /// `OP_RX_BATCH` state: the Grant and which driver serves the op.
+    rx_batch: rx_batch::RxBatch,
 }
 
 struct OutboundFrame {
@@ -231,6 +237,7 @@ impl VirtioNetDevice {
             tx_burst: 0,
             frame_pool: alloc::vec::Vec::new(),
             arp_rx: VecDeque::new(),
+            rx_batch: rx_batch::RxBatch::default(),
         }
     }
 
@@ -349,14 +356,39 @@ impl VirtioNetDevice {
         self.bridge.admit_tx(owner, frame, self.host_mac)
     }
 
-    /// Close the port of an owner that exited.
-    pub(crate) fn release_port(&mut self, owner: SocketOwner) -> bool {
+    /// Close the port of an owner that exited; the inbound frames it lost to
+    /// a full queue, or `None` when it had no port.
+    pub(crate) fn release_port(&mut self, owner: SocketOwner) -> Option<u64> {
         self.bridge.release(owner)
     }
 
     /// Next frame for `owner`'s bridge port.
     pub(crate) fn pop_port_rx(&mut self, owner: SocketOwner) -> Option<Box<[u8]>> {
         self.bridge.pop(owner)
+    }
+
+    /// Next frame for `owner`'s bridge port if it is at most `room` bytes.
+    pub(crate) fn pop_port_rx_within(
+        &mut self,
+        owner: SocketOwner,
+        room: usize,
+    ) -> Option<Box<[u8]>> {
+        self.bridge.pop_within(owner, room)
+    }
+
+    /// Queue a guest frame for the NIC with no reply waiting on the driver's
+    /// verdict (`L2SendBatch`). `false` when it is out of range, no driver is
+    /// bound, or the transmit queue is full.
+    pub(crate) fn queue_guest_tx(&mut self, frame: &[u8]) -> bool {
+        if frame.is_empty() || frame.len() > MAX_FRAME || nic_driver_tid().is_none() {
+            return false;
+        }
+        if self.tx_queue.len() >= TX_QUEUE_LIMIT {
+            L2_TX_QUEUE_FULL.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        self.queue_tx(Box::from(frame));
+        true
     }
 
     /// Frames waiting for smoltcp (`loop-trace` images).
@@ -369,6 +401,12 @@ impl VirtioNetDevice {
     #[cfg(feature = "loop-trace")]
     pub fn bridge_queued(&self) -> usize {
         self.bridge.queued()
+    }
+
+    /// Frames lost to full guest port queues (`loop-trace` images).
+    #[cfg(feature = "loop-trace")]
+    pub fn bridge_dropped(&self) -> u64 {
+        self.bridge.dropped()
     }
 
     /// Frames waiting for the NIC driver (host tests).
@@ -392,17 +430,14 @@ impl VirtioNetDevice {
         if nic_driver_tid().is_none() {
             return Some(false);
         }
-        if self.tx_queue.len() >= TX_QUEUE_LIMIT {
-            return Some(false);
-        }
-        if self
+        let queued_replies = self
             .tx_queue
             .iter()
             .filter(|pending| pending.reply.is_some())
             .count()
-            + self.l2_replies.len()
-            >= TX_QUEUE_LIMIT
-        {
+            + self.l2_replies.len();
+        if self.tx_queue.len() >= TX_QUEUE_LIMIT || queued_replies >= TX_QUEUE_LIMIT {
+            L2_TX_QUEUE_FULL.fetch_add(1, Ordering::Relaxed);
             return Some(false);
         }
         let reply = match ostd::ipc::current() {
@@ -417,73 +452,38 @@ impl VirtioNetDevice {
         None
     }
 
-    /// Offer one request to the driver, waiting at most
-    /// [`DRV_ACCEPT_TIMEOUT_TICKS`] for it to be receiving.
-    ///
-    /// The kernel's rendezvous send completes only while the driver is parked in
-    /// `Recv`, and a driver inside a USB transfer is not. Blocking instead
-    /// (`sys_send` parks the caller in `Sending`) outlives this cell's liveness
-    /// window: the board killed the Net Cell with `Sending { target: 4 }` while
-    /// the driver was `Running` and its request still sat in the driver's
-    /// mailbox, and every queued frame died with it. A bounded offer keeps the
-    /// cell alive — a busy driver costs one turn, not the service.
-    fn offer(tid: usize, request: &[u8]) -> bool {
-        let started = crate::service_runtime::sys_get_time();
-        loop {
-            if matches!(sys_try_send(tid, request), SyscallResult::Ok(0)) {
-                return true;
-            }
-            if crate::service_runtime::sys_get_time().wrapping_sub(started)
-                >= DRV_ACCEPT_TIMEOUT_TICKS * DRIVER_TICKS_PER_SCHEDULER_TICK
-            {
-                return false;
-            }
-            ostd::syscall::sys_yield();
-        }
-    }
-
-    /// Take replies this mailbox no longer has a request for.
-    ///
-    /// The driver's reply is queued rather than droppable, so an abandoned
-    /// request leaves a late reply behind, and replies are untagged (TX is a
-    /// status byte, RX is a length-prefixed frame) — the next command would read
-    /// it as its own answer. This also releases a driver parked in a blocking
-    /// reply to *this* cell, which is what lets the next offer be received.
-    fn drain_replies(tid: usize) {
-        let mut stale = [0u8; MAX_FRAME + 2];
-        for _ in 0..4 {
-            match ostd::syscall::sys_try_recv(tid, &mut stale) {
-                SyscallResult::Ok(sender) if sender == tid => {}
-                _ => break,
-            }
-        }
-    }
-
-    /// One driver command per turn, awaited inline through a masked receive.
-    ///
-    /// The wait is bounded by [`DRV_REPLY_TIMEOUT_TICKS`]: a wedged driver costs
-    /// one deadline and its cache entry is dropped so a restarted driver is
-    /// rediscovered, instead of parking TCP dispatch indefinitely.
+    /// One driver command, awaited as one exact operation bounded by
+    /// [`DRV_REPLY_TIMEOUT_TICKS`].
     fn command(tid: usize, request: &[u8], reply: &mut [u8]) -> Option<u64> {
+        Self::command_outcome(tid, request, reply).ok()
+    }
+
+    /// [`Self::command`], telling the two failures apart: `Err(false)` the
+    /// driver never took the request (busy past the bound; the cached tid is
+    /// kept and the next turn retries); `Err(true)` it took it and did not
+    /// answer in time, or died, so it may still have acted on it, and its
+    /// cache entry is dropped so a restarted driver is rediscovered.
+    ///
+    /// Before this was one exact operation (a rendezvous send, then a masked
+    /// receive), Chrome bench runs hit 5-34 driver deadlines of 20 ticks each,
+    /// with the service stalled and the frame lost; as one operation, none.
+    fn command_outcome(tid: usize, request: &[u8], reply: &mut [u8]) -> Result<u64, bool> {
+        use ostd::ipc::IpcError;
         DRV_COMMANDS.fetch_add(1, Ordering::Relaxed);
         let now = crate::service_runtime::sys_get_time();
-        if !Self::offer(tid, request) {
-            // Not a wedged driver: it is alive and mid-transfer. Keep the cached
-            // tid, release any reply it is blocked on, and retry next turn.
-            DRV_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-            Self::drain_replies(tid);
-            return None;
-        }
-        match sys_recv_timeout(tid, reply, DRV_REPLY_TIMEOUT_TICKS) {
-            SyscallResult::Ok(sender) if sender == tid => Some(now),
-            _ => {
+        match ostd::ipc::call_bytes(tid, request, reply, DRV_REPLY_TIMEOUT_TICKS) {
+            Ok(_) => Ok(now),
+            Err(IpcError::PreDispatchTimeout | IpcError::Busy) => {
                 DRV_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-                Self::drain_replies(tid);
+                Err(false)
+            }
+            Err(_) => {
+                DRV_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
                 invalidate_nic_driver(tid);
                 if !FIRST_REPLY_FAILURE.swap(true, Ordering::Relaxed) {
                     println("[net-bridge] NIC driver reply timeout; frame not acknowledged");
                 }
-                None
+                Err(true)
             }
         }
     }
@@ -510,14 +510,14 @@ impl VirtioNetDevice {
         };
 
         let mut reply = [0u8; MAX_FRAME + 2];
-        // Transmit up to four queued frames. A frame the driver was too busy to
-        // accept keeps its place in the queue and is offered again next turn:
-        // dropping it on the first busy moment lost the guest's ARP and echo
-        // requests, and the queue bound is what keeps a wedged driver from
+        // Transmit up to [`TX_BURST`] queued frames. A frame the driver was too
+        // busy to accept keeps its place in the queue and is offered again next
+        // turn: dropping it on the first busy moment lost the guest's ARP and
+        // echo requests, and the queue bound is what keeps a wedged driver from
         // growing the queue without limit. Reception is polled below regardless,
         // so a stuck head frame never starves it.
         let mut attempts = 0usize;
-        while attempts < 4 && !self.tx_queue.is_empty() {
+        while attempts < TX_BURST && !self.tx_queue.is_empty() {
             let mut request = [0u8; MAX_FRAME + 3];
             let (len, target) = {
                 let frame = self.tx_queue.front().expect("not empty");
@@ -564,7 +564,13 @@ impl VirtioNetDevice {
         // burst is drained before returning: the NIC driver only recycles one
         // receive buffer per request, so returning after a single frame lets
         // the virtqueue's available buffers run out under a burst and the
-        // device then drops every later packet.
+        // device then drops every later packet. A driver with `OP_RX_BATCH`
+        // hands over every ready frame per command; one without is asked per
+        // frame.
+        if let Some(received) = self.pump_rx_batch(tid) {
+            self.tx_burst = 0;
+            return received.min(1);
+        }
         let mut received = 0usize;
         // A full guest port drops its own frames (`Bridge::route`), so only the
         // host stack's queue bounds the drain.

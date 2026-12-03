@@ -54,6 +54,12 @@ abi::declare_syscalls![
     WaitCompletion,
     WatchCellOwner,
     CancelCellOwnerWatch,
+    // Batched L2 traffic: guest receives are written into the hypervisor's
+    // Grant (the kernel resolves only a Grant shared to this Cell), and the
+    // NIC driver's `OP_RX_BATCH` fills a Grant this Cell owns and shares.
+    GrantSlice,
+    GrantAlloc,
+    GrantShare,
 ];
 
 mod arp;

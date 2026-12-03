@@ -40,36 +40,38 @@ impl NetDev {
         }
     }
 
-    /// Whether the guest can accept an inbound frame right now.
+    /// How many inbound frames the guest can accept right now: the receive
+    /// buffers it has posted and this device has not filled.
     ///
-    /// The RX path asks the Net Cell for a frame and then fills a guest buffer;
-    /// when the guest has none posted the frame is lost, and the request itself
-    /// is an IPC round trip taken on every guest idle exit — which is exactly
-    /// the path a keystroke waits behind. Checking the queue first costs a
-    /// two-byte guest-memory read and skips both.
+    /// The RX path asks the Net Cell for frames and then fills guest buffers;
+    /// a frame with no buffer is lost, and the request itself is an IPC round
+    /// trip taken on every guest idle exit — which is exactly the path a
+    /// keystroke waits behind. Checking the queue first costs a two-byte
+    /// guest-memory read and skips both.
     ///
-    /// The check is a superset of `push_rx_frame`'s own early failure: if this
-    /// returns false, that call would have returned false too, so no frame the
-    /// guest could have received is withheld. Only the aarch64 run loop polls
-    /// RX on idle exits; the x86 dispatch calls `push_rx_frame` directly.
-    #[cfg(target_arch = "aarch64")]
-    pub fn rx_available(&self, vm_id: usize, net_vmio: &VirtioMmio) -> bool {
+    /// A bound, not a promise: if this returns 0, `push_rx_frame` would have
+    /// refused too, so no frame the guest could have received is withheld.
+    pub fn rx_free(&self, vm_id: usize, net_vmio: &VirtioMmio) -> usize {
         let qcfg = net_vmio.queue_cfg(0);
         if !qcfg.ready || !qcfg.is_valid() {
-            return false;
+            return 0;
         }
         let Some(avail_idx_gpa) = crate::virtqueue_guard::checked_gpa(qcfg.avail_gpa, 2, 2) else {
-            return false;
+            return 0;
         };
         let mut b2 = [0u8; 2];
         if crate::vmm::read_guest_memory(vm_id, avail_idx_gpa, &mut b2) != 2 {
-            return false;
+            return 0;
         }
         let avail_idx = u16::from_le_bytes(b2);
-        matches!(
-            crate::virtqueue_guard::pending_count(qcfg.num as usize, self.rx_last_avail, avail_idx),
-            Some(count) if count > 0
-        )
+        crate::virtqueue_guard::pending_count(qcfg.num as usize, self.rx_last_avail, avail_idx)
+            .unwrap_or(0)
+    }
+
+    /// Whether the guest can accept an inbound frame right now ([`Self::rx_free`]).
+    #[cfg(target_arch = "aarch64")]
+    pub fn rx_available(&self, vm_id: usize, net_vmio: &VirtioMmio) -> bool {
+        self.rx_free(vm_id, net_vmio) > 0
     }
 
     /// Inject one received Ethernet frame into the guest RX virtqueue.
@@ -215,19 +217,23 @@ impl VirtioDevice for NetDev {
         match q {
             0 => false, // RX queue notify — guest added empty buffers; no action until frame arrives.
             1 => {
-                // TX queue — drain guest TX descriptors and forward to the Net Cell.
+                // TX queue — drain the guest's frames and forward them to the
+                // Net Cell in as few requests as they fit, before the guest
+                // runs again.
                 let backend = &mut self.backend;
-                let mut tx_completed = false;
+                let mut batch = crate::net_backend::batch::SendBatch::new();
+                let mut tx_completed = true;
                 let published = process_notify(
                     vm_id,
                     qcfg,
                     &mut self.tx_last_avail,
                     &mut self.tx_used_idx,
                     |bufs| {
-                        tx_completed |= handle_tx(bufs, vm_id, backend);
+                        tx_completed &= handle_tx(bufs, vm_id, backend, &mut batch);
                         0
                     },
                 );
+                tx_completed &= published > 0 && batch.flush(backend);
                 if tx_completed && !self.tx_completion_logged {
                     ostd::io::println("[hv-virtio-host] net-tx-complete");
                     self.tx_completion_logged = true;
@@ -262,8 +268,14 @@ impl VirtioDevice for NetDev {
 }
 
 /// Read all device-readable descriptor bytes, strip `virtio_net_hdr_v1`, and
-/// forward the frame. Returns `true` only when the Net Cell acknowledges TX.
-fn handle_tx(bufs: &[DescBuf], vm_id: usize, backend: &mut crate::net_backend::Connection) -> bool {
+/// add the frame to `batch`. Returns `false` when the chain is malformed or
+/// the frame could not be carried.
+fn handle_tx(
+    bufs: &[DescBuf],
+    vm_id: usize,
+    backend: &mut crate::net_backend::Connection,
+    batch: &mut crate::net_backend::batch::SendBatch,
+) -> bool {
     if bufs.iter().any(|buf| buf.writable) {
         return false;
     }
@@ -290,5 +302,5 @@ fn handle_tx(bufs: &[DescBuf], vm_id: usize, backend: &mut crate::net_backend::C
             return false;
         }
     }
-    crate::net_backend::transmit(backend, &payload[VIRTIO_NET_HDR_V1_LEN..])
+    batch.push(backend, &payload[VIRTIO_NET_HDR_V1_LEN..])
 }

@@ -79,9 +79,15 @@ pub fn raise_due(
     raise_virtio(vm_id, vcpu_id, pic, DISPLAY_IRQ, display_mmio);
 }
 
+/// Batched receives per idle boundary at most. One usually empties the port: a
+/// batch takes as many frames as the guest has buffers posted (up to a 64 KiB
+/// Grant, about 43 full-size frames).
+const RX_BATCHES: usize = 4;
+
 /// What only an idle or preempted guest is polled for: the host console, the
-/// UART's interrupt level and one inbound network frame. Returns whether a
-/// frame arrived.
+/// UART's interrupt level and the inbound network frames queued for it, as
+/// many as the guest has receive buffers posted (a frame taken from the net
+/// service without one would be lost). Returns whether a frame arrived.
 pub fn service_idle(
     vm_id: usize,
     vcpu_id: usize,
@@ -102,11 +108,24 @@ pub fn service_idle(
             vmm::inject_irq(vm_id, vcpu_id, u32::from(vector));
         }
     }
-    let Some(frame) = net_backend::try_receive(&mut net_device.backend) else {
-        return false;
-    };
-    if net_device.push_rx_frame(&frame, vm_id, vcpu_id, net_mmio) {
+    let mut delivered = 0;
+    for _ in 0..RX_BATCHES {
+        let free = net_device.rx_free(vm_id, net_mmio);
+        if free == 0 {
+            break;
+        }
+        let wanted = u16::try_from(free).unwrap_or(u16::MAX);
+        let Some(records) = net_backend::batch::receive(&mut net_device.backend, wanted) else {
+            break;
+        };
+        for frame in wire::l2_batch::frames(&records) {
+            if net_device.push_rx_frame(frame, vm_id, vcpu_id, net_mmio) {
+                delivered += 1;
+            }
+        }
+    }
+    if delivered > 0 {
         net_mmio.signal_used();
     }
-    true
+    delivered > 0
 }
