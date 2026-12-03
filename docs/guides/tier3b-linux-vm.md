@@ -290,6 +290,13 @@ MAC (`NetError::AddrInUse`, frame not sent), and its port closes when its
 hypervisor exits. The guest is a peer on the LAN, not behind NAT: it has no access
 to the host stack's sockets.
 
+Frames cross in batches (ABI record §30): each TX notify's frames go to the net
+service in as few raw `l2_batch::OP_SEND` requests as they fit, and on x86 the
+hypervisor takes inbound frames with `OP_RECV` into a 64 KiB Grant, as many as the
+guest has receive buffers posted, at every idle or preemption boundary. The port
+holds 256 inbound frames; the `[net-bridge] guest port released` line reports how
+many a full port dropped and how many guest frames a full transmit queue refused.
+
 > **Boot-time caveat (measured):** the guest kernel seeds its CRNG only after boot and `/dev/random`
 > blocks until it does. A TLS client started immediately after the network comes up can sit inside its
 > first handshake long enough — in host time — for the peer to close the connection: the capture shows
@@ -385,6 +392,9 @@ nothing.
 | `timer_*` | 200 chained `setTimeout(4)`: p50/p95/max lateness (ms) |
 | `js1_ms`, `jsN_ms` | one fixed integer loop; the same loop in four Web Workers at once |
 | `scroll_*`, `paint_*` | frames and intervals while a long page scrolls, and while a full-window canvas is redrawn, for 5 s each |
+| `rtt_p50`, `rtt_p95` | 50 sequential 64-byte GETs to the bench server (keep-alive): round trip (ms); includes the server's ~40 ms delayed ACK, the same for every target |
+| `fetchN_ms` | 100 parallel 8 KiB GETs, total (ms) |
+| `down_ms`, `down_mibs` | one 8 MiB GET (`/blob`): time and MiB/s |
 | `host_ms` | a fixed loop on the build host, timed before the run |
 
 The targets run in turns, one of each per round (`BENCH_ROUNDS`, default 3), and the table
