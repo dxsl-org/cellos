@@ -26,6 +26,7 @@ use crate::memory::tag_pool::{TagLease, TagPool, TagRefusal};
 use crate::sched::smp::MAX_HARTS;
 use crate::sync::Spinlock;
 use hal::x86_64::svm_vcpu::SvmVcpu;
+use hal::x86_64::virtio_isr::{Served, Signal};
 use hal::x86_64::vmx_vcpu::{RunContext, VmxVcpu};
 use hal::x86_64::vpic::VirtualPic;
 use hal::ViVmExit as HalVmExit;
@@ -676,8 +677,12 @@ pub(crate) fn run_vcpu_hal(
 ) -> ViResult<HalVmExit> {
     loop {
         let (exit, vmx) = run_once(owner, vm_id, vcpu_id, deadline_ns)?;
-        // VMX serves the 8259's ports inside the run; SVM between entries.
-        if !vmx && serve_pic_port(owner, vm_id, vcpu_id, &exit)? {
+        // VMX serves the 8259's ports and the virtio interrupt status inside
+        // the run; SVM between entries.
+        if !vmx
+            && (serve_pic_port(owner, vm_id, vcpu_id, &exit)?
+                || serve_virtio_isr(owner, vm_id, vcpu_id, &exit)?)
+        {
             continue;
         }
         let early = vmx
@@ -718,6 +723,43 @@ fn serve_pic_port(owner: Charge, vm_id: usize, vcpu_id: usize, exit: &HalVmExit)
             };
         }
         _ => {}
+    }
+    Ok(true)
+}
+
+/// Serve an SVM guest's virtio-mmio interrupt status read or acknowledgement
+/// (RIP is past it already); `false` for any other exit. The vCPU's lock is
+/// not held here.
+fn serve_virtio_isr(
+    owner: Charge,
+    vm_id: usize,
+    vcpu_id: usize,
+    exit: &HalVmExit,
+) -> ViResult<bool> {
+    if !matches!(
+        exit,
+        HalVmExit::MmioRead { .. } | HalVmExit::MmioWrite { .. }
+    ) {
+        return Ok(false);
+    }
+    let (vcpus, _, _) = vm_for_run(owner, vm_id)?;
+    let bsp = vcpus.first().ok_or(ViError::NotFound)?;
+    match bsp.virtio.serve(exit) {
+        None => return Ok(false),
+        Some(Served::Ack(line)) => {
+            if let Some(line) = line {
+                bsp.deliver_pic(bsp.pic.raise(line));
+            }
+        }
+        Some(Served::Read { reg, value }) => {
+            let slot = vcpus
+                .get(vcpu_id.saturating_sub(1))
+                .ok_or(ViError::NotFound)?;
+            let mut vcpu = slot.vcpu.lock();
+            if let Some(register) = vcpu.gpr_mut().get_mut(usize::from(reg)) {
+                *register = u64::from(value);
+            }
+        }
     }
     Ok(true)
 }
@@ -781,6 +823,7 @@ fn run_once(
                 send: &mut send,
                 pic: &bsp.pic,
                 pic_deliver: &mut pic_deliver,
+                virtio: &bsp.virtio,
             };
             let exit = vmx.run(&mut ctx).unwrap_or(HalVmExit::Shutdown);
             slot.shared.set_running(None);
@@ -912,30 +955,62 @@ pub(crate) fn vcpu_regs(
     Ok(0)
 }
 
+// The ABI's encoders (what the VMM sends) and the HAL's decoder agree.
+const _: () = {
+    use abi::hypervisor::{virtio_isr_clear, virtio_isr_set};
+    assert!(matches!(
+        Signal::decode(virtio_isr_set(31, 3)),
+        Some(Signal::Set { slot: 31, bits: 3 })
+    ));
+    assert!(matches!(
+        Signal::decode(virtio_isr_clear(6)),
+        Some(Signal::Clear { slot: 6 })
+    ));
+};
+
 /// `InjectIrq` on x86. `intid` 0..=15 raises that ISA line on the VM's 8259
-/// pair and returns the master's interrupt mask. 16..=255 raises external
-/// interrupt vector `intid` for vCPU `vcpu_id` and returns 0: it waits until
-/// the guest can take a maskable interrupt (a forced injection, which skips
-/// the hardware IF check, would corrupt a guest caught in an IRQ-off section
-/// or before it has an IDT), and a vector raised again while it waits is one
-/// interrupt. Larger values raise nothing.
+/// pair and returns the master's interrupt mask; with a non-zero `signal` it
+/// first applies that virtio-mmio status signal ([`Signal`]) for line
+/// `intid` and raises the line only on the slot's rising edge. 16..=255
+/// raises external interrupt vector `intid` for vCPU `vcpu_id` and returns 0:
+/// it waits until the guest can take a maskable interrupt (a forced
+/// injection, which skips the hardware IF check, would corrupt a guest caught
+/// in an IRQ-off section or before it has an IDT), and a vector raised again
+/// while it waits is one interrupt. Larger values raise nothing. A `signal`
+/// that does not decode, or comes with a vector, is refused.
 pub(crate) fn inject_irq(
     owner: Charge,
     vm_id: usize,
     vcpu_id: usize,
     intid: u32,
+    signal: u32,
 ) -> ViResult<usize> {
     let (vcpus, _, _) = vm_for_run(owner, vm_id)?;
     let slot = vcpus
         .get(vcpu_id.saturating_sub(1))
         .ok_or(ViError::NotFound)?;
     let Ok(value) = u8::try_from(intid) else {
-        return Ok(0);
+        return if signal == 0 {
+            Ok(0)
+        } else {
+            Err(ViError::InvalidArgument)
+        };
     };
     if value < 16 {
         let bsp = &vcpus[0];
-        bsp.deliver_pic(bsp.pic.raise(value));
+        let raise = if signal == 0 {
+            Some(value)
+        } else {
+            let signal = Signal::decode(signal).ok_or(ViError::InvalidArgument)?;
+            bsp.virtio.signal(signal, value)
+        };
+        if let Some(line) = raise {
+            bsp.deliver_pic(bsp.pic.raise(line));
+        }
         return Ok(usize::from(bsp.pic.master_mask()));
+    }
+    if signal != 0 {
+        return Err(ViError::InvalidArgument);
     }
     if slot.vmx {
         // The vCPU may be in a run on another CPU, holding its lock: the

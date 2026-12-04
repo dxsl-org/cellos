@@ -93,6 +93,25 @@ const _: () = assert!(core::mem::size_of::<ViVmExit>() == 80);
 /// across supervised restarts.
 pub const HYPERVISOR_SERVICE_ID: u16 = 14;
 
+/// x86 `InjectIrq` `a3` with an ISA line in `a2`: set virtio-mmio interrupt
+/// status `bits` (1 used buffer, 2 configuration change) on `slot` (0..=31)
+/// of the window at `0xd000_0000`; the kernel raises the line only on the
+/// slot's rising edge and serves the guest's status reads (offset 0x060) and
+/// acknowledgements (0x064) itself.
+pub const fn virtio_isr_set(slot: u8, bits: u32) -> u32 {
+    VIRTIO_ISR_SET | (slot as u32 & 0x1F) | (bits & 0b11) << 8
+}
+
+/// x86 `InjectIrq` `a3`: clear virtio-mmio `slot`'s interrupt status (the
+/// device was reset); the line in `a2` is not raised.
+pub const fn virtio_isr_clear(slot: u8) -> u32 {
+    VIRTIO_ISR_CLEAR | (slot as u32 & 0x1F)
+}
+
+/// Operation bits of [`virtio_isr_set`] and [`virtio_isr_clear`].
+pub const VIRTIO_ISR_SET: u32 = 1 << 31;
+pub const VIRTIO_ISR_CLEAR: u32 = 1 << 30;
+
 #[cfg(test)]
 mod tests {
     use super::*;

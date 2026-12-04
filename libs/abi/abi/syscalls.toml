@@ -1144,7 +1144,18 @@ base + line; raising a line that still waits is one interrupt. Slave lines
 x86, 16 ≤ intid ≤ 255: external-interrupt vector `intid` for vCPU `vcpu_id`.
 It waits until the guest can take a maskable interrupt; raising a vector that
 still waits is one interrupt. Returns 0. Any other x86 value raises nothing.
-ABI: a0 = vm_id, a1 = vcpu_id, a2 = intid → 0, or the 8259 mask (x86 lines).
+x86, a3 ≠ 0 with 0 ≤ intid ≤ 15: a virtio-mmio interrupt status signal for
+slot s (0..=31) of the window at 0xd000_0000 (`abi::hypervisor::virtio_isr_set`,
+`virtio_isr_clear`). a3 = 0x8000_0000 | s | bits << 8 (bits 1 used buffer, 2
+configuration change) sets the slot's status bits and raises line `intid` only
+when the guest has no unacknowledged interrupt for the slot; a3 = 0x4000_0000
+| s clears the slot (device reset) and raises nothing. The kernel serves the
+guest's 4-byte status reads (slot offset 0x060) and acknowledgements (0x064):
+they never reach the VMM. An acknowledgement that leaves bits set raises the
+line again. Any other a3, or a3 ≠ 0 with a vector or on AArch64, fails with
+InvalidInput. Returns the master's interrupt mask.
+ABI: a0 = vm_id, a1 = vcpu_id, a2 = intid, a3 = 0 or a virtio signal (x86)
+→ 0, or the 8259 mask (x86 lines).
 '''
 
 [[syscall]]

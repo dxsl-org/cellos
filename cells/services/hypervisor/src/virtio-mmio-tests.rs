@@ -87,24 +87,23 @@ fn pending_used_interrupt_retries_until_acknowledged() {
 }
 
 #[test]
-fn the_interrupt_line_rises_once_per_acknowledgement() {
+fn the_kernel_is_told_each_new_status_once() {
     let mut mmio = VirtioMmio::default();
     let mut device = DummyDevice::default();
-    assert!(!mmio.take_interrupt_edge());
+    assert_eq!(mmio.take_signal(), (false, 0));
 
-    mmio.signal_used();
-    assert!(mmio.take_interrupt_edge());
-    // More completions before the guest acknowledges are the same interrupt.
     mmio.signal_used();
     mmio.signal_config_change();
-    assert!(!mmio.take_interrupt_edge());
+    assert_eq!(mmio.take_signal(), (false, 3));
+    assert_eq!(mmio.take_signal(), (false, 0), "handed over");
 
-    // An acknowledgement that leaves a bit set raises the line again.
-    write(&mut mmio, &mut device, 0x064, 1);
-    assert!(mmio.take_interrupt_edge());
-    assert!(!mmio.take_interrupt_edge());
-    write(&mut mmio, &mut device, 0x064, 2);
-    assert!(!mmio.take_interrupt_edge());
+    // A reset drops what was not handed over and is reported itself, so the
+    // kernel clears the slot before any later status.
+    mmio.signal_used();
+    write(&mut mmio, &mut device, 0x070, 0);
+    assert_eq!(mmio.take_signal(), (true, 0));
+    mmio.signal_used();
+    assert_eq!(mmio.take_signal(), (false, 1));
 }
 
 #[test]

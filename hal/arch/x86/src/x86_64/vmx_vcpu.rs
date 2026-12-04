@@ -31,6 +31,7 @@ use super::clock;
 use super::guest_cpuid;
 use super::guest_mem::GuestRam;
 use super::pending_irqs::PendingIrqs;
+use super::virtio_isr::{Served, VirtioIsr};
 use super::vmcs::*;
 use super::vmx;
 use super::vpic::VirtualPic;
@@ -56,6 +57,9 @@ pub struct RunContext<'a> {
     /// Raises a vector the pair let go on the VM's first vCPU (virtual-wire
     /// mode: only that vCPU's LINT0 takes the 8259's output).
     pub pic_deliver: &'a mut dyn FnMut(u8),
+    /// The VM's virtio-mmio interrupt status registers: status reads and
+    /// acknowledgements are served in the run.
+    pub virtio: &'a VirtioIsr,
 }
 
 /// Primary controls the isolation model depends on; refused if the CPU's
@@ -730,7 +734,23 @@ impl VmxVcpu {
                     return Ok(ViVmExit::PortOut { port, size, val });
                 }
                 EXIT_REASON_EPT_VIOLATION => match self.handle_ept_violation()? {
-                    Some(exit) => return Ok(exit),
+                    Some(exit) => match ctx.virtio.serve(&exit) {
+                        Some(Served::Read { reg, value }) => {
+                            if let Some(register) = self.gpr.get_mut(usize::from(reg)) {
+                                *register = u64::from(value);
+                            }
+                            continue;
+                        }
+                        Some(Served::Ack(line)) => {
+                            if let Some(line) = line {
+                                for vector in ctx.pic.raise(line).vectors() {
+                                    (ctx.pic_deliver)(vector);
+                                }
+                            }
+                            continue;
+                        }
+                        None => return Ok(exit),
+                    },
                     None => {
                         // A local APIC access: what it sent to other vCPUs
                         // goes out, and they see its logical ID.

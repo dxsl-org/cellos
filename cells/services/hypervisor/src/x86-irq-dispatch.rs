@@ -4,9 +4,13 @@
 //! serves the guest's mask and EOI port accesses itself, latches a line the
 //! guest has masked, and keeps a vector until the guest can take it. So every
 //! source is raised as soon as it has something: the PIT when a tick is due, a
-//! virtio device on the rising edge of its interrupt line. Only the UART is
-//! level-polled, at the guest's idle and preemption boundaries.
+//! virtio device when it sets interrupt status bits. The kernel also keeps the
+//! virtio interrupt status (`InjectIrq` with a signal): it raises a device's
+//! line on the status's rising edge and serves the guest's status reads and
+//! acknowledgements. Only the UART is level-polled, at the guest's idle and
+//! preemption boundaries.
 
+use super::x86_mmio_dispatch::{BLOCK_SLOT, NET_SLOT};
 use crate::{
     net_backend, pit_8253::Pit8253, uart_16550::Uart16550, virtio_mmio::VirtioMmio,
     virtio_net::NetDev, vmm,
@@ -36,7 +40,18 @@ impl IsaLines {
     }
 
     fn raise(&mut self, vm_id: usize, vcpu_id: usize, line: u8) {
-        let mask = vmm::inject_irq(vm_id, vcpu_id, u32::from(line));
+        self.keep_mask(vmm::inject_irq(vm_id, vcpu_id, u32::from(line)));
+    }
+
+    /// Hand virtio-mmio `slot`'s new status `bits` (0: the device was reset)
+    /// on `line` to the kernel.
+    fn signal(&mut self, vm_id: usize, vcpu_id: usize, line: u8, slot: u8, bits: u32) {
+        self.keep_mask(ostd::vmm::virtio_interrupt(
+            vm_id, vcpu_id, line, slot, bits,
+        ));
+    }
+
+    fn keep_mask(&mut self, mask: usize) {
         if let Ok(mask) = u8::try_from(mask) {
             self.mask = mask;
         }
@@ -64,29 +79,33 @@ fn drain_host_input(uart: &mut Uart16550) {
     }
 }
 
-/// Raise `line` on the rising edge of any of `devices`. The kernel's 8259
-/// keeps it for the guest while the line is masked.
+/// Hand each of `devices`' (slot, transport) new interrupt status to the
+/// kernel, which raises `line` on a slot's rising edge, serves the guest's
+/// status reads and acknowledgements, and keeps the line for the guest while
+/// it is masked.
 fn raise_virtio(
     vm_id: usize,
     vcpu_id: usize,
     lines: &mut IsaLines,
     line: u8,
-    devices: &mut [&mut VirtioMmio],
+    devices: &mut [(u8, &mut VirtioMmio)],
 ) {
-    let mut edge = false;
-    for device in devices.iter_mut() {
-        edge |= device.take_interrupt_edge();
-    }
-    if edge {
-        lines.raise(vm_id, vcpu_id, line);
+    for (slot, device) in devices.iter_mut() {
+        let (reset, bits) = device.take_signal();
+        if reset {
+            lines.signal(vm_id, vcpu_id, line, *slot, 0);
+        }
+        if bits != 0 {
+            lines.signal(vm_id, vcpu_id, line, *slot, bits);
+        }
     }
 }
 
 /// Raise what the timer and the virtio devices have for the guest. Run before
 /// every entry: a tick or a completion then reaches the guest at once instead
 /// of at its next idle boundary. `display_mmio` are the devices on
-/// [`DISPLAY_IRQ`] the caller holds (the GPU stays with the first vCPU's
-/// thread).
+/// [`DISPLAY_IRQ`] the caller holds, with their slots (the GPU stays with the
+/// first vCPU's thread).
 pub fn raise_due(
     vm_id: usize,
     vcpu_id: usize,
@@ -94,13 +113,19 @@ pub fn raise_due(
     lines: &mut IsaLines,
     block_mmio: &mut VirtioMmio,
     net_mmio: &mut VirtioMmio,
-    display_mmio: &mut [&mut VirtioMmio],
+    display_mmio: &mut [(u8, &mut VirtioMmio)],
 ) {
     if pit.take_irq0_due() {
         lines.raise(vm_id, vcpu_id, PIT_IRQ);
     }
-    raise_virtio(vm_id, vcpu_id, lines, BLOCK_IRQ, &mut [block_mmio]);
-    raise_virtio(vm_id, vcpu_id, lines, NET_IRQ, &mut [net_mmio]);
+    raise_virtio(
+        vm_id,
+        vcpu_id,
+        lines,
+        BLOCK_IRQ,
+        &mut [(BLOCK_SLOT, block_mmio)],
+    );
+    raise_virtio(vm_id, vcpu_id, lines, NET_IRQ, &mut [(NET_SLOT, net_mmio)]);
     raise_virtio(vm_id, vcpu_id, lines, DISPLAY_IRQ, display_mmio);
 }
 

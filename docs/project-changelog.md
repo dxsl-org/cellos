@@ -4,6 +4,12 @@
 
 ## [Unreleased] Intel x86-64 C2C-only direction
 
+- **2026-12-04 — x86 guest: virtio-mmio interrupt status served in the kernel (plan `.agents/261204-1546-virtio-mmio-isr-in-kernel`).**
+  - `hal/arch/x86/src/x86_64/virtio_isr.rs` keeps each virtio-mmio slot's InterruptStatus (one atomic word per slot) and raises the slot's ISA line on the 8259 on a rising edge, again at an acknowledgement that leaves bits set. VMX serves 4-byte reads of 0x060 and writes of 0x064 inside the run, SVM between entries.
+  - `InjectIrq` gains `a3` on x86: `abi::hypervisor::virtio_isr_set` / `virtio_isr_clear` (ABI record 33). The hypervisor hands each device's new status to the kernel before every entry (`VirtioMmio::take_signal`); its edge tracking is gone.
+  - Bench: vCPU returns to the Cell 47.1k → 24.9k per run (ISR + ACK were 48 % of them, line 3's five devices 40 %), UI 1 s sooner, fetchN 3.98 → 3.78 s.
+  - Found on the way: 10-15 minute Chrome soaks fail on both this change and the image before it (A/B 1/3 vs 0/3): Chromium segfaults in the guest (a vector copy onto an unmapped page) or cage exits with 139. Not fixed here.
+
 - **2026-12-04 — Chrome guest: fewer returns to the hypervisor Cell (plan `.agents/261203-1900-chrome-guest-net-latency`).**
   - Directed yield on async IPC: a task parking for a reply lets the peer of its pending operation run next on its hart, and a reply lets the woken caller run next (ABI record 32). Net service ↔ NIC driver commands 1-5 ms → under 250 µs.
   - virtio-gpu: a full-width damaged rectangle is copied as one span, and narrower rows resume the backing walk instead of restarting it; Cell time per GPU exit 260 → 126 µs.

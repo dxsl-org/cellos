@@ -157,9 +157,11 @@ pub(crate) fn inject_irq(
     vm_id: usize,
     vcpu_id: usize,
     intid: u32,
+    signal: u32,
 ) -> ViResult<usize> {
-    // `intid` is an ISA line of the VM's 8259 pair (0..=15) or a vector.
-    crate::arch::hypervisor::svm_registry::inject_irq(owner, vm_id, vcpu_id, intid)
+    // `intid` is an ISA line of the VM's 8259 pair (0..=15) or a vector;
+    // `signal` a virtio-mmio interrupt status signal for that line, or 0.
+    crate::arch::hypervisor::svm_registry::inject_irq(owner, vm_id, vcpu_id, intid, signal)
 }
 
 pub(crate) fn reap_vms_for(owner: Charge) {

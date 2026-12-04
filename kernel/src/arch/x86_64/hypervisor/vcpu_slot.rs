@@ -8,6 +8,7 @@
 //! ([`VcpuShared`]) and a host interrupt that ends its time in the guest
 //! ([`kick`]).
 
+use hal::x86_64::virtio_isr::VirtioIsr;
 use hal::x86_64::vmx_vcpu::{Ipi, IpiKind, IpiTarget, VcpuShared};
 use hal::x86_64::vpic::{Deliverable, VirtualPic};
 
@@ -29,6 +30,9 @@ pub(super) struct VcpuSlot {
     /// long as the VM, and the pair's output reaches that vCPU only
     /// (virtual-wire mode).
     pub(super) pic: VirtualPic,
+    /// The VM's virtio-mmio interrupt status registers; only the first
+    /// vCPU's are used, like [`Self::pic`].
+    pub(super) virtio: VirtioIsr,
 }
 
 impl VcpuSlot {
@@ -39,6 +43,7 @@ impl VcpuSlot {
             shared: VcpuShared::default(),
             vmx,
             pic: VirtualPic::new(),
+            virtio: VirtioIsr::new(),
         }
     }
 

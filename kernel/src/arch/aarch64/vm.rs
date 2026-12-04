@@ -1005,7 +1005,12 @@ pub(crate) fn inject_irq(
     vm_id: usize,
     vcpu_id: usize,
     intid: u32,
+    signal: u32,
 ) -> ViResult<usize> {
+    // Virtio status signals are an x86 form; the GIC path has none.
+    if signal != 0 {
+        return Err(ViError::InvalidArgument);
+    }
     let mut guard = registry_lock().lock();
     let map = guard.as_mut().ok_or(ViError::NotFound)?;
     let vm = map

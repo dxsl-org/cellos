@@ -26,7 +26,9 @@ use abi::hypervisor::ViVmExit;
 use alloc::vec::Vec;
 use ostd::io::println;
 use ostd::sync::Mutex;
-use x86_mmio_dispatch::{MmioDevices, MmioDevicesMut, GPU_SLOT};
+use x86_mmio_dispatch::{
+    MmioDevices, MmioDevicesMut, CONSOLE_SLOT, GPU_SLOT, INPUT_SLOT, P9_SLOT, SND_SLOT,
+};
 
 /// Set when the guest stops (power-off, a fatal exit, the launcher's end):
 /// every vCPU thread leaves its loop at its next return.
@@ -195,13 +197,24 @@ impl Machine {
         );
         let mut all;
         let mut held;
-        let display: &mut [&mut VirtioMmio] = match gpu_vmio {
+        let display: &mut [(u8, &mut VirtioMmio)] = match gpu_vmio {
             Some(gpu) => {
-                all = [gpu, input, console, p9, snd];
+                all = [
+                    (GPU_SLOT as u8, gpu),
+                    (INPUT_SLOT, input),
+                    (CONSOLE_SLOT, console),
+                    (P9_SLOT, p9),
+                    (SND_SLOT, snd),
+                ];
                 &mut all
             }
             None => {
-                held = [input, console, p9, snd];
+                held = [
+                    (INPUT_SLOT, input),
+                    (CONSOLE_SLOT, console),
+                    (P9_SLOT, p9),
+                    (SND_SLOT, snd),
+                ];
                 &mut held
             }
         };

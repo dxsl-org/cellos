@@ -79,8 +79,9 @@ pub(crate) fn inject_irq(
     vm_id: usize,
     vcpu_id: usize,
     intid: u32,
+    signal: u32,
 ) -> ViResult<usize> {
-    let _ = (owner, vm_id, vcpu_id, intid);
+    let _ = (owner, vm_id, vcpu_id, intid, signal);
     Ok(0)
 }
 

@@ -22,7 +22,7 @@ const QUAL_FETCH: u64 = 1 << 2;
 const QUAL_LINEAR_VALID: u64 = 1 << 7;
 const QUAL_FINAL_TRANSLATION: u64 = 1 << 8;
 /// The pinned VirtIO-MMIO window (same bounds as the SVM NPF predicate).
-const MMIO_WINDOW: core::ops::Range<u64> = 0xd000_0000..0xd000_4000;
+const MMIO_WINDOW: core::ops::Range<u64> = super::super::virtio_isr::WINDOW;
 /// `Unknown.iss` markers, matching the SVM backend's.
 const ISS_NO_INSTRUCTION: u32 = 0x4d4d_1001;
 const ISS_UNDECODABLE: u32 = 0x4d4d_1002;

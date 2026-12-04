@@ -1858,7 +1858,8 @@ fn handle_syscall_inner(
             vm_id,
             vcpu_id,
             intid,
-        } => vm::inject_irq(caller_id, vm_id, vcpu_id, intid),
+            signal,
+        } => vm::inject_irq(caller_id, vm_id, vcpu_id, intid, signal),
 
         Syscall::WriteGuestMemory {
             vm_id,

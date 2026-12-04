@@ -191,6 +191,7 @@ pub(super) fn inject_irq(
     vm_id: usize,
     vcpu_id: usize,
     intid: u32,
+    signal: usize,
 ) -> SyscallResult {
     if !caller_has_hypervisor(caller_id) {
         return Err(SyscallError::PermissionDenied);
@@ -199,9 +200,14 @@ pub(super) fn inject_irq(
     if intid > 1019 {
         return Err(SyscallError::InvalidInput);
     }
+    let signal = u32::try_from(signal).map_err(|_| SyscallError::InvalidInput)?;
     let owner = vm_owner(caller_id).ok_or(SyscallError::NotSupported)?;
-    crate::hypervisor::registry::inject_irq(owner, vm_id, vcpu_id, intid)
-        .map_err(|_| SyscallError::NotSupported)
+    crate::hypervisor::registry::inject_irq(owner, vm_id, vcpu_id, intid, signal).map_err(|error| {
+        match error {
+            ViError::InvalidArgument => SyscallError::InvalidInput,
+            _ => SyscallError::NotSupported,
+        }
+    })
 }
 
 /// Handler for `Syscall::WriteGuestMemory` (extracted from the dispatcher).

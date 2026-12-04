@@ -81,10 +81,13 @@ pub struct VirtioMmio {
     drv_feat_hi: u32,
     queue_sel: usize,
     queues: [QueueCfg; MAX_QUEUES],
+    /// Status bits set and not acknowledged (aarch64, where this Cell serves
+    /// InterruptStatus). On x86 the kernel keeps the guest-visible status:
+    /// these are the bits set since they were last handed to it
+    /// ([`Self::take_signal`]).
     pub intr_status: u32,
-    /// The guest has been interrupted for the status bits now set and has not
-    /// acknowledged since ([`Self::take_interrupt_edge`]).
-    intr_raised: bool,
+    /// x86: the device was reset and the kernel has not been told.
+    reset_unsignalled: bool,
 }
 
 impl VirtioMmio {
@@ -206,15 +209,14 @@ impl VirtioMmio {
             #[cfg(feature = "hostile-backend-recovery")]
             0x0fc => dev.hostile_backend_fault(val),
             0x064 => {
-                // InterruptACK. Bits still set, or set again while the guest's
-                // handler ran, raise the line once more.
+                // InterruptACK (aarch64; on x86 the kernel serves it).
                 self.intr_status &= !val;
-                self.intr_raised = false;
             }
             0x070 => {
                 if val == 0 {
                     dev.reset();
                     *self = VirtioMmio::default();
+                    self.reset_unsignalled = true;
                     println("[hv-virtio-host] reset");
                 }
                 if self.status & (STATUS_NEEDS_RESET | STATUS_FAILED) != 0 {
@@ -282,14 +284,15 @@ impl VirtioMmio {
         self.intr_status != 0
     }
 
-    /// The rising edge of the device's interrupt line, once: true when a
-    /// status bit is set that the guest has not been interrupted for. x86
-    /// raises the line's vector on it; the guest's acknowledgement re-arms it.
+    /// x86: what the kernel, which serves the guest's InterruptStatus and
+    /// InterruptACK, has not been told yet: whether the device was reset, and
+    /// the status bits set since the last call. Both are taken.
     #[cfg(any(target_arch = "x86_64", test))]
-    pub fn take_interrupt_edge(&mut self) -> bool {
-        let edge = self.intr_status != 0 && !self.intr_raised;
-        self.intr_raised |= edge;
-        edge
+    pub fn take_signal(&mut self) -> (bool, u32) {
+        (
+            core::mem::take(&mut self.reset_unsignalled),
+            core::mem::take(&mut self.intr_status),
+        )
     }
 }
 

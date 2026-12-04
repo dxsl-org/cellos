@@ -169,9 +169,37 @@ pub fn guest_timer_regs(vm_id: usize, vcpu_id: usize, regs: &mut [u64; 32]) -> u
 /// virtual interrupt controller. Returns 0, the x86 master 8259's interrupt
 /// mask for an ISA line (`intid` 0..=15 on x86), or `usize::MAX` on error.
 pub fn inject_irq(vm_id: usize, vcpu_id: usize, intid: u32) -> usize {
-    // SAFETY: register-only; the kernel bounds `intid` and touches no cell
-    // memory.
-    unsafe { vmm_call(ViSyscall::InjectIrq, vm_id, vcpu_id, intid as usize, 0) }
+    inject(vm_id, vcpu_id, intid, 0)
+}
+
+/// x86: hand virtio-mmio `slot`'s interrupt status to the kernel, which
+/// serves the guest's status reads and acknowledgements. `bits` (1 used
+/// buffer, 2 configuration change) are set and ISA `line` is raised on the
+/// slot's rising edge; `bits` 0 clears the slot (device reset) and raises
+/// nothing. Returns the master 8259's interrupt mask, or `usize::MAX` on
+/// error.
+#[cfg(target_arch = "x86_64")]
+pub fn virtio_interrupt(vm_id: usize, vcpu_id: usize, line: u8, slot: u8, bits: u32) -> usize {
+    let signal = if bits == 0 {
+        abi::hypervisor::virtio_isr_clear(slot)
+    } else {
+        abi::hypervisor::virtio_isr_set(slot, bits)
+    };
+    inject(vm_id, vcpu_id, u32::from(line), signal)
+}
+
+fn inject(vm_id: usize, vcpu_id: usize, intid: u32, signal: u32) -> usize {
+    // SAFETY: register-only; the kernel bounds every argument and touches no
+    // cell memory.
+    unsafe {
+        vmm_call(
+            ViSyscall::InjectIrq,
+            vm_id,
+            vcpu_id,
+            intid as usize,
+            signal as usize,
+        )
+    }
 }
 
 /// The host's time-stamp counter, which an x86 guest reads unchanged: guest

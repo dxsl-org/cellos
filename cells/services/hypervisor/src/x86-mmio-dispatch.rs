@@ -51,8 +51,14 @@ pub struct MmioDevices<'a> {
     pub snd_mmio: &'a VirtioMmio,
 }
 
-/// The virtio-mmio slot of the GPU.
+/// The virtio-mmio slots of [`write`] and [`read`] below, by device.
+pub const BLOCK_SLOT: u8 = 0;
+pub const NET_SLOT: u8 = 1;
+pub const CONSOLE_SLOT: u8 = 2;
 pub const GPU_SLOT: usize = 3;
+pub const INPUT_SLOT: u8 = 4;
+pub const P9_SLOT: u8 = 5;
+pub const SND_SLOT: u8 = 6;
 
 pub fn write(
     ipa: u64,

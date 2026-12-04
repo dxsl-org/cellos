@@ -728,11 +728,13 @@ pub enum Syscall {
         buf_ptr: usize,
         mode: usize,
     },
-    /// 225: InjectIrq — inject GICv2 virtual interrupt (0 ≤ intid ≤ 1019).
+    /// 225: InjectIrq — inject GICv2 virtual interrupt (0 ≤ intid ≤ 1019);
+    /// x86: `signal` (a3) is a virtio-mmio interrupt status signal or 0.
     InjectIrq {
         vm_id: usize,
         vcpu_id: usize,
         intid: u32,
+        signal: usize,
     },
     /// 226: WriteGuestMemory — copy `len` bytes from `src_ptr` to guest GPA.
     WriteGuestMemory {
@@ -1359,6 +1361,7 @@ pub(super) fn map_syscall(
             vm_id: a0,
             vcpu_id: a1,
             intid: a2 as u32,
+            signal: a3,
         },
         ViSyscall::WriteGuestMemory => Syscall::WriteGuestMemory {
             vm_id: a0,
