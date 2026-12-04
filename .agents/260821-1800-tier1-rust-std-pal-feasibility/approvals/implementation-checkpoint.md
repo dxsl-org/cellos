@@ -2,7 +2,7 @@
 
 Decision: **UNBLOCKED / CONDITIONAL GO**
 Feasibility state: `FEASIBILITY_PACKAGE_VERIFIED_SECURITY_BACKING_AND_HUMAN_APPROVAL_GRANTED`
-Canonical approval-input-manifest SHA-256: `016aa9a5341687b3816373ce93850ce9d8f4c97d2681fac72b1d2f8d8291f0df` (independently package-verified; GetRandom technical backing complete; human approvals granted; umbrella Phase 03 baseline approved and implemented).
+Canonical approval-input-manifest SHA-256: `e62df5c709a056302047cf6b5af8770fa13f5814e05ef6abe021adcda6da4d32` (independently package-verified; GetRandom technical backing complete; human approvals granted; umbrella Phase 03 baseline approved and implemented).
 
 Required before a later child may be created:
 
@@ -19,7 +19,7 @@ The six conditions above are satisfied as of 2026-09-16:
 3. Six-path kernel security inventory is closed, present, and digest-matched.
 4. `COMPILER-INTEGRATION-APPROVAL`, `RUNTIME-CONTRACT-APPROVAL`, and `BENCHMARK-CONTRACT-APPROVAL` are each explicitly granted by both named roles.
 5. Umbrella Phase 03 production gates and Spec 18c provenance contract are approved by their named owner (2026-09-16).
-6. Canonical approval-input-manifest is independently verified and all records are bound to `016aa9a5341687b3816373ce93850ce9d8f4c97d2681fac72b1d2f8d8291f0df`.
+6. Canonical approval-input-manifest is independently verified and all records are bound to `e62df5c709a056302047cf6b5af8770fa13f5814e05ef6abe021adcda6da4d32`.
 
 This checkpoint is **UNBLOCKED / CONDITIONAL GO**. In-tree CellOS PAL implementation planning may proceed. Target publication, external triple, and production promotion remain gated behind final live evidence.
 

@@ -1379,7 +1379,7 @@
     "closure": "exact-set",
     "digest_algorithm": "sha256(canonical-json(entries))",
     "entry_count": 11,
-    "inventory_digest": "c34aa9fed01ac74c0b4b31d4c116728d9a4aa4e0d77705c39672e83456253072",
+    "inventory_digest": "1f94980b1d50b216d1fd2ac24c718538fde4a3c362506ae74b675981de6d5751",
     "entries": [
       {
         "path": "kernel/Cargo.toml",
@@ -1409,7 +1409,7 @@
         "roles": [
           "kernel syscall ABI decoder"
         ],
-        "sha256": "f99eab58f9649c658498fadaf2d60c22d043ca7346af4e9eb9fee20c044e05be"
+        "sha256": "7400c9e90369e28888644c84b5ea7b936abf0615abd2fea303da03670895f011"
       },
       {
         "path": "kernel/src/task/syscall/fs.rs",
@@ -1445,7 +1445,7 @@
           "allowlist gate",
           "architecture dispatch"
         ],
-        "sha256": "088d0d5ea45c09685ad842c846c00943150057f5cc3300e8532e4b7f77a49cab"
+        "sha256": "6bcb44ab5daa8249ae345ee8da1ca5fe07cd59ae93894a461b31b543aea25c3f"
       },
       {
         "path": "libs/abi/src/syscall.rs",

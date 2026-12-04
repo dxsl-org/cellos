@@ -7,7 +7,7 @@ Recommendation: **CONDITIONAL GO — PAL-IMPLEMENTATION-CHECKPOINT is unblocked 
 
 | Input manifest | SHA-256 | Inputs | State |
 |---|---|---:|---|
-| `artifacts/approval-input-manifest.json` | `016aa9a5341687b3816373ce93850ce9d8f4c97d2681fac72b1d2f8d8291f0df` | 114 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
+| `artifacts/approval-input-manifest.json` | `e62df5c709a056302047cf6b5af8770fa13f5814e05ef6abe021adcda6da4d32` | 114 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
 
 The canonical manifest binds all six package plans, three upstream plans, six contracts including the hook/source map and governed GetRandom hostile-evidence report, 46 pinned Rust sources, twelve other cited Cellos backing sources (three added by the COMPILER-INTEGRATION re-decision of 2026-11-30: `patches/rust-std-cellos.patch`, `libs/cell-build/src/cell.ld.in` and `libs/cell-build/src/lib.rs`, the PAL heap allocator and its linker placement), the exact eleven-file kernel security-backing inventory, three hostile-evidence fixture sources, the hostile-evidence runner, eight benchmark sources, six tools, both tests, all eight fixtures, and both expected reports. It explicitly excludes itself, this decision record, and all approval/checkpoint records so those records can embed the manifest digest without a hash cycle. No individual digest substitution outside that manifest is an approval input.
 
@@ -36,7 +36,7 @@ Final verification passed 33/33 feasibility tests, 57/57 validator adversarial a
 | `BENCHMARK-CONTRACT-APPROVAL` | performance owner; independent measurement reviewer | GRANTED (APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT 2026-09-16) |
 | `PAL-IMPLEMENTATION-CHECKPOINT` | all six roles above plus umbrella Phase 03 production-gate owner | UNBLOCKED / CONDITIONAL GO (2026-09-16) |
 
-All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `016aa9a5341687b3816373ce93850ce9d8f4c97d2681fac72b1d2f8d8291f0df` as of 2026-09-16.
+All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `e62df5c709a056302047cf6b5af8770fa13f5814e05ef6abe021adcda6da4d32` as of 2026-09-16.
 
 ## Non-Waivable Blockers and Risks
 
@@ -59,3 +59,5 @@ Digest re-bound 2026-11-21 under condition 6, owner-approved for the carried-res
 Digest re-bound 2026-11-22 under condition 6, owner-approved for the 2026-11-05 security-audit fixes (batches A–E): `kernel/src/task/syscall/grant.rs` (grants charged to the caller's memory quota, 01 S-7) `6136da53…` → `52330961…`, `mod.rs` (shared reservation helper) `5f70a7d6…` → `088d0d5e…`, `fs.rs` (pipe close wakes peers, 01 S-10) `5027f334…` → `57faed7b…`, `ipc.rs` (NET_RX waits only by the registered NET provider, 03 S-6) `0ebc8c96…` → `97f3b465…`. Inventory digest `37a64431…` → `d869e5ea…`, manifest `ecb06f80…` → `baf51459…`; still eleven paths and 111 inputs. Not a new signer decision.
 
 Digest re-bound 2026-11-30 under condition 6, owner-approved (dmin) for the 64 KiB VFS Grant reads (`754639f5c3`, `18e6a5e31a`): `kernel/src/task/syscall/grant.rs` (GrantSlice resolves a VFS's own Grants outside a request, `VfsScope`; teardown and lock order unchanged) `52330961…` → `49792ba7…`, `libs/abi/src/syscall.rs` (service id `AUDIO = 22`; opcodes and the GetRandom bit unchanged) `034c045f…` → `f445dfdf…`, `libs/ostd/src/syscall.rs` (`sys_grant_copy_from_slice_owned_by`; the GetRandom wrapper unchanged) `43dc8e3c…` → `a44ee7b9…`. Inventory digest `d869e5ea…` → `9751dcf0…`, support map `3ad12ba0…` → `842341d9…`, manifest `75debede…` → `c1c2f037…`; still eleven paths and 111 inputs. Not a new signer decision.
+
+Digest re-bound 2026-12-05 under condition 6, owner-approved (dmin) for the x86 guest's virtio interrupt status in the kernel (`cab60e51fe`): `kernel/src/task/syscall/decode.rs` (`InjectIrq` decodes `a3` as `signal`; no other syscall's decoding changed) `f99eab58…` → `7400c9e9…`, `kernel/src/task/syscall/mod.rs` (dispatch passes `signal`) `088d0d5e…` → `6bcb44ab…`. Inventory digest `c34aa9fe…` → `1f94980b…`, support map `3632b5ff…` → `cccd7266…`, manifest `016aa9a5…` → `e62df5c7…`; still eleven paths and 114 inputs. Not a new signer decision.
