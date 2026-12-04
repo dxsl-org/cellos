@@ -20,13 +20,35 @@ pub const GUEST_DISK: DiskSpec = DiskSpec {
 // VFS cold-start can remain in nested block-driver work for several seconds on
 // shared TCG runners. The complete admission-plus-reply exchange stays finite.
 const VFS_CALL_TIMEOUT_TICKS: u64 = 1_000;
+// Init registers an autoloaded hypervisor right after its spawn returns; that
+// is a few scheduler slices, far below this bound.
+const REGISTRATION_WAIT_TICKS: u64 = 500;
 
 pub fn open(spec: DiskSpec) -> Result<Option<PersistentDisk>, ()> {
     let Some(vfs_tid) = ostd::service::provider_tid(abi::syscall::service::VFS) else {
         return Ok(None);
     };
+    if spec.name == GUEST_DISK.name {
+        wait_for_hypervisor_registration();
+    }
     let mut poisoned = false;
     open_for(vfs_tid, spec, &mut poisoned).map(Some).ok_or(())
+}
+
+/// VFS opens the guest disk only for the live provider of
+/// `HYPERVISOR_SERVICE_ID`, and init registers this Cell as that provider only
+/// after its spawn returns: this Cell can reach VFS first and be denied. Waits
+/// until the id has a live provider, at most [`REGISTRATION_WAIT_TICKS`]; a
+/// hypervisor nobody registers then opens anyway and is denied as before.
+fn wait_for_hypervisor_registration() {
+    let started = ostd::syscall::sys_get_scheduler_ticks().unwrap_or(0);
+    while ostd::service::provider_tid(abi::hypervisor::HYPERVISOR_SERVICE_ID).is_none() {
+        let now = ostd::syscall::sys_get_scheduler_ticks().unwrap_or(u64::MAX);
+        if now.wrapping_sub(started) >= REGISTRATION_WAIT_TICKS {
+            return;
+        }
+        ostd::task::yield_now();
+    }
 }
 
 fn close_partial(vfs_tid: usize, root: abi::dir_handles::ViDirHandle, poisoned: &mut bool) {
