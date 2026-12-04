@@ -1,7 +1,9 @@
 extern crate alloc;
 
-use super::{blend_cursor, copy_from_backing, full_rect, pixel_len, row_bytes};
-use super::{ResourceError, ResourceTable, ScanoutGrant};
+use super::{
+    blend_cursor, copy_from_backing, copy_from_backing_at, full_rect, pixel_len, row_bytes,
+};
+use super::{BackingCursor, ResourceError, ResourceTable, ScanoutGrant};
 use alloc::vec::Vec;
 
 impl ResourceTable {
@@ -78,7 +80,18 @@ impl ResourceTable {
         }
         let row_len = row_bytes(rect.width).ok_or(ResourceError::InvalidParameter)?;
         let dst_stride = row_bytes(resource.width).ok_or(ResourceError::InvalidParameter)?;
-        let rect_height = rect.height as usize;
+        // A full-width rectangle is one span on both sides: one copy, not one
+        // per row. Rows of a narrower one resume the backing walk where the
+        // previous row ended.
+        let (span_len, spans) = if row_len == dst_stride {
+            let len = row_len
+                .checked_mul(rect.height as usize)
+                .ok_or(ResourceError::InvalidParameter)?;
+            (len, usize::from(rect.height != 0))
+        } else {
+            (row_len, rect.height as usize)
+        };
+        let mut cursor = BackingCursor::default();
         let src_base = offset
             .checked_add(rect.y as u64 * dst_stride as u64)
             .and_then(|v| v.checked_add(rect.x as u64 * super::BYTES_PER_PIXEL as u64))
@@ -87,7 +100,7 @@ impl ResourceTable {
             .checked_mul(dst_stride)
             .and_then(|v| v.checked_add(rect.x as usize * super::BYTES_PER_PIXEL))
             .ok_or(ResourceError::InvalidParameter)?;
-        for row in 0..rect_height {
+        for row in 0..spans {
             let src_off = src_base
                 .checked_add((row * dst_stride) as u64)
                 .ok_or(ResourceError::InvalidParameter)?;
@@ -95,16 +108,17 @@ impl ResourceTable {
                 .checked_add(row * dst_stride)
                 .ok_or(ResourceError::InvalidParameter)?;
             let dst_end = dst_off
-                .checked_add(row_len)
+                .checked_add(span_len)
                 .ok_or(ResourceError::InvalidParameter)?;
             if dst_end > scanout.len {
                 return Err(ResourceError::InvalidParameter);
             }
             // SAFETY: `scanout.ptr` comes from `sys_grant_slice` for the registered
-            // Grant owned by this VMM; `dst_off + row_len <= scanout.len` above
+            // Grant owned by this VMM; `dst_off + span_len <= scanout.len` above
             // bounds the resulting slice within that Grant.
-            let dst = unsafe { core::slice::from_raw_parts_mut(scanout.ptr.add(dst_off), row_len) };
-            copy_from_backing(vm_id, &resource.backing, src_off, dst)?;
+            let dst =
+                unsafe { core::slice::from_raw_parts_mut(scanout.ptr.add(dst_off), span_len) };
+            copy_from_backing_at(vm_id, &resource.backing, &mut cursor, src_off, dst)?;
         }
         Ok(())
     }

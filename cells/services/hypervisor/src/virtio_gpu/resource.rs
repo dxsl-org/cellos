@@ -56,22 +56,48 @@ pub struct ResourceTable {
 fn copy_from_backing(
     vm_id: usize,
     backing: &[command::MemEntry],
-    mut offset: u64,
+    offset: u64,
     dst: &mut [u8],
 ) -> Result<(), ResourceError> {
+    copy_from_backing_at(vm_id, backing, &mut BackingCursor::default(), offset, dst)
+}
+
+/// Where a walk of a resource's backing list stands: entry `entry` begins at
+/// byte `entry_start` of the resource. Copies at rising offsets resume here
+/// instead of walking the list from its head for every row.
+#[derive(Default)]
+struct BackingCursor {
+    entry: usize,
+    entry_start: u64,
+}
+
+/// Copy `dst.len()` bytes from byte `offset` of the backing. `offset` must not
+/// lie before `cursor` (a rectangle's rows are copied top to bottom); `cursor`
+/// is left at the entry holding the last byte copied.
+fn copy_from_backing_at(
+    vm_id: usize,
+    backing: &[command::MemEntry],
+    cursor: &mut BackingCursor,
+    offset: u64,
+    dst: &mut [u8],
+) -> Result<(), ResourceError> {
+    let mut pos = offset
+        .checked_sub(cursor.entry_start)
+        .ok_or(ResourceError::InvalidParameter)?;
     let mut copied = 0usize;
-    for entry in backing {
+    while let Some(entry) = backing.get(cursor.entry) {
         let entry_len = entry.length as u64;
-        if offset >= entry_len {
-            offset -= entry_len;
+        if pos >= entry_len {
+            pos -= entry_len;
+            cursor.entry_start += entry_len;
+            cursor.entry += 1;
             continue;
         }
         let start = entry
             .addr
-            .checked_add(offset)
+            .checked_add(pos)
             .ok_or(ResourceError::InvalidParameter)?;
-        let available = (entry_len - offset) as usize;
-        let count = available.min(dst.len() - copied);
+        let count = ((entry_len - pos) as usize).min(dst.len() - copied);
         let got = crate::vmm::read_guest_memory(vm_id, start, &mut dst[copied..copied + count]);
         if got != count || got == usize::MAX {
             return Err(ResourceError::InvalidParameter);
@@ -80,7 +106,7 @@ fn copy_from_backing(
         if copied == dst.len() {
             return Ok(());
         }
-        offset = 0;
+        pos = entry_len;
     }
     Err(ResourceError::InvalidParameter)
 }
