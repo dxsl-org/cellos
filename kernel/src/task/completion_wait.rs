@@ -331,6 +331,9 @@ pub(super) fn publish_wait_state_locked(
     if irq_wake_due(task, source) {
         return CompletionParkDecision::IrqPending;
     }
+    if source & abi::completion::source::IPC != 0 {
+        super::async_ipc::run_pending_peer_next(task);
+    }
     super::arm_ipc_block_handoff(tid);
     task.state = TaskState::Blocked {
         wait: WaitKind::Completion {

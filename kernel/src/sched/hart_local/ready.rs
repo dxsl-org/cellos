@@ -143,6 +143,26 @@ fn forget_tracked(queue: &mut VecDeque<usize>, claims: &BucketClaims, id: usize)
             .store(ahead - removed_ahead, PromiseOrdering::Relaxed);
     }
 }
+/// Move `id` to the head of `queue`, keeping a pending rollback cursor exact:
+/// the moved entry now precedes the vacated slot. Returns whether `id` was
+/// queued. Its capacity is unchanged, so no promised slot is consumed.
+fn move_front_tracked(queue: &mut VecDeque<usize>, claims: &BucketClaims, id: usize) -> bool {
+    let Some(index) = queue.iter().position(|&queued| queued == id) else {
+        return false;
+    };
+    if index == 0 {
+        return true;
+    }
+    remove_tracked(queue, claims, index);
+    queue.push_front(id);
+    if claims.rollback.load(PromiseOrdering::Relaxed) != 0 {
+        let ahead = claims.rollback_ahead.load(PromiseOrdering::Relaxed);
+        claims
+            .rollback_ahead
+            .store(ahead + 1, PromiseOrdering::Relaxed);
+    }
+    true
+}
 /// Remove a key that exists only to hold a now-released publication claim.
 fn drop_unused_bucket(ready: &mut BTreeMap<u8, VecDeque<usize>>, hart: usize, priority: u8) {
     let claims = claims(hart, priority);
@@ -365,6 +385,25 @@ pub fn push_on_hart(hart_id: usize, id: usize, priority: u8) {
 /// Push task `id` with `priority` onto the CALLING hart's local queue.
 pub fn push_on_current_hart(id: usize, priority: u8) {
     push_on_hart(super::current_hart_id(), id, priority);
+}
+
+/// Run `id` next on `hart_id` among the tasks of its own priority: a task that
+/// blocks waiting for `id`'s reply hands it its turn (directed yield), so the
+/// reply does not wait behind tasks queued before the request. Priorities, other
+/// harts and the order of every other entry are unchanged; `id` not queued on
+/// `hart_id` is a no-op.
+///
+/// Call while holding SCHEDULER (lock order: SCHEDULER → ready).
+pub(crate) fn run_next(hart_id: usize, id: usize) {
+    if hart_id >= MAX_HARTS {
+        return;
+    }
+    let mut ready = HART_LOCALS[hart_id].ready.lock();
+    for (&priority, queue) in ready.iter_mut() {
+        if move_front_tracked(queue, claims(hart_id, priority), id) {
+            return;
+        }
+    }
 }
 
 /// Return whether `task_id` still owns a Context on a different hart.
@@ -961,6 +1000,40 @@ mod tests {
             pick_victim(0, 4, |hart| Some(stealable_in(&maps[hart], &|_| true))),
             Some(2)
         );
+    }
+
+    /// Directed yield moves one entry to the head and nothing else; a pending
+    /// selection rollback still lands at its exact FIFO position, whether the
+    /// moved entry was behind or ahead of the vacated slot.
+    #[test]
+    fn run_next_reorders_one_entry_and_keeps_the_rollback_slot() {
+        let local = NO_CLAIMS;
+        let mut queue: VecDeque<usize> = (1..=6).collect();
+        assert!(move_front_tracked(&mut queue, &local, 4));
+        assert_eq!(queue, [4, 1, 2, 3, 5, 6]);
+        assert!(move_front_tracked(&mut queue, &local, 4));
+        assert_eq!(queue, [4, 1, 2, 3, 5, 6]);
+        assert!(!move_front_tracked(&mut queue, &local, 9));
+        assert_eq!(queue, [4, 1, 2, 3, 5, 6]);
+
+        // Moved from behind the vacated slot (tid 3): it now precedes it.
+        let local = NO_CLAIMS;
+        let mut queue: VecDeque<usize> = (1..=6).collect();
+        queue.reserve(1);
+        assert_eq!(vacate(&mut queue, &local, 2), Some(3));
+        assert!(move_front_tracked(&mut queue, &local, 5));
+        reinsert(&mut queue, &local, 3);
+        assert_eq!(queue, [5, 1, 2, 3, 4, 6]);
+
+        // Moved from ahead of the vacated slot (tid 4): the slot keeps its place.
+        let local = NO_CLAIMS;
+        let mut queue: VecDeque<usize> = (1..=6).collect();
+        queue.reserve(1);
+        assert_eq!(vacate(&mut queue, &local, 3), Some(4));
+        assert!(move_front_tracked(&mut queue, &local, 2));
+        reinsert(&mut queue, &local, 4);
+        assert_eq!(queue, [2, 1, 3, 4, 5, 6]);
+        assert_eq!(local.rollback.load(PromiseOrdering::Relaxed), 0);
     }
 
     /// H-7 model: the origin hart has published `current = next` and released

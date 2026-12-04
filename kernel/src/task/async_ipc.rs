@@ -128,6 +128,18 @@ impl Operations {
     pub fn find(&self, id: usize) -> Option<&Operation> {
         self.0.iter().find(|op| op.id == id)
     }
+    /// The peer every operation still waiting for its reply is with, if
+    /// there is exactly one. A task waiting on several providers names none:
+    /// handing its turn to one of them would starve the others.
+    fn pending_peer(&self) -> Option<usize> {
+        let mut pending = self
+            .0
+            .iter()
+            .filter(|op| !matches!(op.phase, Phase::Terminal { .. }))
+            .map(|op| op.peer_tid);
+        let peer = pending.next()?;
+        pending.all(|other| other == peer).then_some(peer)
+    }
     fn find_mut(&mut self, id: usize) -> Option<&mut Operation> {
         self.0.iter_mut().find(|op| op.id == id)
     }
@@ -182,6 +194,20 @@ impl Operations {
             && matches!(op.phase, Phase::Terminal { .. })
             && (op.owner_cell, op.owner_generation) == (waiter.cell, waiter.generation)
             && (op.consumer_tid == waiter.tid || op.owner_tid == waiter.tid)
+    }
+}
+
+/// Directed yield for a task about to wait for a reply: the one peer its
+/// pending operations are with runs next on this hart, ahead of tasks queued before it
+/// (e.g. a caller this task just replied to), so the reply is not delayed by
+/// their whole time slice. Only reorders the peer within its own priority on
+/// this hart (`ready::run_next`). Call while holding SCHEDULER.
+pub(crate) fn run_pending_peer_next(task: &Task) {
+    if let Some(peer) = task.async_operations.pending_peer() {
+        crate::sched::hart_local::ready::run_next(
+            crate::sched::hart_local::current_hart_id(),
+            peer,
+        );
     }
 }
 
@@ -728,6 +754,13 @@ fn terminal(
     #[cfg(feature = "p01-trace")]
     crate::p01_resources::reservation_terminal(&mut op._p01_obligation.0);
     wake(sched, owner_tid);
+    // The other half of the directed yield: the caller a reply wakes runs next
+    // on the replier's hart, ahead of tasks queued before its request, so a
+    // provider that parks after replying hands its caller the CPU.
+    crate::sched::hart_local::ready::run_next(
+        crate::sched::hart_local::current_hart_id(),
+        owner_tid,
+    );
     copied.map_err(|_| Failure::Invalid)
 }
 
@@ -1107,6 +1140,7 @@ pub fn wait(owner: usize, ticks: u64) -> Result<bool, Failure> {
         if task.async_operations.has_terminal() {
             return Ok(true);
         }
+        run_pending_peer_next(task);
         super::arm_ipc_block_handoff(owner);
         task.state = TaskState::Blocked {
             wait: WaitKind::Completion {
