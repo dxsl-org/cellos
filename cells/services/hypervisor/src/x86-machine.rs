@@ -18,10 +18,9 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use super::{x86_irq_dispatch, x86_mmio_dispatch, x86_port_dispatch};
 use crate::{
-    acpi_pm::AcpiPm, cmos_rtc::CmosRtc, pic_8259::Pic8259, pit_8253::Pit8253,
-    uart_16550::Uart16550, virtio_9p::P9Dev, virtio_blk::BlkDisk, virtio_console::Console,
-    virtio_gpu::GpuDev, virtio_input::InputDev, virtio_mmio::VirtioMmio, virtio_net::NetDev,
-    virtio_snd::SndDev, vmm, yield_lock,
+    acpi_pm::AcpiPm, cmos_rtc::CmosRtc, pit_8253::Pit8253, uart_16550::Uart16550, virtio_9p::P9Dev,
+    virtio_blk::BlkDisk, virtio_console::Console, virtio_gpu::GpuDev, virtio_input::InputDev,
+    virtio_mmio::VirtioMmio, virtio_net::NetDev, virtio_snd::SndDev, vmm, yield_lock,
 };
 use abi::hypervisor::ViVmExit;
 use alloc::vec::Vec;
@@ -55,7 +54,8 @@ pub(super) struct Machine {
     pub snd: SndDev,
     pub snd_vmio: VirtioMmio,
     pub uart: Uart16550,
-    pub pic: Pic8259,
+    /// The guest's ISA lines on the kernel's 8259 pair.
+    pub lines: x86_irq_dispatch::IsaLines,
     pub pit: Pit8253,
     pub rtc: CmosRtc,
     pub pm: AcpiPm,
@@ -91,7 +91,6 @@ impl Machine {
                 port,
                 val,
                 &mut self.uart,
-                &mut self.pic,
                 &mut self.pit,
                 &mut self.rtc,
                 &mut self.pm,
@@ -100,7 +99,6 @@ impl Machine {
                 let value = x86_port_dispatch::read(
                     port,
                     &mut self.uart,
-                    &self.pic,
                     &mut self.pit,
                     &mut self.rtc,
                     &self.pm,
@@ -211,7 +209,7 @@ impl Machine {
             vm_id,
             bsp,
             &mut self.pit,
-            &self.pic,
+            &mut self.lines,
             &mut self.blk_vmio,
             &mut self.net_vmio,
             display,

@@ -166,7 +166,8 @@ pub fn guest_timer_regs(vm_id: usize, vcpu_id: usize, regs: &mut [u64; 32]) -> u
 }
 
 /// Raise interrupt `intid` on `vcpu_id` of `vm_id` through the kernel's
-/// virtual interrupt controller; returns 0 or an error.
+/// virtual interrupt controller. Returns 0, the x86 master 8259's interrupt
+/// mask for an ISA line (`intid` 0..=15 on x86), or `usize::MAX` on error.
 pub fn inject_irq(vm_id: usize, vcpu_id: usize, intid: u32) -> usize {
     // SAFETY: register-only; the kernel bounds `intid` and touches no cell
     // memory.

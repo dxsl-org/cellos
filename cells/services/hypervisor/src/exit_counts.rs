@@ -8,15 +8,13 @@
 extern crate alloc;
 
 use crate::{
-    acpi_pm::AcpiPm, cmos_rtc::CmosRtc, pic_8259::Pic8259, pit_8253::Pit8253,
-    uart_16550::Uart16550, virtio_mmio,
+    acpi_pm::AcpiPm, cmos_rtc::CmosRtc, pit_8253::Pit8253, uart_16550::Uart16550, virtio_mmio,
 };
 use abi::hypervisor::ViVmExit;
 use ostd::io::println;
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 12] = [
     "uart",
-    "pic",
     "pit",
     "rtc",
     "acpi-pm",
@@ -30,18 +28,17 @@ const NAMES: [&str; 13] = [
     "preempted",
 ];
 const UART: usize = 0;
-const PIC: usize = 1;
-const PIT: usize = 2;
-const RTC: usize = 3;
-const ACPI_PM: usize = 4;
-const OTHER_PORT: usize = 5;
-const BLK: usize = 6;
-const NET: usize = 7;
-const GPU: usize = 8;
-const INPUT: usize = 9;
-const OTHER_MMIO: usize = 10;
-const HLT: usize = 11;
-const PREEMPTED: usize = 12;
+const PIT: usize = 1;
+const RTC: usize = 2;
+const ACPI_PM: usize = 3;
+const OTHER_PORT: usize = 4;
+const BLK: usize = 5;
+const NET: usize = 6;
+const GPU: usize = 7;
+const INPUT: usize = 8;
+const OTHER_MMIO: usize = 9;
+const HLT: usize = 10;
+const PREEMPTED: usize = 11;
 
 pub struct ExitCounts {
     count: [u64; NAMES.len()],
@@ -101,8 +98,6 @@ impl ExitCounts {
 fn port_class(port: u16) -> usize {
     if Uart16550::owns(port) {
         UART
-    } else if Pic8259::owns(port) {
-        PIC
     } else if Pit8253::owns(port) {
         PIT
     } else if CmosRtc::owns(port) {

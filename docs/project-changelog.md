@@ -4,6 +4,12 @@
 
 ## [Unreleased] Intel x86-64 C2C-only direction
 
+- **2026-12-04 — Chrome guest: fewer returns to the hypervisor Cell (plan `.agents/261203-1900-chrome-guest-net-latency`).**
+  - Directed yield on async IPC: a task parking for a reply lets the peer of its pending operation run next on its hart, and a reply lets the woken caller run next (ABI record 32). Net service ↔ NIC driver commands 1-5 ms → under 250 µs.
+  - virtio-gpu: a full-width damaged rectangle is copied as one span, and narrower rows resume the backing walk instead of restarting it; Cell time per GPU exit 260 → 126 µs.
+  - The x86 guest's 8259 pair moves into the kernel (`hal/arch/x86/src/x86_64/vpic.rs`; VMX serves the ports inside the run, SVM between entries). `InjectIrq` 0..=15 raises an ISA line and returns the master mask (ABI record 31); the hypervisor's `pic_8259.rs` is gone. Bench: vCPU returns to the Cell 70.5k → 47.3k per run, fetchN 3.99 → 3.63 s, download 8.7 → 10.0 MiB/s.
+  - Measured on the way (not applied): virtio-net `EVENT_IDX` gave no gain; the bench is nested three deep (WSL2, KVM without shadow VMCS, CellOS), where each trapped VMX/MSR operation costs ~4 µs.
+
 - **2026-12-03 — RUSTSEC-2026-0620: `curve25519-dalek` 4.1.3 and 5.0.0 leave the lock file for 5.1.0.** `cargo-deny` failed `advisories` on main (AVX-512 backend scalar-multiplication bug; patched only in >=5.1.0).
   - `service-net` (`qemu-dev-https`): `ed25519-dalek` 2.2 -> 3.0; `public_pki.rs` unchanged (same `VerifyingKey::from_bytes` / `Signature::from_slice` / `verify_strict`).
   - `service-sshd`: `x25519-dalek` 2.0 -> 3.0 (`static_secrets`, `zeroize`); `kex.rs` unchanged.

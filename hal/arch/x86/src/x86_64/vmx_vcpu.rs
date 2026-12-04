@@ -33,6 +33,7 @@ use super::guest_mem::GuestRam;
 use super::pending_irqs::PendingIrqs;
 use super::vmcs::*;
 use super::vmx;
+use super::vpic::VirtualPic;
 use super::world_switch::{vmx_vmrun, xgetbv0, xsetbv0, VmxGuestRegs};
 use cr_access::CrOutcome;
 use msr_access::MsrOutcome;
@@ -49,6 +50,12 @@ pub struct RunContext<'a> {
     pub vcpus: u8,
     /// Delivers an interrupt this vCPU's local APIC sent to other vCPUs.
     pub send: &'a mut dyn FnMut(Ipi),
+    /// The VM's 8259 pair: its ports are served in the run, without an exit
+    /// to the caller.
+    pub pic: &'a VirtualPic,
+    /// Raises a vector the pair let go on the VM's first vCPU (virtual-wire
+    /// mode: only that vCPU's LINT0 takes the 8259's output).
+    pub pic_deliver: &'a mut dyn FnMut(u8),
 }
 
 /// Primary controls the isolation model depends on; refused if the CPU's
@@ -694,6 +701,22 @@ impl VmxVcpu {
                     let is_in = (qual & (1 << 3)) != 0;
                     let port = ((qual >> 16) & 0xFFFF) as u16;
                     advance()?;
+                    if VirtualPic::owns(port) {
+                        if is_in {
+                            let value = u64::from(ctx.pic.read(port));
+                            // IN AL/AX keeps the rest of RAX; IN EAX zero-extends.
+                            self.gpr[0] = match size {
+                                1 => self.gpr[0] & !0xFF | value,
+                                2 => self.gpr[0] & !0xFFFF | value,
+                                _ => value,
+                            };
+                        } else {
+                            for vector in ctx.pic.write(port, self.gpr[0] as u8).vectors() {
+                                (ctx.pic_deliver)(vector);
+                            }
+                        }
+                        continue;
+                    }
 
                     if is_in {
                         return Ok(ViVmExit::PortIn { port, size });

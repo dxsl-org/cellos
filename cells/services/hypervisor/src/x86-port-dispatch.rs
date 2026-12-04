@@ -1,10 +1,9 @@
-//! Legacy x86 port-I/O dispatch.
+//! Legacy x86 port-I/O dispatch. The 8259 pair's ports never arrive here: the
+//! kernel serves them (`InjectIrq` raises its lines).
 
 extern crate alloc;
 
-use crate::{
-    acpi_pm::AcpiPm, cmos_rtc::CmosRtc, pic_8259::Pic8259, pit_8253::Pit8253, uart_16550::Uart16550,
-};
+use crate::{acpi_pm::AcpiPm, cmos_rtc::CmosRtc, pit_8253::Pit8253, uart_16550::Uart16550};
 use ostd::io::println;
 
 fn is_absent_pci_config(port: u16) -> bool {
@@ -23,15 +22,12 @@ pub fn write(
     port: u16,
     value: u32,
     uart: &mut Uart16550,
-    pic: &mut Pic8259,
     pit: &mut Pit8253,
     rtc: &mut CmosRtc,
     pm: &mut AcpiPm,
 ) -> bool {
     if Uart16550::owns(port) {
         uart.write(port, value);
-    } else if Pic8259::owns(port) {
-        pic.write(port, value);
     } else if Pit8253::owns(port) {
         pit.write(port, value);
     } else if CmosRtc::owns(port) {
@@ -65,15 +61,12 @@ pub fn write(
 pub fn read(
     port: u16,
     uart: &mut Uart16550,
-    pic: &Pic8259,
     pit: &mut Pit8253,
     rtc: &mut CmosRtc,
     pm: &AcpiPm,
 ) -> u32 {
     if Uart16550::owns(port) {
         uart.read(port)
-    } else if Pic8259::owns(port) {
-        pic.read(port)
     } else if Pit8253::owns(port) {
         pit.read(port)
     } else if CmosRtc::owns(port) {

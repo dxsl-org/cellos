@@ -9,6 +9,7 @@
 //! ([`kick`]).
 
 use hal::x86_64::vmx_vcpu::{Ipi, IpiKind, IpiTarget, VcpuShared};
+use hal::x86_64::vpic::{Deliverable, VirtualPic};
 
 use super::svm_registry::X86Vcpu;
 use crate::sync::Spinlock;
@@ -24,6 +25,10 @@ pub(super) struct VcpuSlot {
     /// Mailbox and running CPU (VMX).
     pub(super) shared: VcpuShared,
     pub(super) vmx: bool,
+    /// The VM's 8259 pair. Only the first vCPU's is used: that slot lives as
+    /// long as the VM, and the pair's output reaches that vCPU only
+    /// (virtual-wire mode).
+    pub(super) pic: VirtualPic,
 }
 
 impl VcpuSlot {
@@ -33,6 +38,20 @@ impl VcpuSlot {
             vcpu: Spinlock::new(vcpu),
             shared: VcpuShared::default(),
             vmx,
+            pic: VirtualPic::new(),
+        }
+    }
+
+    /// Raise the vectors the 8259 pair let go on this vCPU (the VM's first),
+    /// from outside its run: the caller holds no vCPU lock.
+    pub(super) fn deliver_pic(&self, deliverable: Deliverable) {
+        for vector in deliverable.vectors() {
+            if self.vmx {
+                self.shared.raise_line(vector);
+                kick(&self.shared);
+            } else {
+                self.vcpu.lock().raise_irq(vector);
+            }
         }
     }
 }

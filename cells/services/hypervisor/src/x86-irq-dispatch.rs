@@ -1,23 +1,53 @@
 //! Raising the x86 guest's interrupts.
 //!
-//! The kernel keeps a raised vector until the guest can take it (`InjectIrq`),
-//! so every source is raised as soon as it has something: the PIT when a tick
-//! is due, a virtio device on the rising edge of its interrupt line. Only the
-//! UART is level-polled, at the guest's idle and preemption boundaries.
+//! The guest's 8259 pair is the kernel's (`InjectIrq` with an ISA line): it
+//! serves the guest's mask and EOI port accesses itself, latches a line the
+//! guest has masked, and keeps a vector until the guest can take it. So every
+//! source is raised as soon as it has something: the PIT when a tick is due, a
+//! virtio device on the rising edge of its interrupt line. Only the UART is
+//! level-polled, at the guest's idle and preemption boundaries.
 
 use crate::{
-    net_backend, pic_8259::Pic8259, pit_8253::Pit8253, uart_16550::Uart16550,
-    virtio_mmio::VirtioMmio, virtio_net::NetDev, vmm,
+    net_backend, pit_8253::Pit8253, uart_16550::Uart16550, virtio_mmio::VirtioMmio,
+    virtio_net::NetDev, vmm,
 };
 
 /// ISA line shared by virtio-gpu, virtio-input, the clipboard virtio-console,
 /// the Downloads virtio-9p and virtio-snd (Linux's virtio-mmio IRQs are
 /// `IRQF_SHARED`).
-/// The emulated PIC has no slave, so the free master lines are 3 and 7, and 7
-/// is the 8259 spurious line.
+/// Slave lines are never delivered, so the free master lines are 3 and 7, and
+/// 7 is the 8259 spurious line.
 pub const DISPLAY_IRQ: u8 = 3;
 const BLOCK_IRQ: u8 = 5;
 const NET_IRQ: u8 = 6;
+const UART_IRQ: u8 = 4;
+const PIT_IRQ: u8 = 0;
+
+/// The guest's ISA lines, raised on the kernel's 8259 pair, and the master's
+/// interrupt mask as the latest raise reported it.
+pub struct IsaLines {
+    mask: u8,
+}
+
+impl IsaLines {
+    /// Every line masked: what the 8259 holds until the guest programs it.
+    pub const fn new() -> Self {
+        Self { mask: 0xFF }
+    }
+
+    fn raise(&mut self, vm_id: usize, vcpu_id: usize, line: u8) {
+        let mask = vmm::inject_irq(vm_id, vcpu_id, u32::from(line));
+        if let Ok(mask) = u8::try_from(mask) {
+            self.mask = mask;
+        }
+    }
+
+    /// Whether the PIT's line was open at the latest raise: a tick the guest
+    /// has masked is not worth ending a run for.
+    pub fn pit_open(&self) -> bool {
+        self.mask & (1 << PIT_IRQ) == 0
+    }
+}
 
 fn drain_host_input(uart: &mut Uart16550) {
     let mut buf = [0u8; 32];
@@ -34,24 +64,21 @@ fn drain_host_input(uart: &mut Uart16550) {
     }
 }
 
-/// Raise `line`'s vector on the rising edge of any of `devices`. A line the
-/// guest has masked keeps its edge for when it is unmasked.
+/// Raise `line` on the rising edge of any of `devices`. The kernel's 8259
+/// keeps it for the guest while the line is masked.
 fn raise_virtio(
     vm_id: usize,
     vcpu_id: usize,
-    pic: &Pic8259,
+    lines: &mut IsaLines,
     line: u8,
     devices: &mut [&mut VirtioMmio],
 ) {
-    let Some(vector) = pic.irq(line) else {
-        return;
-    };
     let mut edge = false;
     for device in devices.iter_mut() {
         edge |= device.take_interrupt_edge();
     }
     if edge {
-        vmm::inject_irq(vm_id, vcpu_id, u32::from(vector));
+        lines.raise(vm_id, vcpu_id, line);
     }
 }
 
@@ -64,19 +91,17 @@ pub fn raise_due(
     vm_id: usize,
     vcpu_id: usize,
     pit: &mut Pit8253,
-    pic: &Pic8259,
+    lines: &mut IsaLines,
     block_mmio: &mut VirtioMmio,
     net_mmio: &mut VirtioMmio,
     display_mmio: &mut [&mut VirtioMmio],
 ) {
-    if let Some(vector) = pic.irq0() {
-        if pit.take_irq0_due() {
-            vmm::inject_irq(vm_id, vcpu_id, u32::from(vector));
-        }
+    if pit.take_irq0_due() {
+        lines.raise(vm_id, vcpu_id, PIT_IRQ);
     }
-    raise_virtio(vm_id, vcpu_id, pic, BLOCK_IRQ, &mut [block_mmio]);
-    raise_virtio(vm_id, vcpu_id, pic, NET_IRQ, &mut [net_mmio]);
-    raise_virtio(vm_id, vcpu_id, pic, DISPLAY_IRQ, display_mmio);
+    raise_virtio(vm_id, vcpu_id, lines, BLOCK_IRQ, &mut [block_mmio]);
+    raise_virtio(vm_id, vcpu_id, lines, NET_IRQ, &mut [net_mmio]);
+    raise_virtio(vm_id, vcpu_id, lines, DISPLAY_IRQ, display_mmio);
 }
 
 /// Batched receives per idle boundary at most. One usually empties the port: a
@@ -92,7 +117,7 @@ pub fn service_idle(
     vm_id: usize,
     vcpu_id: usize,
     uart: &mut Uart16550,
-    pic: &Pic8259,
+    lines: &mut IsaLines,
     net_device: &mut NetDev,
     net_mmio: &mut VirtioMmio,
     host_console: bool,
@@ -104,9 +129,7 @@ pub fn service_idle(
         drain_host_input(uart);
     }
     if uart.irq_pending() {
-        if let Some(vector) = pic.irq(4) {
-            vmm::inject_irq(vm_id, vcpu_id, u32::from(vector));
-        }
+        lines.raise(vm_id, vcpu_id, UART_IRQ);
     }
     let mut delivered = 0;
     for _ in 0..RX_BATCHES {

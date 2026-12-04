@@ -68,6 +68,8 @@ pub mod vmx;
 #[cfg(target_arch = "x86_64")]
 pub mod vmx_vcpu;
 #[cfg(target_arch = "x86_64")]
+pub mod vpic;
+#[cfg(target_arch = "x86_64")]
 pub mod world_switch;
 
 #[cfg(target_arch = "x86_64")]

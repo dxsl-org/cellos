@@ -1135,10 +1135,16 @@ bit = 44
 doc = '''
 Raise a virtual interrupt for a vCPU.
 AArch64: a GICv2 interrupt (0 ≤ intid ≤ 1019).
-x86: external-interrupt vector `intid` (16..=255). It waits until the guest can
-take a maskable interrupt; raising a vector that still waits is one interrupt.
-Any other x86 value raises nothing.
-ABI: a0 = vm_id, a1 = vcpu_id, a2 = intid → 0.
+x86, 0 ≤ intid ≤ 15: ISA line `intid` of the VM's 8259 pair, which the kernel
+keeps (the guest's accesses to ports 0x20, 0x21, 0xA0, 0xA1, 0x4D0 and 0x4D1
+never reach the VMM). The line waits while the guest has it masked or has not
+given the master a vector base, then goes to the VM's first vCPU as vector
+base + line; raising a line that still waits is one interrupt. Slave lines
+(8..=15) wait and are never delivered. Returns the master's interrupt mask.
+x86, 16 ≤ intid ≤ 255: external-interrupt vector `intid` for vCPU `vcpu_id`.
+It waits until the guest can take a maskable interrupt; raising a vector that
+still waits is one interrupt. Returns 0. Any other x86 value raises nothing.
+ABI: a0 = vm_id, a1 = vcpu_id, a2 = intid → 0, or the 8259 mask (x86 lines).
 '''
 
 [[syscall]]

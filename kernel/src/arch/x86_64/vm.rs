@@ -158,9 +158,8 @@ pub(crate) fn inject_irq(
     vcpu_id: usize,
     intid: u32,
 ) -> ViResult<usize> {
-    // `intid` is reinterpreted as an x86 interrupt vector (8259 line remap).
-    crate::arch::hypervisor::svm_registry::inject_irq(owner, vm_id, vcpu_id, intid)?;
-    Ok(0)
+    // `intid` is an ISA line of the VM's 8259 pair (0..=15) or a vector.
+    crate::arch::hypervisor::svm_registry::inject_irq(owner, vm_id, vcpu_id, intid)
 }
 
 pub(crate) fn reap_vms_for(owner: Charge) {

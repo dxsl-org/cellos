@@ -27,6 +27,7 @@ use crate::sched::smp::MAX_HARTS;
 use crate::sync::Spinlock;
 use hal::x86_64::svm_vcpu::SvmVcpu;
 use hal::x86_64::vmx_vcpu::{RunContext, VmxVcpu};
+use hal::x86_64::vpic::VirtualPic;
 use hal::ViVmExit as HalVmExit;
 use types::{ViError, ViResult};
 
@@ -109,7 +110,7 @@ impl X86Vcpu {
     }
 
     /// Raise an external interrupt: it waits until the guest can take it.
-    fn raise_irq(&mut self, vector: u8) {
+    pub(super) fn raise_irq(&mut self, vector: u8) {
         match self {
             Self::Svm(v) => v.raise_irq(vector),
             Self::Vmx(v) => v.raise_irq(vector),
@@ -675,6 +676,10 @@ pub(crate) fn run_vcpu_hal(
 ) -> ViResult<HalVmExit> {
     loop {
         let (exit, vmx) = run_once(owner, vm_id, vcpu_id, deadline_ns)?;
+        // VMX serves the 8259's ports inside the run; SVM between entries.
+        if !vmx && serve_pic_port(owner, vm_id, vcpu_id, &exit)? {
+            continue;
+        }
         let early = vmx
             && matches!(exit, HalVmExit::Preempted)
             && interrupts_enabled()
@@ -683,6 +688,38 @@ pub(crate) fn run_vcpu_hal(
             return Ok(exit);
         }
     }
+}
+
+/// Serve an SVM guest's access to the VM's 8259 pair (RIP is past it already);
+/// `false` for any other exit. The vCPU's lock is not held here.
+fn serve_pic_port(owner: Charge, vm_id: usize, vcpu_id: usize, exit: &HalVmExit) -> ViResult<bool> {
+    let (HalVmExit::PortIn { port, .. } | HalVmExit::PortOut { port, .. }) = *exit else {
+        return Ok(false);
+    };
+    if !VirtualPic::owns(port) {
+        return Ok(false);
+    }
+    let (vcpus, _, _) = vm_for_run(owner, vm_id)?;
+    let bsp = vcpus.first().ok_or(ViError::NotFound)?;
+    match *exit {
+        HalVmExit::PortOut { val, .. } => bsp.deliver_pic(bsp.pic.write(port, val as u8)),
+        HalVmExit::PortIn { size, .. } => {
+            let slot = vcpus
+                .get(vcpu_id.saturating_sub(1))
+                .ok_or(ViError::NotFound)?;
+            let value = u64::from(bsp.pic.read(port));
+            let mut vcpu = slot.vcpu.lock();
+            let rax = &mut vcpu.gpr_mut()[0];
+            // IN AL/AX keeps the rest of RAX; IN EAX zero-extends.
+            *rax = match size {
+                1 => *rax & !0xFF | value,
+                2 => *rax & !0xFFFF | value,
+                _ => value,
+            };
+        }
+        _ => {}
+    }
+    Ok(true)
 }
 
 /// One entry of [`run_vcpu_hal`], and whether the vCPU is a VMX one. The
@@ -728,11 +765,22 @@ fn run_once(
             slot.shared
                 .set_running(Some(crate::sched::hart_local::current_hart_id()));
             let mut send = |ipi| deliver_ipi(&vcpus, index, ipi);
+            // Virtual-wire mode: the 8259's output reaches the first vCPU,
+            // which takes it at its next entry; another vCPU kicks it.
+            let bsp = &vcpus[0];
+            let mut pic_deliver = |vector| {
+                bsp.shared.raise_line(vector);
+                if index != 0 {
+                    kick(&bsp.shared);
+                }
+            };
             let mut ctx = RunContext {
                 deadline_ns,
                 shared: &slot.shared,
                 vcpus: vcpus.len() as u8,
                 send: &mut send,
+                pic: &bsp.pic,
+                pic_deliver: &mut pic_deliver,
             };
             let exit = vmx.run(&mut ctx).unwrap_or(HalVmExit::Shutdown);
             slot.shared.set_running(None);
@@ -864,26 +912,40 @@ pub(crate) fn vcpu_regs(
     Ok(0)
 }
 
-/// Raise external interrupt `vector` for the vCPU (the emulated 8259 lines,
-/// e.g. PIT IRQ0). It waits until the guest can take a maskable interrupt: a
-/// forced injection, which skips the hardware IF check, would corrupt a guest
-/// caught in an IRQ-off section or before it has an IDT. A vector raised again
-/// while it waits is one interrupt. Values that are not external-interrupt
-/// vectors (below 16, above 255) raise nothing.
-pub(crate) fn inject_irq(owner: Charge, vm_id: usize, vcpu_id: usize, vector: u32) -> ViResult<()> {
-    let slot = slot(owner, vm_id, vcpu_id)?;
-    let Some(vector) = u8::try_from(vector).ok().filter(|vector| *vector >= 16) else {
-        return Ok(());
+/// `InjectIrq` on x86. `intid` 0..=15 raises that ISA line on the VM's 8259
+/// pair and returns the master's interrupt mask. 16..=255 raises external
+/// interrupt vector `intid` for vCPU `vcpu_id` and returns 0: it waits until
+/// the guest can take a maskable interrupt (a forced injection, which skips
+/// the hardware IF check, would corrupt a guest caught in an IRQ-off section
+/// or before it has an IDT), and a vector raised again while it waits is one
+/// interrupt. Larger values raise nothing.
+pub(crate) fn inject_irq(
+    owner: Charge,
+    vm_id: usize,
+    vcpu_id: usize,
+    intid: u32,
+) -> ViResult<usize> {
+    let (vcpus, _, _) = vm_for_run(owner, vm_id)?;
+    let slot = vcpus
+        .get(vcpu_id.saturating_sub(1))
+        .ok_or(ViError::NotFound)?;
+    let Ok(value) = u8::try_from(intid) else {
+        return Ok(0);
     };
+    if value < 16 {
+        let bsp = &vcpus[0];
+        bsp.deliver_pic(bsp.pic.raise(value));
+        return Ok(usize::from(bsp.pic.master_mask()));
+    }
     if slot.vmx {
         // The vCPU may be in a run on another CPU, holding its lock: the
         // mailbox and a kick reach it there.
-        slot.shared.raise_line(vector);
+        slot.shared.raise_line(value);
         kick(&slot.shared);
     } else {
-        slot.vcpu.lock().raise_irq(vector);
+        slot.vcpu.lock().raise_irq(value);
     }
-    Ok(())
+    Ok(0)
 }
 
 /// Reclaim every x86 VM `owner` holds: its tables, guest RAM, control

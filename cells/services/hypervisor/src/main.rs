@@ -167,8 +167,6 @@ mod loader_image_x86;
 #[cfg(target_arch = "x86_64")]
 mod p9;
 #[cfg(target_arch = "x86_64")]
-mod pic_8259;
-#[cfg(target_arch = "x86_64")]
 mod pit_8253;
 #[cfg(target_arch = "x86_64")]
 mod run_loop_x86;

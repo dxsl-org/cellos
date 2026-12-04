@@ -26,10 +26,9 @@ mod x86_port_dispatch;
 use crate::app_session_x86::{AppSession, SessionRequest};
 use crate::{
     acpi_pm::AcpiPm, client_audio::AudioClient, client_clipboard, cmos_rtc::CmosRtc,
-    exit_counts::ExitCounts, pic_8259::Pic8259, pit_8253::Pit8253, uart_16550::Uart16550,
-    virtio_9p::P9Dev, virtio_blk::BlkDisk, virtio_console::Console, virtio_gpu::GpuDev,
-    virtio_input::InputDev, virtio_mmio::VirtioMmio, virtio_net::NetDev, virtio_snd::SndDev, vmm,
-    yield_lock,
+    exit_counts::ExitCounts, pit_8253::Pit8253, uart_16550::Uart16550, virtio_9p::P9Dev,
+    virtio_blk::BlkDisk, virtio_console::Console, virtio_gpu::GpuDev, virtio_input::InputDev,
+    virtio_mmio::VirtioMmio, virtio_net::NetDev, virtio_snd::SndDev, vmm, yield_lock,
 };
 use abi::hypervisor::ViVmExit;
 use alloc::sync::Arc;
@@ -95,7 +94,7 @@ pub fn run(
         snd: SndDev::new(),
         snd_vmio: VirtioMmio::default(),
         uart: Uart16550::new(),
-        pic: Pic8259::new(),
+        lines: x86_irq_dispatch::IsaLines::new(),
         pit: Pit8253::new(),
         rtc: CmosRtc::new(),
         pm: AcpiPm::new(),
@@ -129,7 +128,11 @@ pub fn run(
             machine.serve_handed_over(vm_id, &mut gpu, &mut gpu_vmio);
             gpu.poll_damage();
             machine.raise_due(vm_id, vcpu_id, Some(&mut gpu_vmio));
-            run_budget_ns(&machine.pit, &machine.pic, smp || machine.eager_polls != 0)
+            run_budget_ns(
+                &machine.pit,
+                machine.lines.pit_open(),
+                smp || machine.eager_polls != 0,
+            )
         };
         counts.entering();
         let ret = vmm::run_vcpu(vm_id, vcpu_id, budget_ns, &mut exit);
@@ -174,7 +177,7 @@ pub fn run(
                     vm_id,
                     vcpu_id,
                     &mut m.uart,
-                    &m.pic,
+                    &mut m.lines,
                     &mut m.net,
                     &mut m.net_vmio,
                     session.is_none(),
@@ -331,17 +334,17 @@ const SOONEST_NS: u64 = 50_000;
 /// keeps a halted guest in the guest, this is also how long an idle guest
 /// sleeps.
 ///
-/// A tick whose line the guest has masked is not waited for: it cannot be
-/// raised, and a tick that stays due would otherwise shrink every budget to
-/// [`SOONEST_NS`].
-fn run_budget_ns(pit: &Pit8253, pic: &Pic8259, eager: bool) -> u64 {
+/// A tick whose line the guest had masked at the latest raise is not waited
+/// for: the kernel's 8259 would only latch it.
+fn run_budget_ns(pit: &Pit8253, pit_open: bool, eager: bool) -> u64 {
     let poll_ns = if eager {
         EAGER_POLL_NS
     } else {
         vmm::SCHED_TICK_BUDGET_NS
     };
-    pic.irq0()
-        .and_then(|_| pit.ns_until_irq0())
+    pit_open
+        .then(|| pit.ns_until_irq0())
+        .flatten()
         .map_or(poll_ns, |tick_ns| tick_ns.min(poll_ns))
         .max(SOONEST_NS)
 }
