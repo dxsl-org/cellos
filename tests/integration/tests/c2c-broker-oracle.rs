@@ -12,9 +12,15 @@ const NET_RX_RESERVATION_PASS: &str =
     "[selftest] NET-RX-RESERVATION: PASS (fills, remembers, releases, IPC-safe)";
 const NET_RX_RESERVATION_FAIL: &str = "[selftest] NET-RX-RESERVATION: FAIL";
 
+/// Oracle lines of `output`, from their prefix on. Only newline-terminated
+/// lines count: the shell prompt returns while the oracle service is still
+/// printing, so the capture can end inside a line whose remaining fields have
+/// not arrived yet.
 fn oracle_lines(output: &str) -> Vec<&str> {
     output
-        .lines()
+        .split_inclusive('\n')
+        .filter_map(|line| line.strip_suffix('\n'))
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .filter_map(|line| line.find(PREFIX).map(|offset| &line[offset..]))
         .collect()
 }
@@ -308,6 +314,16 @@ mod runtime_wake_verdict_tests {
         // line carries it, and only the wait's own burn decides the class.
         let closed = CLOSED_LATE.replace("elapsed_ticks=1314000", "elapsed_ticks=3054608");
         assert_runtime_wake_evidence(&[ARMED_LATE, &closed]);
+    }
+
+    #[test]
+    fn a_line_still_arriving_is_not_read() {
+        // A capture that ended at `... sender=71 `: the result was rejected for
+        // a field that had not arrived yet (the CI failures of 2026-12-05).
+        let output = format!("USER: {ARMED_LATE}\r\nUSER: {}", &CLOSED_LATE[..150]);
+        let lines = oracle_lines(&output);
+        assert_eq!(lines, [ARMED_LATE]);
+        assert_runtime_wake_evidence(&lines);
     }
 }
 

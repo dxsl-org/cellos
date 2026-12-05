@@ -191,7 +191,11 @@ HOST_TARGET="$(rustc -vV | sed -n 's/^host: //p')"
 }
 
 echo "[c2c-oracle-runner] booting real QEMU oracle"
-setsid env \
+# `-w`: a caller with job control makes the background job a process-group
+# leader, and `setsid` then forks and exits at once; without the wait this
+# script would report the exit status of that fork and delete $WORK under the
+# running test.
+setsid -w env \
     CELLOS_C2C_ORACLE_KERNEL="$KERNEL" \
     CELLOS_C2C_ORACLE_DISK="$DISK" \
     ViCell_QEMU="$QEMU_BIN" \
