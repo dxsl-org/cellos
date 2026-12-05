@@ -1,0 +1,60 @@
+PERF_PROBE_START iface=eth0 up=2.05
+PERF_RECORD [ perf record: Woken up 17 times to write data ]
+PERF_RECORD [ perf record: Captured and wrote 4.069 MB /tmp/perf.data (16817 samples) ]
+PERF_PROBE_WINDOW 74.5%-85.4% rec_s=36.48
+PERF_NETRATE 3:0 4:1 5:0 6:0 7:0 8:16 9:451 10:34 11:19 12:6 13:13 14:0 15:0 16:0 17:0 18:18 19:0 20:0 21:0 22:0 23:0 24:0 25:0 26:0 27:0 28:0 29:0 30:26 31:67 32:5840 33:846 34:0 35:0 36:0 
+PERF_NET_COMM     62.41%  swapper          [kernel.kallsyms]          
+PERF_NET_COMM     25.15%  chromium         chromium                   
+PERF_NET_COMM      2.89%  VizCompositorTh  chromium                   
+PERF_NET_COMM      1.64%  Compositor       chromium                   
+PERF_NET_COMM      1.20%  chromium         [kernel.kallsyms]          
+PERF_NET_COMM      1.04%  chromium         ld-musl-x86_64.so.1        
+PERF_NET_COMM      0.98%  Chrome_ChildIOT  [kernel.kallsyms]          
+PERF_NET_COMM      0.98%  Chrome_ChildIOT  chromium                   
+PERF_NET_COMM      0.55%  cage             libpixman-1.so.0.43.4      
+PERF_NET_SYM     62.03%  swapper          [kernel.kallsyms]            [k] pv_native_safe_halt
+PERF_NET_SYM      1.47%  chromium         chromium                     [.] 0x00000000012d300f
+PERF_NET_SYM      0.87%  chromium         [kernel.kallsyms]            [k] irqentry_exit_to_user_mode
+PERF_NET_SYM      0.87%  chromium         ld-musl-x86_64.so.1          [.] memcpy
+PERF_NET_SYM      0.82%  VizCompositorTh  chromium                     [.] 0x000000000134ff66
+PERF_NET_SYM      0.76%  chromium         chromium                     [.] 0x00000000012d2b0a
+PERF_NET_SYM      0.60%  chromium         chromium                     [.] 0x00000000012d3525
+PERF_NET_SYM      0.55%  VizCompositorTh  chromium                     [.] 0x00000000012d2c74
+PERF_NET_SYM      0.55%  chromium         chromium                     [.] 0x00000000012d33b2
+PERF_NET_SYM      0.49%  chromium         chromium                     [.] 0x00000000012d3364
+PERF_NET_SYM      0.49%  chromium         chromium                     [.] 0x00000000012d3487
+PERF_NET_SYM      0.49%  chromium         chromium                     [.] 0x00000000012d352f
+PERF_NET_SYM      0.44%  chromium         chromium                     [.] 0x00000000012d3021
+PERF_NET_SYM      0.44%  chromium         chromium                     [.] 0x00000000012d339b
+PERF_ALL_COMM     59.04%  swapper          [kernel.kallsyms]            
+PERF_ALL_COMM     13.18%  chromium         [kernel.kallsyms]            
+PERF_ALL_COMM      8.10%  chromium         chromium                     
+PERF_ALL_COMM      5.85%  VizCompositorTh  chromium                     
+PERF_ALL_COMM      2.77%  cage             [kernel.kallsyms]            
+PERF_ALL_COMM      2.34%  DedicatedWorker  [JIT] tid 839                
+PERF_ALL_COMM      1.11%  ThreadPoolForeg  [kernel.kallsyms]            
+PERF_ALL_COMM      0.88%  chromium         ld-musl-x86_64.so.1          
+PERF_ALL_COMM      0.73%  Compositor       chromium                     
+PERF_ALL_COMM      0.71%  Chrome_ChildIOT  [kernel.kallsyms]            
+PERF_ALL_COMM      0.64%  chromium         [JIT] tid 839                
+PERF_ALL_COMM      0.52%  Chrome_ChildIOT  chromium                     
+PERF_ALL_COMM      0.41%  cage             libpixman-1.so.0.43.4        
+PERF_ALL_SYM     58.87%  swapper          [kernel.kallsyms]              [k] pv_native_safe_halt
+PERF_ALL_SYM      9.82%  chromium         [kernel.kallsyms]              [k] lzma_main
+PERF_ALL_SYM      2.14%  cage             [kernel.kallsyms]              [k] lzma_main
+PERF_ALL_SYM      1.19%  chromium         [kernel.kallsyms]              [k] lzma_len
+PERF_ALL_SYM      0.88%  ThreadPoolForeg  [kernel.kallsyms]              [k] lzma_main
+PERF_ALL_SYM      0.73%  chromium         [kernel.kallsyms]              [k] dict_repeat
+PERF_ALL_SYM      0.42%  VizCompositorTh  chromium                       [.] 0x000000000134ff66
+PERF_NET_CALLERS     62.03%  [k] pv_native_safe_halt
+PERF_NET_CALLERS             |
+PERF_NET_CALLERS             ---x86_64_start_kernel
+PERF_NET_CALLERS                x86_64_start_reservations
+PERF_NET_CALLERS                start_kernel
+PERF_NET_CALLERS                rest_init
+PERF_NET_CALLERS                cpu_startup_entry
+PERF_NET_CALLERS                do_idle
+PERF_NET_CALLERS                default_idle_call
+PERF_NET_CALLERS                default_idle
+PERF_NET_CALLERS                pv_native_safe_halt
+PERF_PROBE_DONE

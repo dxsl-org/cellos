@@ -1,0 +1,110 @@
+PERF_PROBE_START iface=eth0 up=1.63
+PERF_RECORD [ perf record: Woken up 34 times to write data ]
+PERF_RECORD [ perf record: Captured and wrote 8.413 MB /tmp/perf.data (26327 samples) ]
+PERF_PROBE_WINDOW 69.0%-85.6% rec_s=61.67
+PERF_NETRATE 2:1 3:0 4:0 5:0 6:0 7:0 8:0 9:0 10:0 11:0 12:0 13:0 14:0 15:0 16:21 17:23 18:39 19:181 20:207 21:2 22:25 23:20 24:13 25:29 26:4 27:0 28:0 29:0 30:0 31:0 33:0 34:0 35:0 36:0 37:0 38:0 39:0 40:0 41:0 42:0 43:0 44:0 45:33 46:45 47:42 48:39 49:125 50:219 51:202 52:201 53:3700 54:2180 55:0 56:0 57:0 
+PERF_NET_COMM     29.78%  chromium         chromium                   
+PERF_NET_COMM      9.66%  Chrome_ChildIOT  chromium                   
+PERF_NET_COMM      9.54%  Chrome_ChildIOT  [kernel.kallsyms]          
+PERF_NET_COMM      7.36%  kworker/u4:0-ev  [kernel.kallsyms]          
+PERF_NET_COMM      5.97%  kworker/u4:2-ev  [kernel.kallsyms]          
+PERF_NET_COMM      5.27%  chromium         [kernel.kallsyms]          
+PERF_NET_COMM      4.04%  ThreadPoolForeg  chromium                   
+PERF_NET_COMM      4.02%  swapper          [kernel.kallsyms]          
+PERF_NET_COMM      3.27%  Chrome_IOThread  [kernel.kallsyms]          
+PERF_NET_COMM      3.16%  Chrome_IOThread  chromium                   
+PERF_NET_COMM      2.83%  VizCompositorTh  chromium                   
+PERF_NET_COMM      2.41%  Compositor       chromium                   
+PERF_NET_COMM      1.83%  chromium         ld-musl-x86_64.so.1        
+PERF_NET_COMM      1.42%  ThreadPoolForeg  [kernel.kallsyms]          
+PERF_NET_COMM      1.32%  chromium         libglib-2.0.so.0.8200.5    
+PERF_NET_COMM      1.00%  ThreadPoolSingl  chromium                   
+PERF_NET_COMM      0.93%  Chrome_ChildIOT  ld-musl-x86_64.so.1        
+PERF_NET_COMM      0.81%  VizCompositorTh  [kernel.kallsyms]          
+PERF_NET_COMM      0.53%  ThreadPoolForeg  ld-musl-x86_64.so.1        
+PERF_NET_COMM      0.51%  Compositor       [kernel.kallsyms]          
+PERF_NET_SYM      7.17%  kworker/u4:0-ev  [kernel.kallsyms]            [k] vm_notify
+PERF_NET_SYM      5.78%  kworker/u4:2-ev  [kernel.kallsyms]            [k] vm_notify
+PERF_NET_SYM      3.25%  swapper          [kernel.kallsyms]            [k] pv_native_safe_halt
+PERF_NET_SYM      2.69%  Chrome_ChildIOT  [kernel.kallsyms]            [k] vm_notify
+PERF_NET_SYM      1.56%  Chrome_ChildIOT  [kernel.kallsyms]            [k] finish_task_switch.isra.0
+PERF_NET_SYM      0.93%  chromium         [kernel.kallsyms]            [k] finish_task_switch.isra.0
+PERF_NET_SYM      0.81%  chromium         ld-musl-x86_64.so.1          [.] memcpy
+PERF_NET_SYM      0.70%  chromium         chromium                     [.] 0x00000000012d300f
+PERF_NET_SYM      0.67%  chromium         [kernel.kallsyms]            [k] do_syscall_64
+PERF_NET_SYM      0.63%  Chrome_ChildIOT  [kernel.kallsyms]            [k] _raw_spin_unlock_irqrestore
+PERF_NET_SYM      0.63%  Chrome_IOThread  [kernel.kallsyms]            [k] finish_task_switch.isra.0
+PERF_NET_SYM      0.53%  Chrome_ChildIOT  [kernel.kallsyms]            [k] handle_softirqs
+PERF_NET_SYM      0.51%  Chrome_ChildIOT  [kernel.kallsyms]            [k] clear_page_orig
+PERF_NET_SYM      0.46%  chromium         chromium                     [.] 0x00000000012d2b0a
+PERF_NET_SYM      0.44%  Chrome_ChildIOT  chromium                     [.] 0x0000000003e53c3c
+PERF_NET_SYM      0.42%  Chrome_IOThread  [kernel.kallsyms]            [k] vm_notify
+PERF_NET_SYM      0.42%  chromium         chromium                     [.] 0x0000000003e53c3c
+PERF_ALL_COMM     18.31%  swapper          [kernel.kallsyms]          
+PERF_ALL_COMM     15.05%  chromium         chromium                   
+PERF_ALL_COMM     13.91%  chromium         [kernel.kallsyms]          
+PERF_ALL_COMM     13.25%  kworker/0:0H-kb  [kernel.kallsyms]          
+PERF_ALL_COMM      5.57%  Chrome_ChildIOT  [kernel.kallsyms]          
+PERF_ALL_COMM      5.02%  kworker/u4:0-ev  [kernel.kallsyms]          
+PERF_ALL_COMM      4.21%  Chrome_ChildIOT  chromium                   
+PERF_ALL_COMM      4.07%  VizCompositorTh  chromium                   
+PERF_ALL_COMM      1.97%  cage             [kernel.kallsyms]          
+PERF_ALL_COMM      1.81%  ThreadPoolForeg  [kernel.kallsyms]          
+PERF_ALL_COMM      1.72%  DedicatedWorker  [JIT] tid 956              
+PERF_ALL_COMM      1.54%  ThreadPoolForeg  chromium                   
+PERF_ALL_COMM      1.38%  Compositor       chromium                   
+PERF_ALL_COMM      1.36%  Chrome_IOThread  chromium                   
+PERF_ALL_COMM      1.35%  Chrome_IOThread  [kernel.kallsyms]          
+PERF_ALL_COMM      1.33%  chromium         ld-musl-x86_64.so.1        
+PERF_ALL_COMM      1.33%  kworker/u4:2-ev  [kernel.kallsyms]          
+PERF_ALL_COMM      0.73%  VizCompositorTh  [kernel.kallsyms]          
+PERF_ALL_COMM      0.56%  chromium         libglib-2.0.so.0.8200.5    
+PERF_ALL_COMM      0.43%  Chrome_ChildIOT  ld-musl-x86_64.so.1        
+PERF_ALL_COMM      0.43%  chromium         [JIT] tid 956              
+PERF_ALL_SYM     18.10%  swapper          [kernel.kallsyms]            [k] pv_native_safe_halt
+PERF_ALL_SYM     12.37%  kworker/0:0H-kb  [kernel.kallsyms]            [k] vm_notify
+PERF_ALL_SYM      7.38%  chromium         [kernel.kallsyms]            [k] lzma_main
+PERF_ALL_SYM      4.83%  kworker/u4:0-ev  [kernel.kallsyms]            [k] vm_notify
+PERF_ALL_SYM      2.01%  Chrome_ChildIOT  [kernel.kallsyms]            [k] vm_notify
+PERF_ALL_SYM      1.30%  cage             [kernel.kallsyms]            [k] lzma_main
+PERF_ALL_SYM      1.27%  kworker/u4:2-ev  [kernel.kallsyms]            [k] vm_notify
+PERF_ALL_SYM      0.89%  chromium         [kernel.kallsyms]            [k] lzma_len
+PERF_ALL_SYM      0.81%  Chrome_ChildIOT  [kernel.kallsyms]            [k] finish_task_switch.isra.0
+PERF_ALL_SYM      0.74%  ThreadPoolForeg  [kernel.kallsyms]            [k] lzma_main
+PERF_ALL_SYM      0.63%  chromium         [kernel.kallsyms]            [k] finish_task_switch.isra.0
+PERF_ALL_SYM      0.60%  chromium         [kernel.kallsyms]            [k] handle_softirqs
+PERF_ALL_SYM      0.53%  chromium         [kernel.kallsyms]            [k] dict_repeat
+PERF_ALL_SYM      0.51%  kworker/0:0H-kb  [kernel.kallsyms]            [k] handle_softirqs
+PERF_ALL_SYM      0.44%  Chrome_ChildIOT  [kernel.kallsyms]            [k] handle_softirqs
+PERF_NET_CALLERS     16.57%  [k] vm_notify
+PERF_NET_CALLERS             |          
+PERF_NET_CALLERS              --13.07%--ret_from_fork_asm
+PERF_NET_CALLERS                        ret_from_fork
+PERF_NET_CALLERS                        kthread
+PERF_NET_CALLERS                        worker_thread
+PERF_NET_CALLERS                        process_one_work
+PERF_NET_CALLERS                        |          
+PERF_NET_CALLERS                         --12.95%--commit_tail
+PERF_NET_CALLERS                                   drm_atomic_helper_commit_tail
+PERF_NET_CALLERS                                   drm_atomic_helper_commit_planes
+PERF_NET_CALLERS                                   |          
+PERF_NET_CALLERS                                   |--8.33%--virtio_gpu_primary_plane_update
+PERF_NET_CALLERS                                   |          virtqueue_notify
+PERF_NET_CALLERS                                   |          vm_notify
+PERF_NET_CALLERS                                   |          
+PERF_NET_CALLERS                                    --4.62%--virtio_gpu_cursor_ping
+PERF_NET_CALLERS                                              virtqueue_notify
+PERF_NET_CALLERS                                              vm_notify
+PERF_NET_CALLERS      4.25%  [k] finish_task_switch.isra.0
+PERF_NET_CALLERS      3.25%  [k] pv_native_safe_halt
+PERF_NET_CALLERS             |
+PERF_NET_CALLERS             ---x86_64_start_kernel
+PERF_NET_CALLERS                x86_64_start_reservations
+PERF_NET_CALLERS                start_kernel
+PERF_NET_CALLERS                rest_init
+PERF_NET_CALLERS                cpu_startup_entry
+PERF_NET_CALLERS                do_idle
+PERF_NET_CALLERS                default_idle_call
+PERF_NET_CALLERS                default_idle
+PERF_NET_CALLERS                pv_native_safe_halt
+PERF_PROBE_DONE

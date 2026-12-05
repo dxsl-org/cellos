@@ -1,0 +1,310 @@
+diff --git a/cells/services/hypervisor/src/virtio_mmio.rs b/cells/services/hypervisor/src/virtio_mmio.rs
+index 1de077719e..af508f5a94 100644
+--- a/cells/services/hypervisor/src/virtio_mmio.rs
++++ b/cells/services/hypervisor/src/virtio_mmio.rs
+@@ -67,6 +67,8 @@ pub trait VirtioDevice {
+     }
+     fn config_write(&mut self, _offset: usize, _val: u32) {}
+     fn reset(&mut self) {}
++    /// The features the driver accepted, once it sets FEATURES_OK.
++    fn driver_features(&mut self, _features: u64) {}
+     #[cfg(feature = "hostile-backend-recovery")]
+     fn hostile_backend_fault(&mut self, _command: u32) {}
+ }
+@@ -225,6 +227,11 @@ impl VirtioMmio {
+                     self.status |= STATUS_NEEDS_RESET;
+                     return;
+                 }
++                if val & 0x8 != 0 && self.status & 0x8 == 0 {
++                    dev.driver_features(
++                        u64::from(self.drv_feat_lo) | u64::from(self.drv_feat_hi) << 32,
++                    );
++                }
+                 self.status = val;
+                 if val & STATUS_FAILED != 0 {
+                     self.status |= STATUS_NEEDS_RESET;
+diff --git a/cells/services/hypervisor/src/virtio_net.rs b/cells/services/hypervisor/src/virtio_net.rs
+index 7f8fed6bd7..b83565543d 100644
+--- a/cells/services/hypervisor/src/virtio_net.rs
++++ b/cells/services/hypervisor/src/virtio_net.rs
+@@ -11,6 +11,9 @@ use crate::virtqueue::{process_notify, read_descriptor_chain, DescBuf};
+ 
+ /// virtio-net feature bit: device provides a MAC address in config space.
+ const VIRTIO_NET_F_MAC: u32 = 1 << 5;
++/// `VIRTIO_F_EVENT_IDX` (virtio 1.x §6): `used_event` / `avail_event` fields
++/// let each side say when it next wants to be told.
++const VIRTIO_F_EVENT_IDX: u32 = 1 << 29;
+ const VIRTIO_NET_HDR_V1_LEN: usize = 12;
+ pub struct NetDev {
+     /// Supervised Net Cell connection and recovery state.
+@@ -21,6 +24,8 @@ pub struct NetDev {
+     tx_used_idx: u16,
+     tx_completion_logged: bool,
+     irq: Option<u32>,
++    /// The driver accepted `VIRTIO_F_EVENT_IDX`.
++    event_idx: bool,
+ }
+ 
+ impl NetDev {
+@@ -37,6 +42,7 @@ impl NetDev {
+             tx_used_idx: 0,
+             tx_completion_logged: false,
+             irq,
++            event_idx: false,
+         }
+     }
+ 
+@@ -74,6 +80,26 @@ impl NetDev {
+         self.rx_free(vm_id, net_vmio) > 0
+     }
+ 
++    /// The RX used index, before a batch of [`Self::push_rx_frame`]s.
++    #[cfg(target_arch = "x86_64")]
++    pub fn rx_used(&self) -> u16 {
++        self.rx_used_idx
++    }
++
++    /// Whether the RX entries published since `old_used` should interrupt the
++    /// guest: always without the event index, else when it asked for it.
++    #[cfg(target_arch = "x86_64")]
++    pub fn rx_wants_interrupt(&self, vm_id: usize, net_vmio: &VirtioMmio, old_used: u16) -> bool {
++        self.rx_used_idx != old_used
++            && (!self.event_idx
++                || crate::virtqueue::wants_interrupt(
++                    vm_id,
++                    &net_vmio.queue_cfg(0),
++                    old_used,
++                    self.rx_used_idx,
++                ))
++    }
++
+     /// Inject one received Ethernet frame into the guest RX virtqueue.
+     ///
+     /// Prepends a 12-byte `virtio_net_hdr_v1`, fills one available descriptor
+@@ -199,8 +225,21 @@ impl VirtioDevice for NetDev {
+         1
+     } // DeviceID=1 = virtio-net
+ 
++    /// `VIRTIO_F_EVENT_IDX` on x86 only: there the RX path asks
++    /// [`NetDev::rx_wants_interrupt`]; the aarch64 RX path interrupts per frame.
+     fn device_features_lo(&self) -> u32 {
+-        VIRTIO_NET_F_MAC
++        #[cfg(target_arch = "x86_64")]
++        return VIRTIO_NET_F_MAC | VIRTIO_F_EVENT_IDX;
++        #[cfg(not(target_arch = "x86_64"))]
++        return VIRTIO_NET_F_MAC;
++    }
++
++    fn driver_features(&mut self, features: u64) {
++        self.event_idx = features & u64::from(self.device_features_lo() & VIRTIO_F_EVENT_IDX) != 0;
++        ostd::io::println(&alloc::format!(
++            "[hv-virtio-host] TEMP net features={features:#x} event_idx={}",
++            self.event_idx
++        ));
+     }
+ 
+     /// Config space: MAC[0..5] at bytes 0-5, status at bytes 6-7.
+@@ -223,29 +262,53 @@ impl VirtioDevice for NetDev {
+                 let backend = &mut self.backend;
+                 let mut batch = crate::net_backend::batch::SendBatch::new();
+                 let mut tx_completed = true;
+-                let published = process_notify(
+-                    vm_id,
+-                    qcfg,
+-                    &mut self.tx_last_avail,
+-                    &mut self.tx_used_idx,
+-                    |bufs| {
+-                        tx_completed &= handle_tx(bufs, vm_id, backend, &mut batch);
+-                        0
+-                    },
+-                );
++                let old_used = self.tx_used_idx;
++                let mut published = 0;
++                // With the event index the driver notifies only past
++                // `avail_event`: frames it added while this ran are taken
++                // again after the event is moved, or they would wait for the
++                // next notify.
++                loop {
++                    let taken = process_notify(
++                        vm_id,
++                        qcfg,
++                        &mut self.tx_last_avail,
++                        &mut self.tx_used_idx,
++                        |bufs| {
++                            tx_completed &= handle_tx(bufs, vm_id, backend, &mut batch);
++                            0
++                        },
++                    );
++                    published += taken;
++                    if !self.event_idx
++                        || !crate::virtqueue::publish_avail_event(vm_id, qcfg, self.tx_last_avail)
++                        || taken == 0
++                    {
++                        break;
++                    }
++                }
+                 tx_completed &= published > 0 && batch.flush(backend);
+                 if tx_completed && !self.tx_completion_logged {
+                     ostd::io::println("[hv-virtio-host] net-tx-complete");
+                     self.tx_completion_logged = true;
+                 }
+-                if published > 0 {
++                // Sent frames complete at once. With the event index the
++                // driver says whether it wants an interrupt for them (it
++                // usually reclaims them on its own); without it, as before.
++                let interrupt = published > 0
++                    && (!self.event_idx
++                        || crate::virtqueue::wants_interrupt(
++                            vm_id,
++                            qcfg,
++                            old_used,
++                            self.tx_used_idx,
++                        ));
++                if interrupt {
+                     if let Some(irq) = self.irq {
+                         crate::vmm::inject_irq(vm_id, vcpu_id, irq);
+                     }
+-                    true
+-                } else {
+-                    false
+                 }
++                interrupt
+             }
+             _ => false,
+         }
+@@ -256,6 +319,7 @@ impl VirtioDevice for NetDev {
+         self.rx_used_idx = 0;
+         self.tx_last_avail = 0;
+         self.tx_used_idx = 0;
++        self.event_idx = false;
+     }
+ 
+     #[cfg(feature = "hostile-backend-recovery")]
+diff --git a/cells/services/hypervisor/src/virtqueue.rs b/cells/services/hypervisor/src/virtqueue.rs
+index dee41baca5..d71b181ffc 100644
+--- a/cells/services/hypervisor/src/virtqueue.rs
++++ b/cells/services/hypervisor/src/virtqueue.rs
+@@ -154,3 +154,32 @@ where
+     }
+     published
+ }
++
++/// With `VIRTIO_F_EVENT_IDX`: whether publishing used entries
++/// `old_used..new_used` passed the driver's `used_event`, i.e. it asked for an
++/// interrupt (virtio 1.x §2.7.10). Read after the used index was written, so a
++/// driver that moved its event and then re-checked the ring either sees the new
++/// entries or gets the interrupt. A field that cannot be read interrupts: a
++/// spurious interrupt is harmless, a lost one stalls the queue.
++pub fn wants_interrupt(vm_id: usize, qcfg: &QueueCfg, old_used: u16, new_used: u16) -> bool {
++    if new_used == old_used {
++        return false;
++    }
++    let mut b2 = [0u8; 2];
++    match crate::virtqueue_guard::used_event_gpa(qcfg.avail_gpa, qcfg.num as usize) {
++        Some(gpa) if crate::vmm::read_guest_memory(vm_id, gpa, &mut b2) == 2 => {
++            crate::virtqueue_guard::need_event(u16::from_le_bytes(b2), new_used, old_used)
++        }
++        _ => true,
++    }
++}
++
++/// With `VIRTIO_F_EVENT_IDX`, ask the driver to notify once it adds buffers
++/// past `last_avail` (`used.avail_event`): every new buffer is announced, as
++/// without the feature. Left unwritten (0), a driver would notify only when its
++/// index crosses 0 again and its frames would wait. Returns whether it was written.
++pub fn publish_avail_event(vm_id: usize, qcfg: &QueueCfg, last_avail: u16) -> bool {
++    crate::virtqueue_guard::avail_event_gpa(qcfg.used_gpa, qcfg.num as usize).is_some_and(|gpa| {
++        crate::vmm::write_guest_memory(vm_id, gpa, &last_avail.to_le_bytes()) == 2
++    })
++}
+diff --git a/cells/services/hypervisor/src/virtqueue_guard.rs b/cells/services/hypervisor/src/virtqueue_guard.rs
+index eb04cc906e..2ab1eb905d 100644
+--- a/cells/services/hypervisor/src/virtqueue_guard.rs
++++ b/cells/services/hypervisor/src/virtqueue_guard.rs
+@@ -84,6 +84,33 @@ pub fn valid_descriptor_flags(flags: u16) -> bool {
+     flags & !0x3 == 0
+ }
+ 
++/// `avail.used_event` (`VIRTIO_F_EVENT_IDX`): the u16 after the `q_size` ring entries.
++pub fn used_event_gpa(avail_gpa: u64, q_size: usize) -> Option<u64> {
++    if !valid_queue_size(q_size) {
++        return None;
++    }
++    checked_gpa(
++        avail_gpa,
++        (q_size as u64).checked_mul(2)?.checked_add(4)?,
++        2,
++    )
++}
++
++/// `used.avail_event` (`VIRTIO_F_EVENT_IDX`): the u16 after the `q_size` ring entries.
++pub fn avail_event_gpa(used_gpa: u64, q_size: usize) -> Option<u64> {
++    if !valid_queue_size(q_size) {
++        return None;
++    }
++    checked_gpa(used_gpa, (q_size as u64).checked_mul(8)?.checked_add(4)?, 2)
++}
++
++/// Whether moving an index from `old` to `new` crossed `event`: the other side
++/// asked to be told once the index passes `event` (virtio 1.x §2.7.10,
++/// `vring_need_event`). All arithmetic wraps at 2^16.
++pub fn need_event(event: u16, new: u16, old: u16) -> bool {
++    new.wrapping_sub(event).wrapping_sub(1) < new.wrapping_sub(old)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -141,4 +168,29 @@ mod tests {
+         assert!(valid_payload_range(0x1000, 4096));
+         assert!(!valid_payload_range(u64::MAX - 3, 8));
+     }
++
++    #[test]
++    fn event_index_fields_follow_the_rings() {
++        assert_eq!(used_event_gpa(0x2000, 8), Some(0x2014));
++        assert_eq!(avail_event_gpa(0x3000, 8), Some(0x3044));
++        assert_eq!(used_event_gpa(0x2000, 3), None);
++        assert_eq!(avail_event_gpa(u64::MAX - 8, 1), None);
++    }
++
++    /// The driver asks for an interrupt once the used index passes `event`:
++    /// only a batch that moves the index across `event` signals, including
++    /// across the 2^16 wrap, and an empty move never does.
++    #[test]
++    fn need_event_signals_only_when_the_index_crosses_the_event() {
++        // Asked after entry 5 (event 5): 3 -> 5 does not pass it, 5 -> 6 does.
++        assert!(!need_event(5, 5, 3));
++        assert!(need_event(5, 6, 5));
++        assert!(need_event(5, 9, 3));
++        // Already past the event before this batch: no repeat signal.
++        assert!(!need_event(5, 9, 7));
++        // Wrap: event at 65535, index 65534 -> 1 crosses it; 0 -> 1 does not.
++        assert!(need_event(u16::MAX, 1, u16::MAX - 1));
++        assert!(!need_event(u16::MAX, 1, 0));
++        assert!(!need_event(7, 4, 4));
++    }
+ }
+diff --git a/cells/services/hypervisor/src/x86-irq-dispatch.rs b/cells/services/hypervisor/src/x86-irq-dispatch.rs
+index 4139672ac2..453e211146 100644
+--- a/cells/services/hypervisor/src/x86-irq-dispatch.rs
++++ b/cells/services/hypervisor/src/x86-irq-dispatch.rs
+@@ -108,6 +108,7 @@ pub fn service_idle(
+             vmm::inject_irq(vm_id, vcpu_id, u32::from(vector));
+         }
+     }
++    let old_used = net_device.rx_used();
+     let mut delivered = 0;
+     for _ in 0..RX_BATCHES {
+         let free = net_device.rx_free(vm_id, net_mmio);
+@@ -124,7 +125,9 @@ pub fn service_idle(
+             }
+         }
+     }
+-    if delivered > 0 {
++    // With the event index a guest polling its ring (NAPI) asks for no
++    // interrupt until it has caught up; the frames are already in its ring.
++    if net_device.rx_wants_interrupt(vm_id, net_mmio, old_used) {
+         net_mmio.signal_used();
+     }
+     delivered > 0
