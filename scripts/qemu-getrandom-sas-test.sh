@@ -86,4 +86,6 @@ print(sum(line == terminal for line in lines))
 command -v "$QEMU" >/dev/null
 build_production_tuple
 run_fixture dev-weak --features getrandom-sas-test
+# `--no-default-features` also drops `gui-apps`: a CLI core kernel. The fixture
+# exits before any Cell launch, so only the RNG posture differs from dev-weak.
 run_fixture production-zero --no-default-features --features getrandom-sas-test

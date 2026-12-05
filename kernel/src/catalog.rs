@@ -918,6 +918,12 @@ mod tests {
             for path in GUI_ROW_PATHS {
                 assert!(gui.contains(path), "{path}");
             }
+            for path in &gui {
+                assert!(GUI_ROW_PATHS.contains(path), "{path} is missing");
+            }
+        }
+        for (i, path) in GUI_ROW_PATHS.iter().enumerate() {
+            assert!(!GUI_ROW_PATHS[i + 1..].contains(path), "{path} twice");
         }
         for path in GUI_ROW_PATHS {
             assert!(

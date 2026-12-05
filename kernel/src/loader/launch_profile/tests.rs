@@ -1942,3 +1942,92 @@ fn kms_ssh_sign_is_held_only_by_the_ssh_edge() {
     assert!(ssh_edges >= 4, "the sweep never saw the ssh edge");
     assert!(admin_edges >= 4, "the sweep never saw the admin edge");
 }
+
+/// Every string literal of `src` that looks like a caller name or an absolute
+/// path (no whitespace); the sweep below reads the dispatch tables this way so
+/// a new arm or path literal is covered without editing the test.
+#[cfg(not(feature = "gui-apps"))]
+fn string_literals(src: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = src;
+    while let Some(start) = rest.find('"') {
+        let tail = &rest[start + 1..];
+        let Some(end) = tail.find('"') else { break };
+        let literal = &tail[..end];
+        if !literal.is_empty() && !literal.contains(char::is_whitespace) {
+            found.push(literal);
+        }
+        rest = &tail[end + 1..];
+    }
+    found
+}
+
+/// A core kernel (`gui-apps` off) holds no GUI row and no GUI launch edge:
+/// no caller name of the dispatch table, in any capability state and on any
+/// route, reaches a GUI path, and the GUI caller names reach nothing at all.
+/// Guards against a GUI path or caller arm slipping back in without the cfg.
+#[cfg(not(feature = "gui-apps"))]
+#[test]
+fn core_kernel_has_no_gui_row_or_edge() {
+    const GUI_CALLERS: [&str; 4] = ["desktop", "terminal", "chrome", "activator"];
+    const ROUTES: [LaunchRoute; 4] = [
+        LaunchRoute::Path,
+        LaunchRoute::Elf,
+        LaunchRoute::Mem,
+        LaunchRoute::Pinned,
+    ];
+    // `gui.rs` also names core targets (`/bin/cellbox`, `/bin/hypervisor`), so
+    // the GUI set is the row list; init's GUI boot cells and the demand engines
+    // are rows of it.
+    let gui_paths: Vec<&str> = crate::catalog::GUI_ROW_PATHS.to_vec();
+    let mut callers: Vec<&str> = string_literals(include_str!("mod.rs"))
+        .into_iter()
+        .filter(|s| !s.starts_with('/'))
+        .collect();
+    callers.extend(GUI_CALLERS);
+    callers.push("no-such-caller");
+    assert!(callers.contains(&"init") && callers.contains(&"cellbox"));
+
+    let mut every_path: Vec<&str> = crate::catalog::rows().map(|row| row.path).collect();
+    every_path.extend(
+        string_literals(include_str!("profiles.rs"))
+            .into_iter()
+            .filter(|s| s.starts_with('/')),
+    );
+    every_path.extend(
+        string_literals(include_str!("gui.rs"))
+            .into_iter()
+            .filter(|s| s.starts_with('/')),
+    );
+    every_path.extend(gui_paths.iter().copied());
+    every_path.extend(["/apps/x", "/data/bin/x", "/home/user/x", "/srv/x"]);
+
+    for path in &gui_paths {
+        assert!(crate::catalog::find(path).is_none(), "catalog row {path}");
+        assert!(boot_ceiling::lookup(path).is_none(), "boot row {path}");
+    }
+    for has_spawn in [false, true] {
+        for has_supervisor in [false, true] {
+            for route in ROUTES {
+                for name in &callers {
+                    for path in &gui_paths {
+                        assert!(
+                            authorize(caller(name, has_spawn, has_supervisor), route, path)
+                                .is_none(),
+                            "{name} {has_spawn} {has_supervisor} {route:?} {path}"
+                        );
+                    }
+                }
+                for name in GUI_CALLERS {
+                    for path in &every_path {
+                        assert!(
+                            authorize(caller(name, has_spawn, has_supervisor), route, path)
+                                .is_none(),
+                            "{name} {has_spawn} {has_supervisor} {route:?} {path}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

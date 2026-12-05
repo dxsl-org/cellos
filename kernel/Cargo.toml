@@ -86,6 +86,9 @@ default = ["dev-policy-key", "dev-signing-key", "dev-weak-rng", "signing-require
 # the desktop, terminal, chrome and activator caller names hold no launch edge.
 # On in every existing posture so no image changes; a core-only kernel builds
 # with `--no-default-features` and leaves it out.
+# The core feature list (`default` minus `gui-apps`) is repeated in
+# scripts/test-kernel-core.sh and the "core kernel without gui-apps" clippy step
+# of .github/workflows/ci.yml: change them together with `default`.
 gui-apps = []
 # Build-only kernels (clippy, cargo check, docs): no embed directory is required and
 # a missing kernel_fs.img silently becomes an empty VIFS1 stub. Such a kernel cannot
