@@ -10,8 +10,8 @@
 //! Single-window apps call [`WindowLifecycle::poll`] once per loop turn; it
 //! drains every pending compositor event for the cell.
 
+use display_proto::{WindowCloseRequest, WindowConfigure, WindowState};
 use ostd::display::{poll_surface_events, SurfaceEvent, ViSurface};
-use wire::display::{WindowCloseRequest, WindowConfigure, WindowState};
 
 /// How a compositor close request is answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

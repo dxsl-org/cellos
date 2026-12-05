@@ -16,7 +16,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use wire::display::{compositor_ops, Rect};
+use display_proto::{compositor_ops, Rect};
 
 use crate::input_handler::InputState;
 use crate::surface_table::{FrameRegistry, SurfaceTable};
@@ -82,9 +82,9 @@ pub(crate) fn death_line(released: &Released, removed: usize) -> Option<String> 
 mod tests {
     extern crate std;
     use super::*;
-    use wire::display::SurfaceRole;
-    use wire::display::{CreateViewRequest, ViewOpResult};
-    use wire::proto::compositor::OWNER_EXITED_RELAY;
+    use display_proto::compositor::OWNER_EXITED_RELAY;
+    use display_proto::SurfaceRole;
+    use display_proto::{CreateViewRequest, ViewOpResult};
 
     #[test]
     fn only_create_requests_need_a_watch() {

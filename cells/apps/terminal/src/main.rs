@@ -21,6 +21,7 @@ mod selection;
 mod session;
 mod sink;
 
+use display_proto::PixelFormat;
 use ostd::display::linear::icons::LineIcon;
 use ostd::display::{poll_surface_events, SurfaceEvent, ViSurface};
 use ostd::input::{InputEvent, KeyState, MouseButton};
@@ -29,7 +30,6 @@ use ostd::typography::{FontFace, TextFonts};
 use viui::canvas::Color;
 use viui::surface::fill_rect;
 use viui::theme::{self, ViTheme};
-use wire::display::PixelFormat;
 
 use crate::grid::{Color as GridColor, TerminalCell, Width};
 use crate::keymap::{clip_chord, ClipChord};

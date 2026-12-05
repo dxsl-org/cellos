@@ -11,8 +11,9 @@ use types::{ViError, ViResult};
 
 use super::VMM_OP_CLIPBOARD;
 
-/// Largest clipboard text in bytes, either way.
-pub const VMM_CLIPBOARD_MAX: u32 = crate::display::CLIPBOARD_MAX as u32;
+/// Largest clipboard text in bytes, either way: the Terminal's paste limit,
+/// as for the compositor clipboard (`display_proto::CLIPBOARD_MAX`, pinned there).
+pub const VMM_CLIPBOARD_MAX: u32 = crate::session::PASTE_MAX as u32;
 
 /// LE layout: `opcode:u8, reserved:[u8;3], session_id:u32, grant:u32,
 /// len:u32`, `len` 1..=[`VMM_CLIPBOARD_MAX`].

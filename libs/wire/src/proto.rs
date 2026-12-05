@@ -5,12 +5,12 @@
 //! re-declaring bytes. Every value is pinned to the byte it had before the
 //! modules existed (`proto_tests.rs`); a value here never changes, it is only
 //! appended to. Wires that already had a single owner (block, kms, silo,
-//! vmm_session, compositor, the postcard enums in `ipc.rs`) keep it and are
-//! re-exported where a module groups them.
+//! vmm_session, the postcard enums in `ipc.rs`) keep it and are re-exported
+//! where a module groups them. The compositor's wire is the `display-proto`
+//! crate.
 
 /// The kernel emits App SDK envelopes itself, so the module lives in `abi`.
 pub use abi::app_envelope;
-pub mod compositor;
 pub mod config;
 pub mod input;
 pub mod net;

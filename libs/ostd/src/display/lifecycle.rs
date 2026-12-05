@@ -1,10 +1,10 @@
 //! Managed-surface lifecycle requests, Grant replacement, and cleanup.
 
-use types::{ViError, ViResult};
-use wire::display::{
+use display_proto::{
     compositor_ops, AppearancePalette, PointerImage, SetAppearance, SetIcon, SetPointerImage,
     SetTitle, SurfaceStateRequest, WindowConfigure,
 };
+use types::{ViError, ViResult};
 
 use crate::syscall::{sys_grant_register, sys_grant_share, sys_grant_slice};
 
@@ -166,7 +166,7 @@ impl ViSurface {
     /// # Errors
     /// Returns `InvalidInput` for an invalid wire frame and `IO` when delivery fails.
     pub fn respond_close(&self, serial: u32, accept: bool) -> ViResult<()> {
-        let frame = wire::display::CloseResponse::new(self.cap, serial, accept)
+        let frame = display_proto::CloseResponse::new(self.cap, serial, accept)
             .encode()
             .map_err(|_| ViError::InvalidInput)?;
         ipc::send_lifecycle_request(self.comp_tid, &frame)

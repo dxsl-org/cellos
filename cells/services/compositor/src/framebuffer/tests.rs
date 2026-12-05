@@ -1,5 +1,5 @@
 use super::alloc::vec;
-use wire::display::SurfaceRole;
+use display_proto::SurfaceRole;
 
 use super::*;
 

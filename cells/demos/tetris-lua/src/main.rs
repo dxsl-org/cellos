@@ -22,6 +22,8 @@ use abi::declare_manifest;
 #[cfg(not(lua_c_unavailable))]
 use core::ffi::{c_char, c_int};
 #[cfg(not(lua_c_unavailable))]
+use display_proto::PixelFormat;
+#[cfg(not(lua_c_unavailable))]
 use ostd::display::{linear::icons::LineIcon, wait_for_compositor, ViSurface};
 #[cfg(not(lua_c_unavailable))]
 use ostd::font::FONT8X8;
@@ -31,8 +33,6 @@ use ostd::input::{poll_events, request_focus};
 use ostd::syscall::{sys_exit, sys_get_time};
 #[cfg(not(lua_c_unavailable))]
 use ostd::task::yield_now;
-#[cfg(not(lua_c_unavailable))]
-use wire::display::PixelFormat;
 #[cfg(not(lua_c_unavailable))]
 use wire::input::{InputEvent, KeyState, KeySym};
 
@@ -44,9 +44,9 @@ declare_manifest!(
 );
 
 #[cfg(not(lua_c_unavailable))]
-const SURF_W: u32 = wire::display::FALLBACK_WIDTH;
+const SURF_W: u32 = display_proto::FALLBACK_WIDTH;
 #[cfg(not(lua_c_unavailable))]
-const SURF_H: u32 = wire::display::FALLBACK_HEIGHT;
+const SURF_H: u32 = display_proto::FALLBACK_HEIGHT;
 
 // ── Full implementation (requires Lua C library) ──────────────────────────────
 

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Display / compositor API types.
+//! Display / compositor wire protocol.
+//!
+//! Its own crate (formerly `wire::display` and `wire::proto::compositor`) so
+//! that `wire` and `ostd` carry no graphical protocol: a CLI Cell never links
+//! it. It depends on `wire` for the shared limits it reuses, never the reverse.
 //!
 //! ## Surface lifecycle (Grant model)
 //!
@@ -15,6 +19,8 @@
 //!
 //! The legacy `WRITE_PIXELS` path (compositor owns pixel storage) is preserved
 //! for backward compatibility but deprecated.
+
+#![cfg_attr(not(test), no_std)]
 
 use abi::cap::CapId;
 
@@ -247,6 +253,7 @@ impl AttachGrant {
 
 mod appearance;
 mod clipboard;
+pub mod compositor;
 mod icon;
 mod pointer;
 pub use appearance::{

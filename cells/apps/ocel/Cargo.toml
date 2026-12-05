@@ -14,9 +14,10 @@ default = []
 desktop = []
 
 [dependencies]
-ostd = { path = "../../../libs/ostd", version = "0.2.0" }
+ostd = { path = "../../../libs/ostd", version = "0.2.0", features = ["display", "fonts"] }
 abi = { path = "../../../libs/abi", version = "0.1.0" }
 wire = { path = "../../../libs/wire", version = "0.1.0" }
+display-proto = { path = "../../../libs/display-proto", version = "0.1.0" }
 viui = { path = "../../../libs/viui", version = "0.2.0" }
 dom-arena = { path = "../../../libs/dom-arena", version = "0.1.0" }
 ocel-pdf-proto = { path = "../../../libs/ocel-pdf-proto", version = "0.1.0" }

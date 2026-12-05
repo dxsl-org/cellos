@@ -1,5 +1,5 @@
 //! The system text clipboard, held by the compositor
-//! (`wire::display::clipboard`).
+//! (`display_proto::clipboard`).
 //!
 //! Whatever path receives compositor frames routes `CLIPBOARD_CHANGED` here
 //! ([`note_frame`]); an app takes the newest offer with [`take_offer`] and
@@ -13,8 +13,8 @@ use alloc::string::String;
 use alloc::vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use display_proto::{ClipboardChanged, ClipboardGet, ClipboardSet, CLIPBOARD_MAX};
 use types::{ViError, ViResult};
-use wire::display::{ClipboardChanged, ClipboardGet, ClipboardSet, CLIPBOARD_MAX};
 
 use crate::syscall::{
     sys_grant_copy_rows_owned_by, sys_grant_register, sys_grant_share, sys_grant_unregister,

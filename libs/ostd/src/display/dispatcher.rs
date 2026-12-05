@@ -1,6 +1,6 @@
 //! Bounded storage for compositor lifecycle and forwarded input events.
 
-use wire::display::{compositor_events, WindowCloseRequest, WindowConfigure, WindowStateChanged};
+use display_proto::{compositor_events, WindowCloseRequest, WindowConfigure, WindowStateChanged};
 
 use super::events::{SurfaceEvent, MAX_SURFACE_EVENT_CAPS};
 

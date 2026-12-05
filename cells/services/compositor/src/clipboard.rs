@@ -1,4 +1,4 @@
-//! The system text clipboard (`wire::display::clipboard`).
+//! The system text clipboard (`display_proto::clipboard`).
 //!
 //! Only the owner of the surface with keyboard focus may set it or ask for it.
 //! The text lives in one compositor Grant, registered at the first change and
@@ -13,7 +13,7 @@ extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use wire::display::{ClipboardChanged, ClipboardGet, ClipboardSet, CLIPBOARD_MAX};
+use display_proto::{ClipboardChanged, ClipboardGet, ClipboardSet, CLIPBOARD_MAX};
 
 use crate::surface_table::SurfaceTable;
 

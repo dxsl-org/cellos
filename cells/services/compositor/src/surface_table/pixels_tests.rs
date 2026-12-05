@@ -1,6 +1,6 @@
 extern crate std;
 
-use wire::display::{PixelFormat, SurfaceRole};
+use display_proto::{PixelFormat, SurfaceRole};
 
 use super::SurfaceState;
 

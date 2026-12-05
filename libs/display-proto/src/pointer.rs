@@ -7,6 +7,8 @@ use super::{compositor_ops, DisplayProtocolError};
 pub const SET_POINTER_IMAGE_WIRE_SIZE: usize = 20;
 /// Largest edge of a pointer image, in pixels (a hardware cursor plane's size).
 pub const MAX_POINTER_EDGE: u16 = 64;
+// The hypervisor bounds a guest cursor by the same edge before Chrome forwards it.
+const _: () = assert!(MAX_POINTER_EDGE == wire::vmm_session::VMM_POINTER_MAX_EDGE);
 
 const KIND_ARROW: u8 = 0;
 const KIND_HIDDEN: u8 = 1;

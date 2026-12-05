@@ -1,4 +1,4 @@
-use wire::display::SurfaceRole;
+use display_proto::SurfaceRole;
 use wire::input::{KeyEvent, KeyState, KeySym, Modifiers, MouseButton};
 
 use super::*;

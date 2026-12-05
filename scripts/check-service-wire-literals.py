@@ -26,7 +26,7 @@ OWNERS = (
     "libs/wire/src/proto/",
     "libs/wire/src/ipc.rs",
     "libs/wire/src/input.rs",
-    "libs/wire/src/display.rs",
+    "libs/display-proto/src/",
     "libs/wire/src/vmm_session",
     "libs/wire/src/hostile_backend_recovery.rs",
     # Wires the kernel emits itself live in `abi` (Phase 13 A2); `wire::proto`

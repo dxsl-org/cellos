@@ -1,4 +1,4 @@
-use wire::display::{PixelFormat, Rect};
+use display_proto::{PixelFormat, Rect};
 
 use super::{state::PixelSource, SurfaceState};
 
@@ -30,7 +30,7 @@ impl SurfaceState {
         self.h = h;
         self.fmt = fmt;
         self.source = source;
-        if self.state == wire::display::WindowState::Normal {
+        if self.state == display_proto::WindowState::Normal {
             self.normal_rect = self.screen_rect();
         }
         true

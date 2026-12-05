@@ -1,10 +1,10 @@
 //! The Chrome window: guest start, event loop, status text.
 
+use display_proto::{PixelFormat, Rect};
 use ostd::display::ViSurface;
 use ostd::typography::{FontFace, TextFonts};
 use viui::theme;
 use viui::window_lifecycle::{ClosePolicy, WindowEvent, WindowLifecycle};
-use wire::display::{PixelFormat, Rect};
 use wire::vmm_session::VmmEvent;
 
 use crate::clipboard::GuestClipboard;

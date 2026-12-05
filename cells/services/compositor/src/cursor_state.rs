@@ -1,7 +1,7 @@
 //! Cursor position and look updates, and the hardware/software repaint policy.
 
+use display_proto::Rect;
 use ostd::syscall::sys_gpu_cursor;
-use wire::display::Rect;
 
 use crate::pointer_look::PointerLook;
 

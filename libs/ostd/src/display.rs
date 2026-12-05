@@ -3,7 +3,7 @@
 //! ## Usage
 //! ```no_run
 //! use ostd::display::{wait_for_compositor, ViSurface};
-//! use wire::display::PixelFormat;
+//! use display_proto::PixelFormat;
 //!
 //! # fn create_surface() -> ostd::ViResult<()> {
 //! let comp_tid = wait_for_compositor();

@@ -118,18 +118,19 @@ pub fn drain_pending_input_events() {
 /// originate from the selected interactive surface after trusted hit-testing,
 /// so they may include both pointer input and forwarded keyboard input.
 /// Lifecycle frames from the compositor are retained for
-/// [`crate::display::poll_surface_events`] instead of being discarded. Messages
+/// `ostd::display::poll_surface_events` (feature `display`; without it the
+/// compositor is not polled) instead of being discarded. Messages
 /// from all other senders remain queued for their owning protocol.
 pub fn poll_events(max: usize) -> Vec<InputEvent> {
     let input_tid = provider_tid(service::INPUT);
-    let compositor_tid = provider_tid(service::COMPOSITOR);
+    let compositor_tid = compositor_tid();
     if input_tid.is_none() && compositor_tid.is_none() {
         return Vec::new();
     }
 
     let mut events = Vec::with_capacity(max.min(16));
     for _ in 0..max {
-        if let Some(event) = crate::display::take_forwarded_input_event() {
+        if let Some(event) = take_forwarded_input_event() {
             events.push(event);
             continue;
         }
@@ -145,9 +146,9 @@ pub fn poll_events(max: usize) -> Vec<InputEvent> {
 
         let compositor_received = compositor_tid
             .filter(|tid| Some(*tid) != input_tid)
-            .map(crate::display::drain_compositor_once)
+            .map(drain_compositor_once)
             .unwrap_or(false);
-        if let Some(event) = crate::display::take_forwarded_input_event() {
+        if let Some(event) = take_forwarded_input_event() {
             events.push(event);
         }
         if events.len() == max || (!input_received && !compositor_received) {
@@ -155,6 +156,30 @@ pub fn poll_events(max: usize) -> Vec<InputEvent> {
         }
     }
     events
+}
+
+/// The compositor routes input to a surface owner only in a `display` build.
+#[cfg(feature = "display")]
+fn compositor_tid() -> Option<usize> {
+    provider_tid(service::COMPOSITOR)
+}
+
+#[cfg(not(feature = "display"))]
+fn compositor_tid() -> Option<usize> {
+    None
+}
+
+#[cfg(feature = "display")]
+use crate::display::{drain_compositor_once, take_forwarded_input_event};
+
+#[cfg(not(feature = "display"))]
+fn take_forwarded_input_event() -> Option<InputEvent> {
+    None
+}
+
+#[cfg(not(feature = "display"))]
+fn drain_compositor_once(_compositor_tid: usize) -> bool {
+    false
 }
 
 fn try_receive_event(source_tid: usize) -> (bool, Option<InputEvent>) {

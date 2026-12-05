@@ -60,15 +60,6 @@ fn supervisor_bytes() {
 }
 
 #[test]
-fn compositor_bytes() {
-    assert_eq!((compositor::REPLY_FALSE, compositor::REPLY_TRUE), (0, 1));
-    assert_eq!(
-        (compositor::DESTROY_OK, compositor::DESTROY_REFUSED),
-        (0, 1)
-    );
-}
-
-#[test]
 fn config_bytes() {
     assert_eq!(config::ConfigError::Denied as u8, 0xFC);
     assert_eq!(config::ConfigError::Malformed as u8, 0xFF);

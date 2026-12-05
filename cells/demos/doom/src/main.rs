@@ -21,11 +21,11 @@ extern crate posix_shim;
 
 use abi::declare_manifest;
 use alloc::vec::Vec;
+use display_proto::PixelFormat;
 use ostd::display::{linear::icons::LineIcon, wait_for_compositor, ViSurface};
 use ostd::input::{poll_events, request_focus};
 use ostd::syscall::{sys_exit, sys_get_time};
 use ostd::task::yield_now;
-use wire::display::PixelFormat;
 use wire::input::{InputEvent, KeyState, KeySym};
 
 use core::cell::UnsafeCell;
@@ -39,8 +39,8 @@ const DOOM_H: u32 = 200;
 // no scaling, so DOOM scales its own 320×200 framebuffer up into a screen-sized
 // surface (nearest-neighbour). Stretching 320×200 → 1024×768 (both 4:3) yields
 // DOOM's intended 4:3 aspect (its pixels are non-square by design).
-const SCREEN_W: u32 = wire::display::FALLBACK_WIDTH; // 1024
-const SCREEN_H: u32 = wire::display::FALLBACK_HEIGHT; // 768
+const SCREEN_W: u32 = display_proto::FALLBACK_WIDTH; // 1024
+const SCREEN_H: u32 = display_proto::FALLBACK_HEIGHT; // 768
 
 // Source-column lookup (dst-x → src-x), filled once on the first frame so the
 // per-pixel scale loop avoids a division per pixel.

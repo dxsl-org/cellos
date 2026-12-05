@@ -2,7 +2,7 @@
 //! re-checked when an item runs (the screen may change while it is open).
 
 use alloc::vec::Vec;
-use wire::display::Rect;
+use display_proto::Rect;
 
 use crate::stacking;
 use crate::surface_table::{FrameRegistry, SurfaceTable};
@@ -140,7 +140,7 @@ fn covers(outer: Rect, inner: Rect) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use wire::display::SurfaceRole;
+    use display_proto::SurfaceRole;
 
     use super::*;
 

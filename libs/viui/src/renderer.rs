@@ -21,7 +21,7 @@ extern crate alloc;
 
 use alloc::rc::Rc;
 use core::cell::RefCell;
-use wire::display::Rect as SurfaceRect;
+use display_proto::Rect as SurfaceRect;
 
 use crate::canvas::{FramebufferCanvas, ViCanvas};
 use crate::layout::Rect;

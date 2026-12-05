@@ -1,6 +1,6 @@
 //! Damage aggregation and ordered scanout composition.
 
-use wire::display::{AppearancePalette, Rect, SurfaceRole};
+use display_proto::{AppearancePalette, Rect, SurfaceRole};
 
 use crate::framebuffer::ScreenFb;
 use crate::pointer_look::PointerLook;
@@ -178,7 +178,7 @@ fn label(surface: &crate::surface_table::SurfaceState) -> TabLabel<'_> {
     TabLabel {
         icon: surface.icon(),
         title: surface.title(),
-        dimmed: surface.state() == wire::display::WindowState::Closing,
+        dimmed: surface.state() == display_proto::WindowState::Closing,
     }
 }
 
@@ -194,7 +194,7 @@ fn paint_menu(
 ) {
     let maximized = table
         .get(menu.cap)
-        .is_some_and(|s| s.state() == wire::display::WindowState::Maximized);
+        .is_some_and(|s| s.state() == display_proto::WindowState::Maximized);
     let stacked = crate::stacking::tabs_of(frames, menu.cap).count > 1;
     let blank = MenuEntry {
         glyph: MenuGlyph::Detach,

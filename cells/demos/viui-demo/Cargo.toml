@@ -10,9 +10,10 @@ path = "src/main.rs"
 
 [dependencies]
 viui = { path = "../../../libs/viui", version = "0.2.0" }
-ostd = { path = "../../../libs/ostd", version = "0.2.0" }
+ostd = { path = "../../../libs/ostd", version = "0.2.0", features = ["display"] }
 abi  = { path = "../../../libs/abi", version = "0.1.0" }
 wire = { path = "../../../libs/wire", version = "0.1.0" }
+display-proto = { path = "../../../libs/display-proto", version = "0.1.0" }
 
 # viui-build compiles for HOST (build-dependencies always use host target).
 # It finds counter.vi, generates counter.rs into $OUT_DIR.

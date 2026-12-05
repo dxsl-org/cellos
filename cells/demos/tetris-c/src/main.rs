@@ -25,20 +25,20 @@ extern crate posix_shim;
 
 use abi::declare_manifest;
 use alloc::vec::Vec;
+use display_proto::PixelFormat;
 use ostd::display::{linear::icons::LineIcon, wait_for_compositor, ViSurface};
 use ostd::font::FONT8X8;
 use ostd::input::{poll_events, request_focus};
 use ostd::io::println;
 use ostd::syscall::sys_exit;
 use ostd::task::yield_now;
-use wire::display::PixelFormat;
 use wire::input::{InputEvent, KeyState, KeySym};
 
 // ── Screen geometry ───────────────────────────────────────────────────────
 // VGA canvas: 320×200.  3× nearest-neighbour scale → 960×600.
 // Centred in 1024×768: X offset = (1024-960)/2 = 32, Y = (768-600)/2 = 84.
-const SURF_W: u32 = wire::display::FALLBACK_WIDTH; // 1024
-const SURF_H: u32 = wire::display::FALLBACK_HEIGHT; // 768
+const SURF_W: u32 = display_proto::FALLBACK_WIDTH; // 1024
+const SURF_H: u32 = display_proto::FALLBACK_HEIGHT; // 768
 const SCALE: u32 = 3;
 
 declare_manifest!(

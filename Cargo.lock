@@ -266,6 +266,7 @@ dependencies = [
  "abi",
  "cell-build",
  "cellos-fs",
+ "display-proto",
  "ostd",
  "service-net-broker",
  "types",
@@ -341,6 +342,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "viui",
  "wire",
@@ -1410,6 +1412,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "text-engine",
  "viui",
@@ -1440,6 +1443,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "display-proto"
+version = "0.1.0"
+dependencies = [
+ "abi",
+ "wire",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1465,6 +1476,7 @@ dependencies = [
  "abi",
  "cc",
  "cell-build",
+ "display-proto",
  "ostd",
  "posix-shim",
  "wire",
@@ -1612,6 +1624,7 @@ name = "driver-gpu"
 version = "0.1.0"
 dependencies = [
  "cell-build",
+ "display-proto",
  "ostd",
  "types",
  "wire",
@@ -2081,6 +2094,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "wire",
 ]
@@ -2113,6 +2127,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "text-engine",
  "viui",
@@ -2876,6 +2891,7 @@ dependencies = [
  "abi",
  "ai-image-webp",
  "cell-build",
+ "display-proto",
  "dom-arena",
  "no_std_io",
  "ocel-pdf-proto",
@@ -2958,6 +2974,7 @@ version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "abi",
+ "display-proto",
  "embedded-io 0.7.1",
  "hashbrown 0.15.5",
  "heapless 0.8.0",
@@ -3128,6 +3145,7 @@ dependencies = [
 name = "port-platform"
 version = "0.1.0"
 dependencies = [
+ "display-proto",
  "ostd",
  "wire",
 ]
@@ -3424,6 +3442,7 @@ name = "robot-dashboard"
 version = "0.1.0"
 dependencies = [
  "cell-build",
+ "display-proto",
  "ostd",
  "viui",
  "wire",
@@ -3646,6 +3665,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "types",
  "wire",
@@ -3682,6 +3702,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "types",
  "vm-fdt",
@@ -4174,6 +4195,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "terminal-sdk",
  "text-engine",
@@ -4208,6 +4230,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "wire",
 ]
@@ -4219,6 +4242,7 @@ dependencies = [
  "abi",
  "cc",
  "cell-build",
+ "display-proto",
  "ostd",
  "port-platform",
  "posix-shim",
@@ -4232,6 +4256,7 @@ dependencies = [
  "abi",
  "cc",
  "cell-build",
+ "display-proto",
  "ostd",
  "posix-shim",
  "wire",
@@ -4652,6 +4677,7 @@ dependencies = [
 name = "viui"
 version = "0.2.0"
 dependencies = [
+ "display-proto",
  "ostd",
  "viui-macros",
  "wire",
@@ -4670,6 +4696,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "display-proto",
  "ostd",
  "viui",
  "viui-build",
@@ -4774,6 +4801,7 @@ name = "window-policy-probe"
 version = "0.1.0"
 dependencies = [
  "cell-build",
+ "display-proto",
  "ostd",
  "types",
  "wire",

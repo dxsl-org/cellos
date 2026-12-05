@@ -35,12 +35,12 @@ use draw::{
 use loader::{load_document, DocumentLoadJob, LoadedDocument};
 use parser::DocFormat;
 
+use display_proto::PixelFormat;
 use ostd::display::ViSurface;
 use ostd::input::{InputEvent, KeyState, KeySym, Modifiers, MouseButton};
 use ostd::syscall::{sys_get_resolution, sys_yield};
 use ostd::typography::{FontFace, TextFonts};
 use viui::window_lifecycle::{ClosePolicy, WindowEvent, WindowLifecycle};
-use wire::display::PixelFormat;
 
 abi::declare_manifest!(block_io = false, network = false, spawn = false);
 
@@ -1590,21 +1590,21 @@ impl OcelViewer {
         );
         let top_h = TOOLBAR_HEIGHT + TABBAR_HEIGHT;
         if navigation_dirty {
-            self.surface.damage(wire::display::Rect {
+            self.surface.damage(display_proto::Rect {
                 x: 0,
                 y: 0,
                 w,
                 h: top_h,
             });
         }
-        self.surface.damage(wire::display::Rect {
+        self.surface.damage(display_proto::Rect {
             x: 0,
             y: h.saturating_sub(STATUS_HEIGHT) as i32,
             w,
             h: STATUS_HEIGHT,
         });
         if document_dirty {
-            self.surface.damage(wire::display::Rect {
+            self.surface.damage(display_proto::Rect {
                 x: 0,
                 y: view_y,
                 w,
@@ -1647,7 +1647,7 @@ impl OcelViewer {
                 true,
             );
             self.surface
-                .damage(wire::display::Rect { x: 0, y: 0, w, h });
+                .damage(display_proto::Rect { x: 0, y: 0, w, h });
         }
     }
 

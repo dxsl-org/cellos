@@ -8,8 +8,9 @@ description = "Cellos native no_std UI toolkit — Elm architecture, direct pixe
 [lib]
 
 [dependencies]
-ostd         = { path = "../ostd", version = "0.2.0" }
+ostd         = { path = "../ostd", version = "0.2.0", features = ["display", "fonts"] }
 wire         = { path = "../wire", version = "0.1.0" }
+display-proto = { path = "../display-proto", version = "0.1.0" }
 viui-macros  = { path = "../viui-macros", version = "0.2.0" }
 # Scalable font parsing/rasterization lives in ostd::font_atlas.
 # P05 adds nothing new — theme is pure viui types

@@ -16,7 +16,9 @@
 use super::{compositor_events, compositor_ops, DisplayProtocolError};
 
 /// Largest clipboard text in bytes (the Terminal's paste limit).
-pub const CLIPBOARD_MAX: usize = crate::session::PASTE_MAX;
+pub const CLIPBOARD_MAX: usize = wire::session::PASTE_MAX;
+// The Chrome guest's clipboard crosses the hypervisor with the same limit.
+const _: () = assert!(CLIPBOARD_MAX == wire::vmm_session::VMM_CLIPBOARD_MAX as usize);
 /// Exact wire size of [`ClipboardSet`].
 pub const CLIPBOARD_SET_WIRE_SIZE: usize = 16;
 /// Exact wire size of [`ClipboardGet`].

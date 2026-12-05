@@ -9,7 +9,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-ostd = { path = "@ROOT@/libs/ostd" }
+ostd = { path = "@ROOT@/libs/ostd", features = ["display", "fonts"] }
 viui = { path = "@ROOT@/libs/viui" }
 
 [workspace]

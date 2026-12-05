@@ -4,9 +4,9 @@ extern crate alloc;
 
 use alloc::vec;
 use core::sync::atomic::{AtomicBool, Ordering};
+use display_proto::Rect;
 use ostd::display::linear::{Bgra, Canvas, RoundRect, Shadow};
 use ostd::syscall::{sys_get_resolution, sys_gpu_flush};
-use wire::display::Rect;
 
 use crate::pointer_look::PointerLook;
 use crate::surface_table::SurfaceState;

@@ -1,0 +1,14 @@
+[package]
+name = "display-proto"
+version = "0.1.0"
+edition = "2021"
+# lib.rs and the request modules are MPL-2.0; compositor.rs is Apache-2.0.
+license = "MPL-2.0 AND Apache-2.0"
+description = "Display / compositor wire protocol: surfaces, windows, views, clipboard, pointer"
+
+[dependencies]
+abi  = { path = "../abi", version = "0.1.0" }
+wire = { path = "../wire", version = "0.1.0" }
+
+[lints.rust]
+unsafe_code = "forbid"

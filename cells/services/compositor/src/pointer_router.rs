@@ -1,6 +1,6 @@
 //! Pointer routing and compositor-owned window decoration gestures.
 
-use wire::display::Rect;
+use display_proto::Rect;
 use wire::input::InputEvent;
 
 pub use stack_drag::{is_modifier_key, DragFeedback, DragMode};

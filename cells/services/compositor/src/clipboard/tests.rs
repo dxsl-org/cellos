@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::vec;
 use std::vec::Vec;
 
-use wire::display::{ClipboardChanged, ClipboardGet, ClipboardSet, SurfaceRole, CLIPBOARD_MAX};
+use display_proto::{ClipboardChanged, ClipboardGet, ClipboardSet, SurfaceRole, CLIPBOARD_MAX};
 
 use super::{Clipboard, Focus, Kernel};
 use crate::surface_table::SurfaceTable;

@@ -1,4 +1,4 @@
-use wire::display::SurfaceRole;
+use display_proto::SurfaceRole;
 
 use super::*;
 

@@ -1,6 +1,6 @@
+use display_proto::compositor::{DESTROY_OK, DESTROY_REFUSED};
+use display_proto::{compositor_ops, Rect, SurfaceRole};
 use ostd::ipc::reply_to;
-use wire::display::{compositor_ops, Rect, SurfaceRole};
-use wire::proto::compositor::{DESTROY_OK, DESTROY_REFUSED};
 
 use crate::input_handler::InputState;
 use crate::stacking;

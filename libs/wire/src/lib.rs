@@ -9,6 +9,10 @@
 //! `REACTOR_WAKE_OPCODE`, the App SDK envelope, the power-button request and
 //! input producer frames) live in `abi` and are re-exported here at their
 //! service-contract paths.
+//!
+//! The display / compositor protocol is not here: it is the `display-proto`
+//! crate, so a CLI Cell links no graphical wire. `display-proto` depends on
+//! this crate (session and VMM limits), never the reverse.
 
 // Disable `no_std` when running the test harness so `#[test]` can link
 // against the host libstd.  All production builds remain bare-metal.
@@ -25,7 +29,6 @@ pub mod cluster;
 pub mod config;
 pub mod dir_name;
 pub mod dir_name_tests;
-pub mod display;
 pub mod driver;
 pub use abi::fs;
 #[cfg(feature = "hostile-backend-recovery")]

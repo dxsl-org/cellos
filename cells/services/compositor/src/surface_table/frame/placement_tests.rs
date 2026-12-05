@@ -1,6 +1,6 @@
 extern crate std;
 
-use wire::display::{FramePlacement, Rect, SnapZone, ViewOpResult};
+use display_proto::{FramePlacement, Rect, SnapZone, ViewOpResult};
 
 use super::placement::calculate_snap_rect;
 use super::tests::dummy_req;

@@ -1,6 +1,6 @@
 //! Cell Tab geometry: one tab per window, side by side across a stack.
 
-use wire::display::Rect;
+use display_proto::Rect;
 
 use super::{body_rect, end, BORDER, CONTROL, CONTROL_PAD, RADIUS, TITLE};
 

@@ -37,6 +37,7 @@ members = [
     "libs/kms-codec",
     "libs/abi",
     "libs/wire",
+    "libs/display-proto",
     "libs/posix-shim",
     "libs/ostd",
     "libs/ai-proto",

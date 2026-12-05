@@ -1,6 +1,6 @@
+use display_proto::WindowState;
 use ostd::display::{poll_surface_events, SurfaceEvent, ViSurface};
 use ostd::io::println;
-use wire::display::WindowState;
 use wire::input::{InputEvent, KeyState, MouseButton};
 
 use crate::roles::{ClosePolicy, ProbeRole};

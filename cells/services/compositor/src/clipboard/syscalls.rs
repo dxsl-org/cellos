@@ -1,10 +1,10 @@
 //! The clipboard's [`Kernel`] calls on CellOS.
 
+use display_proto::CLIPBOARD_MAX;
 use ostd::syscall::{
     sys_grant_copy_rows_owned_by, sys_grant_register, sys_grant_share, sys_try_send, GrantRows,
     SyscallResult,
 };
-use wire::display::CLIPBOARD_MAX;
 
 use super::Kernel;
 

@@ -7,8 +7,8 @@
 extern crate alloc;
 
 use alloc::{boxed::Box, rc::Rc};
+use display_proto::{WindowCloseRequest, WindowConfigure};
 use ostd::display::{poll_surface_events, ViSurface};
-use wire::display::{WindowCloseRequest, WindowConfigure};
 
 use crate::app_runner::ViApp;
 use crate::event::Event;

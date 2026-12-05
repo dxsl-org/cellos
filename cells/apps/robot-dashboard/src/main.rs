@@ -47,7 +47,7 @@ extern crate ostd;
 
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 
-use wire::display::PixelFormat;
+use display_proto::PixelFormat;
 
 use viui::{
     animation::AnimatedSignal,

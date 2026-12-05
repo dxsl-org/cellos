@@ -9,7 +9,7 @@ extern crate alloc;
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
-use wire::display::Rect;
+use display_proto::Rect;
 
 use crate::cursor_sprite::{cursor_pixel, hotspot, CURSOR_H, CURSOR_W};
 

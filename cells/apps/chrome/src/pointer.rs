@@ -7,12 +7,12 @@
 //! launcher registers once and shares with the compositor; the compositor
 //! copies it in turn when it receives the request.
 
+use display_proto::{PointerImage, MAX_POINTER_EDGE};
 use ostd::display::ViSurface;
 use ostd::syscall::{
     sys_grant_copy_rows_owned_by, sys_grant_register, sys_grant_share, sys_grant_unregister,
     GrantRows,
 };
-use wire::display::{PointerImage, MAX_POINTER_EDGE};
 
 const GRANT_BYTES: usize = MAX_POINTER_EDGE as usize * MAX_POINTER_EDGE as usize * 4;
 

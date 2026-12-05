@@ -4,8 +4,8 @@
 extern crate alloc;
 
 use alloc::rc::Rc;
+use display_proto::{PointerImage, SetPointerImage};
 use ostd::syscall::{sys_grant_copy_rows_owned_by, GrantRows};
-use wire::display::{PointerImage, SetPointerImage};
 
 use crate::pointer_look::{PointerLook, PointerSprite};
 use crate::surface_table::SurfaceTable;

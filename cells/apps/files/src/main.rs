@@ -30,6 +30,7 @@ mod views;
 use crate::app::{FilesApp, PromptKind};
 use crate::fs::FileSystem;
 use crate::model::ViewMode;
+use display_proto::PixelFormat;
 use ostd::display::linear::icons::LineIcon;
 use ostd::display::ViSurface;
 use ostd::input::{InputEvent, KeyState, KeySym, Modifiers, MouseButton};
@@ -38,7 +39,6 @@ use ostd::syscall::{
 };
 use ostd::typography::TextFonts;
 use viui::window_lifecycle::{ClosePolicy, WindowEvent, WindowLifecycle};
-use wire::display::PixelFormat;
 abi::declare_manifest!(block_io = false, network = false, spawn = true);
 abi::declare_syscalls![
     Log,

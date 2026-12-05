@@ -8,10 +8,10 @@ mod view;
 mod view_frame;
 mod window;
 use abi::syscall::service;
+use display_proto::compositor::{OWNER_EXITED_LEN, OWNER_EXITED_RELAY};
+use display_proto::Rect;
 use ostd::service::provider_tid;
 use ostd::syscall::sys_grant_unregister;
-use wire::display::Rect;
-use wire::proto::compositor::{OWNER_EXITED_LEN, OWNER_EXITED_RELAY};
 
 use crate::appearance::Appearance;
 use crate::input_handler::InputState;
@@ -58,21 +58,21 @@ pub(crate) fn handle_message(buf: &[u8; 512], sender: usize, context: MessageCon
 
     #[allow(deprecated)] // WRITE_PIXELS kept for legacy clients; new code uses ATTACH_GRANT
     match buf[0] {
-        wire::display::compositor_ops::CREATE_SURFACE
-        | wire::display::compositor_ops::WRITE_PIXELS
-        | wire::display::compositor_ops::DAMAGE_SURFACE
-        | wire::display::compositor_ops::MOVE_SURFACE
-        | wire::display::compositor_ops::RAISE_SURFACE
-        | wire::display::compositor_ops::DESTROY_SURFACE => {
+        display_proto::compositor_ops::CREATE_SURFACE
+        | display_proto::compositor_ops::WRITE_PIXELS
+        | display_proto::compositor_ops::DAMAGE_SURFACE
+        | display_proto::compositor_ops::MOVE_SURFACE
+        | display_proto::compositor_ops::RAISE_SURFACE
+        | display_proto::compositor_ops::DESTROY_SURFACE => {
             surface::handle(buf, sender, input, table, frames, z_order, pending_dirty)
         }
-        wire::display::compositor_ops::SET_TITLE
-        | wire::display::compositor_ops::SET_ICON
-        | wire::display::compositor_ops::CONFIGURE_ACK
-        | wire::display::compositor_ops::CLOSE_RESPONSE
-        | wire::display::compositor_ops::MINIMIZE
-        | wire::display::compositor_ops::MAXIMIZE
-        | wire::display::compositor_ops::RESTORE => window::handle(
+        display_proto::compositor_ops::SET_TITLE
+        | display_proto::compositor_ops::SET_ICON
+        | display_proto::compositor_ops::CONFIGURE_ACK
+        | display_proto::compositor_ops::CLOSE_RESPONSE
+        | display_proto::compositor_ops::MINIMIZE
+        | display_proto::compositor_ops::MAXIMIZE
+        | display_proto::compositor_ops::RESTORE => window::handle(
             buf,
             sender,
             MessageContext {
@@ -87,20 +87,20 @@ pub(crate) fn handle_message(buf: &[u8; 512], sender: usize, context: MessageCon
                 clipboard,
             },
         ),
-        wire::display::compositor_ops::ATTACH_GRANT
-        | wire::display::compositor_ops::DETACH_REPLACED_GRANT
-        | wire::display::compositor_ops::DAMAGE_NOTIFY
-        | wire::display::compositor_ops::DETACH_GRANT
-        | wire::display::compositor_ops::GET_SCREEN_SIZE => {
+        display_proto::compositor_ops::ATTACH_GRANT
+        | display_proto::compositor_ops::DETACH_REPLACED_GRANT
+        | display_proto::compositor_ops::DAMAGE_NOTIFY
+        | display_proto::compositor_ops::DETACH_GRANT
+        | display_proto::compositor_ops::GET_SCREEN_SIZE => {
             grant::handle(buf, sender, table, frames, appearance, (screen_w, screen_h))
         }
-        wire::display::compositor_ops::CREATE_VIEW
-        | wire::display::compositor_ops::DESTROY_VIEW
-        | wire::display::compositor_ops::SELECT_VIEW
-        | wire::display::compositor_ops::GROUP_VIEW
-        | wire::display::compositor_ops::DETACH_VIEW
-        | wire::display::compositor_ops::SNAP_FRAME
-        | wire::display::compositor_ops::TOGGLE_FULLSCREEN => view::handle(
+        display_proto::compositor_ops::CREATE_VIEW
+        | display_proto::compositor_ops::DESTROY_VIEW
+        | display_proto::compositor_ops::SELECT_VIEW
+        | display_proto::compositor_ops::GROUP_VIEW
+        | display_proto::compositor_ops::DETACH_VIEW
+        | display_proto::compositor_ops::SNAP_FRAME
+        | display_proto::compositor_ops::TOGGLE_FULLSCREEN => view::handle(
             buf,
             sender,
             MessageContext {
@@ -115,9 +115,9 @@ pub(crate) fn handle_message(buf: &[u8; 512], sender: usize, context: MessageCon
                 clipboard,
             },
         ),
-        wire::display::compositor_ops::SET_APPEARANCE => {
-            let frame = &buf[..wire::display::SET_APPEARANCE_WIRE_SIZE];
-            let changed = wire::display::SetAppearance::decode(frame)
+        display_proto::compositor_ops::SET_APPEARANCE => {
+            let frame = &buf[..display_proto::SET_APPEARANCE_WIRE_SIZE];
+            let changed = display_proto::SetAppearance::decode(frame)
                 .is_ok_and(|request| appearance.apply(&request, sender, table));
             if changed {
                 // Every frame and panel shadow on screen changes colour, and
@@ -131,11 +131,11 @@ pub(crate) fn handle_message(buf: &[u8; 512], sender: usize, context: MessageCon
                 appearance.broadcast(table);
             }
         }
-        wire::display::compositor_ops::CLIPBOARD_SET
-        | wire::display::compositor_ops::CLIPBOARD_GET => {
+        display_proto::compositor_ops::CLIPBOARD_SET
+        | display_proto::compositor_ops::CLIPBOARD_GET => {
             clipboard::handle(buf, sender, input.keyboard_focus(), table, clipboard)
         }
-        wire::display::compositor_ops::SET_POINTER_IMAGE => {
+        display_proto::compositor_ops::SET_POINTER_IMAGE => {
             pointer::set_pointer_image(buf, sender, table)
         }
         _ => {}

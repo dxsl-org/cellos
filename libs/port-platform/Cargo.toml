@@ -7,7 +7,7 @@ description = "Safe Rust host services for Cellos C application ports"
 
 [dependencies]
 wire = { path = "../wire", version = "0.1.0" }
-ostd = { path = "../ostd", version = "0.2.0" }
-
+display-proto = { path = "../display-proto", version = "0.1.0" }
+ostd = { path = "../ostd", version = "0.2.0", features = ["display"] }
 [lints.rust]
 unsafe_code = "forbid"

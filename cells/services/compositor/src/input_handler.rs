@@ -9,9 +9,9 @@
 //!     `pending_dirty` so the compositor repaints both positions (no trail).
 
 use abi::syscall::service;
+use display_proto::Rect;
 use ostd::service::provider_tid;
 use ostd::syscall::sys_try_send;
-use wire::display::Rect;
 use wire::input::{decode_event, InputEvent, INPUT_EVENT_IPC_SIZE, INPUT_EVENT_OPCODE};
 use wire::ipc::{InputRequest, IPC_BUF_SIZE};
 
@@ -172,7 +172,7 @@ impl InputState {
                 .selected_cap()
                 .and_then(|cap| table.get(cap))
                 .is_some_and(|surface| {
-                    surface.role == wire::display::SurfaceRole::Panel
+                    surface.role == display_proto::SurfaceRole::Panel
                         && surface.owner == self.pointer.focused_owner()
                         && surface.screen_rect().contains_point(x, y)
                 });
@@ -447,7 +447,7 @@ fn on_screen(rect: Rect, screen_w: u32, screen_h: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use wire::display::SurfaceRole;
+    use display_proto::SurfaceRole;
 
     use super::*;
 

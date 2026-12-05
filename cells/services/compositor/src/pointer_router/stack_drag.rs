@@ -4,7 +4,7 @@
 //! and tile group (or just move a lone window). Shift + drag of a lone tab
 //! slides it along the frame's top edge.
 
-use wire::display::Rect;
+use display_proto::Rect;
 use wire::input::{KeyEvent, KeyState, Modifiers};
 
 use super::{Capture, PointerRouter, RouteContext};

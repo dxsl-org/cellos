@@ -62,7 +62,7 @@ fn request(service_id: u16, buf: &mut [u8; IPC_BUF_SIZE]) -> usize {
             HEADER_LEN + SNAPSHOT_REQUEST_LEN
         }
         service::COMPOSITOR => {
-            buf[0] = wire::display::compositor_ops::GET_SCREEN_SIZE;
+            buf[0] = display_proto::compositor_ops::GET_SCREEN_SIZE;
             1
         }
         _ => fail("unknown service"),

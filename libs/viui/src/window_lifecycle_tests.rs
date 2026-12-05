@@ -2,11 +2,11 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 use core::cell::Cell;
-use ostd::display::SurfaceEvent;
-use wire::display::{
+use display_proto::{
     compositor_events, ConfigureKind, Rect, WindowCloseRequest, WindowConfigure, WindowState,
     WindowStateChanged,
 };
+use ostd::display::SurfaceEvent;
 
 use super::{ClosePolicy, WindowEvent, WindowLifecycle};
 

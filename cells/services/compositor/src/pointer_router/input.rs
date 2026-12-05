@@ -1,4 +1,4 @@
-use wire::display::Rect;
+use display_proto::Rect;
 use wire::input::{InputEvent, KeyState, MouseButton};
 
 use crate::window_decoration::{self, Control, Hit};

@@ -1,6 +1,6 @@
 extern crate std;
 
-use wire::display::{Rect, SnapZone, ViewOpResult};
+use display_proto::{Rect, SnapZone, ViewOpResult};
 
 use super::tests::dummy_req;
 use super::*;

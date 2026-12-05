@@ -1,7 +1,7 @@
 //! The guest scanout Grant and copies from it into the window surface.
 
+use display_proto::Rect;
 use ostd::syscall::{sys_grant_copy_rows_owned_by, GrantRows};
-use wire::display::Rect;
 
 const BYTES_PER_PIXEL: usize = 4;
 /// Rows read, spread over the frame, when asking whether the guest has drawn.

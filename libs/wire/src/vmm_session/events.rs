@@ -17,7 +17,7 @@ pub const VMM_EVT_DAMAGE: u8 = 0x82;
 pub const VMM_EVT_EXITED: u8 = 0x83;
 /// The guest's cursor image changed: `width`x`height` BGRA8888 pixels, rows
 /// packed, at the start of `grant` (shared read-only, owned by the
-/// hypervisor, at least `MAX_POINTER_EDGE`² pixels), hot spot `(hot_x,
+/// hypervisor, at least [`VMM_POINTER_MAX_EDGE`]² pixels), hot spot `(hot_x,
 /// hot_y)`; or the guest hid its cursor.
 pub const VMM_EVT_POINTER: u8 = 0x84;
 /// The guest copied text: `len` bytes of UTF-8 (1..=`VMM_CLIPBOARD_MAX`) at
@@ -26,6 +26,10 @@ pub const VMM_EVT_CLIPBOARD: u8 = 0x85;
 
 const POINTER_IMAGE: u8 = 0;
 const POINTER_HIDDEN: u8 = 1;
+
+/// Largest guest cursor edge in pixels: the compositor's pointer image limit
+/// (`display_proto::MAX_POINTER_EDGE`, pinned there), so Chrome can forward it.
+pub const VMM_POINTER_MAX_EDGE: u16 = 64;
 
 /// Largest display edge a launcher may request (a 4K scanout).
 pub const MAX_DISPLAY_EDGE: u32 = 4096;
@@ -92,7 +96,7 @@ pub enum VmmEvent {
         code: u32,
     },
     /// Layout: byte 1 = 0, word 0 `grant`, word 1 `width | height << 16`,
-    /// word 2 `hot_x | hot_y << 16`. Edges are 1..=`MAX_POINTER_EDGE` and the
+    /// word 2 `hot_x | hot_y << 16`. Edges are 1..=[`VMM_POINTER_MAX_EDGE`] and the
     /// hot spot lies inside the image, or the frame is not an event.
     Pointer {
         grant: u32,
@@ -182,7 +186,7 @@ impl VmmEvent {
                 POINTER_IMAGE => {
                     let (width, height) = (word(1) as u16, (word(1) >> 16) as u16);
                     let (hot_x, hot_y) = (word(2) as u16, (word(2) >> 16) as u16);
-                    let edge = 1..=crate::display::MAX_POINTER_EDGE;
+                    let edge = 1..=VMM_POINTER_MAX_EDGE;
                     (edge.contains(&width)
                         && edge.contains(&height)
                         && hot_x < width

@@ -178,6 +178,10 @@ name = "cellos-fs"
 path = "libs/cellos-fs"
 
 [[package]]
+name = "display-proto"
+path = "libs/display-proto"
+
+[[package]]
 name = "dom-arena"
 path = "libs/dom-arena"
 

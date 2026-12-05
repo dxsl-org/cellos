@@ -13,11 +13,11 @@ mod draw;
 mod game;
 
 use abi::declare_manifest;
+use display_proto::PixelFormat;
 use ostd::display::{linear::icons::LineIcon, wait_for_compositor, ViSurface};
 use ostd::input::{poll_events, request_focus};
 use ostd::syscall::{sys_exit, sys_get_time};
 use ostd::task::yield_now;
-use wire::display::PixelFormat;
 use wire::input::{InputEvent, KeyState, KeySym};
 
 declare_manifest!(block_io = false, network = false, spawn = false);
@@ -32,8 +32,8 @@ fn cell_main() {
     let comp = wait_for_compositor();
     let mut surf = match ViSurface::create(
         comp,
-        wire::display::FALLBACK_WIDTH,
-        wire::display::FALLBACK_HEIGHT,
+        display_proto::FALLBACK_WIDTH,
+        display_proto::FALLBACK_HEIGHT,
         PixelFormat::Bgra8888,
     ) {
         Ok(s) => s,

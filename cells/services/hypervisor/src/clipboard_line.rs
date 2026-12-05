@@ -13,8 +13,8 @@ use alloc::vec::Vec;
 
 use crate::base64;
 
-/// Largest clipboard text, either way (`wire::display::CLIPBOARD_MAX`).
-pub const MAX_TEXT: usize = wire::display::CLIPBOARD_MAX;
+/// Largest clipboard text, either way (`display_proto::CLIPBOARD_MAX`).
+pub const MAX_TEXT: usize = display_proto::CLIPBOARD_MAX;
 /// Longest line kept, newline excluded: `C` plus the padded base64 of
 /// [`MAX_TEXT`] bytes (87 385) with room to spare.
 pub const MAX_LINE: usize = 90_000;

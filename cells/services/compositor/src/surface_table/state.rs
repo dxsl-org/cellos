@@ -1,4 +1,4 @@
-use wire::display::{PixelFormat, Rect, SurfaceRole};
+use display_proto::{PixelFormat, Rect, SurfaceRole};
 
 use super::{configure::PendingConfigure, lifecycle::PendingClose};
 
@@ -36,9 +36,9 @@ pub struct SurfaceState {
     /// What the pointer looks like over the content (`SET_POINTER_IMAGE`);
     /// the arrow until the owner names another.
     pub pointer: crate::pointer_look::PointerLook,
-    pub(super) state: wire::display::WindowState,
+    pub(super) state: display_proto::WindowState,
     pub(super) normal_rect: Rect,
-    pub(super) minimized_from: wire::display::WindowState,
+    pub(super) minimized_from: display_proto::WindowState,
     pub(super) pending_configure: Option<PendingConfigure>,
     pub(super) retired_grant_id: Option<usize>,
     pub(super) pending_close: Option<PendingClose>,
@@ -68,8 +68,8 @@ impl SurfaceState {
             title: alloc::string::String::new(),
             icon: ostd::display::linear::icons::LineIcon::Application,
             pointer: crate::pointer_look::PointerLook::Arrow,
-            state: wire::display::WindowState::Normal,
-            minimized_from: wire::display::WindowState::Normal,
+            state: display_proto::WindowState::Normal,
+            minimized_from: display_proto::WindowState::Normal,
             normal_rect: rect,
             pending_configure: None,
             retired_grant_id: None,
@@ -95,11 +95,11 @@ impl SurfaceState {
 
     /// Everything this surface may paint on screen: content plus compositor
     /// chrome (window frame and margin, or a panel's shadow margin).
-    pub fn paint_region(&self) -> wire::display::Rect {
+    pub fn paint_region(&self) -> display_proto::Rect {
         let rect = self.screen_rect();
         if self.is_window_managed() {
             crate::window_decoration::bounds(rect)
-        } else if self.role == wire::display::SurfaceRole::Panel {
+        } else if self.role == display_proto::SurfaceRole::Panel {
             crate::window_decoration::panel_region(rect)
         } else {
             rect
@@ -113,7 +113,7 @@ impl SurfaceState {
     }
 
     /// Current compositor-managed state.
-    pub const fn state(&self) -> wire::display::WindowState {
+    pub const fn state(&self) -> display_proto::WindowState {
         self.state
     }
 
@@ -121,7 +121,7 @@ impl SurfaceState {
     pub const fn is_visible_for_paint(&self) -> bool {
         matches!(
             self.state,
-            wire::display::WindowState::Normal | wire::display::WindowState::Maximized
+            display_proto::WindowState::Normal | display_proto::WindowState::Maximized
         )
     }
 
@@ -156,7 +156,7 @@ impl SurfaceState {
     pub fn move_to(&mut self, x: i32, y: i32) {
         self.x = x;
         self.y = y;
-        if self.state == wire::display::WindowState::Normal {
+        if self.state == display_proto::WindowState::Normal {
             self.normal_rect.x = x;
             self.normal_rect.y = y;
         }

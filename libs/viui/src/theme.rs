@@ -643,11 +643,11 @@ impl SystemPalette {
     }
 
     /// The compositor chrome palette for this system palette.
-    pub const fn appearance(self) -> wire::display::AppearancePalette {
+    pub const fn appearance(self) -> display_proto::AppearancePalette {
         match self {
-            Self::Light => wire::display::AppearancePalette::Light,
-            Self::Dark => wire::display::AppearancePalette::Dark,
-            Self::Paper => wire::display::AppearancePalette::Paper,
+            Self::Light => display_proto::AppearancePalette::Light,
+            Self::Dark => display_proto::AppearancePalette::Dark,
+            Self::Paper => display_proto::AppearancePalette::Paper,
         }
     }
 

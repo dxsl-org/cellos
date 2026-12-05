@@ -14,6 +14,7 @@ mod draw;
 mod spotlight;
 mod taskbar;
 
+use display_proto::PixelFormat;
 use ostd::display::ViSurface;
 use ostd::input::{InputEvent, KeyState, KeySym, Modifiers, MouseButton};
 use ostd::syscall::{
@@ -22,7 +23,6 @@ use ostd::syscall::{
 };
 use ostd::typography::TextFonts;
 use viui::theme::{ThemePreferenceState, ViTheme};
-use wire::display::PixelFormat;
 
 use crate::apps::AppRegistry;
 use crate::spotlight::{SpotlightAction, SpotlightState};

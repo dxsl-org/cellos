@@ -296,6 +296,15 @@ jobs:
           -Z build-std=core,alloc
           -- -D warnings
 
+      # A CLI Cell's SDK: `ostd` and `wire` without the display protocol or fonts.
+      - name: Clippy (riscv64, ostd without display)
+        run: >
+          cargo clippy
+          -p ostd -p wire
+          --target riscv64gc-unknown-none-elf
+          -Z build-std=core,alloc
+          -- -D warnings
+
   board-configs:
     name: Board configuration matrix
     runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
@@ -2250,7 +2259,7 @@ jobs:
         run: |
           cargo test -p types       --target x86_64-unknown-linux-gnu
           cargo test -p kms-codec   --target x86_64-unknown-linux-gnu
-          cargo test -p abi -p wire --target x86_64-unknown-linux-gnu
+          cargo test -p abi -p wire -p display-proto --target x86_64-unknown-linux-gnu
           cargo test -p text-engine --target x86_64-unknown-linux-gnu
           cargo test -p ai-proto -p ai-sdk -p hypha-llm-gateway -p hypha-core \
             -p hypha-tool-fs -p hypha-tool-spawn --target x86_64-unknown-linux-gnu
@@ -2272,6 +2281,8 @@ jobs:
           # tests had drifted from the session — they predate the stat that
           # reserves the buffer — and nothing noticed while they were unreachable.
           cargo test -p ostd --target x86_64-unknown-linux-gnu
+          # And with the graphical client side (`ostd::display`, fonts).
+          cargo test -p ostd --features display,fonts --target x86_64-unknown-linux-gnu
           # The vendored virtio-drivers fork (a patched dependency, not a workspace
           # member, so scripts/host-test-crates.txt cannot list it): its fake
           # transport pins the non-blocking flush the virtio-blk cell bounds.

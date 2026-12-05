@@ -1,4 +1,4 @@
-use wire::display::{compositor_ops, SurfaceRole};
+use display_proto::{compositor_ops, SurfaceRole};
 
 use super::*;
 use crate::window_decoration::ResizeEdge;

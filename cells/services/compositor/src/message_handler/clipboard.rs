@@ -2,7 +2,7 @@
 
 extern crate alloc;
 
-use wire::display::{compositor_ops, ClipboardGet, ClipboardSet};
+use display_proto::{compositor_ops, ClipboardGet, ClipboardSet};
 
 use crate::clipboard::{Clipboard, Focus, Syscalls};
 use crate::surface_table::SurfaceTable;
