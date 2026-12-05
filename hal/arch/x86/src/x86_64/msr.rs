@@ -1,6 +1,18 @@
 //! Model-specific register access for code added after the per-module
 //! helpers (`cet.rs`, `svm.rs`, `syscall.rs`, `vmx.rs`), which keep their own.
 
+/// What `RDTSCP` returns in ECX and `RDPID` in its register. Neither exits a
+/// guest, so a vCPU's value must be in the register while it runs.
+pub const IA32_TSC_AUX: u32 = 0xC000_0103;
+
+/// Whether this CPU has [`IA32_TSC_AUX`]: it has `RDTSCP` or `RDPID`.
+pub fn has_tsc_aux() -> bool {
+    use core::arch::x86_64::{__cpuid, __cpuid_count};
+    let rdtscp = __cpuid(0x8000_0001).edx & (1 << 27) != 0;
+    let rdpid = __cpuid(0).eax >= 7 && __cpuid_count(7, 0).ecx & (1 << 22) != 0;
+    rdtscp || rdpid
+}
+
 /// Read MSR `msr`.
 ///
 /// # Safety

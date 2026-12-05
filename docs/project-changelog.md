@@ -4,6 +4,9 @@
 
 ## [Unreleased] Intel x86-64 C2C-only direction
 
+- **2026-12-05 — x86 guest: IA32_TSC_AUX per vCPU.**
+  - Guest `WRMSR IA32_TSC_AUX` was dropped (`msr_access.rs` `_ => true`, SVM's stub) while `RDTSCP`/`RDPID` run without an exit, so every guest CPU read the host's value. VMX switches it with KERNEL_GS_BASE and the SYSCALL MSRs once per run (`HostSwitched` caches the host's per CPU); SVM swaps it around each `VMRUN` when the values differ. `RDMSR` returns the guest's value; a write with bits 63:32 set, or on a CPU without the MSR (`msr::has_tsc_aux`), takes #GP on VMX and is dropped on SVM.
+
 - **2026-12-04 — x86 guest: virtio-mmio interrupt status served in the kernel (plan `.agents/261204-1546-virtio-mmio-isr-in-kernel`).**
   - `hal/arch/x86/src/x86_64/virtio_isr.rs` keeps each virtio-mmio slot's InterruptStatus (one atomic word per slot) and raises the slot's ISA line on the 8259 on a rising edge, again at an acknowledgement that leaves bits set. VMX serves 4-byte reads of 0x060 and writes of 0x064 inside the run, SVM between entries.
   - `InjectIrq` gains `a3` on x86: `abi::hypervisor::virtio_isr_set` / `virtio_isr_clear` (ABI record 33). The hypervisor hands each device's new status to the kernel before every entry (`VirtioMmio::take_signal`); its edge tracking is gone.

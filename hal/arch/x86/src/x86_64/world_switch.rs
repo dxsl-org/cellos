@@ -22,11 +22,12 @@
 //!   host values before entry and restore them right after the exit (see
 //!   `host_ext_state`). **XCR0** is never written by a guest (`XSETBV` is
 //!   intercepted); a VMX vCPU sets its guest's for a whole run.
-//! - On VMX, **IA32_KERNEL_GS_BASE** and the **SYSCALL MSRs
-//!   (STAR/LSTAR/CSTAR/SFMASK)** — no exit reloads these either. They are
-//!   switched once around a whole run of entries
-//!   ([`VmxGuestRegs::load_msrs`] / [`VmxGuestRegs::unload_msrs`]). SVM's are
-//!   covered by the VMSAVE/VMLOAD pair.
+//! - On VMX, **IA32_KERNEL_GS_BASE**, the **SYSCALL MSRs
+//!   (STAR/LSTAR/CSTAR/SFMASK)** and **IA32_TSC_AUX** — no exit reloads these
+//!   either. They are switched once around a whole run of entries
+//!   ([`VmxGuestRegs::load_msrs`] / [`VmxGuestRegs::unload_msrs`]). SVM's
+//!   KERNEL_GS_BASE and SYSCALL MSRs are covered by the VMSAVE/VMLOAD pair;
+//!   its TSC_AUX is switched by the SVM vCPU around each entry.
 //! - **x87/SSE/AVX registers** — SVM switches the guest's x87/SSE image around
 //!   every entry ([`svm_vmrun`]); VMX switches x87/SSE and the guest's AVX
 //!   state once per run, under the guest's XCR0 ([`GuestXState`], loaded and
@@ -46,6 +47,7 @@ use host_ext_state::HostExtState;
 pub(crate) use host_ext_state::{xgetbv0, xsetbv0};
 
 use super::msr;
+use super::msr::IA32_TSC_AUX;
 
 const MSR_KERNEL_GS_BASE: u32 = 0xC000_0102;
 
@@ -107,24 +109,36 @@ pub struct VmxGuestRegs {
     /// none of them, and the guest writes them only through emulated `WRMSR`
     /// (no MSR bitmap), so they are never read back from the registers.
     syscall: [u64; 4],
+    /// The guest's IA32_TSC_AUX, which its `RDTSCP`/`RDPID` read natively
+    /// (Linux keeps the CPU and node number there for `getcpu`). Written only
+    /// through emulated `WRMSR`, like the SYSCALL MSRs.
+    tsc_aux: u64,
     /// x87, SSE and AVX state, loaded before a run's first entry and saved
     /// after its last exit (by the VMX vCPU, under the guest's XCR0).
     pub xstate: GuestXState,
 }
 
+/// The host's values of the MSRs a run switches that do not change after the
+/// CPU is brought up, so a caller that stays on one CPU may keep and pass them
+/// back instead of having them read again.
+#[derive(Clone, Copy)]
+pub struct HostSwitched {
+    /// STAR/LSTAR/CSTAR/SFMASK.
+    syscall: [u64; 4],
+    /// IA32_TSC_AUX, `None` on a CPU without it.
+    tsc_aux: Option<u64>,
+}
+
 /// The host's values of the MSRs [`VmxGuestRegs::load_msrs`] replaced.
 pub struct HostMsrs {
     kernel_gs_base: u64,
-    /// STAR/LSTAR/CSTAR/SFMASK. A CPU's values do not change after it is
-    /// brought up, so a caller that stays on one CPU may keep and pass them
-    /// back instead of having them read again.
-    pub syscall: [u64; 4],
+    pub switched: HostSwitched,
 }
 
 impl VmxGuestRegs {
-    /// Put the guest's KERNEL_GS_BASE and SYSCALL MSRs into the registers and
-    /// return the host's. `host_syscall` is the host's SYSCALL MSRs when the
-    /// caller knows them for this CPU.
+    /// Put the guest's KERNEL_GS_BASE, SYSCALL MSRs and TSC_AUX into the
+    /// registers and return the host's. `known` is the host's [`HostSwitched`]
+    /// when the caller knows it for this CPU.
     ///
     /// No VM exit reloads these MSRs, so they are switched by hand; and they
     /// are switched once for a whole run of entries, not around each one,
@@ -135,18 +149,24 @@ impl VmxGuestRegs {
     /// IF=0 and no return to user mode until [`Self::unload_msrs`]: a host
     /// `syscall` in between would enter the guest's LSTAR, and an interrupt
     /// return to user mode would `swapgs` to the guest's GS base.
-    pub unsafe fn load_msrs(&self, host_syscall: Option<[u64; 4]>) -> HostMsrs {
+    pub unsafe fn load_msrs(&self, known: Option<HostSwitched>) -> HostMsrs {
         let host = HostMsrs {
             kernel_gs_base: msr::read(MSR_KERNEL_GS_BASE),
-            syscall: host_syscall.unwrap_or_else(|| SYSCALL_MSRS.map(|index| msr::read(index))),
+            switched: known.unwrap_or_else(|| HostSwitched {
+                syscall: SYSCALL_MSRS.map(|index| msr::read(index)),
+                tsc_aux: msr::has_tsc_aux().then(|| msr::read(IA32_TSC_AUX)),
+            }),
         };
         if self.kernel_gs_base != host.kernel_gs_base {
             msr::write(MSR_KERNEL_GS_BASE, self.kernel_gs_base);
         }
         for (slot, &index) in SYSCALL_MSRS.iter().enumerate() {
-            if self.syscall[slot] != host.syscall[slot] {
+            if self.syscall[slot] != host.switched.syscall[slot] {
                 msr::write(index, self.syscall[slot]);
             }
+        }
+        if host.switched.tsc_aux.is_some_and(|aux| aux != self.tsc_aux) {
+            msr::write(IA32_TSC_AUX, self.tsc_aux);
         }
         host
     }
@@ -158,9 +178,12 @@ impl VmxGuestRegs {
     /// The MSRs are loaded ([`Self::load_msrs`] returned `host`), IF=0.
     pub unsafe fn unload_msrs(&mut self, host: HostMsrs) {
         for (slot, &index) in SYSCALL_MSRS.iter().enumerate() {
-            if self.syscall[slot] != host.syscall[slot] {
-                msr::write(index, host.syscall[slot]);
+            if self.syscall[slot] != host.switched.syscall[slot] {
+                msr::write(index, host.switched.syscall[slot]);
             }
+        }
+        if let Some(aux) = host.switched.tsc_aux.filter(|aux| *aux != self.tsc_aux) {
+            msr::write(IA32_TSC_AUX, aux);
         }
         self.kernel_gs_base = msr::read(MSR_KERNEL_GS_BASE);
         if self.kernel_gs_base != host.kernel_gs_base {
@@ -198,6 +221,20 @@ impl VmxGuestRegs {
     pub unsafe fn set_loaded_syscall_msr(&mut self, which: SyscallMsr, value: u64) {
         self.syscall[which as usize] = value;
         msr::write(SYSCALL_MSRS[which as usize], value);
+    }
+
+    pub fn tsc_aux(&self) -> u64 {
+        self.tsc_aux
+    }
+
+    /// The guest's `WRMSR` to IA32_TSC_AUX while its MSRs are loaded.
+    ///
+    /// # Safety
+    /// Between [`Self::load_msrs`] and [`Self::unload_msrs`], on a CPU with
+    /// IA32_TSC_AUX; `value` has bits 63:32 clear.
+    pub unsafe fn set_loaded_tsc_aux(&mut self, value: u64) {
+        self.tsc_aux = value;
+        msr::write(IA32_TSC_AUX, value);
     }
 }
 

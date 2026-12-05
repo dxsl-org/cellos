@@ -4,13 +4,14 @@
 //! No MSR bitmap is installed, so every guest MSR access exits and is emulated
 //! here; the guest never reaches a physical MSR. Guest-context MSRs live where
 //! the hardware takes them from on entry: EFER, FS/GS base and SYSENTER in the
-//! VMCS guest area, KERNEL_GS_BASE and the SYSCALL MSRs in [`VmxGuestRegs`],
-//! which `vmx_vmrun` loads around the world switch; `IA32_TSC_DEADLINE` is the
-//! local APIC's timer (`lapic`). Every other read returns 0 and every other
-//! write is dropped, as on the SVM backend.
+//! VMCS guest area, KERNEL_GS_BASE, the SYSCALL MSRs and IA32_TSC_AUX in
+//! [`VmxGuestRegs`], which `vmx_vmrun` loads around the world switch;
+//! `IA32_TSC_DEADLINE` is the local APIC's timer (`lapic`). Every other read
+//! returns 0 and every other write is dropped, as on the SVM backend.
 
 use types::ViResult;
 
+use super::super::msr::{has_tsc_aux, IA32_TSC_AUX};
 use super::super::vmcs::*;
 use super::super::world_switch::SyscallMsr;
 use super::lapic::IA32_TSC_DEADLINE;
@@ -82,6 +83,7 @@ impl VmxVcpu {
             MSR_SYSENTER_CS => vmread(GUEST_SYSENTER_CS)?,
             MSR_SYSENTER_ESP => vmread(GUEST_SYSENTER_ESP)?,
             MSR_SYSENTER_EIP => vmread(GUEST_SYSENTER_EIP)?,
+            IA32_TSC_AUX => self.guest_regs.tsc_aux(),
             _ => match syscall_slot(index) {
                 Some(slot) => self.guest_regs.syscall_msr(slot),
                 None => 0,
@@ -114,6 +116,9 @@ impl VmxVcpu {
             MSR_SYSENTER_CS => vmwrite(GUEST_SYSENTER_CS, value & 0xFFFF_FFFF)?,
             MSR_SYSENTER_ESP => vmwrite(GUEST_SYSENTER_ESP, value)?,
             MSR_SYSENTER_EIP => vmwrite(GUEST_SYSENTER_EIP, value)?,
+            // A CPU without the MSR faults the write, as hardware would.
+            IA32_TSC_AUX if !has_tsc_aux() => return Ok(false),
+            IA32_TSC_AUX => self.guest_regs.set_loaded_tsc_aux(value),
             _ => {
                 if let Some(slot) = syscall_slot(index) {
                     self.guest_regs.set_loaded_syscall_msr(slot, value);
@@ -133,6 +138,8 @@ fn value_is_loadable(index: u32, value: u64) -> bool {
         MSR_FS_BASE | MSR_GS_BASE | MSR_KERNEL_GS_BASE | MSR_LSTAR | MSR_CSTAR
         | MSR_SYSENTER_ESP | MSR_SYSENTER_EIP => is_canonical(value),
         MSR_SFMASK => value >> 32 == 0,
+        // Bits 63:32 are reserved.
+        IA32_TSC_AUX => value >> 32 == 0,
         _ => true,
     }
 }
@@ -167,5 +174,8 @@ mod tests {
         assert!(!value_is_loadable(MSR_SYSENTER_EIP, 0x0000_8000_0000_0000));
         // STAR holds selectors, not an address; any value loads.
         assert!(value_is_loadable(MSR_STAR, u64::MAX));
+        // TSC_AUX holds 32 bits; a guest's reserved high bits would #GP the host.
+        assert!(value_is_loadable(IA32_TSC_AUX, 0xFFFF_FFFF));
+        assert!(!value_is_loadable(IA32_TSC_AUX, 1 << 32));
     }
 }

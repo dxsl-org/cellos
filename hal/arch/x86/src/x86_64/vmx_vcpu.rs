@@ -35,7 +35,7 @@ use super::virtio_isr::{Served, VirtioIsr};
 use super::vmcs::*;
 use super::vmx;
 use super::vpic::VirtualPic;
-use super::world_switch::{vmx_vmrun, xgetbv0, xsetbv0, VmxGuestRegs};
+use super::world_switch::{vmx_vmrun, xgetbv0, xsetbv0, HostSwitched, VmxGuestRegs};
 use cr_access::CrOutcome;
 use msr_access::MsrOutcome;
 use vmcs_scope::with_vmcs;
@@ -137,9 +137,9 @@ pub struct VmxVcpu {
     halts_in_guest: bool,
     /// External interrupts raised and not yet taken (`interrupts`).
     pending: PendingIrqs,
-    /// The host's SYSCALL MSRs on the CPU named by its [`host_state::Stamp`]:
-    /// read once per CPU instead of at every run.
-    host_syscall: Option<(u64, [u64; 4])>,
+    /// The host's SYSCALL MSRs and TSC_AUX on the CPU named by its
+    /// [`host_state::Stamp`]: read once per CPU instead of at every run.
+    host_switched: Option<(u64, HostSwitched)>,
     stats: VcpuStats,
 }
 
@@ -188,7 +188,7 @@ impl VmxVcpu {
             entry_ctls: 0,
             halts_in_guest: false,
             pending: PendingIrqs::default(),
-            host_syscall: None,
+            host_switched: None,
             stats: VcpuStats::default(),
             // SAFETY: the caller's contract covers the guest carve.
             guest_ram: GuestRam::new(guest_ram, guest_ram_len),
@@ -553,15 +553,15 @@ impl VmxVcpu {
                 if self.waiting_for_sipi {
                     return Ok(ViVmExit::Hlt);
                 }
-                // The guest's KERNEL_GS_BASE and SYSCALL MSRs stay in the
-                // registers for every entry of this run.
+                // The guest's KERNEL_GS_BASE, SYSCALL MSRs and TSC_AUX stay in
+                // the registers for every entry of this run.
                 let cpu = self.host_stamp.map(|stamp| stamp.cpu());
                 let known = self
-                    .host_syscall
+                    .host_switched
                     .filter(|(on, _)| Some(*on) == cpu)
                     .map(|(_, msrs)| msrs);
                 let host = self.guest_regs.load_msrs(known);
-                self.host_syscall = cpu.map(|cpu| (cpu, host.syscall));
+                self.host_switched = cpu.map(|cpu| (cpu, host.switched));
                 // The guest's XCR0 and x87/SSE/AVX state for every entry of
                 // this run: XSETBV traps to an outer hypervisor, so it is not
                 // switched around each entry.

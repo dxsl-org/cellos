@@ -10,6 +10,7 @@ use hal_hypervisor::ViVmExit;
 
 use super::guest_cpuid;
 use super::guest_mem::GuestRam;
+use super::msr::{self, IA32_TSC_AUX};
 use super::pending_irqs::PendingIrqs;
 use super::vmcb::{
     VmcbView, EFER_SVME, OFF_CR0, OFF_CR3, OFF_CR4, OFF_EVENTINJ, OFF_EXITCODE, OFF_EXITINFO1,
@@ -75,6 +76,11 @@ pub struct SvmVcpu {
     guest_fpu: GuestFpu,
     /// External interrupts raised and not yet taken ([`Self::raise_irq`]).
     pending: PendingIrqs,
+    /// Whether the CPU has IA32_TSC_AUX (read once: CPUID exits when nested).
+    has_tsc_aux: bool,
+    /// The guest's IA32_TSC_AUX, which its `RDTSCP`/`RDPID` read without an
+    /// exit and VMSAVE/VMLOAD do not switch.
+    tsc_aux: u64,
 }
 
 // SAFETY: single-CPU kernel context in the current TCG bring-up (mirror
@@ -121,6 +127,8 @@ impl SvmVcpu {
             guest_pkru: 0,
             guest_fpu: GuestFpu::default(),
             pending: PendingIrqs::default(),
+            has_tsc_aux: msr::has_tsc_aux(),
+            tsc_aux: 0,
         }
     }
 
@@ -269,6 +277,16 @@ impl SvmVcpu {
             self.vmcb.w64(OFF_RAX, self.gpr[0]);
             // (RSP slot 4 stays guest-owned; guest sets its own stack.)
 
+            // SAFETY: the CPU has IA32_TSC_AUX when `has_tsc_aux`; IF=0 (caller
+            // contract), so no host code runs while the guest's value is loaded.
+            let host_tsc_aux = self
+                .has_tsc_aux
+                .then(|| unsafe { msr::read(IA32_TSC_AUX) })
+                .filter(|aux| *aux != self.tsc_aux);
+            if host_tsc_aux.is_some() {
+                // SAFETY: as above; `tsc_aux` has bits 63:32 clear.
+                unsafe { msr::write(IA32_TSC_AUX, self.tsc_aux) };
+            }
             // SAFETY: root op active + IF=0 (caller contract); VMCB initialised;
             // gpr array lives for the call; frames kernel-owned.
             unsafe {
@@ -279,6 +297,10 @@ impl SvmVcpu {
                     &mut self.guest_pkru,
                     &mut self.guest_fpu,
                 );
+            }
+            if let Some(aux) = host_tsc_aux {
+                // SAFETY: as above; the host's own value.
+                unsafe { msr::write(IA32_TSC_AUX, aux) };
             }
 
             // Recover caller-managed guest RAX from the VMCB save area.
@@ -300,7 +322,8 @@ impl SvmVcpu {
                 // MSR access — fully emulated in-kernel so guest boot never
                 // round-trips to the cell for the hundreds of MSR ops Linux does.
                 // WRMSR EFER re-asserts SVME (else the next VMRUN → INVALID);
-                // every other WRMSR is dropped; RDMSR of an intercepted MSR
+                // TSC_AUX is the guest's own (switched around each entry);
+                // every other WRMSR is dropped and RDMSR of an intercepted MSR
                 // returns 0. Guest-context MSRs (STAR/LSTAR/…/FS_BASE/GS_BASE)
                 // are passthrough via the MSRPM allowlist and never reach here.
                 // CPUID: execute the real leaf, then apply the guest CPUID
@@ -324,10 +347,13 @@ impl SvmVcpu {
                     let is_write = info1 & 1 != 0;
                     let msr = self.gpr[1] as u32; // RCX[31:0]
                     if is_write {
+                        let value =
+                            ((self.gpr[2] & 0xFFFF_FFFF) << 32) | (self.gpr[0] & 0xFFFF_FFFF);
                         if msr == MSR_EFER {
-                            let value =
-                                ((self.gpr[2] & 0xFFFF_FFFF) << 32) | (self.gpr[0] & 0xFFFF_FFFF);
                             self.vmcb.w64(OFF_EFER, value | EFER_SVME);
+                        } else if msr == IA32_TSC_AUX && self.has_tsc_aux && value >> 32 == 0 {
+                            // Loaded around the next entry.
+                            self.tsc_aux = value;
                         }
                         // else: drop the write (unmodelled platform MSR). The
                         // guest LAPIC is xAPIC MMIO, so no x2APIC WRMSR arrives.
@@ -335,6 +361,9 @@ impl SvmVcpu {
                         // xAPIC enabled @0xFEE00000 (no EXTD) → guest uses MMIO.
                         self.gpr[0] = APIC_BASE_VAL & 0xFFFF_FFFF;
                         self.gpr[2] = APIC_BASE_VAL >> 32;
+                    } else if msr == IA32_TSC_AUX {
+                        self.gpr[0] = self.tsc_aux;
+                        self.gpr[2] = 0;
                     } else {
                         // RDMSR stub → 0 in EDX:EAX.
                         self.gpr[0] = 0;
