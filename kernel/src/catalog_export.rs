@@ -6,7 +6,9 @@
 //! The test fails when the committed file differs from the production catalog;
 //! `CELLOS_CATALOG_WRITE=1 cargo test -p cellos-kernel --features compile-only
 //! --target x86_64-unknown-linux-gnu catalog_export` rewrites it. Run without
-//! fixture features so only production rows are exported.
+//! fixture features so only production rows are exported. The export is of the
+//! default build, `gui-apps` included: the signer must know every row a
+//! shipping kernel holds.
 
 use crate::catalog::{self, Cell};
 use crate::dev::pcie_ecam::ETHERNET_DRIVER_IDS;
@@ -65,7 +67,7 @@ fn row(cell: &Cell) -> String {
 }
 
 pub(crate) fn render() -> String {
-    let rows: Vec<String> = catalog::CELLS.iter().map(row).collect();
+    let rows: Vec<String> = catalog::production_rows().map(row).collect();
     let prefixes: Vec<String> = catalog::SANDBOX_PREFIXES
         .iter()
         .map(|p| format!("\"{p}\""))
@@ -109,6 +111,8 @@ pub(crate) fn render() -> String {
     )
 }
 
+/// The committed export is of the default build: a core kernel (`gui-apps`
+/// off) exports fewer rows by design, so the module is compiled only with them.
 #[test]
 fn catalog_export() {
     extern crate std;

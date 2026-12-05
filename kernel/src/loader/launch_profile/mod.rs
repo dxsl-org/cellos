@@ -6,6 +6,8 @@
 //! This is deliberately narrower than ambient `SpawnCap`: callers keep their
 //! own lifecycle authority model, while child ceilings come from reviewed rows.
 
+#[cfg(feature = "gui-apps")]
+mod gui;
 mod profiles;
 mod targets;
 
@@ -63,7 +65,8 @@ pub fn authorize(
 ) -> Option<LaunchProfile> {
     let profile = match caller.name {
         "init" if caller.has_spawn => profiles::init_profile(route, target),
-        "activator" if caller.has_spawn => profiles::activator_profile(route, target),
+        #[cfg(feature = "gui-apps")]
+        "activator" if caller.has_spawn => gui::activator_profile(route, target),
         "fixture-launcher" if caller.has_spawn => profiles::fixture_launcher_profile(route, target),
         #[cfg(feature = "phase02-terminal-profile")]
         "phase02-session-parent" | "phase02-session-child" => {
@@ -81,13 +84,16 @@ pub fn authorize(
             profiles::cellbox_profile(route, target)
         }
         // Reviewed GUI Terminal edge (Phase 04 S3): the only row `terminal` owns.
-        "terminal" => profiles::terminal_profile(route, target),
-        "chrome" => profiles::chrome_profile(route, target),
+        #[cfg(feature = "gui-apps")]
+        "terminal" => gui::terminal_profile(route, target),
+        #[cfg(feature = "gui-apps")]
+        "chrome" => gui::chrome_profile(route, target),
         // Private Phase04 fixture: the same one edge for the test driver that links
         // the Terminal's SDK host. Never compiled into an ordinary image.
         #[cfg(feature = "phase04-driver-profile")]
         "phase04-terminal-driver" => profiles::phase04_driver_profile(route, target),
-        "desktop" => profiles::desktop_profile(route, target),
+        #[cfg(feature = "gui-apps")]
+        "desktop" => gui::desktop_profile(route, target),
         "pipe-test" => profiles::pipe_test_profile(route, target),
         "c-spawn" => profiles::c_spawn_profile(route, target),
         // Hypha binaries are signed as `hypha-core` / `hypha-tool-spawn` (the signer

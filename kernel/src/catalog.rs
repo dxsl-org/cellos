@@ -20,9 +20,49 @@
 //! a superset of every row and would admit everything while looking like a
 //! restriction (`loader::boot_ceiling::self_test` pins this). An unknown path has
 //! no boot row and gets `CapSet::EMPTY` (fail-closed).
+//!
+//! The rows of the graphical stack (compositor, desktop, GUI applications,
+//! Ocel and its engines, Chrome) live in [`gui`] behind the `gui-apps` feature,
+//! so a core kernel built without it has no row for them and fails them
+//! closed like any unknown path.
 
 use crate::resource_registry::{DEV_DISPLAY, DEV_GPIO, DEV_I2C, DEV_SPI, DEV_UART};
 use crate::task::cap::CapSet;
+
+#[cfg(feature = "gui-apps")]
+pub mod gui;
+
+/// Install paths of the `gui-apps` rows (`gui::GUI_CELLS`), present in every
+/// test build so the tables of a core kernel can leave out exactly these and no
+/// core row. `gui_row_paths_name_exactly_the_gui_rows` pins it to the rows.
+#[cfg(test)]
+pub const GUI_ROW_PATHS: &[&str] = &[
+    "/bin/activator",
+    "/bin/ocel-js",
+    "/bin/ocel-quickjs",
+    "/bin/ocel-pdf",
+    "/bin/chrome",
+    "/bin/files",
+    "/bin/terminal",
+    "/bin/desktop",
+    "/bin/compositor",
+    "/bin/fb-console",
+    "/bin/doom",
+    "/bin/window-policy-probe",
+    "/bin/robot-dashboard",
+    "/bin/viui-demo",
+    "/bin/tetris",
+    "/bin/tetris-c",
+    "/bin/tetris-lua",
+    "/bin/ocel",
+];
+
+/// Whether `path` is a row this kernel holds, or a `gui-apps` row a core kernel
+/// leaves out by design: the filter the cross-cutting row tables use.
+#[cfg(test)]
+pub fn expect_row(path: &str) -> bool {
+    cfg!(feature = "gui-apps") || !GUI_ROW_PATHS.contains(&path)
+}
 
 /// One install path's authority rows. See the module documentation.
 #[derive(Copy, Clone, Debug)]
@@ -211,7 +251,8 @@ const fn vfs_target(path: &'static str) -> Cell {
     }
 }
 
-/// Every production catalog row.
+/// Every production catalog row of the core system; the graphical stack's rows
+/// are `gui::GUI_CELLS`.
 pub const CELLS: &[Cell] = &[
     // ── root authority ──────────────────────────────────────────────────────
     // Not spawned from a path (the kernel writes init's caps directly), listed
@@ -356,18 +397,9 @@ pub const CELLS: &[Cell] = &[
     },
     // Phase 13: the endpoints that left init. The ADR-0029 machine-pin cell
     // (x86) holds no capability: 433 answers only the live `MACHINE_PIN`
-    // provider and the VFS admits only it to the pin store. The Ocel activator
-    // is the lifecycle parent of the demand engines (`activator` launch
-    // profile) and publishes their ids (16, 18) for its own children only.
+    // provider and the VFS admits only it to the pin store. (The Ocel
+    // activator's row is in `gui`.)
     boot_only("/bin/machine-pin"),
-    Cell {
-        path: "/bin/activator",
-        boot: Some(legacy_with(CapSet {
-            spawn: true,
-            ..CapSet::EMPTY
-        })),
-        ..ROW
-    },
     // Test images only (packaged by the lanes that use it, selected from the
     // boot plan by artifact): launches the test fixtures init used to start.
     // `spawn` without `supervisor` publishes only private ids.
@@ -493,16 +525,9 @@ pub const CELLS: &[Cell] = &[
     // ── capability-free boot cells and reviewed targets ─────────────────────
     // Listed rather than left to the unknown-path fallback so a denial report
     // can tell "needs nothing" from "row missing".
-    plain("/bin/ocel-js"),
-    plain("/bin/ocel-quickjs"),
-    plain("/bin/ocel-pdf"),
-    plain("/bin/chrome"),
     plain("/bin/vm-runner"),
-    plain("/bin/files"),
-    plain("/bin/terminal"),
     plain("/bin/vfs-test"),
     plain("/bin/std-smoke"),
-    plain("/bin/desktop"),
     plain("/bin/tier2-exploit"),
     plain("/bin/tier2-smoke"),
     plain("/bin/cpp-smoke"),
@@ -516,8 +541,6 @@ pub const CELLS: &[Cell] = &[
     // Monty (Python) Tier-2 rust-std witness (scripts/x86/qemu-monty-smoke.sh).
     plain("/bin/monty-smoke"),
     boot_only("/bin/config"),
-    boot_only("/bin/compositor"),
-    boot_only("/bin/fb-console"),
     boot_only("/bin/kms"),
     boot_only("/bin/silo-test"),
     boot_only("/bin/srv-test"),
@@ -540,19 +563,12 @@ pub const CELLS: &[Cell] = &[
     // Phase 09B: the recovery worker and the client driving it.
     target("/bin/recovery-worker"),
     target("/bin/recovery-client"),
-    target("/bin/doom"),
     target("/bin/echo"),
     target("/bin/free"),
     target("/bin/gpio-test-rv"),
     target("/bin/input-test"),
-    target("/bin/window-policy-probe"),
     target("/bin/ls"),
     target("/bin/ps"),
-    target("/bin/robot-dashboard"),
-    target("/bin/viui-demo"),
-    target("/bin/tetris"),
-    target("/bin/tetris-c"),
-    target("/bin/tetris-lua"),
     target("/bin/wx-test"),
     // Runs untrusted Python: it writes files below the shell's cwd and observes
     // nothing (no task or memory listing).
@@ -576,14 +592,6 @@ pub const CELLS: &[Cell] = &[
     net_client("/bin/http-smoke"),
     net_client("/bin/posix-shim-test"),
     net_client("/bin/lua-net"),
-    // Ocel is a network client and a capability-free boot cell.
-    Cell {
-        path: "/bin/ocel",
-        request: NET_CLIENT,
-        boot: Some(LEGACY),
-        user_target: Some(legacy_with(NET_CLIENT)),
-        ..ROW
-    },
     Cell {
         path: "/bin/nc",
         request: NET_PEER,
@@ -669,9 +677,18 @@ pub const TEST_HOOK_CELLS: &[Cell] = &[
 #[cfg(feature = "phase04-driver-profile")]
 pub const PHASE04_DRIVER_CELLS: &[Cell] = &[target("/bin/s2tw-probe")];
 
+/// Every production row compiled into this kernel: the core rows, then the
+/// graphical stack's when `gui-apps` is on. Fixture rows are not included.
+pub fn production_rows() -> impl Iterator<Item = &'static Cell> {
+    let rows = CELLS.iter();
+    #[cfg(feature = "gui-apps")]
+    let rows = rows.chain(gui::GUI_CELLS.iter());
+    rows
+}
+
 /// Every row compiled into this kernel, production rows first.
 pub fn rows() -> impl Iterator<Item = &'static Cell> {
-    let rows = CELLS.iter();
+    let rows = production_rows();
     #[cfg(feature = "test-hooks")]
     let rows = rows.chain(TEST_HOOK_CELLS.iter());
     #[cfg(feature = "phase04-driver-profile")]
@@ -877,6 +894,38 @@ mod tests {
         assert!(!names_launch_identity("/home/x/shutdown"));
         assert!(!names_launch_identity("/apps/cellbox"));
         assert!(!names_launch_identity("/srv/sshd"));
+    }
+
+    /// `find` returns the first row for a path, so a path listed twice (a core
+    /// row and a GUI row, say) would silently shadow the second one.
+    #[test]
+    fn every_install_path_has_at_most_one_row() {
+        let paths: alloc::vec::Vec<&str> = rows().map(|row| row.path).collect();
+        for (i, path) in paths.iter().enumerate() {
+            assert!(!paths[i + 1..].contains(path), "{path} has two rows");
+        }
+    }
+
+    /// [`super::GUI_ROW_PATHS`] is exactly the `gui-apps` row set, and a core
+    /// kernel holds none of those rows.
+    #[test]
+    fn gui_row_paths_name_exactly_the_gui_rows() {
+        #[cfg(feature = "gui-apps")]
+        {
+            let gui: alloc::vec::Vec<&str> =
+                super::gui::GUI_CELLS.iter().map(|row| row.path).collect();
+            assert_eq!(gui.len(), GUI_ROW_PATHS.len());
+            for path in GUI_ROW_PATHS {
+                assert!(gui.contains(path), "{path}");
+            }
+        }
+        for path in GUI_ROW_PATHS {
+            assert!(
+                !CELLS.iter().any(|row| row.path == *path),
+                "{path} is a core row"
+            );
+            assert_eq!(find(path).is_some(), cfg!(feature = "gui-apps"), "{path}");
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ fn shell_edge(route: LaunchRoute, target: &str) -> LaunchProfile {
 
 /// Phase 13: the demand engines are the activator's edges, not init's. Each
 /// edge keeps the engine's empty ceiling and needs lifecycle authority.
+#[cfg(feature = "gui-apps")]
 #[test]
 fn engine_edges_belong_to_the_activator_alone() {
     for engine in ["/bin/ocel-js", "/bin/ocel-quickjs", "/bin/ocel-pdf"] {
@@ -62,11 +63,16 @@ fn init_launches_the_cells_that_left_it_on_their_boot_rows() {
         spawn: true,
         ..LEGACY
     };
-    for (target, ceiling) in [
+    let rows = [
         ("/bin/machine-pin", LEGACY),
         ("/bin/activator", spawn),
         ("/bin/fixture-launcher", spawn),
-    ] {
+    ];
+    // A core kernel (`gui-apps` off) has no activator row.
+    for (target, ceiling) in rows
+        .into_iter()
+        .filter(|(target, _)| crate::catalog::expect_row(target))
+    {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             let profile =
                 authorize(caller("init", true, false), route, target).expect("init edge exists");
@@ -207,6 +213,7 @@ fn shell_can_launch_the_hypervisor_cell_with_only_its_own_authority() {
 
 /// The Chrome launcher starts its guest's hypervisor with exactly the shell's
 /// hypervisor edge, and nothing else: no other target, no other route.
+#[cfg(feature = "gui-apps")]
 #[test]
 fn chrome_can_launch_only_its_hypervisor_with_its_own_authority() {
     let chrome = caller("chrome", true, false);
@@ -235,7 +242,7 @@ fn net_rights(c: CapSet) -> (bool, bool, bool, bool) {
 #[test]
 fn network_worker_edges_carry_only_their_grant() {
     let client = (true, true, false, false);
-    for (target, want) in [
+    let workers = [
         ("/bin/curl", client),
         ("/bin/wget", client),
         ("/bin/mqtt", client),
@@ -249,7 +256,12 @@ fn network_worker_edges_carry_only_their_grant() {
         ("/bin/nc", (true, true, true, false)),
         ("/bin/net-broker", (true, true, true, false)),
         ("/bin/httpd", (false, false, true, false)),
-    ] {
+    ];
+    // A core kernel (`gui-apps` off) has no `/bin/ocel` row.
+    for (target, want) in workers
+        .into_iter()
+        .filter(|(target, _)| crate::catalog::expect_row(target))
+    {
         let edge = shell_edge(LaunchRoute::Path, target);
         assert_eq!(net_rights(edge.child_ceiling), want, "{target}");
         let path_request = CapSet::EMPTY.with_path_caps(target);
@@ -355,7 +367,12 @@ fn lua_net_edge_is_exactly_net_client() {
         );
     }
     // Every other caller that reaches the reviewed table sees the same row.
-    for name in ["desktop", "hypha-tool-spawn"] {
+    let reviewed_callers: &[&str] = if cfg!(feature = "gui-apps") {
+        &["desktop", "hypha-tool-spawn"]
+    } else {
+        &["hypha-tool-spawn"]
+    };
+    for &name in reviewed_callers {
         let edge = authorize(caller(name, true, false), LaunchRoute::Path, "/bin/lua-net")
             .expect("reviewed table row");
         assert_eq!(edge.child_ceiling, net_client, "{name}");
@@ -514,7 +531,7 @@ fn kms_ssh_admin_edge_is_shell_only_path_only_admin() {
 
 #[test]
 fn shell_reviewed_capability_free_edges_remain_empty() {
-    for (route, target) in [
+    let edges = [
         // Phase 02 ships this edge as part of the `cpp-freestanding` profile; a
         // silent drop here is what made its runner fail.
         (LaunchRoute::Path, "/bin/cpp-smoke"),
@@ -525,7 +542,12 @@ fn shell_reviewed_capability_free_edges_remain_empty() {
         (LaunchRoute::Elf, "/bin/viui-demo"),
         (LaunchRoute::Path, "/bin/hotswap"),
         (LaunchRoute::Elf, "/bin/hotswap"),
-    ] {
+    ];
+    // A core kernel (`gui-apps` off) has no `/bin/viui-demo` row.
+    for (route, target) in edges
+        .into_iter()
+        .filter(|(_, target)| crate::catalog::expect_row(target))
+    {
         assert_eq!(
             shell_edge(route, target).child_ceiling,
             LEGACY,
@@ -1034,6 +1056,7 @@ fn renderer_cannot_launch_privileged_or_unreviewed_children() {
     .is_none());
 }
 
+#[cfg(feature = "gui-apps")]
 #[test]
 fn terminal_owns_exactly_one_capability_free_cellbox_path_edge() {
     let terminal = caller("terminal", false, false);
@@ -1326,6 +1349,8 @@ fn every_pre_annex_target_row_keeps_observe_mutate() {
             },
         ),
     ]);
+    // A core kernel (`gui-apps` off) has no row for the graphical stack.
+    rows.retain(|(path, _)| crate::catalog::expect_row(path));
     for (path, pre) in rows {
         assert_eq!(
             reviewed_user_target_ceiling(path),
@@ -1530,6 +1555,8 @@ fn every_pre_annex_boot_row_keeps_observe_mutate() {
     ] {
         rows.push((path, CapSet::EMPTY));
     }
+    // A core kernel (`gui-apps` off) has no row for the graphical stack.
+    rows.retain(|(path, _)| crate::catalog::expect_row(path));
     for (path, pre) in rows {
         assert_eq!(
             boot_ceiling::lookup(path),
@@ -1613,16 +1640,21 @@ fn config_write_is_held_only_by_the_shell_edges() {
 
     let request = CapSet::EMPTY.with_path_caps("/bin/cellbox");
     assert!(request.config_write, "/bin/cellbox requests Q");
-    // Boot row and terminal edge are the same ceiling.
+    // Boot row and terminal edge are the same ceiling; a core kernel has no
+    // terminal edge at all.
     assert_eq!(boot_ceiling::lookup("/bin/cellbox"), Some(SHELL_EDGE_Q));
     let terminal = authorize(
         caller("terminal", false, false),
         LaunchRoute::Path,
         "/bin/cellbox",
-    )
-    .expect("terminal -> /bin/cellbox edge");
-    assert_eq!(terminal.child_ceiling, SHELL_EDGE_Q);
-    assert!(request.intersect(terminal.child_ceiling).config_write);
+    );
+    if cfg!(feature = "gui-apps") {
+        let terminal = terminal.expect("terminal -> /bin/cellbox edge");
+        assert_eq!(terminal.child_ceiling, SHELL_EDGE_Q);
+        assert!(request.intersect(terminal.child_ceiling).config_write);
+    } else {
+        assert!(terminal.is_none(), "a core kernel has no terminal edge");
+    }
     let init = authorize(
         caller("init", true, false),
         LaunchRoute::Path,
@@ -1755,7 +1787,10 @@ fn kms_ssh_sign_is_held_only_by_the_ssh_edge() {
         "/bin/llm-gateway",
         "/bin/https-demo",
         "/bin/robot-demo",
-    ] {
+    ]
+    .into_iter()
+    .filter(|path| crate::catalog::expect_row(path))
+    {
         let ceiling = shell_edge(LaunchRoute::Path, target).child_ceiling;
         assert_eq!(net_rights(ceiling), (true, true, false, false), "{target}");
         assert_eq!(ceiling.kms_caller_flags(), 0, "{target}");
@@ -1782,6 +1817,7 @@ fn kms_ssh_sign_is_held_only_by_the_ssh_edge() {
     }
     let mut paths: Vec<&str> = crate::catalog::rows().map(|row| row.path).collect();
     paths.extend(quoted_paths(include_str!("profiles.rs")));
+    paths.extend(quoted_paths(include_str!("gui.rs")));
     paths.extend([
         "/bin/cellbox-ssh",
         "/bin/cellbox-ssh2",

@@ -18,54 +18,45 @@ pub(super) fn init_profile(route: LaunchRoute, target: &str) -> Option<LaunchPro
     if matches!(route, LaunchRoute::Mem | LaunchRoute::Pinned) {
         return None;
     }
+    let init_edge = || {
+        Some(LaunchProfile::new(
+            boot_ceiling::boot_ceiling(target),
+            "init-launch-edge",
+            true,
+        ))
+    };
+    // The graphical stack's fixed boot rows, and its demand engines, which
+    // init reaches neither on a fixed edge nor through autoload
+    // (`gui::activator_profile`). Without `gui-apps` they have no catalog row,
+    // so the autoload arm below fails them closed.
+    #[cfg(feature = "gui-apps")]
+    if super::gui::INIT_BOOT_CELLS.contains(&target) {
+        return init_edge();
+    }
+    #[cfg(feature = "gui-apps")]
+    if super::gui::DEMAND_ENGINES.contains(&target) {
+        return None;
+    }
     match target {
-        "/bin/ai" | "/bin/ahci" | "/bin/xhci" | "/bin/bcm-display" | "/bin/block" | "/bin/compositor" | "/bin/config"
-        | "/bin/dwc2-usb" | "/bin/e1000" | "/bin/e1000e" | "/bin/igb" | "/bin/fb-console" | "/bin/hypervisor" | "/bin/input"
+        "/bin/ai" | "/bin/ahci" | "/bin/xhci" | "/bin/bcm-display" | "/bin/block" | "/bin/config"
+        | "/bin/dwc2-usb" | "/bin/e1000" | "/bin/e1000e" | "/bin/igb" | "/bin/hypervisor" | "/bin/input"
         | "/bin/kms" | "/bin/net" | "/bin/net-broker" | "/bin/nvme" | "/bin/serial" | "/bin/cellbox"
         | "/bin/silo" | "/bin/supervisor"
         | "/bin/vfs" | "/bin/virtio-gpu" | "/bin/virtio-net" | "/bin/virtio-scsi" | "/bin/virtio-snd"
         | "/bin/vmxnet3" | "/bin/pvscsi"
-        | "/bin/desktop" | "/bin/sshd" | "/bin/chrome" | "/bin/vm-runner" | "/bin/files" | "/bin/terminal"
-        // Phase 13: init's fixed bootstrap rows after the VFS. The machine-pin
-        // cell (x86) and the Ocel activator each keep their own boot ceiling;
-        // the activator alone reaches the demand engines (`activator_profile`).
-        | "/bin/machine-pin" | "/bin/activator"
+        | "/bin/sshd" | "/bin/vm-runner"
+        // Phase 13: init's fixed bootstrap row after the VFS. The machine-pin
+        // cell (x86) keeps its own boot ceiling.
+        | "/bin/machine-pin"
         // Test images only: the plan names the fixture launcher when the image
         // packages it; its own reviewed edges are `fixture_launcher_profile`.
-        | "/bin/fixture-launcher" => Some(LaunchProfile::new(
-            boot_ceiling::boot_ceiling(target),
-            "init-launch-edge",
-            true,
-        )),
-        // The demand engines are the activator's alone (`activator_profile`);
-        // init reaches them neither on a fixed edge nor through autoload.
-        "/bin/ocel-js" | "/bin/ocel-quickjs" | "/bin/ocel-pdf" => None,
+        | "/bin/fixture-launcher" => init_edge(),
         // Autoload may select applications already reviewed for interactive
         // launch. Reuse their exact ceiling, never init's union of authority;
         // unknown paths still fail closed and lifecycle authority is required.
         _ => reviewed_user_target_ceiling(target)
             .map(|ceiling| LaunchProfile::new(ceiling, "init-autoload-edge", true)),
     }
-}
-
-/// Ocel demand activation (Phase 13): the `activator` Cell starts exactly the
-/// fixed Tier 2 engine targets on a document lease, never through the boot
-/// plan. Each engine keeps its own (empty) boot ceiling; domain admission
-/// independently decides whether the artifact may run in a private root.
-pub(super) fn activator_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
-    if !matches!(route, LaunchRoute::Path | LaunchRoute::Elf)
-        || !matches!(
-            target,
-            "/bin/ocel-js" | "/bin/ocel-quickjs" | "/bin/ocel-pdf"
-        )
-    {
-        return None;
-    }
-    Some(LaunchProfile::new(
-        boot_ceiling::boot_ceiling(target),
-        "activator-engine-edge",
-        true,
-    ))
 }
 
 /// The test fixture launcher (Phase 13): the fixture edges init held until the
@@ -132,13 +123,6 @@ pub(super) fn cellbox_profile(route: LaunchRoute, target: &str) -> Option<Launch
     };
     Some(LaunchProfile::new(ceiling, "cellbox-launch-edge", false))
 }
-pub(super) fn desktop_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
-    let ceiling = match route {
-        LaunchRoute::Path | LaunchRoute::Elf => reviewed_user_target_ceiling(target)?,
-        LaunchRoute::Mem | LaunchRoute::Pinned => return None,
-    };
-    Some(LaunchProfile::new(ceiling, "desktop-launch-edge", false))
-}
 
 pub(super) fn hypha_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
     if !matches!(route, LaunchRoute::Path | LaunchRoute::Elf) {
@@ -195,47 +179,22 @@ pub(super) fn pipe_test_profile(route: LaunchRoute, target: &str) -> Option<Laun
     Some(LaunchProfile::new(LEGACY, "pipe-test-peer-edge", false))
 }
 
-/// Tier 3 Chrome launcher (`chrome`, ADR-0017 §5d) may start exactly one
-/// program: the hypervisor that runs its own Linux guest, on the
-/// kernel-resolved path route, with the hypervisor's own reviewed ceiling and
-/// nothing more.
-pub(super) fn chrome_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
-    if route != LaunchRoute::Path || target != HYPERVISOR {
-        return None;
-    }
-    Some(LaunchProfile::new(
-        hypervisor_edge()?,
-        "chrome-hypervisor-edge",
-        false,
-    ))
-}
+pub(super) const HYPERVISOR: &str = "/bin/hypervisor";
 
-const HYPERVISOR: &str = "/bin/hypervisor";
-
-/// The ceiling the shell's `hv` and the Chrome launcher start the hypervisor
-/// with: its own catalog boot row (`hypervisor + net_l2` over the legacy rights),
-/// which init also uses. The hypervisor has no user-target row, so no other
-/// launcher reaches it.
-fn hypervisor_edge() -> Option<CapSet> {
+/// The ceiling the shell's `hv` and the Chrome launcher (`gui::chrome_profile`)
+/// start the hypervisor with: its own catalog boot row (`hypervisor + net_l2`
+/// over the legacy rights), which init also uses. The hypervisor has no
+/// user-target row, so no other launcher reaches it.
+pub(super) fn hypervisor_edge() -> Option<CapSet> {
     crate::catalog::boot(HYPERVISOR)
-}
-
-/// GUI Terminal (`terminal`) may run exactly one program: the multicall shell
-/// `/bin/cellbox`, on the kernel-resolved path route. The child ceiling is
-/// [`SHELL_EDGE`]: the pre-annex X/M/W rights (`LEGACY`) plus the Q Config-write
-/// right (Phase 01 CP1, D-Q5), and no other capability. The shell it hosts is
-/// the real `cellbox sh` over a session context.
-pub(super) fn terminal_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
-    if route != LaunchRoute::Path || target != "/bin/cellbox" {
-        return None;
-    }
-    Some(LaunchProfile::new(SHELL_EDGE, "terminal-shell-edge", false))
 }
 
 /// The child ceiling of every reviewed edge that hosts the interactive shell
 /// `/bin/cellbox`: `LEGACY` plus `config_write`, which service-config bounds to
 /// the shell key namespace (Phase 01 CP1, D-Q5). Must equal the init boot row
-/// `boot_ceiling("/bin/cellbox")`.
+/// `boot_ceiling("/bin/cellbox")`. Its hosts are the GUI Terminal
+/// (`gui::terminal_profile`) and the private Phase04 driver.
+#[cfg(any(feature = "gui-apps", feature = "phase04-driver-profile"))]
 pub(super) const SHELL_EDGE: CapSet = CapSet {
     config_write: true,
     ..LEGACY

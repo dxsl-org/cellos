@@ -85,14 +85,6 @@
       "trusted_core": false
     },
     {
-      "path": "/bin/activator",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": true, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": null,
-      "trusted_core": false
-    },
-    {
       "path": "/bin/fixture-launcher",
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
@@ -261,55 +253,7 @@
       "trusted_core": false
     },
     {
-      "path": "/bin/ocel-js",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/ocel-quickjs",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/ocel-pdf",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/chrome",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
       "path": "/bin/vm-runner",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/files",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/terminal",
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
       "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
@@ -326,14 +270,6 @@
     },
     {
       "path": "/bin/std-smoke",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/desktop",
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
       "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
@@ -422,22 +358,6 @@
     },
     {
       "path": "/bin/config",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": null,
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/compositor",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "user_target": null,
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/fb-console",
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
       "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
@@ -613,14 +533,6 @@
       "trusted_core": false
     },
     {
-      "path": "/bin/doom",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
       "path": "/bin/echo",
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
@@ -653,14 +565,6 @@
       "trusted_core": false
     },
     {
-      "path": "/bin/window-policy-probe",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
       "path": "/bin/ls",
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
@@ -670,46 +574,6 @@
     },
     {
       "path": "/bin/ps",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/robot-dashboard",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/viui-demo",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/tetris",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/tetris-c",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/tetris-lua",
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
       "boot": null,
@@ -817,14 +681,6 @@
       "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": true, "net_connect": true, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "ptrust": false,
       "boot": null,
-      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": true, "net_connect": true, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "trusted_core": false
-    },
-    {
-      "path": "/bin/ocel",
-      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": true, "net_connect": true, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
-      "ptrust": false,
-      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": true, "net_connect": true, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "trusted_core": false
     },
@@ -970,6 +826,150 @@
       "ptrust": false,
       "boot": null,
       "user_target": {"block_io": false, "network": false, "spawn": true, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/activator",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": true, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": null,
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/ocel-js",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/ocel-quickjs",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/ocel-pdf",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/chrome",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/files",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/terminal",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/desktop",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/compositor",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": null,
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/fb-console",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": null,
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/doom",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": null,
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/window-policy-probe",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": null,
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/robot-dashboard",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": null,
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/viui-demo",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": null,
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/tetris",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": null,
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/tetris-c",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": null,
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/tetris-lua",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": null,
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "trusted_core": false
+    },
+    {
+      "path": "/bin/ocel",
+      "request": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": true, "net_connect": true, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "ptrust": false,
+      "boot": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": false, "net_connect": false, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
+      "user_target": {"block_io": false, "network": false, "spawn": false, "hypervisor": false, "pcie_driver": false, "platform": false, "supervisor": false, "usb_driver": false, "serial_port": false, "net_resolve": true, "net_connect": true, "net_listen": false, "net_l2": false, "observe_tasks": true, "observe_memory": true, "vfs_mutate": true, "config_write": false, "kms_ssh_sign": false, "kms_ssh_admin": false, "mmio_devices": 0, "block_regions": 0},
       "trusted_core": false
     }
   ],

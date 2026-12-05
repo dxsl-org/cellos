@@ -725,7 +725,17 @@ mod tests {
             "/bin/robot-demo",
             "/bin/lua-net",
         ] {
-            assert_eq!(net_rights(CapSet::EMPTY.with_path_caps(path)), rc, "{path}");
+            // A core kernel has no `/bin/ocel` row, so it requests nothing.
+            let want = if crate::catalog::expect_row(path) {
+                rc
+            } else {
+                (false, false, false, false)
+            };
+            assert_eq!(
+                net_rights(CapSet::EMPTY.with_path_caps(path)),
+                want,
+                "{path}"
+            );
         }
         for path in ["/bin/nc", "/bin/net-broker"] {
             assert_eq!(

@@ -617,6 +617,8 @@ pub(super) fn register_service(
     // Ocel demand engines (Phase 13): the `activator` launch identity may
     // publish exactly `OCEL_JS` and `OCEL_PDF`, and only for a live root it
     // launched itself. Every other well-known id stays the namespace owners'.
+    // A core kernel (`gui-apps` off) has no activator, so nobody may.
+    #[cfg(feature = "gui-apps")]
     if matches!(
         service_id,
         abi::syscall::service::OCEL_JS | abi::syscall::service::OCEL_PDF

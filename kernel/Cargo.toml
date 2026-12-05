@@ -78,7 +78,15 @@ wire = { path = "../libs/wire", version = "0.1.0" }
 # VIFS1 verifies + loads. Dev/test only (every dev lane depends on it): releases build
 # `--no-default-features --features release-posture`, and a fleet must still provision
 # the real policy root key (see kernel/src/policy.rs FLEET_ROOT_PUBKEY).
-default = ["dev-policy-key", "dev-signing-key", "dev-weak-rng", "signing-required", "native-domains"]
+default = ["dev-policy-key", "dev-signing-key", "dev-weak-rng", "signing-required", "native-domains", "gui-apps"]
+# The graphical stack's catalog rows and launch edges (`catalog::gui`,
+# `loader::launch_profile::gui`): compositor, desktop and GUI apps, Ocel with its
+# activator and engines, the Tier 3 Chrome launcher, the graphical demos. Without
+# it the kernel is the CLI core: those paths have no row and fail closed, and
+# the desktop, terminal, chrome and activator caller names hold no launch edge.
+# On in every existing posture so no image changes; a core-only kernel builds
+# with `--no-default-features` and leaves it out.
+gui-apps = []
 # Build-only kernels (clippy, cargo check, docs): no embed directory is required and
 # a missing kernel_fs.img silently becomes an empty VIFS1 stub. Such a kernel cannot
 # boot its bootstrap Cells; never package it.
@@ -116,12 +124,12 @@ release-signing-key = []
 # unlisted policy fail-closed. Build with `--no-default-features --features release-posture`.
 # `native-domains` is required: without it the user-copy boundary is a raw memcpy
 # (copy_glue legacy path), so any syscall pointer would reach kernel memory.
-release-posture = ["release-signing-key", "signing-required", "policy-required", "native-domains"]
+release-posture = ["release-signing-key", "signing-required", "policy-required", "native-domains", "gui-apps"]
 # Named fail-closed kernel posture selected by the production relay image owner.
 # Carries the release anchor so it never boots with a zero anchor, and the guarded
 # copy boundary (`native-domains`); build with `--no-default-features` and
 # CELLOS_RELEASE_CELL_PUBLIC_KEY.
-production-relay-image = ["policy-required", "signing-required", "release-signing-key", "native-domains"]
+production-relay-image = ["policy-required", "signing-required", "release-signing-key", "native-domains", "gui-apps"]
 # Field-recovery: bypass policy narrowing entirely (trusted core always boots).
 # Gated build flag for a headless maintenance image.
 maintenance-mode = []
@@ -165,8 +173,9 @@ board-aarch64-vm = ["hal/board-aarch64-vm"]
 native-domains = []
 # Explicit x86 Ocel image opt-in, never a fleet default. Only the reviewed,
 # signed, capability-free /bin/ocel-quickjs domain may launch, and only with its
-# exact empty-capability row in a verified POLICY.BIN.
-browser-engine-profile = ["native-domains", "policy-required", "signing-required"]
+# exact empty-capability row in a verified POLICY.BIN. The engine's row is a
+# `gui-apps` row.
+browser-engine-profile = ["native-domains", "policy-required", "signing-required", "gui-apps"]
 # Phase-07 gate for warm snapshot capture/restore. The writer/reader format,
 # all-hart quiescence and restart story are unqualified today, so this stays out
 # of every default feature set: `serialize_snapshot` refuses before its first

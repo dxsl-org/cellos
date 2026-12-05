@@ -285,6 +285,17 @@ jobs:
           -Z build-std=core,alloc
           -- -D warnings
 
+      # The CLI core kernel (`gui-apps` off) must lint as clean as the default.
+      - name: Clippy (riscv64, core kernel without gui-apps)
+        run: >
+          cargo clippy
+          -p cellos-kernel
+          --target riscv64gc-unknown-none-elf
+          --no-default-features
+          --features compile-only,dev-policy-key,dev-signing-key,dev-weak-rng,signing-required,native-domains
+          -Z build-std=core,alloc
+          -- -D warnings
+
   board-configs:
     name: Board configuration matrix
     runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
@@ -2253,6 +2264,9 @@ jobs:
           # describing the fix could not be verified by running it. Keep them
           # running: a pin that cannot execute is prose.
           cargo test -p cellos-kernel --features compile-only --target x86_64-unknown-linux-gnu
+          # The same suites on the CLI core kernel (`gui-apps` off): no GUI
+          # catalog row or launch edge, and every table still holds without them.
+          bash scripts/test-kernel-core.sh
           # `ostd`'s VFS read session is host-testable for the same reason (its
           # `ostd`-only items are cfg'd out under test). Six of its chunking
           # tests had drifted from the session — they predate the stat that

@@ -46,7 +46,7 @@ pub(crate) mod bench_counters; // Measurement-only counters, raw opcode 504
 mod board;
 pub mod boot;
 pub mod catalog;
-#[cfg(test)]
+#[cfg(all(test, feature = "gui-apps"))]
 mod catalog_export;
 pub mod cell;
 pub mod dev; // Kernel-resident device mechanisms (IRQ, IOMMU, MSI, early console)

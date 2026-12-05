@@ -1484,7 +1484,9 @@ fn register_service_admits_machine_pin_only_for_inits_machine_pin_child() {
 }
 
 /// Phase 13: the `activator` identity publishes exactly `OCEL_JS` and
-/// `OCEL_PDF`, and only for a live root it launched itself.
+/// `OCEL_PDF`, and only for a live root it launched itself. A core kernel
+/// (`gui-apps` off) admits it to neither (`..._in_a_core_kernel` below).
+#[cfg(feature = "gui-apps")]
 #[test]
 fn register_service_admits_engine_ids_only_from_the_activator_for_its_child() {
     use abi::syscall::service::{MACHINE_PIN, OCEL_JS, OCEL_PDF, VFS};
@@ -1555,6 +1557,48 @@ fn register_service_admits_engine_ids_only_from_the_activator_for_its_child() {
         assert_eq!(crate::cell::service_registry::lookup(OCEL_PDF), Some(132));
         crate::cell::service_registry::clear_tid(131);
         crate::cell::service_registry::clear_tid(132);
+    });
+}
+
+/// A core kernel (`gui-apps` off) has no activator: the same caller, holding
+/// spawn and the launch identity `activator`, may not publish either engine id
+/// even for its own live child.
+#[cfg(not(feature = "gui-apps"))]
+#[test]
+fn register_service_refuses_engine_ids_in_a_core_kernel() {
+    use abi::syscall::service::{OCEL_JS, OCEL_PDF};
+    let children = [
+        (130usize, Some("activator"), true),
+        (131, Some("ocel-quickjs"), false),
+    ];
+    with_launched_children(&children, |_| {
+        {
+            let mut guard = SCHEDULER.lock();
+            let sched = guard.as_mut().expect("scheduler");
+            let activator = sched.tasks.get_mut(&130).expect("activator");
+            CapSet {
+                spawn: true,
+                ..CapSet::LEGACY_OBSERVE_MUTATE
+            }
+            .apply_to(activator);
+            let identity = (activator.cell_id.0, activator.cell_generation);
+            sched.tasks.get_mut(&131).expect("engine").spawner = Some(identity);
+        }
+        for id in [OCEL_JS, OCEL_PDF] {
+            assert_eq!(
+                super::handle_syscall(
+                    130,
+                    Syscall::RegisterService {
+                        service_id: id,
+                        tid: 131,
+                        flags: 0,
+                    },
+                ),
+                Err(SyscallError::PermissionDenied),
+                "{id}"
+            );
+            assert_eq!(crate::cell::service_registry::lookup(id), None, "{id}");
+        }
     });
 }
 

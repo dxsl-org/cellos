@@ -182,6 +182,7 @@ pub fn run() -> bool {
         "/bin/supervisor",
         "/bin/nvme",
         "/bin/lan9514",
+        #[cfg(feature = "gui-apps")]
         "/bin/compositor",
         "/bin/sshd",
     ] {
@@ -240,6 +241,8 @@ pub fn run() -> bool {
         ("/bin/cellbox", true),
         ("/bin/config", false),
         ("/bin/init", false),
+        // Core kernels have no GUI row: these two are then unknown paths
+        // with the empty ceiling, so the expectation holds either way.
         ("/bin/terminal", false),
         ("/bin/desktop", false),
         ("/bin/net", false),

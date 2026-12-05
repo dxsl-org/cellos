@@ -1638,7 +1638,14 @@ mod tests {
         assert_eq!(body[4], VERSION_V8, "the signer must emit v8");
         let policy = parse(body).expect("kernel parser accepts the signed v8 body");
         assert!(!policy.entries.is_empty());
-        for e in &policy.entries {
+        // The signer writes the default image's policy, GUI rows included; a
+        // core kernel (`gui-apps` off) has no request for those paths, and
+        // request ∩ policy grants them nothing there.
+        for e in policy
+            .entries
+            .iter()
+            .filter(|e| crate::catalog::expect_row(&e.path))
+        {
             let requested = CapSet::EMPTY.with_path_caps(&e.path);
             assert_eq!(
                 net_rights(e.caps),
