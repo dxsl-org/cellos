@@ -113,6 +113,11 @@ function Assert-BuildOk([string]$what) {
 # the end — a stale demo binary may be shipped in place of the failed build.
 $script:FailedOptional = @()
 # The GUI workspace builds into the same target dir as the core run.
+# gui/ is a git submodule (dxsl-org/cellos-gui); this desktop disk needs it.
+if (-not (Test-Path 'gui/Cargo.toml')) {
+    Write-Host "FATAL: gui/ is not checked out. Run 'git submodule update --init --recursive' (the CLI-only image is scripts/gen-disk-ci.sh)." -ForegroundColor Red
+    exit 1
+}
 $guiTargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
 $GuiCargo = @('--manifest-path', 'gui/Cargo.toml', '--target-dir', $guiTargetDir)
 $script:GuiCargo = $GuiCargo

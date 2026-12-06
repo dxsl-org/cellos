@@ -145,6 +145,17 @@ command -v pwsh &>/dev/null || warn "pwsh absent — gen_disk.ps1 lanes unavaila
 
 # ── 3. .cargo/config.toml ─────────────────────────────────────────────────────
 step "3/6 Cargo configuration"
+# The graphical stack (compositor, ViUI, GUI apps) is the gui/ git submodule
+# (dxsl-org/cellos-gui). Without it the checkout is the CLI-only core.
+if [[ -f gui/Cargo.toml ]]; then
+  info "gui/ submodule present"
+elif $CHECK_ONLY; then
+  warn "gui/ submodule not checked out — CLI-only tree (git submodule update --init --recursive)"
+elif git submodule update --init --recursive; then
+  info "gui/ submodule checked out"
+else
+  warn "gui/ submodule could not be fetched — continuing with the CLI-only core"
+fi
 # Gitignored (machine-specific absolute paths), so it does not arrive with a clone.
 # Without it every target gets default codegen flags and links wrong — silently.
 CARGO_CFG=".cargo/config.toml"
@@ -207,7 +218,7 @@ echo ""
 echo -e "${GREEN}${BOLD}Cellos development environment is ready.${NC}"
 echo ""
 echo "  Host tests:      cargo test -p types -p kms-codec -p abi -p wire -p text-engine --target x86_64-unknown-linux-gnu"
-echo "  Lint (as CI):    bash scripts/check-baseline.sh   (core + gui/ workspaces)"
+echo "  Lint (as CI):    bash scripts/check-baseline.sh   (core, plus gui/ when checked out)"
 echo "  Shell scenarios: bash scripts/build-shell-test-ci.sh && \\"
 echo "                     (cd tests/integration && cargo test --test shell-utils)"
 echo "  VFS suite:       bash scripts/build-test-hooks-ci.sh && \\"

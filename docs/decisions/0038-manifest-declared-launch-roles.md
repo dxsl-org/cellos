@@ -13,6 +13,8 @@ The repository is moving toward a core repository (kernel, HAL, drivers, service
 - `kernel/src/loader/launch_profile/gui.rs`: the launch edges keyed on the caller names `desktop`, `terminal`, `chrome` and `activator`, plus init's fixed edges to the GUI boot cells.
 - `kernel/src/task/syscall/authority.rs`: the `activator` identity's right to publish `OCEL_JS` / `OCEL_PDF`, under the same feature.
 
+The user-space side has since moved. The GUI crates form their own Cargo workspace (`gui/Cargo.toml`), and `gui/` is now the git submodule `dxsl-org/cellos-gui`. A core clone without the submodule is the CLI-only Cellos: its gates skip or narrow the GUI parts, and the `cli-only` CI job checks that tree. `scripts/check-gui-boundary.py` keeps the edge one-way: core never depends on `gui/`. The kernel tables above are unchanged by that move; this ADR still governs them.
+
 With the feature off the kernel is a CLI core: those paths fail closed and those caller names have no edge. With it on (every image today) the kernel still compiles GUI program names into its trusted computing base. So a GUI repository cannot add, rename or re-scope an application without a kernel change in the core repository. ADR-0024 §3 already names path/name-selected launch policy as a contradiction to remove ("No path, service name, signature, tier, TID … alone grants operation authority").
 
 `POLICY.BIN` cannot simply absorb these rows: today it can only **narrow** a kernel-held ceiling (request ∩ ceiling ∩ policy). Letting it **add** a launch edge would turn the operator policy into a new source of authority.

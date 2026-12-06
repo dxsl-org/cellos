@@ -40,12 +40,20 @@
 # 2026-11-21 AArch64 FP context lane: cells +1 (fp-context-test is Tier 1 on aarch64,
 # where Tier 2 is refused on production and EL2 hosts; its one test-harness token
 # now counts): 587 / 37.
+# 2026-11-30 GUI split step 4: gui/ is the dxsl-org/cellos-gui submodule. [core_total]
+# is the same sum outside gui/ (cells 172 / 10 + closure 414 / 26 = 586 / 36): the
+# total a CLI-only clone is held to, and checked on the full tree too, so no core
+# file can spend gui/'s share. Values from `cellos-sign --check` on both trees.
 
 version = 1
 
 [total]
 unsafe = 587
 attrs = 37
+
+[core_total]
+unsafe = 586
+attrs = 36
 
 # ── kernel/third_party/virtio_drivers (vendored virtio-drivers 0.7.5 fork) ───────
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,52 @@ class ReviewRegressionTests(unittest.TestCase):
     def test_public_api_resolves_explicit_module_paths(self) -> None:
         # `window_lifecycle.rs` declares its tests with `#[path = "window_lifecycle_tests.rs"]`.
         root = Path(__file__).resolve().parents[2]
+        if not public_api.gui_present(root):
+            self.skipTest("gui/ submodule not checked out")
         self.assertIn("gui/libs/viui/src/window_lifecycle_tests.rs", public_api.paths(root))
+
+    def test_public_api_without_the_gui_submodule_is_the_core_surface(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        for name in public_api.ROOTS:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
+        self.assertEqual(public_api._discover_paths(root), set(public_api.ROOTS))
+        for name in public_api.GUI_ROOTS:
+            (root / name).unlink()
+        # A partly present gui/ is checked in full: a missing ViUI file still fails.
+        (root / "gui/libs/viui/stray.rs").write_text("")
+        with self.assertRaisesRegex(ValueError, "public SDK source is missing"):
+            public_api._discover_paths(root)
+        shutil.rmtree(root / "gui")
+        (root / "gui").mkdir()  # an uninitialised submodule is an empty directory
+        # Not registered in .gitmodules: gui/ is a plain tree and is required.
+        with self.assertRaisesRegex(ValueError, "public SDK source is missing"):
+            public_api._discover_paths(root)
+        (root / ".gitmodules").write_text('[submodule "gui"]\n\tpath = gui\n\turl = ../cellos-gui.git\n')
+        self.assertEqual(public_api._discover_paths(root),
+                         set(public_api.ROOTS) - set(public_api.GUI_ROOTS))
+
+    def test_committed_sources_read_gui_through_the_gitlink(self) -> None:
+        inner = Path(tempfile.mkdtemp())
+        self.git(inner, "init")
+        (inner / "lib.rs").write_text("inner\n")
+        self.git(inner, "add", ".")
+        self.git(inner, "-c", "user.email=a@b", "-c", "user.name=test", "commit", "-m", "gui")
+        link = self.git(inner, "rev-parse", "HEAD").strip()
+        (inner / "lib.rs").write_text("worktree edit\n")
+        root = Path(tempfile.mkdtemp())
+        self.git(root, "init")
+        (root / "core.rs").write_text("core\n")
+        self.git(root, "add", "core.rs")
+        self.git(root, "update-index", "--add", "--cacheinfo", f"160000,{link},gui")
+        self.git(root, "-c", "user.email=a@b", "-c", "user.name=test", "commit", "-m", "core")
+        shutil.copytree(inner, root / "gui")
+        revision = self.git(root, "rev-parse", "HEAD").strip()
+        committed = public_api._committed_sources(root, revision, {"core.rs", "gui/lib.rs"})
+        self.assertEqual(committed, {"core.rs": b"core\n", "gui/lib.rs": b"inner\n"})
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            public_api._committed_sources(root, revision, {"gui/missing.rs"})
 
     def test_committed_sources_use_raw_blobs_and_reject_git_options(self) -> None:
         root = Path(tempfile.mkdtemp())
@@ -81,6 +127,8 @@ class ReviewRegressionTests(unittest.TestCase):
         (root / "libs/ostd/src/lib.rs").unlink()
         with self.assertRaises(ValueError):
             validator.validate(data, acceptance.NOW, baseline, root, baseline_root)
+        if not public_api.gui_present(Path(__file__).resolve().parents[2]):
+            return  # the ViUI half needs the gui/ submodule
         root, data, baseline, baseline_root = self.fixture()
         (root / "gui/libs/viui/src/lib.rs").unlink()
         with self.assertRaises(ValueError):

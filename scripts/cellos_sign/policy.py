@@ -59,6 +59,36 @@ from .allowlist import Allowlist
 # Directories whose crates are Cells subject to F1: the core cells and the
 # graphical stack's cells (gui/Cargo.toml, its own Cargo workspace).
 CELL_ROOTS = ["cells", "gui/cells"]
+# Trees that a checkout may lack: `gui/` is a git submodule (dxsl-org/cellos-gui)
+# and a CLI-only clone does not fetch it. A tree is absent only when .gitmodules
+# registers it as a submodule and its directory is missing or empty (exactly
+# what `git clone` without --recurse-submodules leaves). Any file under it makes
+# it present and checked in full, so a half tree (say, gui/Cargo.toml deleted)
+# fails instead of relaxing anything. Any other repository is checked in full.
+OPTIONAL_TREES = ("gui",)
+
+
+def absent_trees(repo: Path) -> list[str]:
+    """The OPTIONAL_TREES registered as submodules and not checked out under `repo`."""
+    try:
+        modules = (repo / ".gitmodules").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    registered = {line.split("=", 1)[1].strip() for line in modules.splitlines()
+                  if "=" in line and line.split("=", 1)[0].strip() == "path"}
+    return [tree for tree in OPTIONAL_TREES
+            if tree in registered and not _populated(repo / tree)]
+
+
+def _populated(directory: Path) -> bool:
+    try:
+        return directory.is_dir() and any(directory.iterdir())
+    except OSError:
+        return True  # unreadable: never treat as absent
+
+
+def _under(path: str, trees: list[str]) -> bool:
+    return any(path == tree or path.startswith(tree + "/") for tree in trees)
 
 
 def is_cell_dir(directory: str) -> bool:
@@ -96,6 +126,8 @@ class Result:
     # NOTEs from the closure layer that are violations only under --check --strict.
     tcb_notes: list[str] = field(default_factory=list)
     crates: list[scan.Crate] = field(default_factory=list)
+    # OPTIONAL_TREES missing from this checkout (a CLI-only clone: ["gui"]).
+    absent_trees: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -134,6 +166,18 @@ def check(
     repo = repo.resolve()
     result = Result()
 
+    # A checkout without an optional tree (the gui/ submodule) cannot see the
+    # crates, files and binaries the reviewed records name under it. Those
+    # records are left out of the hygiene findings ("unused entry", "root no
+    # longer a cell"); every rule over the code that IS present stays as strict.
+    absent = absent_trees(repo)
+    absent_crates: set[str] = set()
+    if absent and closure is not None:
+        absent_crates = {p for d, p in closure.bin_packages.items() if _under(d, absent)}
+        absent_crates |= {n for n, d in closure.packages.items() if _under(d, absent)}
+        closure = closure.without(absent)
+    result.absent_trees = absent
+
     # Both layers scan exactly the git-tracked set. Not a convenience: CI checks
     # out only tracked files, so a filesystem walk would enforce a stricter rule
     # locally than in CI — a half-written crate would fail a developer's build
@@ -148,6 +192,8 @@ def check(
     ]
     result.crates = crates
     result.crates_scanned = len(crates)
+    # Hygiene for a name an on-disk crate also carries stays as strict.
+    present_names = {crate.name for crate in crates}
     owners = sorted(
         ((c.directory.relative_to(repo).as_posix(), c.name) for c in crates),
         key=lambda pair: len(pair[0]),
@@ -233,6 +279,8 @@ def check(
             detail="several crates under cells/ share this package name; the tier-class "
             "join and the ELF gate are keyed by it — rename one",
         ))
+    tier.unused_exceptions = [label for label in tier.unused_exceptions
+                              if label.split(" ", 1)[0] not in absent_crates - present_names]
     if tighten:
         for label in tier.unused_exceptions:
             result.violations.append(
@@ -249,17 +297,21 @@ def check(
     # ceilings, and the Tier-1 total (cells plus closure) to one more (tcb.py).
     if closure is not None and baseline is not None:
         tier1 = {name: r.directory for name, r in tier.records.items() if r.tier == 1}
-        cells_total = tcb.Counts()
+        cells_total = cells_core = tcb.Counts()
         for posix, counts in cell_counts.items():
             owner = tier.records.get(_crate_of(posix, owners))
             if owner is None or owner.tier == 1:
                 cells_total = cells_total + counts
-        report = tcb.check(repo, closure, baseline, tier1, cells_total, extra)
+                if not _under(posix, list(OPTIONAL_TREES)):
+                    cells_core = cells_core + counts
+        report = tcb.check(repo, closure, baseline, tier1, cells_total, extra,
+                           partial=bool(absent), optional=list(OPTIONAL_TREES),
+                           cells_core=cells_core)
         result.tcb = report
         for finding in report.findings:
             if finding.strict_only:
                 result.tcb_notes.append(f"{finding.crate} :: {finding.path} — {finding.detail}")
-                if not tighten:
+                if not tighten or finding.note_only:
                     continue
             result.violations.append(
                 Violation(layer="tcb", crate=finding.crate, path=finding.path,
@@ -269,8 +321,11 @@ def check(
     # ── Ratchet hygiene (reported, fatal only under --strict for stale entries —
     # the ratchet never loosens itself, but a shrinking list must be visible so
     # it can be tightened) ────
-    result.unused_file_entries = sorted(set(allow.files) - seen_unsafe)
-    result.unused_crate_entries = sorted(set(allow.crates) - used_crate_entries)
+    result.unused_file_entries = sorted(
+        key for key in set(allow.files) - seen_unsafe if not _under(key, absent))
+    result.unused_crate_entries = sorted(
+        name for name in set(allow.crates) - used_crate_entries
+        if name not in absent_crates - present_names)
     for e in allow.stale(today):
         desc = (
             f"{e.key} (approved {e.date}, {e.age_days(today)}d ago"

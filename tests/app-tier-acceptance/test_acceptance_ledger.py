@@ -143,6 +143,10 @@ class LedgerTests(unittest.TestCase):
                 lines[index] = "| " + " | ".join(fields) + " |"
         spec.write_text("\n".join(lines) + "\n")
         public_api_paths = sdk_source.paths(ROOT)
+        # The fixture mirrors the checkout's gui/ submodule registration, so a
+        # CLI-only checkout (gui/ registered, not fetched) yields the core surface.
+        if (ROOT / ".gitmodules").is_file():
+            (root / ".gitmodules").write_bytes((ROOT / ".gitmodules").read_bytes())
         for public_path in public_api_paths:
             target = root / public_path
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -540,6 +540,10 @@ class Assembler:
             if path.exists() or path.is_symlink():
                 raise AssemblyError(f"failed to invalidate a stale input: {path}")
 
+    def gui_present(self) -> bool:
+        """The gui/ submodule (dxsl-org/cellos-gui) is checked out."""
+        return (self.repo / GUI_MANIFEST).is_file()
+
     def build(self, marker: Path) -> None:
         marker.write_bytes(b"")
         started = self.placed_ns(marker)
@@ -594,6 +598,11 @@ class Assembler:
     def assemble(self) -> dict:
         built_at = _dt.datetime.now(_dt.timezone.utc)
         self.check_isolation()
+        # Before anything is invalidated or built: a desktop image needs gui/.
+        if self.profile.packages(True) and not self.gui_present():
+            raise AssemblyError(
+                f"profile {self.profile.name!r} ships graphical cells but gui/ is not "
+                "checked out: git submodule update --init --recursive")
         created_out_dir = False
         if not self.out_dir.is_dir():
             self.out_dir.mkdir()

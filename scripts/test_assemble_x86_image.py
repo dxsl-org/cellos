@@ -280,8 +280,9 @@ class FakeAssembler(asm.Assembler):
     """Real input/image/output checks and publish; fake cargo, signer, policy."""
 
     def __init__(self, *args, fail_build=False, omit=(), old=(), unreported=(),
-                 refuse_signing=False, **kwargs):
+                 refuse_signing=False, gui_absent=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.gui_absent = gui_absent
         self.fail_build, self.omit, self.old = fail_build, set(omit), set(old)
         self.unreported, self.refuse_signing = set(unreported), refuse_signing
         self.present_at_build: list[str] = []
@@ -310,6 +311,10 @@ class FakeAssembler(asm.Assembler):
             if name not in self.unreported:
                 reported.add(self.binary(name).resolve())
         return reported
+
+    def gui_present(self):
+        # The fake cargo never reads gui/: independent of this checkout's submodule.
+        return not self.gui_absent
 
     def placed_ns(self, path):
         if path.name in self.old and path.parent == self.rel:
@@ -445,6 +450,21 @@ class EndToEnd(unittest.TestCase):
         headless = self.assembler()
         headless.assemble()
         self.assertFalse(any("--manifest-path" in args for args in headless.cargo_args))
+
+    def test_desktop_without_the_gui_submodule_is_refused(self):
+        assembler = self.assembler(profile=DESKTOP, gui_absent=True)
+        self.assert_refused(assembler, "gui/ is not checked out")
+        self.assertEqual(assembler.cargo_calls, 0)  # refused before any build
+        self.assembler(gui_absent=True).assemble()  # headless needs no gui/
+
+    def test_gui_present_reads_the_gui_manifest(self):
+        repo = self.root / "repo"
+        assembler = asm.Assembler(HEADLESS, self.out, repo=repo)
+        self.assertFalse(assembler.gui_present())
+        (repo / "gui").mkdir(parents=True)
+        self.assertFalse(assembler.gui_present())  # an uninitialised submodule
+        (repo / "gui" / "Cargo.toml").write_text("[workspace]\n")
+        self.assertTrue(assembler.gui_present())
 
     def test_signer_refusal_leaves_the_out_dir_untouched(self):
         self.assert_refused(self.assembler(refuse_signing=True), "ROLLOUT BLOCKED",

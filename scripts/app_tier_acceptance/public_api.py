@@ -15,11 +15,17 @@ ROOTS = (
     "libs/kms-codec/src/lib.rs",
     "libs/ostd/src/lib.rs",
     "libs/types/src/lib.rs",
-    "gui/libs/viui/src/lib.rs",
-    "gui/libs/viui-macros/src/lib.rs",
-    "gui/libs/viui/Cargo.toml",
-    "gui/libs/viui-macros/Cargo.toml",
+    *(GUI_ROOTS := (
+        "gui/libs/viui/src/lib.rs",
+        "gui/libs/viui-macros/src/lib.rs",
+        "gui/libs/viui/Cargo.toml",
+        "gui/libs/viui-macros/Cargo.toml",
+    )),
 )
+# ViUI lives in the `gui/` git submodule. Its blobs are in the submodule's own
+# object store, so a committed read goes through the gitlink the claimed
+# revision records (`_committed_sources`).
+SUBMODULE = "gui"
 FILE_MODULE = re.compile(
     r'(?:^\s*#\[\s*path\s*=\s*"([^"]+)"\s*\]\s*\n)?'
     r"^\s*(?:pub\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;",
@@ -28,13 +34,39 @@ FILE_MODULE = re.compile(
 
 
 def paths(root: Path) -> set[str]:
-    """Resolve every file-backed module reachable from the public SDK roots."""
+    """Resolve every file-backed module reachable from the public SDK roots.
+
+    A checkout whose `.gitmodules` registers the `gui/` submodule but has not
+    fetched it (an empty or missing `gui/`) has no ViUI surface; its roots are
+    left out. Any partially present tree is checked in full, so a deleted ViUI
+    file still fails.
+    """
     return cached_paths(root, "public-api", lambda: _discover_paths(root))
+
+
+def gui_present(root: Path) -> bool:
+    """True unless `gui/` is absent or an uninitialised (empty) submodule."""
+    tree = root / SUBMODULE
+    return tree.is_dir() and any(tree.iterdir())
+
+
+def _registered(root: Path) -> bool:
+    """`.gitmodules` registers `gui` as a submodule (else gui/ is a plain tree)."""
+    try:
+        modules = (root / ".gitmodules").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return any(line.split("=", 1)[0].strip() == "path" and line.split("=", 1)[1].strip() == SUBMODULE
+               for line in modules.splitlines() if "=" in line)
 
 
 def _discover_paths(root: Path) -> set[str]:
     """Walk the public SDK module graph without consulting validation caches."""
-    pending, found = [Path(path) for path in ROOTS], set()
+    if gui_present(root) or not _registered(root):
+        roots = ROOTS
+    else:
+        roots = tuple(r for r in ROOTS if r not in GUI_ROOTS)
+    pending, found = [Path(path) for path in roots], set()
     while pending:
         relative = pending.pop()
         name = relative.as_posix()
@@ -62,9 +94,29 @@ def _discover_paths(root: Path) -> set[str]:
 
 
 def _committed_sources(root: Path, revision: str, expected: set[str]) -> dict[str, bytes]:
-    """Batch-read exact Git blob bytes for the claimed public source revision."""
+    """Batch-read exact Git blob bytes for the claimed public source revision.
+
+    Paths under the `gui/` submodule are read from the submodule at the commit
+    the revision's gitlink names, so the claim still binds every byte.
+    """
     if not GIT.fullmatch(revision):
         raise ValueError("clean public API revision is invalid")
+    prefix = SUBMODULE + "/"
+    inner = {path for path in expected if path.startswith(prefix)}
+    committed = _blobs(root, revision, expected - inner)
+    if inner:
+        link = _tree_entries(root, revision, {SUBMODULE}, kind=b"commit")
+        if SUBMODULE not in link:
+            # A tree from before the split still carries gui/ as plain blobs.
+            return committed | _blobs(root, revision, inner)
+        nested = _blobs(root / SUBMODULE, link[SUBMODULE].decode("ascii"),
+                        {path[len(prefix):] for path in inner})
+        committed |= {prefix + path: data for path, data in nested.items()}
+    return committed
+
+
+def _tree_entries(root: Path, revision: str, expected: set[str], kind: bytes = b"blob") -> dict[str, bytes]:
+    """`path → object id` for `expected` at `revision`, each of type `kind`."""
     listing = subprocess.run(
         ["git", "ls-tree", "-r", "-z", revision, "--", *sorted(expected)],
         cwd=root,
@@ -76,13 +128,23 @@ def _committed_sources(root: Path, revision: str, expected: set[str]) -> dict[st
     try:
         for record in filter(None, listing.stdout.split(b"\0")):
             metadata, raw_path = record.split(b"\t", 1)
-            _, kind, object_id = metadata.split(b" ", 2)
+            _, found, object_id = metadata.split(b" ", 2)
             path = raw_path.decode("utf-8")
-            if kind != b"blob" or path in objects:
+            if found != kind or path in objects:
                 raise ValueError
             objects[path] = object_id
     except (UnicodeDecodeError, ValueError):
         raise ValueError("clean public API tree is malformed") from None
+    return objects
+
+
+def _blobs(root: Path, revision: str, expected: set[str]) -> dict[str, bytes]:
+    """Exact blob bytes of `expected` at `revision` in the repository at `root`."""
+    if not expected:
+        return {}
+    if not GIT.fullmatch(revision):
+        raise ValueError("clean public API revision is invalid")
+    objects = _tree_entries(root, revision, expected)
     if set(objects) != expected:
         raise ValueError("clean public API revision is incomplete")
     ordered = [(path, objects[path]) for path in sorted(expected)]

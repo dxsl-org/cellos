@@ -412,7 +412,8 @@ class SignRefusesTierMismatchTests(unittest.TestCase):
 
 def write_tcb(root: Path, roots: list[str] = (), total: tuple[int, int] = (0, 0),
               packages: dict[str, str] | None = None, sites: dict[str, tuple[int, int]] | None = None,
-              unresolved: dict[str, str] | None = None) -> None:
+              unresolved: dict[str, str] | None = None,
+              core_total: tuple[int, int] | None = None) -> None:
     """A closure file and a baseline, in the shape the generator and a reviewer write."""
     closure = ["version = 1", "targets = []",
                "tier1_roots = [" + ", ".join(f'"{r}"' for r in roots) + "]"]
@@ -422,6 +423,8 @@ def write_tcb(root: Path, roots: list[str] = (), total: tuple[int, int] = (0, 0)
         closure += ["[[unresolved]]", f'path = "{path}"', f'reason = "{reason}"']
     write(root, tcb.CLOSURE_PATH, "\n".join(closure) + "\n")
     baseline = ["version = 1", "[total]", f"unsafe = {total[0]}", f"attrs = {total[1]}"]
+    if core_total is not None:
+        baseline += ["[core_total]", f"unsafe = {core_total[0]}", f"attrs = {core_total[1]}"]
     for path, (unsafe, attrs) in (sites or {}).items():
         baseline += ["[[site]]", f'path = "{path}"', f"unsafe = {unsafe}", f"attrs = {attrs}"]
     write(root, tcb.BASELINE_PATH, "\n".join(baseline) + "\n")
@@ -436,7 +439,8 @@ class TcbClosureTests(unittest.TestCase):
               extra_files: dict[str, str] | None = None, roots: list[str] = ("x",),
               total: tuple[int, int] = (2, 1), sites: dict | None = None,
               packages: dict | None = None, allow_text: str = "version = 1\n",
-              extra: dict[str, str] | None = None, signing: bool = False) -> policy.Result:
+              extra: dict[str, str] | None = None, signing: bool = False,
+              core_total: tuple[int, int] | None = None) -> policy.Result:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(root, "cells/x/Cargo.toml", '[package]\nname = "x"\nversion = "0.1.0"\n')
@@ -447,7 +451,7 @@ class TcbClosureTests(unittest.TestCase):
             for rel, text in (extra_files or {}).items():
                 write(root, rel, text)
             write(root, "a.toml", allow_text)
-            write_tcb(root, roots=list(roots), total=total,
+            write_tcb(root, roots=list(roots), total=total, core_total=core_total,
                       packages={"lib1": "libs/lib1"} if packages is None else packages,
                       sites={"libs/lib1/src/lib.rs": (2, 1)} if sites is None else sites)
             return policy.check(root, allowlist.load(root, "a.toml"), strict=strict,
@@ -491,6 +495,35 @@ class TcbClosureTests(unittest.TestCase):
         self.assertTrue(any("below the ceiling of 2" in n for n in relaxed.tcb_notes))
         strict = self.check(lib_src=lower)
         self.assertEqual(len(self.tcb_violations(strict)), 2)  # the file row and the total
+
+    def test_an_unchecked_out_gui_submodule_narrows_and_notes(self):
+        # .gitmodules registers gui/ and gui/ is empty (a clone without
+        # --recurse-submodules): the gui package leaves the closure, [core_total]
+        # binds, and the lower [total] is a note, not a demand.
+        modules = {".gitmodules": '[submodule "gui"]\n\tpath = gui\n\turl = ../cellos-gui.git\n'}
+        packages = {"lib1": "libs/lib1", "viui": "gui/libs/viui"}
+        result = self.check(extra_files=modules, packages=packages, total=(3, 1), core_total=(2, 1))
+        self.assertTrue(result.ok, [str(v) for v in result.violations])
+        self.assertEqual(result.absent_trees, ["gui"])
+        self.assertTrue(any("without the gui/ submodule" in n for n in result.tcb_notes))
+        # The core total binds: a core file cannot spend gui/'s share of [total].
+        over = self.check(extra_files=modules, packages=packages, total=(3, 1), core_total=(1, 1),
+                          strict=False)
+        self.assertTrue(any("[core_total]" in v and "exceeds" in v for v in self.tcb_violations(over)))
+        # Without a reviewed [core_total] a partial tree has no binding total.
+        bare = self.check(extra_files=modules, packages=packages, total=(3, 1), strict=False)
+        self.assertTrue(any("without [core_total]" in v for v in self.tcb_violations(bare)))
+        # Any file under gui/ (here a half tree without gui/Cargo.toml) means
+        # present: checked in full, so the missing viui package fails.
+        half = self.check(extra_files={**modules, "gui/README.md": "x\n"}, packages=packages,
+                          core_total=(2, 1), strict=False)
+        self.assertEqual(half.absent_trees, [])
+        self.assertFalse(half.ok)
+
+    def test_core_total_binds_the_full_tree_too(self):
+        result = self.check(core_total=(1, 1), strict=False)
+        self.assertTrue(any("[core_total]" in v for v in self.tcb_violations(result)))
+        self.assertTrue(self.check(core_total=(2, 1)).ok)
 
     def test_a_drop_does_not_block_signing(self):
         # P18 review MED: `--sign` is strict, but a lower count never weakens what
@@ -1378,7 +1411,8 @@ class ImageNameTests(unittest.TestCase):
 class SignPathStrictnessTests(unittest.TestCase):
     """The sign path must fail closed on an unverifiable F5, flag or no flag."""
 
-    def sign(self, status: toolchain.ToolchainStatus) -> tuple[int, list]:
+    def sign(self, status: toolchain.ToolchainStatus,
+             absent: list[str] | None = None) -> tuple[int, list]:
         signed: list = []
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1391,7 +1425,8 @@ class SignPathStrictnessTests(unittest.TestCase):
                 repo=root, allowlist="a.toml", quiet=True, strict=False,
                 targets=[str(target)], objcopy="objcopy", seed_hex=None,
             )
-            with mock.patch.object(cli.policy, "check", return_value=policy.Result()), \
+            with mock.patch.object(cli.policy, "check",
+                                   return_value=policy.Result(absent_trees=absent or [])), \
                  mock.patch.object(cli.toolchain, "check", return_value=status), \
                  mock.patch.object(cli.signing, "sign_and_verify",
                                    side_effect=lambda *a, **k: signed.append(a)):
@@ -1409,6 +1444,14 @@ class SignPathStrictnessTests(unittest.TestCase):
         code, signed = self.sign(verified)
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(len(signed), 1)
+
+    def test_unattributed_tier2_elf_is_refused_without_the_gui_submodule(self):
+        # The ELF gate passes a Tier-2 manifest unattributed; on a tree without
+        # gui/ its source may never have been scanned, so it is refused there.
+        verified = toolchain.ToolchainStatus(ok=True, skipped=False, detail="pinned")
+        code, signed = self.sign(verified, absent=["gui"])
+        self.assertEqual(code, cli.EXIT_POLICY)
+        self.assertEqual(signed, [])
 
 class CellboxContainmentTests(unittest.TestCase):
     """Rejected rollout inputs must leave prior artifacts and outputs intact."""

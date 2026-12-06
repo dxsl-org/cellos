@@ -11,8 +11,8 @@ set -euo pipefail
 #
 #   lua / tetris-lua      need a full libc (signal.h, stdio.h) — the vendored
 #                         freestanding headers supply only string.h
-#   doom                  links C objects from the doomgeneric clone a checkout
-#                         cannot fetch (bare gitlink, no .gitmodules)
+#   doom                  links C objects from the doomgeneric submodule of gui/,
+#                         compiled with the local xpack toolchain
 #   tetris-c              source is vendored in-tree, but riscv64 links
 #                         picolibc from the local xpack toolchain (same as lua)
 #   app-mlibc-smoke       links a pre-built mlibc libc.a
@@ -29,13 +29,22 @@ GUI_EXCLUDES=(
   --exclude tetris-lua
 )
 GUI=(--manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}")
+# gui/ is the dxsl-org/cellos-gui submodule; a CLI-only clone checks the core only.
+HAVE_GUI=false
+if [[ -f gui/Cargo.toml ]]; then
+  HAVE_GUI=true
+else
+  echo "check-baseline: gui/ not checked out (git submodule update --init --recursive); core only"
+fi
 
 TARGET_ARGS=(--target riscv64gc-unknown-none-elf -Z build-std=core,alloc)
 
 cargo fmt --all --check
-cargo fmt --all --check --manifest-path gui/Cargo.toml
+if $HAVE_GUI; then cargo fmt --all --check --manifest-path gui/Cargo.toml; fi
 python3 scripts/check-gui-boundary.py
 cargo check --workspace "${EXCLUDES[@]}" "${TARGET_ARGS[@]}"
-cargo check "${GUI[@]}" --workspace "${GUI_EXCLUDES[@]}" "${TARGET_ARGS[@]}"
+if $HAVE_GUI; then cargo check "${GUI[@]}" --workspace "${GUI_EXCLUDES[@]}" "${TARGET_ARGS[@]}"; fi
 cargo clippy --workspace "${EXCLUDES[@]}" "${TARGET_ARGS[@]}" -- -D warnings
-cargo clippy "${GUI[@]}" --workspace "${GUI_EXCLUDES[@]}" "${TARGET_ARGS[@]}" -- -D warnings
+if $HAVE_GUI; then
+  cargo clippy "${GUI[@]}" --workspace "${GUI_EXCLUDES[@]}" "${TARGET_ARGS[@]}" -- -D warnings
+fi

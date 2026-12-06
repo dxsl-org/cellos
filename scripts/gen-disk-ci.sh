@@ -141,9 +141,29 @@ build_cells() {
     cargo build --release --target "$TARGET" "$@"
 }
 
-# The graphical stack is its own workspace (gui/Cargo.toml). It builds into the
-# same target directory, so its artifacts land in $REL beside the core cells.
+# The graphical stack is its own workspace (gui/Cargo.toml) in the gui/ git
+# submodule. It builds into the same target directory, so its artifacts land in
+# $REL beside the core cells. Without the submodule (a CLI-only clone) the image
+# is CLI-only: no GUI cell is built, required or shipped.
 GUI_CARGO=(--manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}")
+HAVE_GUI=0
+if [[ -f gui/Cargo.toml ]]; then
+    HAVE_GUI=1
+else
+    echo "==> gui/ not checked out (git submodule update --init --recursive): CLI-only image"
+    # Drop GUI artifacts of an earlier full run: the presence-guarded rows below
+    # would otherwise ship stale graphical cells into a CLI-only image.
+    for gui_bin in service-compositor robot-dashboard fb-console desktop ocel service-activator \
+                   ocel-quickjs ocel-pdf window-policy-probe viui-demo tetris tetris-c \
+                   tetris-lua doom files terminal chrome ocel-js; do
+        rm -f "$REL/$gui_bin"
+    done
+fi
+build_gui() {
+    if (( HAVE_GUI )); then
+        build_cells "$@"
+    fi
+}
 
 FAILED_OPTIONAL=()
 build_optional() {
@@ -162,26 +182,26 @@ if [[ $BUILD_CELLS -eq 1 ]]; then
         -p service-kms -p service-net-broker -p supervisor \
         -p driver-nvme -p driver-e1000 -p driver-virtio-net -p driver-virtio-blk \
         -p driver-virtio-gpu
-    build_cells "compositor" "${GUI_CARGO[@]}" -p service-compositor
+    build_gui "compositor" "${GUI_CARGO[@]}" -p service-compositor
     build_cells "ai inference service + oracle" -p service-ai -p ai-test
     build_cells "httpd" -p service-httpd
     build_cells "app-bench" -p app-bench
     build_cells "app-net-tools" -p app-net-tools
     build_cells "app-sys-tools" -p app-sys-tools
     build_cells "robot-demo" -p robot-demo
-    build_cells "robot-dashboard" "${GUI_CARGO[@]}" -p robot-dashboard
-    build_cells "fb-console + desktop + Ocel viewer + engine activator" "${GUI_CARGO[@]}" \
+    build_gui "robot-dashboard" "${GUI_CARGO[@]}" -p robot-dashboard
+    build_gui "fb-console + desktop + Ocel viewer + engine activator" "${GUI_CARGO[@]}" \
         -p fb-console -p desktop -p ocel -p service-activator
     if [[ "${CELLOS_NO_OCEL_QUICKJS:-0}" != "1" ]]; then
-        build_cells "Ocel optional QuickJS engine" "${GUI_CARGO[@]}" -p ocel-quickjs
+        build_gui "Ocel optional QuickJS engine" "${GUI_CARGO[@]}" -p ocel-quickjs
     fi
     if [[ "${CELLOS_NO_OCEL_PDF:-0}" != "1" ]]; then
-        build_cells "Ocel optional PDF renderer" "${GUI_CARGO[@]}" -p ocel-pdf
+        build_gui "Ocel optional PDF renderer" "${GUI_CARGO[@]}" -p ocel-pdf
     fi
     build_cells "hypha cells" -p hypha-llm-gateway -p hypha-core -p hypha-tool-fs -p hypha-tool-sys -p hypha-tool-spawn
     build_cells "input-test" -p input-test
-    build_cells "window-policy-probe" "${GUI_CARGO[@]}" -p window-policy-probe
-    build_cells "viui-demo" "${GUI_CARGO[@]}" -p viui-demo
+    build_gui "window-policy-probe" "${GUI_CARGO[@]}" -p window-policy-probe
+    build_gui "viui-demo" "${GUI_CARGO[@]}" -p viui-demo
     build_cells "app-https-demo" -p app-https-demo
     build_cells "app-http-smoke" -p app-http-smoke
     build_cells "cfi-test" -p cfi-test
@@ -206,13 +226,15 @@ if [[ $BUILD_CELLS -eq 1 ]]; then
     # omit the cell rather than let the presence-guarded image steps below ship the
     # binary from an earlier run (gen_disk.ps1's Remove-Item, same reason).
     rm -f "$REL/tetris" "$REL/tetris-c" "$REL/tetris-lua" "$REL/doom"
-    build_optional "tetris" "${GUI_CARGO[@]}" -p tetris
-    if [[ -f gui/cells/demos/tetris-c/src/c/tetris-os/src/tetris.c ]]; then
-        build_optional "tetris-c" "${GUI_CARGO[@]}" -p tetris-c
-    fi
-    build_optional "tetris-lua" "${GUI_CARGO[@]}" -p tetris-lua
-    if [[ -d gui/cells/demos/doom/src/c/doomgeneric/doomgeneric ]]; then
-        build_optional "doom" "${GUI_CARGO[@]}" -p doom -Z build-std=core,alloc
+    if (( HAVE_GUI )); then
+        build_optional "tetris" "${GUI_CARGO[@]}" -p tetris
+        if [[ -f gui/cells/demos/tetris-c/src/c/tetris-os/src/tetris.c ]]; then
+            build_optional "tetris-c" "${GUI_CARGO[@]}" -p tetris-c
+        fi
+        build_optional "tetris-lua" "${GUI_CARGO[@]}" -p tetris-lua
+        if [[ -d gui/cells/demos/doom/src/c/doomgeneric/doomgeneric ]]; then
+            build_optional "doom" "${GUI_CARGO[@]}" -p doom -Z build-std=core,alloc
+        fi
     fi
 fi
 
@@ -292,10 +314,15 @@ assert_absent_marker "$REL/cellbox" "[shell-test] COMPLETE" \
 assert_absent_marker "$REL/tier2-smoke" "Grant registration denied fail-closed (phase-01 gate)" \
     "tier2-smoke is a phase-01-era binary (closed-lifecycle branch present)."
 
-# Required artifacts: gen_disk.ps1's Add-RequiredCellToSign list.
-for required in app-init cellbox service-vfs service-config service-kms supervisor \
-                bench viui-demo backend-supervisor backend-worker hotswap-demo-v1 \
-                hotswap-demo-v2 free hotswap service-activator fixture-launcher; do
+# Required artifacts: gen_disk.ps1's Add-RequiredCellToSign list. viui-demo and
+# the engine activator are graphical cells: required only with the gui/ submodule.
+REQUIRED=(app-init cellbox service-vfs service-config service-kms supervisor \
+          bench backend-supervisor backend-worker hotswap-demo-v1 \
+          hotswap-demo-v2 free hotswap fixture-launcher)
+if (( HAVE_GUI )); then
+    REQUIRED+=(viui-demo service-activator)
+fi
+for required in "${REQUIRED[@]}"; do
     if [[ ! -f "$REL/$required" ]]; then
         echo "FAIL: required artifact missing: $REL/$required — refusing to sign a partial image." >&2
         exit 1
@@ -504,7 +531,9 @@ add_row "$REL/ai-test"                "/bin/ai-test"
 add_row "$(pwd)/models/tiny-llama-64.gguf" "/bin/ai-model.gguf"
 add_row "$REL/input-test"             "/bin/input-test"
 add_row "$REL/window-policy-probe"    "/bin/window-policy-probe"
-table_args+=("/bin/viui-demo=$REL/viui-demo")
+if (( HAVE_GUI )); then
+    table_args+=("/bin/viui-demo=$REL/viui-demo")
+fi
 add_row "$REL/app-https-demo"         "/bin/https-demo"
 add_row "$REL/http-smoke"             "/bin/http-smoke"
 add_row "$REL/cfi-test"               "/bin/cfi-test"
@@ -712,7 +741,9 @@ PY
 verify_row "/bin/vfs"        "$REL/service-vfs"
 verify_row "/bin/vfs-test"   "$REL/vfs-test"
 verify_row "/bin/fixture-launcher" "$REL/fixture-launcher"
-verify_row "/bin/activator"  "$REL/service-activator"
+if (( HAVE_GUI )); then
+    verify_row "/bin/activator"  "$REL/service-activator"
+fi
 verify_row "/bin/tier2-smoke" "$REL/tier2-smoke"
 verify_row "/bin/tier2-exploit" "$REL/tier2-exploit"
 verify_row "/bin/posix-shim-test" "$REL/posix-shim-test"

@@ -28,6 +28,9 @@ def _repo_root() -> Path:
 
 
 def _report(result: policy.Result, status: toolchain.ToolchainStatus, quiet: bool) -> None:
+    for tree in result.absent_trees:
+        print(f"NOTE: {tree}/ is not checked out (CLI-only tree); its cells and reviewed "
+              "records are not checked — `git submodule update --init --recursive`")
     if result.stale_entries:
         print("NOTE: allowlist entries overdue for re-review (past `review_by`, or "
               "older than `max_age_days` when they set none):")
@@ -142,6 +145,8 @@ def _check_before_signing(args: argparse.Namespace, targets: list[Path],
     code, result, allow = _check(args, signing_run=True)
     if code == EXIT_OK:
         refusals = tier_class.elf_gate(targets, result.crates, result.tier, allow, aliases)
+        if result.absent_trees:
+            refusals += _unattributed(targets, result.crates, aliases, result.absent_trees)
         if refusals:
             print("FAIL: tier class (binary) — the manifest in the ELF, which the kernel "
                   "reads, puts a gated or unattributable binary in Tier 1:")
@@ -152,6 +157,28 @@ def _check_before_signing(args: argparse.Namespace, targets: list[Path],
         sys.stdout.flush()  # keep the refusal below the findings it refers to
         print("REFUSED: not signing — the F1/F5 check above did not pass.", file=sys.stderr)
     return code
+
+
+def _unattributed(targets: list[Path], crates: list, aliases: dict[Path, str] | None,
+                  absent: list[str]) -> list[str]:
+    """Targets no checked-out cell crate builds, on a tree missing `absent`.
+
+    The ELF gate passes a Tier-2 manifest without attributing the binary; on a
+    full tree F1 has scanned every crate that could have built it. Without the
+    gui/ submodule its crates were never scanned, so here every target, Tier 2
+    included, must be a binary of a crate that is on disk.
+    """
+    names = {name for crate in crates for name in crate.bins}
+    aliases = aliases or {}
+    refusals = []
+    for target in targets:
+        name = aliases.get(Path(target).resolve()) or os.path.basename(target)
+        if name not in names and name.removesuffix(".elf") not in names:
+            refusals.append(
+                f"{target}: no checked-out cells/ crate builds `{name}` and "
+                f"{', '.join(t + '/' for t in absent)} is not checked out, so F1 never "
+                "scanned its source — `git submodule update --init --recursive`")
+    return refusals
 
 
 def _parse_aliases(pairs: list[str] | None, targets: list[Path]) -> dict[Path, str] | None:
@@ -229,6 +256,13 @@ def sign_route(repo: Path, route: str, candidate_root: Path, targets: list[Path]
 def run_write_baseline(args: argparse.Namespace) -> int:
     """Lower every closure ceiling that sits above the tree; never raise one."""
     repo = args.repo
+    absent = policy.absent_trees(repo)
+    if absent:
+        print(f"FAIL: --write-baseline needs the full tree; not checked out: "
+              f"{', '.join(t + '/' for t in absent)} (`git submodule update --init "
+              "--recursive`) — lowering the ceilings without it would fail the full tree",
+              file=sys.stderr)
+        return EXIT_USAGE
     try:
         allow = allowlist_mod.load(repo, args.allowlist)
         closure = tcb.load_closure(repo)

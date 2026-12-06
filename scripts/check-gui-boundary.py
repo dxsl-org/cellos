@@ -2,15 +2,17 @@
 """The core workspace must not reach into the graphical stack (gui/).
 
 Cellos core is the kernel, the terminal and the CLI cells; the compositor,
-ViUI and the GUI apps live in their own Cargo workspace (gui/Cargo.toml) so
-they can move to a separate repository. This gate keeps the dependency edge
-one-way (gui → core, never core → gui):
+ViUI and the GUI apps live in their own Cargo workspace (gui/Cargo.toml), in
+the git submodule gui/ (dxsl-org/cellos-gui). This gate keeps the dependency
+edge one-way (gui → core, never core → gui):
 
   * no member of the root workspace lives under gui/;
   * no package of the root workspace has a path dependency under gui/;
-  * the root manifest excludes gui/, so cargo never adopts a gui crate.
+  * the root manifest excludes gui/, so cargo never adopts a gui crate;
+  * gui/ is registered as a submodule in .gitmodules.
 
-Exit 0 when the boundary holds, 1 otherwise.
+The checks read only the core's manifests, so they hold with or without the
+submodule checked out. Exit 0 when the boundary holds, 1 otherwise.
 """
 
 from __future__ import annotations
@@ -34,6 +36,11 @@ def main() -> int:
     manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
     if "gui" not in manifest.get("workspace", {}).get("exclude", []):
         errors.append('Cargo.toml: [workspace] exclude must list "gui"')
+    gitmodules = ROOT / ".gitmodules"
+    if not gitmodules.is_file() or not any(
+            line.split("=", 1)[0].strip() == "path" and line.split("=", 1)[1].strip() == "gui"
+            for line in gitmodules.read_text(encoding="utf-8").splitlines() if "=" in line):
+        errors.append(".gitmodules: gui/ must be the cellos-gui submodule (path = gui)")
 
     meta = json.loads(subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1",
@@ -52,7 +59,9 @@ def main() -> int:
         print(f"FAIL {error}")
     if errors:
         return 1
-    print(f"gui boundary: OK ({len(meta['packages'])} core packages, none reach into gui/)")
+    state = "checked out" if (GUI / "Cargo.toml").is_file() else "not checked out"
+    print(f"gui boundary: OK ({len(meta['packages'])} core packages, none reach into gui/; "
+          f"gui/ submodule {state})")
     return 0
 
 

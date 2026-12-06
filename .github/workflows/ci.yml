@@ -68,6 +68,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          submodules: recursive
 
       # Fast static guard (no build): every Cell's linker base must be off the kernel
       # MMIO identity maps, below RAM, and unique. In the SAS all cells share one page
@@ -224,6 +225,10 @@ jobs:
             baseline_ref="$(PYTHONPATH=scripts python3 -c 'import sys; from app_tier_acceptance.baseline_ref import trusted_snapshot; print(trusted_snapshot(sys.argv[1]))' "$base_ref")"
             git show "$baseline_ref:docs/app-tier-acceptance-ledger.json" > "$baseline_json"
             git worktree add --detach "$baseline_dir" "$baseline_ref"
+            # The baseline's ViUI sources live in its gui/ gitlink (none before the split).
+            if git -C "$baseline_dir" ls-tree HEAD gui | grep -q '^160000 '; then
+              git -C "$baseline_dir" submodule update --init gui
+            fi
             python3 scripts/validate-app-tier-acceptance.py \
               --baseline "$baseline_json" --baseline-root "$baseline_dir"
           else
@@ -337,6 +342,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -423,6 +430,8 @@ jobs:
             gui_args: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -546,6 +555,8 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install QEMU
         timeout-minutes: 15
@@ -578,6 +589,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       # The lane patches `library/` of the *pinned* toolchain, so it needs
       # rust-src for exactly that nightly (rust-toolchain.toml and the sysroot
@@ -683,6 +696,8 @@ jobs:
           } > "$evidence_dir/single-guest-local-runtime-qemu.log"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Record single-guest local-runtime checkout completion
         shell: bash
@@ -770,6 +785,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -801,6 +818,8 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -962,6 +981,8 @@ jobs:
       BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_none_softfloat: --target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -1078,6 +1099,8 @@ jobs:
       BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_none_softfloat: --target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -1165,6 +1188,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -1228,6 +1253,8 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -1534,6 +1561,8 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       # `runner` is not available in job-level env, so the path is exported here. The
       # assembler creates only its own --out-dir, so the parent must exist.
@@ -1662,6 +1691,8 @@ jobs:
           printf '[gate] x86 hypervisor CI started\n' > "$RUNNER_TEMP/x86-hypervisor-evidence/gate.log"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -1780,6 +1811,8 @@ jobs:
           printf '[gate] Tier 3 CPython in-guest gate started\n' > "$RUNNER_TEMP/x86-python-evidence/gate.log"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -1886,6 +1919,8 @@ jobs:
           printf '[gate] x86 VirtIO e2e lane started\n' > "$RUNNER_TEMP/x86-virtio-e2e-evidence/gate.log"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -1971,6 +2006,8 @@ jobs:
           printf '[gate] x86 hostile corpus started\n' > "$RUNNER_TEMP/x86-hostile-evidence/gate.log"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2041,6 +2078,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2096,6 +2135,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2151,6 +2192,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2212,7 +2255,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: false
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2279,6 +2322,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2425,6 +2470,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2535,11 +2582,19 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
         with:
           toolchain: nightly-2026-11-21
+
+      # The gui/ relaxation (cellos-sign, gen-tier1-closure, host-test-crates)
+      # applies only to a CLI-only tree. This job must see the full tree, so a
+      # gitlink to a commit without gui/Cargo.toml cannot weaken it.
+      - name: gui/ submodule is checked out
+        run: test -f gui/Cargo.toml
 
       # cargo-deny is deliberately NOT repeated here: the Security Scan job below
       # already runs it over the same workspace, and a second run buys nothing.
@@ -2575,6 +2630,72 @@ jobs:
       - name: Tier-1 closure negative control
         run: python3 scripts/check-tcb-closure.py --negative-control
 
+  cli-only:
+    # A core clone without the gui/ submodule (dxsl-org/cellos-gui) is the CLI-only
+    # Cellos. Its gates must pass on that tree too: no GUI crate to find, and the
+    # reviewed records that name gui/ paths are not reported as stale. The
+    # submodule is never fetched here.
+    name: CLI-only tree (no gui/ submodule)
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: false
+
+      # A self-hosted runner reuses one workspace, where another job's recursive
+      # checkout left gui/ populated; `submodules: false` does not undo that.
+      - name: Reduce the checkout to the CLI-only tree
+        run: |
+          git submodule deinit -f --all
+          rm -rf gui && mkdir gui
+          test ! -f gui/Cargo.toml
+
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+          key: cli-only
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
+        with:
+          toolchain: nightly-2026-11-21
+          components: rust-src,clippy
+
+      - name: Install cross C compiler for littlefs2-sys
+        timeout-minutes: 15
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc-riscv64-unknown-elf libclang-dev
+
+      - name: Gates on the CLI-only tree
+        run: |
+          test ! -f gui/Cargo.toml
+          # gen-tier1-closure reads `cargo metadata --offline --all-features`.
+          cargo fetch --locked
+          python3 scripts/check-gui-boundary.py
+          python3 scripts/check-host-test-crates.py
+          python3 scripts/cellos-sign --check --strict
+          python3 scripts/gen-tier1-closure.py --check
+          bash scripts/check-copyleft-leaves.sh
+          python3 -m unittest discover -s tests/app-tier-acceptance -p 'test_*.py'
+
+      # The CLI core kernel (`gui-apps` off) and the core cells, no GUI workspace.
+      - name: Clippy (riscv64, CLI-only core)
+        env:
+          CC_riscv64gc_unknown_none_elf: riscv64-unknown-elf-gcc
+          AR_riscv64gc_unknown_none_elf: riscv64-unknown-elf-ar
+          CFLAGS_riscv64gc_unknown_none_elf: -march=rv64gc -mabi=lp64d -mcmodel=medany -ffreestanding -DLFS_NO_INTRINSICS -I${{ github.workspace }}/third_party/freestanding-include
+        run: >
+          cargo clippy
+          -p cellos-kernel
+          --target riscv64gc-unknown-none-elf
+          --no-default-features
+          --features compile-only,dev-policy-key,dev-signing-key,dev-weak-rng,signing-required,native-domains
+          -Z build-std=core,alloc
+          -- -D warnings
+
   shell-utils:
     name: Shell Utilities Integration Test (Phase E)
     if: ${{ vars.CI_SELF_HOSTED == 'true' || inputs.heavy }}
@@ -2582,6 +2703,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2660,6 +2783,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
@@ -2957,6 +3082,8 @@ jobs:
       checks: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       # The binary, not EmbarkStudios/cargo-deny-action: a container action is
       # built during job setup even when its step is skipped, which breaks the
@@ -3007,6 +3134,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Download software evidence logs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

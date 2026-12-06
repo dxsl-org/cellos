@@ -7,10 +7,16 @@
 # cargo-deny rejects any copyleft crate not listed there.
 #
 # Both copyleft leaves are members of the graphical-stack workspace
-# (gui/Cargo.toml). The core workspace cannot depend on them at all: path
-# dependencies into gui/ are refused by scripts/check-gui-boundary.py.
+# (gui/Cargo.toml, the gui/ git submodule). The core workspace cannot depend on
+# them at all: path dependencies into gui/ are refused by
+# scripts/check-gui-boundary.py. A CLI-only checkout has no leaf to check.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [[ ! -f gui/Cargo.toml ]]; then
+    echo "copyleft leaves: SKIP (gui/ not checked out: git submodule update --init --recursive)"
+    exit 0
+fi
 
 LEAVES=(doom ocel-pdf)
 

@@ -66,7 +66,7 @@ class QualifiedRoute:
 # assembler, is a reviewed source change of this table.
 X86_CANONICAL_ROOT = "kernel/src/embedded-x86_64"
 X86_CANDIDATE_RECIPE = "scripts/assemble-x86-image.py"
-X86_CANDIDATE_RECIPE_SHA256 = "18fe4cb5d098d37354a6905ce9e2a87b9f9e9828e2a3a725f1124891ccb2fe5c"
+X86_CANDIDATE_RECIPE_SHA256 = "4699ffa21bc2eda88e6d34de5e4ccac5710ff5fe997f9bf9417a96a57cdd03ca"
 _X86_HEADLESS_SIGNED = frozenset({
     "cellbox", "service-vfs", "service-config", "service-input", "service-net", "platform",
     "driver-nvme", "driver-e1000", "driver-igb", "driver-e1000e", "driver-ahci", "driver-xhci",

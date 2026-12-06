@@ -84,9 +84,22 @@ def read_baseline(args: argparse.Namespace) -> tuple[str, str]:
     if args.baseline_file:
         return Path(args.baseline_file).read_text(encoding="utf-8"), args.baseline_file
     spec = f"{args.baseline_ref}:{args.baseline_path}"
+    cwd, show = ROOT, spec
+    # gui/ is a git submodule: its files are not in this repository's trees. Read
+    # them from the submodule at the commit the baseline ref's gitlink records.
+    head, sep, rest = args.baseline_path.partition("/")
+    if sep:
+        entry = subprocess.run(["git", "ls-tree", args.baseline_ref, "--", head],
+                               cwd=ROOT, capture_output=True, text=True).stdout.split()
+        if len(entry) >= 3 and entry[0] == "160000":  # a gitlink: the submodule commit
+            if not (ROOT / head / ".git").exists():
+                raise ExtractionError(
+                    f"{args.baseline_path} is in the {head}/ submodule, which is not checked "
+                    "out: git submodule update --init --recursive (or pass --baseline-file)")
+            cwd, show = ROOT / head, f"{entry[2]}:{rest}"
     try:
         out = subprocess.run(
-            ["git", "show", spec], cwd=ROOT, check=True, capture_output=True, text=True
+            ["git", "show", show], cwd=cwd, check=True, capture_output=True, text=True
         ).stdout
     except subprocess.CalledProcessError as error:
         raise ExtractionError(f"git show {spec} failed: {error.stderr.strip()}") from error

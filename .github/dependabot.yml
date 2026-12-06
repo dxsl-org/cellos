@@ -17,10 +17,16 @@ updates:
       github-actions:
         patterns: ["*"]
 
+  # gui/ is the dxsl-org/cellos-gui submodule: its cargo graph is updated in that
+  # repository, and the pointer here moves with a submodule PR.
+  - package-ecosystem: gitsubmodule
+    directory: "/"
+    schedule:
+      interval: weekly
+
   - package-ecosystem: cargo
     directories:
       - "/"
-      - "/gui"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

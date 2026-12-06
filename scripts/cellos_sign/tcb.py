@@ -86,12 +86,41 @@ class Closure:
     # Repo-relative `cells/` crate directory → {bin target name: repo-relative root}.
     bins: dict[str, dict[str, str]] = field(default_factory=dict)
     proc_macros: list[dict] = field(default_factory=list)
+    # Repo-relative crate directory of each `[[bin]]` → its package name.
+    bin_packages: dict[str, str] = field(default_factory=dict)
+
+    def without(self, absent: list[str]) -> "Closure":
+        """This closure minus every entry under an `absent` directory.
+
+        For a checkout without an optional tree (the `gui/` submodule): its
+        packages, binary targets and the Tier-1 roots only it builds are not on
+        disk, so they are neither checked nor reported missing. Everything the
+        remaining tree links is still held to its ceilings.
+        """
+        def gone(path: str) -> bool:
+            return any(path == d or path.startswith(d + "/") for d in absent)
+
+        kept_bins = {d: b for d, b in self.bins.items() if not gone(d)}
+        dropped = {p for d, p in self.bin_packages.items() if gone(d)}
+        kept = {p for d, p in self.bin_packages.items() if not gone(d)}
+        return Closure(
+            tier1_roots={r for r in self.tier1_roots if r not in dropped or r in kept},
+            packages={n: d for n, d in self.packages.items() if not gone(d)},
+            unresolved={d: r for d, r in self.unresolved.items() if not gone(d)},
+            thirdparty=self.thirdparty,
+            bins=kept_bins,
+            proc_macros=self.proc_macros,
+            bin_packages={d: p for d, p in self.bin_packages.items() if not gone(d)},
+        )
 
 
 @dataclass
 class Baseline:
     sites: dict[str, Counts]
     total: Counts
+    # `[core_total]`: the same Tier-1 total without the optional trees (the gui/
+    # submodule). Checked on every tree; the one total a CLI-only tree can reach.
+    core_total: Counts | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +131,8 @@ class Finding:
     path: str
     detail: str
     strict_only: bool = False
+    # Reported as a NOTE even under --strict (a partial checkout, see `check`).
+    note_only: bool = False
 
 
 @dataclass
@@ -113,6 +144,8 @@ class Report:
     cells: Counts = Counts()
     thirdparty_pins: int = 0
     thirdparty: Counts = Counts()
+    # The Tier-1 total outside the optional trees (`[core_total]`).
+    core: Counts = Counts()
 
     @property
     def total(self) -> Counts:
@@ -159,12 +192,14 @@ def load_closure(repo: Path, relative: str = CLOSURE_PATH) -> Closure:
         _keys(raw, {"path", "reason"}, f"{relative} [[unresolved]]")
         unresolved[raw["path"]] = raw["reason"]
     bins: dict[str, dict[str, str]] = {}
+    bin_packages: dict[str, str] = {}
     for raw in data.get("bin", []):
         where = f"{relative} [[bin]] {raw.get('name')}"
         _keys(raw, {"name", "package", "dir", "src"}, where)
         if raw["name"] in bins.setdefault(raw["dir"], {}):
             raise TcbError(f"{where}: duplicate bin in {raw['dir']}")
         bins[raw["dir"]][raw["name"]] = raw["src"]
+        bin_packages[raw["dir"]] = raw["package"]
     pins: set[tuple[str, str, str]] = set()
     for table, counted in (("thirdparty", True), ("proc_macro", False)):
         for raw in data.get(table, []):
@@ -185,6 +220,7 @@ def load_closure(repo: Path, relative: str = CLOSURE_PATH) -> Closure:
         thirdparty=list(data.get("thirdparty", [])),
         bins=bins,
         proc_macros=list(data.get("proc_macro", [])),
+        bin_packages=bin_packages,
     )
 
 
@@ -192,9 +228,14 @@ def load_baseline(repo: Path, relative: str = BASELINE_PATH) -> Baseline:
     data = _read_toml(repo, relative)
     if data.get("version") != 1:
         raise TcbError(f"{relative}: unsupported `version` {data.get('version')!r}")
-    _keys(data, {"version", "total"}, relative, optional=frozenset({"site"}))
+    _keys(data, {"version", "total"}, relative, optional=frozenset({"site", "core_total"}))
     _keys(data["total"], {"unsafe", "attrs"}, f"{relative} [total]")
     total = Counts(_int(data["total"]["unsafe"], "[total]"), _int(data["total"]["attrs"], "[total]"))
+    core_total = None
+    if "core_total" in data:
+        raw = data["core_total"]
+        _keys(raw, {"unsafe", "attrs"}, f"{relative} [core_total]")
+        core_total = Counts(_int(raw["unsafe"], "[core_total]"), _int(raw["attrs"], "[core_total]"))
     sites: dict[str, Counts] = {}
     for raw in data.get("site", []):
         where = f"{relative} [[site]] {raw.get('path')}"
@@ -205,7 +246,7 @@ def load_baseline(repo: Path, relative: str = BASELINE_PATH) -> Baseline:
         if not counts:
             raise TcbError(f"{where}: a row with no count is not a ceiling — delete it")
         sites[raw["path"]] = counts
-    return Baseline(sites=sites, total=total)
+    return Baseline(sites=sites, total=total, core_total=core_total)
 
 
 def count(code: str) -> Counts:
@@ -255,6 +296,9 @@ def check(
     tier1_cells: dict[str, str],
     cells: Counts,
     extra: dict[str, str] | None = None,
+    partial: bool = False,
+    optional: list[str] | None = None,
+    cells_core: Counts | None = None,
 ) -> Report:
     """Hold the in-tree closure to the baseline. Pure source parsing.
 
@@ -262,6 +306,14 @@ def check(
     `cells` is their combined count, from the F1 token pass. `extra` appends
     reduced code to repo-relative files (an existing or a new one), so a
     negative control can add `unsafe` without writing to the tree.
+
+    `optional` names the trees a checkout may lack (the `gui/` submodule) and
+    `cells_core` is the Tier-1 cell count outside them; with the closure files
+    outside them they form the core total, held to `[core_total]` on every tree.
+    `partial`: an optional tree is not checked out. `[core_total]` is then
+    required and is the binding total: `[total]` covers cells this tree cannot
+    see, so a total below it is a NOTE (above it still fails), never a request
+    to lower a ceiling the full tree reaches.
     """
     repo = repo.resolve()
     extra = extra or {}
@@ -344,12 +396,46 @@ def check(
         if now > cap:
             report.findings.append(Finding(
                 "<total>", where, f"Tier-1 {label} total {now} ({split}) exceeds {cap}"))
+        elif now < cap and partial:
+            report.findings.append(Finding(
+                "<total>", where,
+                f"Tier-1 {label} total {now} ({split}) is below {cap}; expected without "
+                "the gui/ submodule (check the full tree before lowering it)",
+                strict_only=True, note_only=True,
+            ))
         elif now < cap:
             report.findings.append(Finding(
                 "<total>", where,
                 f"Tier-1 {label} total {now} ({split}) is below {cap} — lower it",
                 strict_only=True,
             ))
+
+    # ── Core total: the same sum without the optional trees ───────────────────
+    optional = optional or []
+    closure_core = Counts()
+    for rel, counts in report.per_file.items():
+        if not any(rel.startswith(tree + "/") for tree in optional):
+            closure_core = closure_core + counts
+    report.core = closure_core + (cells if cells_core is None else cells_core)
+    where = f"{BASELINE_PATH} [core_total]"
+    if baseline.core_total is None:
+        if partial:
+            report.findings.append(Finding(
+                "<total>", where,
+                "an optional tree is not checked out, and without [core_total] no "
+                "reviewed total bounds this tree"))
+    else:
+        for label, attr in (("`unsafe`", "unsafe"), ("unsafe attribute", "attrs")):
+            now, cap = getattr(report.core, attr), getattr(baseline.core_total, attr)
+            if now > cap:
+                report.findings.append(Finding(
+                    "<total>", where, f"Tier-1 core {label} total {now} exceeds {cap}"))
+            elif now < cap:
+                report.findings.append(Finding(
+                    "<total>", where,
+                    f"Tier-1 core {label} total {now} is below {cap} — lower it",
+                    strict_only=True,
+                ))
 
     report.thirdparty_pins = len(closure.thirdparty)
     for raw in closure.thirdparty:
@@ -409,8 +495,8 @@ def lowered_baseline(text: str, report: Report) -> str:
             i += 1
             continue
         if header is not None:
-            table = "total" if header == "[total]" else None
-            current = report.total
+            table = {"[total]": "total", "[core_total]": "core_total"}.get(header)
+            current = report.core if table == "core_total" else report.total
         pair = _key_value(line) if table else None
         if pair and pair[0] in ("unsafe", "attrs") and isinstance(pair[1], int):
             key, cap = pair
@@ -432,4 +518,11 @@ def never_raised(before: Baseline, after: Baseline) -> list[str]:
                                               or counts.attrs > before.sites[path].attrs)]
     if after.total.unsafe > before.total.unsafe or after.total.attrs > before.total.attrs:
         problems.append(f"[total]: {before.total} -> {after.total}")
+    if before.core_total is not None and (
+            after.core_total is None
+            or after.core_total.unsafe > before.core_total.unsafe
+            or after.core_total.attrs > before.core_total.attrs):
+        problems.append(f"[core_total]: {before.core_total} -> {after.core_total}")
+    elif before.core_total is None and after.core_total is not None:
+        problems.append("[core_total]: new table")
     return problems

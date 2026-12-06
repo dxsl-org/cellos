@@ -82,10 +82,15 @@ def tracked_sources(repo: Path, roots: list[str]) -> list[Path]:
     an untracked scratch file cannot fail CI, and a deleted-but-not-committed
     file cannot silently pass. Falls back to a filesystem walk outside a git
     checkout (release tarballs), which is a superset and therefore never weaker.
+
+    `--recurse-submodules` descends into checked-out submodules: the graphical
+    stack (`gui/`) is one, and its cells are F1 cells like the core's. A
+    submodule that is not checked out contributes nothing.
     """
     try:
         out = subprocess.run(
-            ["git", "-C", str(repo), "ls-files", "-z", "--", *[f"{r}/**/*.rs" for r in roots],
+            ["git", "-C", str(repo), "ls-files", "--recurse-submodules", "-z", "--",
+             *[f"{r}/**/*.rs" for r in roots],
              *[f"{r}/*.rs" for r in roots]],
             capture_output=True, text=True, check=True,
         ).stdout

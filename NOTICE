@@ -84,6 +84,8 @@ built by scripts/build-llvm-runtimes.sh, see third_party/llvm-runtimes/)
 doomgeneric (gui/cells/demos/doom/src/c/doomgeneric/)
 ──────────────────────────────────────────────────────────────────────
 
+  Part of the gui/ submodule (dxsl-org/cellos-gui), whose NOTICE file
+  carries the full notice for it and the other graphical components.
   Licensed under the GNU General Public License, Version 2.0
   See: gui/cells/demos/doom/src/c/doomgeneric/LICENSE
 

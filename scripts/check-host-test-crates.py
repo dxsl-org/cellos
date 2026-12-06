@@ -16,13 +16,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATUSES = {"ci", "untested", "not-host-testable"}
-# The core workspace and the graphical stack's (gui/Cargo.toml).
+# The core workspace and the graphical stack's (gui/Cargo.toml, the gui/ git
+# submodule; absent from a CLI-only checkout).
 WORKSPACES = ("Cargo.toml", "gui/Cargo.toml")
+
+
+def present(manifest: str) -> bool:
+    return (ROOT / manifest).is_file()
 
 
 def crates_with_tests() -> set[str]:
     packages = []
-    for manifest in WORKSPACES:
+    for manifest in filter(present, WORKSPACES):
         packages += json.loads(subprocess.run(
             ["cargo", "metadata", "--no-deps", "--format-version", "1",
              "--manifest-path", str(ROOT / manifest)],
@@ -51,12 +56,16 @@ def main() -> int:
         rows[name] = (status, " ".join(reason))
 
     ci_named = set(re.findall(r"-p\s+([\w-]+)", (ROOT / ".github/workflows/ci.yml").read_text()))
-    present = crates_with_tests()
-    for name in sorted(present - rows.keys()):
+    present_crates = crates_with_tests()
+    partial = not all(map(present, WORKSPACES))
+    unseen: list[str] = []
+    for name in sorted(present_crates - rows.keys()):
         errors.append(f"{name}: contains #[test] but is missing from scripts/host-test-crates.txt")
     for name, (status, reason) in sorted(rows.items()):
-        if name not in present:
-            errors.append(f"{name}: listed but no workspace crate with #[test] has that name")
+        if name not in present_crates:
+            # Without the gui/ submodule its crates' rows name nothing on disk.
+            (unseen if partial else errors).append(
+                f"{name}: listed but no workspace crate with #[test] has that name")
         elif status == "ci" and name not in ci_named:
             errors.append(f"{name}: status ci but ci.yml never runs `-p {name}`")
         elif status != "ci" and not reason:
@@ -66,6 +75,9 @@ def main() -> int:
         print(f"FAIL {error}")
     if errors:
         return 1
+    if unseen:
+        print(f"NOTE: gui/ is not checked out; {len(unseen)} row(s) not checked "
+              f"({', '.join(line.split(':', 1)[0] for line in unseen)})")
     run = sum(1 for status, _ in rows.values() if status == "ci")
     print(f"host test crates: OK ({run} run by ci.yml, {len(rows) - run} listed with a reason)")
     return 0

@@ -73,8 +73,15 @@ REPO = Path(__file__).resolve().parent.parent
 # The AArch64 cells build for the soft-float target (scripts/build-aarch64-*.sh).
 TARGETS = ("x86_64-unknown-none", "riscv64gc-unknown-none-elf", "aarch64-unknown-none-softfloat")
 # The Cargo workspaces whose members ship as cells: the core, and the graphical
-# stack (compositor, ViUI, GUI apps), which is its own workspace.
+# stack (compositor, ViUI, GUI apps), which is its own workspace in the `gui/`
+# git submodule. A CLI-only checkout lacks it (`policy.absent_trees`).
 WORKSPACES = ("Cargo.toml", "gui/Cargo.toml")
+
+
+def present_workspaces() -> tuple[str, ...]:
+    absent = policy.absent_trees(REPO)
+    return tuple(m for m in WORKSPACES
+                 if not any(m.startswith(tree + "/") for tree in absent))
 
 # Cell crates outside the Cargo workspace, so outside `cargo metadata`.
 NON_MEMBER_CELLS = {
@@ -166,7 +173,8 @@ def _spelt_tokens(files: list[Path]) -> list[str]:
 
 def build() -> str:
     repo = REPO.resolve()
-    metas = [(target, metadata(target, manifest)) for target in TARGETS for manifest in WORKSPACES]
+    metas = [(target, metadata(target, manifest))
+             for target in TARGETS for manifest in present_workspaces()]
 
     # ── Binary targets of every cells/ workspace member (union over targets) ──
     bins: dict[str, dict[str, str]] = {}
@@ -365,6 +373,18 @@ def main() -> int:
     parser.add_argument("--check", action="store_true",
                         help="compare with the committed file instead of writing it")
     args = parser.parse_args()
+    absent = policy.absent_trees(REPO)
+    if absent:
+        # The committed file covers the full tree; a partial tree can neither
+        # regenerate it nor compare against it (gui-only crates and pins vanish).
+        where = ", ".join(t + "/" for t in absent)
+        message = (f"tier-1 closure: {where} not checked out (`git submodule update --init "
+                   "--recursive`); the closure covers the full tree")
+        if args.check:
+            print(f"SKIP: {message}")
+            return 0
+        print(f"FAIL: {message} and cannot be regenerated without it", file=sys.stderr)
+        return 2
     text = build()
     path = REPO / tcb.CLOSURE_PATH
     if args.check:

@@ -25,8 +25,8 @@ ABI AND TYPE DEFINITIONS (permissive)
   Full text: https://www.apache.org/licenses/LICENSE-2.0
 
 UTILITY LIBRARIES (permissive)
-  gui/libs/viui/         — MIT License
-  gui/libs/viui-macros/  — MIT License
+  gui/libs/viui/         — MIT License  (cellos-gui submodule)
+  gui/libs/viui-macros/  — MIT License  (cellos-gui submodule)
   libs/http-core/        — MIT License OR Apache License 2.0
   libs/cell-build/       — MIT License OR Apache License 2.0
   libs/mlibc-shim/       — Mozilla Public License 2.0 (MPL-2.0)
@@ -38,7 +38,13 @@ CELL APPLICATIONS AND DRIVERS
            Cargo.toml. The kernel and ostd licenses do not propagate
            to cells — see libs/ostd/LICENSE-EXCEPTION for details.
 
-DOOM DEMO (GPL-2.0, separate)
+GRAPHICAL STACK (gui/, separate repository)
+  gui/ is the git submodule dxsl-org/cellos-gui, licensed by its own
+  LICENSE and NOTICE files. They also cover its copyleft leaves: the
+  DOOM demo (GPL-2.0-only) and the Ocel PDF renderer
+  (AGPL-3.0-or-later), each a separate program (ADR-0030).
+
+DOOM DEMO (GPL-2.0, separate; in the cellos-gui submodule)
   gui/cells/demos/doom/ — GNU General Public License, Version 2.0
   See: gui/cells/demos/doom/LICENSE
   Note: This demo is NOT part of the Cellos core. Its GPL-2.0
