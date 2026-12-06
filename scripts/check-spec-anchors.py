@@ -56,7 +56,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 SPECS_DIR = ROOT / "docs" / "specs"
 STATUS_FILE = ROOT / "docs" / "spec-status.generated.md"
-ABSENT_ROOTS = ("kernel", "libs", "cells")
+ABSENT_ROOTS = ("kernel", "libs", "cells", "gui")
 PLAN_GLOB = ".agents/*/plan.md"
 CLAIM_DOCS = (".agents/plan-portfolio.md", "README.md", "docs/README.md")
 

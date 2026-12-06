@@ -108,7 +108,8 @@ kernel/     Privileged boot, scheduling, memory, loader, IPC and enforcement
 hal/        Architecture mechanisms, SoC contracts, core and hardware traits
 boards/     Board identities, firmware/device contracts and board instructions
 libs/       ABI/types, ostd SDK, runtime adapters and shared libraries
-cells/      Apps, services, drivers, runtimes, guests, demos, tools and test Cells
+cells/      Core Cells: CLI apps, services, drivers, runtimes, guests, demos, tools and tests
+gui/        Graphical stack, its own Cargo workspace: compositor, ViUI, GUI apps and demos
 scripts/    Build, image, integration and evidence runners
 tools/      Host-side image, SDK and development tooling
 tests/      Host/integration suites, fixtures and acceptance harnesses

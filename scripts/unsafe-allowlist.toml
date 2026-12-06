@@ -89,7 +89,7 @@ review_by = "2027-05-28"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): apps and tests group"
 
 [[file]]
-path = "cells/demos/doom/src/main.rs"
+path = "gui/cells/demos/doom/src/main.rs"
 class = "c-ffi"
 reason = "C FFI: exports doomgeneric's C platform hooks (DG_Init/DrawFrame/GetKey, an `_sbrk` arena over a static heap) and drives doomgeneric_Create/Tick. Re-reviewed 2026-11-10: sound only because every hook runs on the one cell task inside the C call chain, with no re-entry into the `static mut` state. Fixed 2026-11-10: `__wrap__sbrk` is now safe code — the arena is an `UnsafeCell` static (one `unsafe impl Sync`) reached only through `UnsafeCell::get` raw pointers, never a reference to the whole array, and the break is an AtomicUsize moved with checked_add_signed + an upper bound, so i32::MIN and out-of-arena moves return ENOMEM; the duplicate no-op `mkdir` export (LTO link conflict with the posix shim's VFS-backed mkdir) was removed. Re-reviewed 2026-11-16: nine `unsafe` tokens: the arena's `unsafe impl Sync` (main.rs:76); doomgeneric_Create with a three-entry argv of static C strings, then the doomgeneric_Tick loop (:153); DG_Init/DG_DrawFrame/DG_GetKey over the `static mut` SURFACE, COLMAP and KEY_QUEUE (:166, :198, :250), DG_DrawFrame copying 320x200 u32 into the 1024x768 surface; and DG_GetTicksMs/SleepMs/Quit/SetWindowTitle (:286, :294, :304, :312). The `(Tier 1b)` label is dropped: the crate's manifest is FFI (Tier 2). Fixed 2026-11-21 (N-2): DG_DrawFrame loads DG_ScreenBuffer once and returns before from_raw_parts if it is null (:208-215), matching the absent-SURFACE early return; the extern comment and SAFETY comment state that C owns the 320x200 buffer and keeps it alive and unmodified for the callback. Fixed 2026-11-21: DG_GetTicksMs/SleepMs/Quit/SetWindowTitle call only safe fns and are now plain `extern \"C\"` exports (main.rs:286, :294, :304, :312), so five `unsafe` tokens remain: the arena's `unsafe impl Sync` (:76), the doomgeneric_Create/Tick block (:153) and DG_Init/DG_DrawFrame/DG_GetKey (:166, :198, :250)."
 approver = "cellos-maintainers"
@@ -98,7 +98,7 @@ review_by = "2027-05-28"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): apps and tests group"
 
 [[file]]
-path = "cells/demos/tetris-c/src/main.rs"
+path = "gui/cells/demos/tetris-c/src/main.rs"
 class = "c-ffi"
 reason = "C FFI: starts the Tetris-OS C core and exports its platform callbacks, one of which hands C the surface pointer. Re-reviewed 2026-11-10 (7 sites, 0 with SAFETY comments, 5 with `# Safety` docs): sound because all callbacks run on the single cell task under tetris_cell_run, and C bounds every surface write to 1024x768 — which holds only while vicell_platform.c's hardcoded SURF_W/SURF_H keep matching wire::display::FALLBACK_*. Re-reviewed 2026-11-16: seven `unsafe` sites, unchanged: enqueue_key pushing into the `static mut` key ring (main.rs:69), surface creation into `static mut` SURFACE and entry into tetris_cell_run (:83), and the ticks, key-poll, surface-pointer, flush and glyph-draw callbacks (:119, :129, :157, :169, :187), the glyph draw indexing with bounds checks. The C core still writes at most SURF_W*SURF_H u32 at row stride SURF_W (vicell_platform.c:100-101, :114, :126). The ticks callback (:119) needs no unsafe. The `(Tier 1b)` label is dropped: the crate's manifest is FFI (Tier 2)."
 approver = "cellos-maintainers"
@@ -107,7 +107,7 @@ review_by = "2027-05-28"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): apps and tests group"
 
 [[file]]
-path = "cells/demos/tetris-lua/src/ffi.rs"
+path = "gui/cells/demos/tetris-lua/src/ffi.rs"
 class = "c-ffi"
 reason = "C FFI: declares the Lua 5.4 C API subset and the lua_CFunction pointer type; every call needs a live lua_State from luaL_newstate and stack indices valid for it. Re-reviewed 2026-11-10 (3 sites). Finding: `lua_pop` (ffi.rs:139-143) has no caller and its comment names modules that do not exist in this crate; deleting it removes 2 of the 3 sites. Re-reviewed 2026-11-16: three `unsafe` tokens, unchanged: the inline `unsafe extern \"C\" fn` (lua_CFunction) parameter type of lua_pushcclosure (ffi.rs:111; there is no named alias) and lua_pop with its lua_settop(-n-1) block (:140, :142). The finding held: lua_pop still had no caller in this crate, and its allow comment (:139) cites repl_session and bindings_io, which exist only in cells/runtimes/lua. The `(Tier 1b)` label is dropped: the crate's manifest is FFI (Tier 2). Fixed 2026-11-21: lua_pop and its stale allow comment were deleted (lua_settop stays declared with the rest of the lua.h subset); the one remaining `unsafe` token is the lua_CFunction parameter type of lua_pushcclosure (ffi.rs:111)."
 approver = "cellos-maintainers"
@@ -116,7 +116,7 @@ review_by = "2027-05-28"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): apps and tests group"
 
 [[file]]
-path = "cells/demos/tetris-lua/src/main.rs"
+path = "gui/cells/demos/tetris-lua/src/main.rs"
 class = "c-ffi"
 reason = "C FFI: registers Rust functions as Lua C callbacks over a `static mut` key queue and surface, and drives the Lua state. Re-reviewed 2026-11-10 (11 sites, 0 with SAFETY comments): sound because Lua invokes callbacks only on the single cell task during lua_pcallk with a valid L, and lua_tolstring pointers are read only while the value stays on the stack. Finding: fill_rect (main.rs:104-107) casts a negative clamp to usize and the x + i*8*scale sum (main.rs:182) can overflow — bounds-checked indexing turns both into an abort inside an extern C callback, not UB. Re-reviewed 2026-11-16: 11 `unsafe` sites, unchanged, none commented: enqueue (main.rs:72) and fill_rect_px/draw_glyph (:96, :122) touch the `static mut` key ring and SURFACE; the eight Lua callbacks (:168-:243) read arguments with lua_tointegerx/lua_tolstring and push with lua_pushinteger, with no Drop value live across a Lua call; :273 creates the surface and the null-checked lua_State, registers the tables and runs the embedded script. The finding held at moved lines: the negative-clamp `as usize` casts are in fill_rect_px (:106-:109), not fill_rect (:104-107), and the x + i*8*scale sum is :189, not :182. The `(Tier 1b)` label is dropped: the crate's manifest is FFI (Tier 2). Fixed 2026-11-21 (latent abort): fill_rect_px clamps each edge into the surface in i32 with saturating_add before the usize cast (main.rs:108-111), so a negative or overflowing rect is an empty range; draw_glyph fills each set font bit as one clipped fill_rect_px rect at saturating offsets (:126-:146), and print_text clamps scale to 1..=i32::MAX and advances the glyph origin with saturating_add (:171-:180), so no script value overflows or indexes out of bounds. Still 11 `unsafe` tokens: enqueue (:72), fill_rect_px/draw_glyph (:96, :126), the eight Lua callbacks (:155-:233) and the entry block (:263)."
 approver = "cellos-maintainers"
@@ -179,7 +179,7 @@ review_by = "2027-05-21"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): services group"
 
 [[file]]
-path = "cells/services/ocel-quickjs/src/engine.rs"
+path = "gui/cells/services/ocel-quickjs/src/engine.rs"
 class = "c-ffi"
 reason = "C FFI (Tier 2): the QuickJS driver calls the vendored engine across the C ABI (JS_NewRuntime/JS_Eval/JS_ToCString ...) and owns the runtime/context lifetimes; the C side is outside the Rust type system entirely. Re-reviewed 2026-11-16: 13 `unsafe` tokens, all calls into the QuickJS C API declared in ffi.rs (runtime and context create/free, eval under the interrupt-budget guard, exception and string conversion, GC) plus the `interrupt_budget` callback and the `unsafe fn` helpers that take raw JS handles. The crate is UNTRUSTED (Tier 2). Phase 19 wave 2026-11-16: every site re-read (engine.rs:40, :58, :68, :118, :142, :171, :201, :253, :265, :269, :441, :531, :547); count and lines unchanged."
 approver = "dmin"
@@ -188,7 +188,7 @@ review_by = "2027-05-21"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): services group"
 
 [[file]]
-path = "cells/services/ocel-quickjs/src/ffi.rs"
+path = "gui/cells/services/ocel-quickjs/src/ffi.rs"
 class = "c-ffi"
 reason = "C FFI (Tier 2): engine declarations plus the three clock shims the engine expects from an OS (gettimeofday/clock_gettime/localtime_r); pointer work is confined to the extern \"C\" bodies. Re-reviewed 2026-11-16: five `unsafe` tokens, the two callback types in the extern block's signatures and the three `#[no_mangle] unsafe extern \"C\"` clock shims, each of which null-checks its out-pointers before writing them. Phase 19 wave 2026-11-16: every site re-read (ffi.rs:65, :102, :150, :166, :181); count, lines and null checks unchanged."
 approver = "dmin"
@@ -198,7 +198,7 @@ tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): services grou
 
 
 [[file]]
-path = "cells/services/ocel-quickjs/src/native_layout.rs"
+path = "gui/cells/services/ocel-quickjs/src/native_layout.rs"
 class = "c-ffi"
 reason = "C FFI (Tier 2): QuickJS native layout callbacks and C string marshalling for synchronous layout measurements. Re-reviewed 2026-11-16: three `unsafe` tokens, the call that installs the layout callback on a context, the `unsafe extern \"C\"` callback itself, and the `throw` helper that raises a JS error on a raw context. Phase 19 wave 2026-11-16: every site re-read (native_layout.rs:39, :48, :117); count and lines unchanged."
 approver = "dmin"
@@ -206,7 +206,7 @@ date = "2026-10-19"
 review_by = "2027-05-21"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): services group"
 [[file]]
-path = "cells/services/ocel-pdf/src/engine.rs"
+path = "gui/cells/services/ocel-pdf/src/engine.rs"
 class = "c-ffi"
 reason = "Isolated Tier 2 MuPDF FFI: this wrapper owns the native document and keeps borrowed input alive; all C exceptions are caught in C before returning to Rust. Re-reviewed 2026-11-16: five `unsafe` sites, one per C entry point (set_clock, open, render, read_pixels, close); `Document` owns the native pointer and closes it exactly once in Drop. The crate is UNTRUSTED (Tier 2). Phase 19 wave 2026-11-16: every site re-read (engine.rs:59, :71, :107, :157, :170); count and lines unchanged."
 approver = "dmin"
@@ -572,7 +572,7 @@ review_by = "2027-05-28"
 tracking = "Allowlist re-review wave 2026-11-16 (P19, S8c step 6): apps and tests group"
 
 [[file]]
-path = "cells/services/compositor/src/surface_table/pixels.rs"
+path = "gui/cells/services/compositor/src/surface_table/pixels.rs"
 class = "legacy-raw-ptr"
 reason = "Forms a slice over a shared Grant that GrantSlice resolved for this task immediately before each blit (no cached pointer); a Grant that no longer resolves or is too small is detached instead. The resolve passes a3 LEASE (approved 2026-11-10): the kernel publishes a holder lease in the lookup's grant-table transaction, so the owner's GrantFree/GrantUnregister is refused and its death quarantines the frames until the compositor's next receive or next send to that owner, both after the blit. Re-reviewed 2026-11-16: still exactly one `unsafe` site (pixels.rs:122), `slice::from_raw_parts(ptr, needed)` over the pointer and length the leased resolve just returned; the returned borrow of `self` ends with the blit, so the slice cannot outlive the lease. The crate's Tier-1 placement is the owner's signed [[tier_exception]] below. Phase 19 wave 2026-11-16: the site re-read; framebuffer.rs:72 still passes sys_grant_slice_with_len_leased_owned_by as the resolver; unchanged."
 approver = "lungmat8"

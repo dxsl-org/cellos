@@ -141,6 +141,10 @@ build_cells() {
     cargo build --release --target "$TARGET" "$@"
 }
 
+# The graphical stack is its own workspace (gui/Cargo.toml). It builds into the
+# same target directory, so its artifacts land in $REL beside the core cells.
+GUI_CARGO=(--manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}")
+
 FAILED_OPTIONAL=()
 build_optional() {
     local what=$1; shift
@@ -155,27 +159,29 @@ build_optional() {
 if [[ $BUILD_CELLS -eq 1 ]]; then
     build_cells "core services + drivers" -p app-init -p app-cellbox -p service-platform \
         -p service-vfs -p service-config -p service-input -p service-net \
-        -p service-compositor -p service-kms -p service-net-broker -p supervisor \
+        -p service-kms -p service-net-broker -p supervisor \
         -p driver-nvme -p driver-e1000 -p driver-virtio-net -p driver-virtio-blk \
         -p driver-virtio-gpu
+    build_cells "compositor" "${GUI_CARGO[@]}" -p service-compositor
     build_cells "ai inference service + oracle" -p service-ai -p ai-test
     build_cells "httpd" -p service-httpd
     build_cells "app-bench" -p app-bench
     build_cells "app-net-tools" -p app-net-tools
     build_cells "app-sys-tools" -p app-sys-tools
-    build_cells "robot-demo + robot-dashboard" -p robot-demo -p robot-dashboard
-    build_cells "fb-console + desktop + Ocel viewer + engine activator" -p fb-console -p desktop -p ocel \
-        -p service-activator
+    build_cells "robot-demo" -p robot-demo
+    build_cells "robot-dashboard" "${GUI_CARGO[@]}" -p robot-dashboard
+    build_cells "fb-console + desktop + Ocel viewer + engine activator" "${GUI_CARGO[@]}" \
+        -p fb-console -p desktop -p ocel -p service-activator
     if [[ "${CELLOS_NO_OCEL_QUICKJS:-0}" != "1" ]]; then
-        build_cells "Ocel optional QuickJS engine" -p ocel-quickjs
+        build_cells "Ocel optional QuickJS engine" "${GUI_CARGO[@]}" -p ocel-quickjs
     fi
     if [[ "${CELLOS_NO_OCEL_PDF:-0}" != "1" ]]; then
-        build_cells "Ocel optional PDF renderer" -p ocel-pdf
+        build_cells "Ocel optional PDF renderer" "${GUI_CARGO[@]}" -p ocel-pdf
     fi
     build_cells "hypha cells" -p hypha-llm-gateway -p hypha-core -p hypha-tool-fs -p hypha-tool-sys -p hypha-tool-spawn
     build_cells "input-test" -p input-test
-    build_cells "window-policy-probe" -p window-policy-probe
-    build_cells "viui-demo" -p viui-demo
+    build_cells "window-policy-probe" "${GUI_CARGO[@]}" -p window-policy-probe
+    build_cells "viui-demo" "${GUI_CARGO[@]}" -p viui-demo
     build_cells "app-https-demo" -p app-https-demo
     build_cells "app-http-smoke" -p app-http-smoke
     build_cells "cfi-test" -p cfi-test
@@ -200,13 +206,13 @@ if [[ $BUILD_CELLS -eq 1 ]]; then
     # omit the cell rather than let the presence-guarded image steps below ship the
     # binary from an earlier run (gen_disk.ps1's Remove-Item, same reason).
     rm -f "$REL/tetris" "$REL/tetris-c" "$REL/tetris-lua" "$REL/doom"
-    build_optional "tetris" -p tetris
-    if [[ -f cells/demos/tetris-c/src/c/tetris-os/src/tetris.c ]]; then
-        build_optional "tetris-c" -p tetris-c
+    build_optional "tetris" "${GUI_CARGO[@]}" -p tetris
+    if [[ -f gui/cells/demos/tetris-c/src/c/tetris-os/src/tetris.c ]]; then
+        build_optional "tetris-c" "${GUI_CARGO[@]}" -p tetris-c
     fi
-    build_optional "tetris-lua" -p tetris-lua
-    if [[ -d cells/demos/doom/src/c/doomgeneric/doomgeneric ]]; then
-        build_optional "doom" -p doom -Z build-std=core,alloc
+    build_optional "tetris-lua" "${GUI_CARGO[@]}" -p tetris-lua
+    if [[ -d gui/cells/demos/doom/src/c/doomgeneric/doomgeneric ]]; then
+        build_optional "doom" "${GUI_CARGO[@]}" -p doom -Z build-std=core,alloc
     fi
 fi
 

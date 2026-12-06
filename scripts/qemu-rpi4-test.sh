@@ -64,8 +64,14 @@ build_kernel8() {
     BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_none_softfloat="--target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu" \
         cargo build --release --target "$TARGET" -Z build-std=core,alloc \
         -p app-init -p app-cellbox -p service-vfs -p service-config \
-        -p service-net -p service-input -p service-compositor \
+        -p service-net -p service-input \
         -p periph-demo -p input-test -p app-sys-tools
+    # The compositor is a member of the graphical-stack workspace (gui/Cargo.toml).
+    CARGO_TARGET_DIR="$target_dir" \
+    CC_aarch64_unknown_none_softfloat=clang \
+    CFLAGS_aarch64_unknown_none_softfloat="--target=aarch64-unknown-none-elf -ffreestanding -mgeneral-regs-only -DLFS_NO_INTRINSICS -I$freestanding" \
+        cargo build --release --target "$TARGET" -Z build-std=core,alloc \
+        --manifest-path gui/Cargo.toml -p service-compositor
 
     echo "[qemu-rpi4-test] assembling signed kernel_fs.img + init in $embedded"
     mkdir -p "$embedded"

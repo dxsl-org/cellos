@@ -14,7 +14,7 @@ for tool in "$QEMU" python3; do command -v "$tool" >/dev/null || { echo "FAIL: m
 # The pair gen-disk-ci.sh / gen_disk.ps1 wrote alongside $DISK.
 EMBEDDED_OVERRIDE="${EMBEDDED_OVERRIDE:-kernel/src/embedded}" \
     cargo build --release --target "$TARGET" -Z build-std=core,alloc -p cellos-kernel
-cargo build --release --target "$TARGET" -p tetris-c
+cargo build --release --target "$TARGET" --manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" -p tetris-c
 PYTHON_BIN=python3 source scripts/lib-sign-cells.sh
 sign_cells "$CELL"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT

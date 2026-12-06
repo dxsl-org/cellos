@@ -82,6 +82,13 @@ class ManifestTables(unittest.TestCase):
             | {"/vmlinux", "/chrome-initrd.gz"})
         self.assertEqual(HEADLESS.guest_files, ())
         self.assertEqual(DESKTOP.package_features(), ["service-hypervisor/volatile-disk"])
+        # The graphical cells build from gui/Cargo.toml; the headless profile needs none.
+        self.assertEqual(DESKTOP.packages(gui=True), [
+            "service-compositor", "fb-console", "desktop", "files", "terminal", "app-chrome", "ocel"])
+        self.assertEqual(DESKTOP.packages(gui=False), HEADLESS.packages() + [
+            "service-hypervisor", "driver-virtio-snd"])
+        self.assertEqual(HEADLESS.packages(gui=True), [])
+        self.assertEqual(DESKTOP.package_features(gui=True), [])
         self.assertEqual(HEADLESS.package_features(), [])
         self.assertTrue(HEADLESS.image_paths() < DESKTOP.image_paths())
         self.assertEqual(DESKTOP.init_features, ("input", "ui", "supervisor"))
@@ -282,11 +289,15 @@ class FakeAssembler(asm.Assembler):
         self.signed_paths: list[Path] = []
         self.candidate_roots: list[Path] = []
         self.cargo_calls = 0
+        self.cargo_args: list[list[str]] = []
 
     def cargo_build(self, args):
         self.cargo_calls += 1
+        self.cargo_args.append(list(args))
+        gui = "--manifest-path" in args
         names = ([asm.INIT_BINARY] if args[:2] == ["-p", asm.INIT_PACKAGE] else
-                 [cell.binary for cell in self.profile.cells])
+                 [cell.binary for cell in self.profile.cells
+                  if not cell.rust_std and cell.gui == gui])
         self.present_at_build += [name for name in names if self.binary(name).exists()]
         if self.fail_build:
             raise asm.AssemblyError("cargo build failed (exit 101): fake")
@@ -417,6 +428,23 @@ class EndToEnd(unittest.TestCase):
 
     def test_artifact_not_reported_by_cargo_is_refused(self):
         self.assert_refused(self.assembler(unreported={"ps"}), "not reported by this cargo run")
+
+    def test_gui_cells_build_from_the_gui_workspace_into_the_same_target(self):
+        assembler = self.assembler(profile=DESKTOP)
+        assembler.assemble()
+        gui_runs = [args for args in assembler.cargo_args if "--manifest-path" in args]
+        self.assertEqual(len(gui_runs), 1)
+        args = gui_runs[0]
+        self.assertEqual(Path(args[args.index("--manifest-path") + 1]),
+                         assembler.repo / "gui/Cargo.toml")
+        self.assertEqual(Path(args[args.index("--target-dir") + 1]), assembler.rel.parent.parent)
+        self.assertIn("service-compositor", args)
+        self.assertNotIn("service-hypervisor", args)
+        core = [args for args in assembler.cargo_args if "--manifest-path" not in args]
+        self.assertFalse(any("desktop" in args for args in core))
+        headless = self.assembler()
+        headless.assemble()
+        self.assertFalse(any("--manifest-path" in args for args in headless.cargo_args))
 
     def test_signer_refusal_leaves_the_out_dir_untouched(self):
         self.assert_refused(self.assembler(refuse_signing=True), "ROLLOUT BLOCKED",

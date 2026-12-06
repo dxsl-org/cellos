@@ -76,7 +76,8 @@ def main() -> int:
     cells = []  # (name, base, ld_relpath)
     errors = []
 
-    for build_rs in sorted((REPO / "cells").rglob("build.rs")):
+    build_scripts = [b for root in ("cells", "gui/cells") for b in (REPO / root).rglob("build.rs")]
+    for build_rs in sorted(build_scripts):
         if "vendor" in build_rs.parts:
             continue
         ld = resolve_ld_for(build_rs)

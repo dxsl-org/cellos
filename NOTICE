@@ -81,11 +81,11 @@ built by scripts/build-llvm-runtimes.sh, see third_party/llvm-runtimes/)
     Boost Software License, Version 1.0
 
 ──────────────────────────────────────────────────────────────────────
-doomgeneric (cells/demos/doom/src/c/doomgeneric/)
+doomgeneric (gui/cells/demos/doom/src/c/doomgeneric/)
 ──────────────────────────────────────────────────────────────────────
 
   Licensed under the GNU General Public License, Version 2.0
-  See: cells/demos/doom/src/c/doomgeneric/LICENSE
+  See: gui/cells/demos/doom/src/c/doomgeneric/LICENSE
 
   NOTE: This component is a standalone demo cell. It is GPL-2.0 and
   is distributed separately from the Cellos core. It does not

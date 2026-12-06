@@ -43,7 +43,7 @@ kernel/service handles.
 
 The declarations in this table are exactly those in
 [`libs/port-platform/include/cellos_platform.h`](../../libs/port-platform/include/cellos_platform.h).
-`cells/demos/tetris-c` is the in-tree precedent: its Rust host supplies surface, input, and time
+`gui/cells/demos/tetris-c` is the in-tree precedent: its Rust host supplies surface, input, and time
 callbacks while its C game remains platform-oriented.
 
 ## Reference-port evidence

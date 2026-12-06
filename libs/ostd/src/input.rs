@@ -3,7 +3,7 @@
 //! Generic input event client for any Cell.
 //!
 //! Provides focus registration and non-blocking event polling without any
-//! dependency on `libs/viui`. ViUI apps should use `viui::input_bridge`
+//! dependency on `gui/libs/viui`. ViUI apps should use `viui::input_bridge`
 //! which wraps this module and converts events to `viui::Event`.
 //!
 //! # Usage

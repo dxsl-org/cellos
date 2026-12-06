@@ -80,7 +80,7 @@ this paragraph.
 │  └─ Use Tier 1 lua profile (legacy: Tier 1b Lua)
 │
 ├─ "I need to view documents (HTML, PDF, Markdown, text, images)"
-│  └─ Use Ocel (Tier 2, cells/apps/ocel). See ADR-0017.
+│  └─ Use Ocel (Tier 2, gui/cells/apps/ocel). See ADR-0017.
 │
 ├─ "I need a full web browser (Gmail, YouTube, web apps)"
 │  └─ Use Tier 3 Chrome via hypervisor. See ADR-0017.
@@ -139,7 +139,7 @@ For multi-arch builds (ARM64, x86), see [getting-started.md](getting-started.md)
 
 - **Tier 1 bare**: `cells/demos/hello-cell/src/main.rs`
 - **Tier 1 + SDK service clients**: `cells/demos/sdk-demo/src/main.rs`
-- **Tier 1 + ViUI**: `cells/apps/robot-dashboard/src/main.rs`
+- **Tier 1 + ViUI**: `gui/cells/apps/robot-dashboard/src/main.rs`
 - **Development Silo evidence**: `cells/tests/silo-test/src/main.rs` (KMS-mediated, `DEV_REFERENCE`, AArch64 QEMU only)
 - **Tier 1 ffi-posix profile (mlibc)**: `cells/tests/mlibc-smoke/src/main.rs`
 - **Tier 1 ffi-posix profile (POSIX shim)**: `cells/tests/posix-shim-test/src/main.rs`

@@ -1,0 +1,74 @@
+# Cellos GUI workspace: the compositor, the ViUI toolkit and every graphical app.
+#
+# The Cellos core (kernel, HAL, CLI cells, terminal SDK) is the root workspace and
+# never depends on anything here; scripts/check-gui-boundary.py enforces that.
+# This workspace depends on the core only through path dependencies on
+# ../libs/* (ostd with features `display`/`fonts`, abi, wire, display-proto, …).
+#
+# Build from the repository root with the shared target directory, so artifacts
+# land where the image scripts read them (target/<triple>/release/<bin>):
+#
+#   cargo build --release --manifest-path gui/Cargo.toml --target-dir target -p desktop
+#
+# The gitignored .cargo/config.toml at the repository root still applies (cargo
+# reads config from every parent of the working directory), so run cargo from the
+# repository root or from inside gui/.
+
+[workspace]
+resolver = "2"
+# Standalone std host tools for the `.vi` DSL; each is its own [workspace] root.
+exclude = [
+    "tools/vi-compiler",
+    "tools/viui-build",
+    "tools/vi-build",
+    "tools/vi-build-test",
+]
+members = [
+    # Toolkit and GUI-only protocol crates
+    "libs/viui",
+    "libs/viui-macros",
+    "libs/dom-arena",
+    "libs/ocel-pdf-proto",
+    "libs/ocel-service-proto",
+
+    # Services
+    "cells/services/compositor",
+    "cells/services/activator",
+    "cells/services/ocel-js",
+    "cells/services/ocel-quickjs",
+    "cells/services/ocel-pdf",
+
+    # Apps
+    "cells/apps/fb-console",
+    "cells/apps/robot-dashboard",
+    "cells/apps/desktop",
+    "cells/apps/ocel",
+    "cells/apps/files",
+    "cells/apps/terminal",
+    "cells/apps/chrome",
+
+    # Demos and games
+    "cells/demos/doom",
+    "cells/demos/tetris",
+    "cells/demos/tetris-c",
+    "cells/demos/tetris-lua",
+    "cells/demos/viui-demo",
+
+    # Tests
+    "cells/tests/window-policy-probe",
+]
+
+# Only `license` is inherited (`license.workspace = true`); add other keys when a
+# member starts inheriting them.
+[workspace.package]
+license = "Apache-2.0 OR MIT"
+
+# Same profiles as the core workspace: cells are flash- and RAM-bounded, and every
+# Cellos target is panic = "abort".
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = 2

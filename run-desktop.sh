@@ -29,7 +29,8 @@ if [[ "${1:-}" == "--rebuild" ]]; then
     CARGO_TARGET_DIR="$WORK/cells-target" python3 scripts/assemble-x86-image.py \
         --profile desktop --out-dir "$WORK/embedded"
     echo "  [Build]    Ocel (desktop) ..."
-    RUSTFLAGS="-C relocation-model=pic" cargo build --release -p ocel --no-default-features --features desktop \
+    RUSTFLAGS="-C relocation-model=pic" cargo build --release --manifest-path gui/Cargo.toml --target-dir target \
+        -p ocel --no-default-features --features desktop \
         --target x86_64-unknown-none -Z build-std=core,alloc
     echo "  [Build]    NET (qemu-dev-https) ..."
     RUSTFLAGS="-C relocation-model=pic" cargo build --release -p service-net --no-default-features --features qemu-dev-https \

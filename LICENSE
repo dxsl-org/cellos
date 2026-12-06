@@ -25,22 +25,22 @@ ABI AND TYPE DEFINITIONS (permissive)
   Full text: https://www.apache.org/licenses/LICENSE-2.0
 
 UTILITY LIBRARIES (permissive)
-  libs/viui/        — MIT License
-  libs/viui-macros/ — MIT License
-  libs/http-core/   — MIT License OR Apache License 2.0
-  libs/cell-build/  — MIT License OR Apache License 2.0
-  libs/mlibc-shim/  — Mozilla Public License 2.0 (MPL-2.0)
-  libs/agent-proto/ — Mozilla Public License 2.0 (MPL-2.0)
+  gui/libs/viui/         — MIT License
+  gui/libs/viui-macros/  — MIT License
+  libs/http-core/        — MIT License OR Apache License 2.0
+  libs/cell-build/       — MIT License OR Apache License 2.0
+  libs/mlibc-shim/       — Mozilla Public License 2.0 (MPL-2.0)
+  libs/agent-proto/      — Mozilla Public License 2.0 (MPL-2.0)
 
 CELL APPLICATIONS AND DRIVERS
-  cells/  — MIT License OR Apache License 2.0 (default)
+  cells/, gui/cells/  — MIT License OR Apache License 2.0 (default)
            Individual cells may declare their own license in their
            Cargo.toml. The kernel and ostd licenses do not propagate
            to cells — see libs/ostd/LICENSE-EXCEPTION for details.
 
 DOOM DEMO (GPL-2.0, separate)
-  cells/demos/doom/ — GNU General Public License, Version 2.0
-  See: cells/demos/doom/LICENSE
+  gui/cells/demos/doom/ — GNU General Public License, Version 2.0
+  See: gui/cells/demos/doom/LICENSE
   Note: This demo is NOT part of the Cellos core. Its GPL-2.0
   license does not affect any other component.
 

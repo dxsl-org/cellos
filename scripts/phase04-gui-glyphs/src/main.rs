@@ -4,7 +4,7 @@
 //! cells call (`GlyphAtlas`, BGRA source-over), so expected pixels are the guest's
 //! rasterization and not an approximation of it:
 //!
-//! * Terminal grid: reproduces `cells/apps/terminal/src/main.rs::TerminalApp::render` for
+//! * Terminal grid: reproduces `gui/cells/apps/terminal/src/main.rs::TerminalApp::render` for
 //!   a grid of text rows (JetBrains Mono Regular, 14 px) with the same geometry constants.
 //!   The cursor block is not drawn; the runner masks the cursor cell.
 //!     usage: phase04-gui-glyphs <width> <height> <rows.txt>
@@ -27,7 +27,7 @@
 //!     flags: `-`, or any of `b` (bold), `i` (inverse), `w` (wide).
 //!     Cells no span covers are blank with default colours.
 //!
-//! * ViUI surface ops: replays `libs/viui/src/surface.rs` `fill_rect`, `stroke_rect`,
+//! * ViUI surface ops: replays `gui/libs/viui/src/surface.rs` `fill_rect`, `stroke_rect`,
 //!   `fill_round_rect`, `stroke_round_rect`, `draw_icon_centered`, `draw_label_aligned` and
 //!   `draw_button` (the primitives every Desktop/Files component is built from) on a
 //!   `width x height` BGRA surface, at the same surface coordinates the guest uses. Shapes
@@ -64,7 +64,7 @@ const FONT_PX: f32 = 14.0;
 /// (`bg` / `text_primary`), and the runner boots at the Light palette (`LightTheme`).
 const BG: [u8; 3] = [245, 245, 248];
 const FG: [u8; 3] = [20, 20, 28];
-// Same bounds and math as `terminal::grid_dims` (cells/apps/terminal/src/main.rs).
+// Same bounds and math as `terminal::grid_dims` (gui/cells/apps/terminal/src/main.rs).
 const MIN_COLS: usize = 40;
 const MAX_COLS: usize = 512;
 const MIN_ROWS: usize = 12;

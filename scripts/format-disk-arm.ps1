@@ -42,7 +42,7 @@ $buildArgs = @(
 )
 # Optional cells — skip if crate not present
 $optionalArgs = @()
-foreach ($pkg in @("service-input", "service-compositor", "input-test")) {
+foreach ($pkg in @("service-input", "input-test")) {
     $found = cargo metadata --no-deps --format-version 1 2>$null |
              Select-String -Pattern "`"name`":`"$pkg`"" -Quiet
     if ($found) { $optionalArgs += "-p"; $optionalArgs += $pkg }
@@ -50,6 +50,10 @@ foreach ($pkg in @("service-input", "service-compositor", "input-test")) {
 if ($optionalArgs.Count -gt 0) { $buildArgs += $optionalArgs }
 
 cargo build @buildArgs 2>&1 | Select-Object -Last 10
+# The compositor is a member of the graphical-stack workspace (gui/Cargo.toml),
+# built into the same target directory.
+cargo build --release --target $Target --manifest-path gui/Cargo.toml --target-dir target `
+    -p service-compositor 2>&1 | Select-Object -Last 10
 
 $cells = @(
     @{ Bin = "app-init";          Dst = "init"        },

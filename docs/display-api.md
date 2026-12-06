@@ -1,6 +1,6 @@
 # Cellos Display / Compositor API
 
-The Compositor Cell (`cells/services/compositor/`) manages a z-ordered set of
+The Compositor Cell (`gui/cells/services/compositor/`) manages a z-ordered set of
 cell surfaces, blends them in software, and flushes dirty regions to the VirtIO
 GPU via the `GpuFlush` kernel syscall.
 
@@ -12,7 +12,7 @@ GPU via the `GpuFlush` kernel syscall.
 Consumer cell (shell / app)
         │  IPC: CreateSurface, WritePixels, DamageSurface, …
         ▼
-Compositor Cell (cells/services/compositor/)
+Compositor Cell (gui/cells/services/compositor/)
         ├─ surface_table: CapId → SurfaceState { pixels, pos, damage }
         ├─ z_order: paint order list (bottom → top)
         ├─ render loop (≈ 30 FPS, damage-driven):
@@ -162,7 +162,7 @@ Excess allocations return `ViewOpResult::CapacityExhausted`.
 - Tab transitions union full window decoration bounds into `pending_dirty` to guarantee clean, flicker-free repainting.
 
 ### Owner Exit Reclamation
-- When an application process terminates or crashes, `cleanup_owner(dead_tid)` in `cells/services/compositor/src/message_handler.rs` sweeps and reclaims only that process's views and surfaces.
+- When an application process terminates or crashes, `cleanup_owner(dead_tid)` in `gui/cells/services/compositor/src/message_handler.rs` sweeps and reclaims only that process's views and surfaces.
 - Surviving tabs owned by other processes within shared frames remain fully intact, with input focus automatically transferred to the surviving active view.
 
 ---
@@ -267,12 +267,12 @@ pub fn fill_rect(rect: Rect, rgba: u32) -> ViResult<()>
 |------|---------|
 | `libs/display-proto/src/lib.rs` | `Rect`, `PixelFormat`, `SurfaceCap`, opcode constants |
 | `libs/display-proto/src/lib.rs` | `CreateViewRequest`, `ViewOpResponse`, `ViewRef`, `FrameRef`, `ViewOpResult`, view opcodes |
-| `cells/services/compositor/src/surface_table/frame.rs` | `FrameRegistry`, `Frame`, `View`, capacity limits, generational tracking, snap math, fullscreen restoration |
-| `cells/services/compositor/src/message_handler/view.rs` | Authenticated view IPC handler with validation, focus routing, dirty tracking |
-| `cells/services/compositor/src/lib.rs` | IPC receive loop + message dispatch |
-| `cells/services/compositor/src/surface_table.rs` | CapId → surface state map |
-| `cells/services/compositor/src/z_order.rs` | Ordered paint list |
-| `cells/services/compositor/src/render.rs` | Blending + damage-driven GPU flush |
+| `gui/cells/services/compositor/src/surface_table/frame.rs` | `FrameRegistry`, `Frame`, `View`, capacity limits, generational tracking, snap math, fullscreen restoration |
+| `gui/cells/services/compositor/src/message_handler/view.rs` | Authenticated view IPC handler with validation, focus routing, dirty tracking |
+| `gui/cells/services/compositor/src/lib.rs` | IPC receive loop + message dispatch |
+| `gui/cells/services/compositor/src/surface_table.rs` | CapId → surface state map |
+| `gui/cells/services/compositor/src/z_order.rs` | Ordered paint list |
+| `gui/cells/services/compositor/src/render.rs` | Blending + damage-driven GPU flush |
 | `cells/drivers/gpu/src/lib.rs` | `flush_rect` / `fill_rect` helpers |
 | `kernel/src/task/drivers/virtio_gpu.rs` | VirtIO GPU init + `GpuFlush` handler |
 | `tests/integration/compositor_basic.rs` | QEMU-driven smoke tests |

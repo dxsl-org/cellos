@@ -10,7 +10,7 @@ import time
 from tier3_display_check import CHROME_X, CHROME_Y
 
 TERMINAL_TASKBAR = (214, 782)
-# The Terminal's content (cells/apps/terminal: `move_to(140, 100)`); grid cell
+# The Terminal's content (gui/cells/apps/terminal: `move_to(140, 100)`); grid cell
 # (c, r) starts at content + (PAD_X + c * CELL_W, PAD_Y + r * CELL_H).
 TERM_X, TERM_Y = 140, 100
 PAD_X, PAD_Y, CELL_W, CELL_H, ROWS = 8, 6, 9, 18, 26

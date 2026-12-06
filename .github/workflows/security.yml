@@ -44,7 +44,9 @@ jobs:
         run: scripts/ensure-cargo-deny.sh
 
       - name: cargo-deny
-        run: cargo deny --all-features check
+        run: |
+          cargo deny --all-features check
+          cargo deny --manifest-path gui/Cargo.toml --config deny.toml --all-features check
 
       - name: cargo-audit
         # v2: v1.4.1 bundles a cargo-audit that can't parse CVSS 4.0 entries

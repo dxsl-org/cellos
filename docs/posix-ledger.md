@@ -17,7 +17,7 @@ proven. It is not a conformance statement.
 - **The toolchain picolibc/newlib is not a Cellos adapter.** Some RV64 application
   builds (Lua, DOOM, Tetris-Lua) also link the RISC-V toolchain's picolibc/newlib
   with `--allow-multiple-definition` to fill gaps (`cells/runtimes/lua/build.rs:52-55,261-284`,
-  `cells/demos/doom/build.rs:189-214`, `cells/demos/tetris-lua/build.rs:38-51,204-228`).
+  `gui/cells/demos/doom/build.rs:189-214`, `gui/cells/demos/tetris-lua/build.rs:38-51,204-228`).
   That is a per-application build workaround, not a supported profile, and it is
   not ledgered here. `tools/cellos-cc` only compiles. It refuses to link and adds no
   runtime symbols.
@@ -362,6 +362,6 @@ a `docs/evidence/` anchor, so the rows stay `unverified`). KVM is not yet run.
 | `cells/tests/mlibc-smoke`, `cells/tests/mlibc-posix-x86` | Tier B | Runtime witnesses on x86_64 QEMU (`docs/evidence/mlibc-runtime-x86.txt`). |
 | `cells/tests/drm-lite-x86`, `libs/drm-cellos` | Tier B | libdrm-lite (`third_party/libdrm`) and the fd provider route against the test-only fake provider; QEMU witness pending its launch row. |
 | `cells/tests/cpp-hosted-smoke` | Tier B plus the `cpp-hosted` C++ runtime | x86_64 witness, passing on QEMU TCG (`scripts/x86/qemu-cpp-hosted-smoke.sh`); KVM not yet run. |
-| `cells/demos/tetris-c` | Tier A | Class-A reference C port. |
-| `cells/runtimes/lua`, `cells/demos/doom`, `cells/demos/tetris-lua` | Tier A, plus toolchain picolibc on RV64 | The picolibc overlap is outside this ledger (see Scope). |
-| `cells/services/ocel-quickjs`, `cells/services/ocel-pdf` | Tier A | Use the allocation, string, stdio and math rows. |
+| `gui/cells/demos/tetris-c` | Tier A | Class-A reference C port. |
+| `cells/runtimes/lua`, `gui/cells/demos/doom`, `gui/cells/demos/tetris-lua` | Tier A, plus toolchain picolibc on RV64 | The picolibc overlap is outside this ledger (see Scope). |
+| `gui/cells/services/ocel-quickjs`, `gui/cells/services/ocel-pdf` | Tier A | Use the allocation, string, stdio and math rows. |

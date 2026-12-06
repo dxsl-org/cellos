@@ -150,7 +150,7 @@ For standalone `.vi` files, use `viui-build` from `build.rs`. Both authoring pat
 
 ## Linear theming, semantic tokens, and palettes
 
-ViUI provides a unified `ViTheme` contract (`libs/viui/src/theme.rs`) defining semantic color tokens across the desktop shell and native applications. Palettes share identical layout geometry while providing distinct visual surfaces.
+ViUI provides a unified `ViTheme` contract (`gui/libs/viui/src/theme.rs`) defining semantic color tokens across the desktop shell and native applications. Palettes share identical layout geometry while providing distinct visual surfaces.
 
 ### Palettes and SystemPalette
 
@@ -182,17 +182,17 @@ pub struct ThemePreferenceState {
 
 ### WCAG 2.1 contrast compliance
 
-All three standard palettes are verified by an automated mathematical relative luminance and contrast ratio test suite in `libs/viui/src/theme.rs`:
+All three standard palettes are verified by an automated mathematical relative luminance and contrast ratio test suite in `gui/libs/viui/src/theme.rs`:
 - Normal body text and secondary text on surface/background achieve $\ge 4.5:1$ contrast.
 - Document hyperlinks (`reader_link`) achieve strictly $\ge 5.0:1$ contrast (Light 6.92:1, Dark 5.93:1, Paper 6.04:1).
 - Active tabs, inactive tabs, and taskbar text achieve $\ge 4.5:1$ contrast.
 
 ### Window chrome geometry
 
-`WindowChrome` (`libs/viui/src/window.rs`) provides client-side window decorations. To satisfy accessibility and pointer hit targets without compromising compact titlebar aesthetics, `close_btn_rect` defines a 20 DIP pointer hit area while `close_btn_icon_rect` centers a 16 DIP visual icon within that hit area.
+`WindowChrome` (`gui/libs/viui/src/window.rs`) provides client-side window decorations. To satisfy accessibility and pointer hit targets without compromising compact titlebar aesthetics, `close_btn_rect` defines a 20 DIP pointer hit area while `close_btn_icon_rect` centers a 16 DIP visual icon within that hit area.
 
 ## Further reading
 
 - [ViUI contract](../specs/28-viui.md) — normative architecture, non-goals, and verification gates.
-- [`cells/apps/robot-dashboard/src/main.rs`](../../cells/apps/robot-dashboard/src/main.rs) — reactive-v2 Cell with an app-owned display surface, explicit input collection, signal ownership, and frame driving.
-- `libs/viui/src/signal.rs` — signal and computed-value lifetime details.
+- [`gui/cells/apps/robot-dashboard/src/main.rs`](../../gui/cells/apps/robot-dashboard/src/main.rs) — reactive-v2 Cell with an app-owned display surface, explicit input collection, signal ownership, and frame driving.
+- `gui/libs/viui/src/signal.rs` — signal and computed-value lifetime details.

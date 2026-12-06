@@ -76,6 +76,7 @@ CELLBOX_PATH = "/bin/cellbox"
 ALIAS_PATH = "/bin/cellbox-ssh"
 FORBIDDEN_PATHS = frozenset({"/bin/shell", "/bin/sshd"})
 INIT_PACKAGE = "app-init"
+GUI_MANIFEST = "gui/Cargo.toml"
 INIT_BINARY = "app-init"
 
 
@@ -89,6 +90,9 @@ class Cell:
     features: tuple[str, ...] = ()
     # Built by its own rust-std script (Assembler.build_python), not the cells' cargo run.
     rust_std: bool = False
+    # A member of the graphical-stack workspace (gui/Cargo.toml), built by its own
+    # cargo run into the same target directory.
+    gui: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,14 +103,17 @@ class Profile:
     # Unsigned Tier 3 guest boot files (not cells), built by `Assembler.guest_inputs`.
     guest_files: tuple[str, ...] = ()
 
-    def packages(self) -> list[str]:
-        """Cargo `-p` list in manifest order, each package once."""
-        return list(dict.fromkeys(cell.package for cell in self.cells if not cell.rust_std))
+    def packages(self, gui: bool | None = None) -> list[str]:
+        """Cargo `-p` list in manifest order, each package once. `gui` selects one
+        workspace's packages (True: gui/Cargo.toml, False: the core); None, both."""
+        return list(dict.fromkeys(cell.package for cell in self.cells if not cell.rust_std
+                                  and (gui is None or cell.gui == gui)))
 
-    def package_features(self) -> list[str]:
+    def package_features(self, gui: bool | None = None) -> list[str]:
         """`package/feature` list for the cells' own features, in manifest order."""
         return list(dict.fromkeys(f"{cell.package}/{feature}"
                                   for cell in self.cells if not cell.rust_std
+                                  and (gui is None or cell.gui == gui)
                                   for feature in cell.features))
 
     def image_paths(self) -> set[str]:
@@ -160,13 +167,13 @@ HEADLESS_CELLS = (
 )
 
 DESKTOP_CELLS = HEADLESS_CELLS + (
-    Cell("service-compositor", "service-compositor", ("/bin/compositor",)),
-    Cell("fb-console", "fb-console", ("/bin/fb-console",)),
-    Cell("desktop", "desktop", ("/bin/desktop",)),
-    Cell("files", "files", ("/bin/files",)),
-    Cell("terminal", "terminal", ("/bin/terminal",)),
-    Cell("app-chrome", "chrome", ("/bin/chrome",)),
-    Cell("ocel", "ocel", ("/bin/ocel",)),
+    Cell("service-compositor", "service-compositor", ("/bin/compositor",), gui=True),
+    Cell("fb-console", "fb-console", ("/bin/fb-console",), gui=True),
+    Cell("desktop", "desktop", ("/bin/desktop",), gui=True),
+    Cell("files", "files", ("/bin/files",), gui=True),
+    Cell("terminal", "terminal", ("/bin/terminal",), gui=True),
+    Cell("app-chrome", "chrome", ("/bin/chrome",), gui=True),
+    Cell("ocel", "ocel", ("/bin/ocel",), gui=True),
     # Tier 3 guest host for Chrome (ADR-0017 §5d); spawned by /bin/chrome, not
     # autostarted. Its root disk lives on /mnt/sd; `volatile-disk` only concerns the
     # console guest.
@@ -536,13 +543,21 @@ class Assembler:
     def build(self, marker: Path) -> None:
         marker.write_bytes(b"")
         started = self.placed_ns(marker)
-        features = self.profile.package_features()
-        cells = self.cargo_build([arg for package in self.profile.packages()
-                                  for arg in ("-p", package)]
-                                 + (["--features", ",".join(features)] if features else []))
-        init = self.cargo_build(["-p", INIT_PACKAGE, "--features",
-                                 ",".join(self.profile.init_features)])
-        reported = cells | init
+        reported = set()
+        # One cargo run per workspace: the core, then gui/Cargo.toml into the same
+        # target directory, so every artifact lands in `self.rel`.
+        for gui in (False, True):
+            packages = self.profile.packages(gui)
+            if not packages:
+                continue
+            features = self.profile.package_features(gui)
+            workspace = (["--manifest-path", str(self.repo / GUI_MANIFEST),
+                          "--target-dir", str(self.rel.parent.parent)] if gui else [])
+            reported |= self.cargo_build(workspace
+                                         + [arg for package in packages for arg in ("-p", package)]
+                                         + (["--features", ",".join(features)] if features else []))
+        reported |= self.cargo_build(["-p", INIT_PACKAGE, "--features",
+                                      ",".join(self.profile.init_features)])
         cargo_built = [cell.binary for cell in self.profile.cells if not cell.rust_std]
         for name in dict.fromkeys(cargo_built + [INIT_BINARY]):
             artifact = self.binary(name)

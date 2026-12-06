@@ -31,7 +31,7 @@ esac
 PACKAGES=(
   app-init app-cellbox service-platform service-vfs service-config
   driver-virtio-blk driver-virtio-net driver-virtio-gpu
-  service-input service-net service-compositor service-net-broker supervisor
+  service-input service-net service-net-broker supervisor
   periph-demo sensor-demo spi-demo pwm-demo adc-demo can-demo robot-demo
 )
 
@@ -42,6 +42,8 @@ done
 
 echo "[phase04-image] building ${#PACKAGES[@]} cells for $TARGET"
 cargo build --release --target "$TARGET" "${PACKAGE_ARGS[@]}"
+# The compositor is a member of the graphical-stack workspace (gui/Cargo.toml).
+cargo build --release --target "$TARGET" --manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" -p service-compositor
 
 REL="target/$TARGET/release"
 PAIRS=(

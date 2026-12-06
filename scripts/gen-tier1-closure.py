@@ -6,12 +6,14 @@
 
 Method:
   * `cargo metadata --locked --offline --all-features --format-version 1
-    --filter-platform T` for each bare-metal target in TARGETS (the registry
+    --filter-platform T` for each bare-metal target in TARGETS and each Cargo
+    workspace in WORKSPACES (the core and gui/Cargo.toml; the registry
     sources must already be in the Cargo cache: CI runs `cargo fetch --locked`
     first). `--all-features` makes the closure a superset of every shipped
     feature flavour (`service-net --features qemu-dev-https`, the relay's
     `tls-ca-*`, …), and cargo unifies features across the workspace on top;
-  * roots: the workspace members under `cells/` whose manifest class leaves
+  * roots: the workspace members under a cell root (`cells/`, `gui/cells/`;
+    `policy.CELL_ROOTS`) whose manifest class leaves
     them in Tier 1, read by the signer's own rule (`tier_class.manifest_class`)
     with the `[[bin]]` targets this metadata reports;
   * edges: resolve-graph dependencies with a normal kind only (no dev, no
@@ -21,7 +23,7 @@ Method:
     by name, version and source in `[[proc_macro]]`, so a new or bumped one is a
     reviewed diff, and an in-tree one is a `[[package]]` whose files the
     baseline holds to ceilings, so `unsafe` spelt in its `quote!` output counts;
-  * union over the targets.
+  * union over the targets and the workspaces.
 
 Refusals (the generator exits non-zero):
   * a `cells/` crate reached from a Tier-1 root reads as Tier 2: the tier gate
@@ -70,6 +72,9 @@ from cellos_sign import policy, scan, tcb, tier_class  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 # The AArch64 cells build for the soft-float target (scripts/build-aarch64-*.sh).
 TARGETS = ("x86_64-unknown-none", "riscv64gc-unknown-none-elf", "aarch64-unknown-none-softfloat")
+# The Cargo workspaces whose members ship as cells: the core, and the graphical
+# stack (compositor, ViUI, GUI apps), which is its own workspace.
+WORKSPACES = ("Cargo.toml", "gui/Cargo.toml")
 
 # Cell crates outside the Cargo workspace, so outside `cargo metadata`.
 NON_MEMBER_CELLS = {
@@ -104,15 +109,15 @@ REVIEWED_GENERATED_INCLUDES: dict[str, tuple[str, str]] = {
 }
 
 
-def metadata(target: str) -> dict:
+def metadata(target: str, manifest: str = "Cargo.toml") -> dict:
     out = subprocess.run(
         ["cargo", "metadata", "--locked", "--offline", "--all-features", "--format-version", "1",
-         "--filter-platform", target],
+         "--filter-platform", target, "--manifest-path", str(REPO / manifest)],
         cwd=REPO, capture_output=True, text=True,
     )
     if out.returncode != 0:
-        sys.exit(f"cargo metadata --filter-platform {target} failed "
-                 f"(run `cargo fetch --locked` first):\n{out.stderr}")
+        sys.exit(f"cargo metadata --manifest-path {manifest} --filter-platform {target} failed "
+                 f"(run `cargo fetch --locked --manifest-path {manifest}` first):\n{out.stderr}")
     return json.loads(out.stdout)
 
 
@@ -161,18 +166,18 @@ def _spelt_tokens(files: list[Path]) -> list[str]:
 
 def build() -> str:
     repo = REPO.resolve()
-    metas = {target: metadata(target) for target in TARGETS}
+    metas = [(target, metadata(target, manifest)) for target in TARGETS for manifest in WORKSPACES]
 
     # ── Binary targets of every cells/ workspace member (union over targets) ──
     bins: dict[str, dict[str, str]] = {}
     bin_package: dict[str, str] = {}
     member_cell_dirs: set[str] = set()
-    for meta in metas.values():
+    for _, meta in metas:
         packages = {p["id"]: p for p in meta["packages"]}
         for pid in meta["workspace_members"]:
             pkg = packages[pid]
             directory = _rel(Path(pkg["manifest_path"]).parent, repo)
-            if not directory or not directory.startswith("cells/"):
+            if not directory or not policy.is_cell_dir(directory):
                 continue
             member_cell_dirs.add(directory)
             bin_package[directory] = pkg["name"]
@@ -203,7 +208,7 @@ def build() -> str:
     # label → (non-literal includes, build script files, all build inputs)
     generated_includes: dict[str, tuple[tuple[str, ...], list[Path], list[Path]]] = {}
 
-    for target, meta in metas.items():
+    for target, meta in metas:
         packages = {p["id"]: p for p in meta["packages"]}
         nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
 
@@ -261,7 +266,7 @@ def build() -> str:
                 else:
                     macros.add((pkg["name"], pkg["version"], pkg["source"] or "path"))
                 continue
-            if local and directory.startswith("cells/"):
+            if local and policy.is_cell_dir(directory):
                 if pid not in root_ids and tier_of.get(directory) == 2:
                     errors.append(f"{directory} ({pkg['name']}) reads as Tier 2 but is linked into "
                                   f"a Tier-1 cell on {target}: the tier gate exempts it and its "

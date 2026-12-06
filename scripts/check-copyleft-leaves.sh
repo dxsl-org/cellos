@@ -5,14 +5,19 @@
 #
 # The leaf list must match the copyleft [[licenses.exceptions]] in deny.toml;
 # cargo-deny rejects any copyleft crate not listed there.
+#
+# Both copyleft leaves are members of the graphical-stack workspace
+# (gui/Cargo.toml). The core workspace cannot depend on them at all: path
+# dependencies into gui/ are refused by scripts/check-gui-boundary.py.
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 LEAVES=(doom ocel-pdf)
 
 status=0
 for leaf in "${LEAVES[@]}"; do
     # Inverted tree, depth 1: the leaf itself plus its direct dependents.
-    dependents=$(cargo tree --workspace --all-features --invert "$leaf" \
+    dependents=$(cargo tree --manifest-path gui/Cargo.toml --workspace --all-features --invert "$leaf" \
         --edges normal,build --depth 1 --prefix none \
         | sed -n '2,$p' | sort -u)
     if [[ -n "$dependents" ]]; then

@@ -183,7 +183,7 @@ path = "libs/display-proto"
 
 [[package]]
 name = "dom-arena"
-path = "libs/dom-arena"
+path = "gui/libs/dom-arena"
 
 [[package]]
 name = "gguf-rs"
@@ -239,11 +239,11 @@ path = "libs/nic-driver"
 
 [[package]]
 name = "ocel-pdf-proto"
-path = "libs/ocel-pdf-proto"
+path = "gui/libs/ocel-pdf-proto"
 
 [[package]]
 name = "ocel-service-proto"
-path = "libs/ocel-service-proto"
+path = "gui/libs/ocel-service-proto"
 
 [[package]]
 name = "ostd"
@@ -312,11 +312,11 @@ path = "libs/vitui"
 
 [[package]]
 name = "viui"
-path = "libs/viui"
+path = "gui/libs/viui"
 
 [[package]]
 name = "viui-macros"
-path = "libs/viui-macros"
+path = "gui/libs/viui-macros"
 kind = "proc-macro"
 
 [[package]]
@@ -1890,30 +1890,6 @@ dir = "cells/apps/c2c-render"
 src = "cells/apps/c2c-render/src/worker.rs"
 
 [[bin]]
-name = "chrome"
-package = "app-chrome"
-dir = "cells/apps/chrome"
-src = "cells/apps/chrome/src/main.rs"
-
-[[bin]]
-name = "desktop"
-package = "desktop"
-dir = "cells/apps/desktop"
-src = "cells/apps/desktop/src/main.rs"
-
-[[bin]]
-name = "fb-console"
-package = "fb-console"
-dir = "cells/apps/fb-console"
-src = "cells/apps/fb-console/src/main.rs"
-
-[[bin]]
-name = "files"
-package = "files"
-dir = "cells/apps/files"
-src = "cells/apps/files/src/main.rs"
-
-[[bin]]
 name = "haily-agent"
 package = "app-haily-agent"
 dir = "cells/apps/haily-agent"
@@ -1950,24 +1926,6 @@ dir = "cells/apps/hypha/tools/sys"
 src = "cells/apps/hypha/tools/sys/src/main.rs"
 
 [[bin]]
-name = "ocel"
-package = "ocel"
-dir = "cells/apps/ocel"
-src = "cells/apps/ocel/src/main.rs"
-
-[[bin]]
-name = "robot-dashboard"
-package = "robot-dashboard"
-dir = "cells/apps/robot-dashboard"
-src = "cells/apps/robot-dashboard/src/main.rs"
-
-[[bin]]
-name = "terminal"
-package = "terminal"
-dir = "cells/apps/terminal"
-src = "cells/apps/terminal/src/main.rs"
-
-[[bin]]
 name = "vm-runner"
 package = "vm-runner"
 dir = "cells/apps/vm-runner"
@@ -1996,12 +1954,6 @@ name = "cfi-test"
 package = "cfi-test"
 dir = "cells/demos/cfi-test"
 src = "cells/demos/cfi-test/src/main.rs"
-
-[[bin]]
-name = "doom"
-package = "doom"
-dir = "cells/demos/doom"
-src = "cells/demos/doom/src/main.rs"
 
 [[bin]]
 name = "app-hello"
@@ -2094,34 +2046,10 @@ dir = "cells/demos/spi-demo"
 src = "cells/demos/spi-demo/src/main.rs"
 
 [[bin]]
-name = "tetris"
-package = "tetris"
-dir = "cells/demos/tetris"
-src = "cells/demos/tetris/src/main.rs"
-
-[[bin]]
-name = "tetris-c"
-package = "tetris-c"
-dir = "cells/demos/tetris-c"
-src = "cells/demos/tetris-c/src/main.rs"
-
-[[bin]]
-name = "tetris-lua"
-package = "tetris-lua"
-dir = "cells/demos/tetris-lua"
-src = "cells/demos/tetris-lua/src/main.rs"
-
-[[bin]]
 name = "tokio-smoke"
 package = "app-tokio-smoke"
 dir = "cells/demos/tokio-smoke"
 src = "cells/demos/tokio-smoke/src/main.rs"
-
-[[bin]]
-name = "viui-demo"
-package = "viui-demo"
-dir = "cells/demos/viui-demo"
-src = "cells/demos/viui-demo/src/main.rs"
 
 [[bin]]
 name = "driver-ahci"
@@ -2280,22 +2208,10 @@ dir = "cells/runtimes/lua"
 src = "cells/runtimes/lua/src/main.rs"
 
 [[bin]]
-name = "service-activator"
-package = "service-activator"
-dir = "cells/services/activator"
-src = "cells/services/activator/src/main.rs"
-
-[[bin]]
 name = "service-ai"
 package = "service-ai"
 dir = "cells/services/ai"
 src = "cells/services/ai/src/main.rs"
-
-[[bin]]
-name = "service-compositor"
-package = "service-compositor"
-dir = "cells/services/compositor"
-src = "cells/services/compositor/src/main.rs"
 
 [[bin]]
 name = "service-config"
@@ -2344,24 +2260,6 @@ name = "service-net-broker"
 package = "service-net-broker"
 dir = "cells/services/net-broker"
 src = "cells/services/net-broker/src/main.rs"
-
-[[bin]]
-name = "ocel-js"
-package = "ocel-js"
-dir = "cells/services/ocel-js"
-src = "cells/services/ocel-js/src/main.rs"
-
-[[bin]]
-name = "ocel-pdf"
-package = "ocel-pdf"
-dir = "cells/services/ocel-pdf"
-src = "cells/services/ocel-pdf/src/main.rs"
-
-[[bin]]
-name = "ocel-quickjs"
-package = "ocel-quickjs"
-dir = "cells/services/ocel-quickjs"
-src = "cells/services/ocel-quickjs/src/main.rs"
 
 [[bin]]
 name = "platform"
@@ -2670,12 +2568,6 @@ dir = "cells/tests/vfs-test"
 src = "cells/tests/vfs-test/src/main.rs"
 
 [[bin]]
-name = "window-policy-probe"
-package = "window-policy-probe"
-dir = "cells/tests/window-policy-probe"
-src = "cells/tests/window-policy-probe/src/main.rs"
-
-[[bin]]
 name = "wx-test"
 package = "wx-test"
 dir = "cells/tests/wx-test"
@@ -2806,6 +2698,114 @@ name = "wasm"
 package = "app-wasm"
 dir = "cells/tools/wasm"
 src = "cells/tools/wasm/src/main.rs"
+
+[[bin]]
+name = "chrome"
+package = "app-chrome"
+dir = "gui/cells/apps/chrome"
+src = "gui/cells/apps/chrome/src/main.rs"
+
+[[bin]]
+name = "desktop"
+package = "desktop"
+dir = "gui/cells/apps/desktop"
+src = "gui/cells/apps/desktop/src/main.rs"
+
+[[bin]]
+name = "fb-console"
+package = "fb-console"
+dir = "gui/cells/apps/fb-console"
+src = "gui/cells/apps/fb-console/src/main.rs"
+
+[[bin]]
+name = "files"
+package = "files"
+dir = "gui/cells/apps/files"
+src = "gui/cells/apps/files/src/main.rs"
+
+[[bin]]
+name = "ocel"
+package = "ocel"
+dir = "gui/cells/apps/ocel"
+src = "gui/cells/apps/ocel/src/main.rs"
+
+[[bin]]
+name = "robot-dashboard"
+package = "robot-dashboard"
+dir = "gui/cells/apps/robot-dashboard"
+src = "gui/cells/apps/robot-dashboard/src/main.rs"
+
+[[bin]]
+name = "terminal"
+package = "terminal"
+dir = "gui/cells/apps/terminal"
+src = "gui/cells/apps/terminal/src/main.rs"
+
+[[bin]]
+name = "doom"
+package = "doom"
+dir = "gui/cells/demos/doom"
+src = "gui/cells/demos/doom/src/main.rs"
+
+[[bin]]
+name = "tetris"
+package = "tetris"
+dir = "gui/cells/demos/tetris"
+src = "gui/cells/demos/tetris/src/main.rs"
+
+[[bin]]
+name = "tetris-c"
+package = "tetris-c"
+dir = "gui/cells/demos/tetris-c"
+src = "gui/cells/demos/tetris-c/src/main.rs"
+
+[[bin]]
+name = "tetris-lua"
+package = "tetris-lua"
+dir = "gui/cells/demos/tetris-lua"
+src = "gui/cells/demos/tetris-lua/src/main.rs"
+
+[[bin]]
+name = "viui-demo"
+package = "viui-demo"
+dir = "gui/cells/demos/viui-demo"
+src = "gui/cells/demos/viui-demo/src/main.rs"
+
+[[bin]]
+name = "service-activator"
+package = "service-activator"
+dir = "gui/cells/services/activator"
+src = "gui/cells/services/activator/src/main.rs"
+
+[[bin]]
+name = "service-compositor"
+package = "service-compositor"
+dir = "gui/cells/services/compositor"
+src = "gui/cells/services/compositor/src/main.rs"
+
+[[bin]]
+name = "ocel-js"
+package = "ocel-js"
+dir = "gui/cells/services/ocel-js"
+src = "gui/cells/services/ocel-js/src/main.rs"
+
+[[bin]]
+name = "ocel-pdf"
+package = "ocel-pdf"
+dir = "gui/cells/services/ocel-pdf"
+src = "gui/cells/services/ocel-pdf/src/main.rs"
+
+[[bin]]
+name = "ocel-quickjs"
+package = "ocel-quickjs"
+dir = "gui/cells/services/ocel-quickjs"
+src = "gui/cells/services/ocel-quickjs/src/main.rs"
+
+[[bin]]
+name = "window-policy-probe"
+package = "window-policy-probe"
+dir = "gui/cells/tests/window-policy-probe"
+src = "gui/cells/tests/window-policy-probe/src/main.rs"
 
 [[unresolved]]
 path = "cells/demos/std-smoke"

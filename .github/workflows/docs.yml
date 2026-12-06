@@ -3,7 +3,7 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'libs/**', 'kernel/**', 'cells/**', 'hal/**']
+    paths: ['docs/**', 'libs/**', 'kernel/**', 'cells/**', 'hal/**', 'gui/**']
   workflow_dispatch:
 
 # `rustdoc` alone widens to contents: write (its gh-pages push).
@@ -49,15 +49,14 @@ jobs:
           # job — and the same reason it is spelled out there.
           AR_riscv64gc_unknown_none_elf: riscv64-unknown-elf-ar
           CFLAGS_riscv64gc_unknown_none_elf: -march=rv64gc -mabi=lp64d -mcmodel=medany -ffreestanding -DLFS_NO_INTRINSICS -I${{ github.workspace }}/third_party/freestanding-include
-        run: >
-          cargo doc --workspace --no-deps
-          --exclude app-mlibc-smoke
-          --exclude doom
-          --exclude tetris-c
-          --exclude lua
-          --exclude tetris-lua
-          --target riscv64gc-unknown-none-elf
-          -Z build-std=core,alloc
+        # The graphical stack (gui/Cargo.toml) documents into the same target
+        # dir, so one Pages tree carries both workspaces.
+        run: |
+          cargo doc --workspace --no-deps --exclude app-mlibc-smoke --exclude lua \
+            --target riscv64gc-unknown-none-elf -Z build-std=core,alloc
+          cargo doc --manifest-path gui/Cargo.toml --target-dir target --workspace --no-deps \
+            --exclude doom --exclude tetris-c --exclude tetris-lua \
+            --target riscv64gc-unknown-none-elf -Z build-std=core,alloc
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4
         with:

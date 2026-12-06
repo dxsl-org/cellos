@@ -233,7 +233,7 @@ phase), not direct GPU hardware calls. `CpuExecutor` replays commands via the CP
 rasterizer. A hardware `HwGpuExecutor` for embedded 2D GPUs (Mali DE, PowerVR) is deferred
 to G2. On QEMU VirtIO GPU, CPU rasterization is the only supported path.
 
-Key files: `libs/viui/` · Spec: `docs/specs/28-viui.md` · Phases: `.agents/260608-*/`
+Key files: `gui/libs/viui/` · Spec: `docs/specs/28-viui.md` · Phases: `.agents/260608-*/`
 
 ---
 

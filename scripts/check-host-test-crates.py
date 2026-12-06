@@ -16,13 +16,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATUSES = {"ci", "untested", "not-host-testable"}
+# The core workspace and the graphical stack's (gui/Cargo.toml).
+WORKSPACES = ("Cargo.toml", "gui/Cargo.toml")
 
 
 def crates_with_tests() -> set[str]:
-    meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"],
-                                     cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+    packages = []
+    for manifest in WORKSPACES:
+        packages += json.loads(subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1",
+             "--manifest-path", str(ROOT / manifest)],
+            cwd=ROOT, check=True, capture_output=True, text=True).stdout)["packages"]
     found = set()
-    for package in meta["packages"]:
+    for package in packages:
         crate_dir = Path(package["manifest_path"]).parent
         for source in crate_dir.rglob("*.rs"):
             if "target" in source.relative_to(crate_dir).parts:

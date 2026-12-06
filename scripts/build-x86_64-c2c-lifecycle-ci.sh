@@ -96,7 +96,13 @@ cargo build --release --target "$TARGET" -Z build-std=core,alloc \
 echo "==> Building the $WORKLOAD workload cells..."
 cargo build --release --target "$TARGET" -Z build-std=core,alloc -p "$WORKLOAD_PACKAGE"
 for package in "${SERVICE_PACKAGES[@]}"; do
-    cargo build --release --target "$TARGET" -Z build-std=core,alloc -p "$package"
+    # The compositor is a member of the graphical-stack workspace (gui/Cargo.toml),
+    # built into the same target directory.
+    workspace=()
+    if [[ "$package" == service-compositor ]]; then
+        workspace=(--manifest-path gui/Cargo.toml --target-dir "$CARGO_TARGET_DIR")
+    fi
+    cargo build --release --target "$TARGET" -Z build-std=core,alloc "${workspace[@]}" -p "$package"
 done
 
 CELL_BINARIES=(

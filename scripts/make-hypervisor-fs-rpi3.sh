@@ -230,7 +230,10 @@ cargo build --release --target "$TARGET" -p service-net -p driver-dwc2-usb "${NE
 # them there links a bare crate with no allocator and no panic handler.
 OPTION_PACKAGES=()
 if (( UI )); then
-    OPTION_PACKAGES+=(-p service-compositor -p driver-bcm-display -p fb-console)
+    OPTION_PACKAGES+=(-p driver-bcm-display)
+    # The compositor and fb-console are members of the graphical-stack workspace.
+    cargo build --release --target "$TARGET" --manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" \
+        -p service-compositor -p fb-console
 fi
 if (( AI )); then
     OPTION_PACKAGES+=(-p service-config -p service-ai)

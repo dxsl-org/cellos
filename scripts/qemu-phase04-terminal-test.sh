@@ -216,10 +216,10 @@ echo "==> Repository checks (no build): fake Terminal matcher gone, cellbox ceil
 "$PYTHON_BIN" - "$ROOT" "$EVIDENCE" <<'PY'
 import pathlib, sys
 root, evidence = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-terminal = root / "cells/apps/terminal"
+terminal = root / "gui/cells/apps/terminal"
 sources = sorted(p for p in terminal.rglob("*") if p.is_file() and p.suffix in (".rs", ".toml"))
 if not sources:
-    raise SystemExit("FAIL: no sources found under cells/apps/terminal")
+    raise SystemExit("FAIL: no sources found under gui/cells/apps/terminal")
 # Fixed strings of the former private matcher and its canned responses (any file).
 banned_everywhere = [
     "CellOS GUI Terminal (x86_64)",
@@ -261,8 +261,8 @@ UI_DEPS=$(awk '{print $1}' <<<"$CELLBOX_TREE" | grep -Ex '(viui.*|service-compos
 if [[ -n "$UI_DEPS" ]]; then echo "FAIL: app-cellbox depends on UI crates: $UI_DEPS" >&2; exit 1; fi
 echo "C5a PASS: app-cellbox dependency tree has no viUI/compositor crate" | tee "$EVIDENCE/cellbox-ui-deps.txt"
 # Terminal's own declared ceiling versus HEAD is informational (G3d lists any delta).
-"$PYTHON_BIN" scripts/cellbox-ceiling-diff.py cells/apps/terminal/src/main.rs \
-    --baseline-ref HEAD --baseline-path cells/apps/terminal/src/main.rs \
+"$PYTHON_BIN" scripts/cellbox-ceiling-diff.py gui/cells/apps/terminal/src/main.rs \
+    --baseline-ref HEAD --baseline-path gui/cells/apps/terminal/src/main.rs \
     > "$EVIDENCE/terminal-ceiling-delta.txt" 2>&1 || true
 echo "terminal ceiling delta (informational):"; sed 's/^/    /' "$EVIDENCE/terminal-ceiling-delta.txt"
 
@@ -359,7 +359,7 @@ if [[ -z "$CANDIDATE" ]]; then
     CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
         -p app-cellbox -p service-vfs -p service-machine-pin -p service-config -p service-input -p service-platform \
         -p driver-nvme -p driver-e1000 -p app-sys-tools -p service-net -p app-net-tools \
-        -p app-phase04-terminal-driver -p app-phase03-filter -p app-s2tw-probe -p app-top-load -p terminal
+        -p app-phase04-terminal-driver -p app-phase03-filter -p app-s2tw-probe -p app-top-load
     CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
         -p app-init --features input
 else
@@ -368,8 +368,11 @@ else
     # unpackaged `terminal` compile proof.
     CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
         -p app-sys-tools -p app-net-tools \
-        -p app-phase04-terminal-driver -p app-phase03-filter -p app-s2tw-probe -p app-top-load -p terminal
+        -p app-phase04-terminal-driver -p app-phase03-filter -p app-s2tw-probe -p app-top-load
 fi
+# The GUI Terminal is a member of gui/Cargo.toml (compile proof; same private target dir).
+CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
+    --manifest-path gui/Cargo.toml -p terminal
 
 CELL_BINARIES=(
     "$REL/cellbox" "$REL/service-vfs" "$REL/service-machine-pin" "$REL/service-config" "$REL/service-input"

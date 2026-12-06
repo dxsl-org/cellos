@@ -191,7 +191,8 @@ if ($BoardRpi3) {
     # The viewer and engine talk to the compositor over ViSurface IPC, so they are
     # board-agnostic aarch64 cells (no RPi3-specific device model needed).
     Write-Host "Building desktop + ocel + ocel-js + activator (browser stack)..."
-    cargo build --release -p desktop -p ocel -p ocel-js -p service-activator --target $target 2>&1 | Select-Object -Last 5
+    # These are members of the graphical-stack workspace (gui/Cargo.toml).
+    cargo build --release --manifest-path gui/Cargo.toml --target-dir target -p desktop -p ocel -p ocel-js -p service-activator --target $target 2>&1 | Select-Object -Last 5
     Assert-CellBuild 'desktop/ocel/ocel-js/service-activator' $LASTEXITCODE
 }
 if ($AiModel -or $AiCells) {
@@ -219,10 +220,14 @@ if ($BoardRpi3) {
     foreach ($artifact in @('app-init', 'driver-bcm-display', 'service-compositor', 'fb-console')) {
         Remove-Item -LiteralPath (Join-Path $rpi3BuildDir $artifact) -Force -ErrorAction SilentlyContinue
     }
-    cargo build --release -p app-init -p driver-bcm-display -p service-compositor -p fb-console `
+    cargo build --release -p app-init -p driver-bcm-display `
         --features app-init/board-rpi3 --target $target --target-dir $rpi3TargetDir `
         2>&1 | Select-Object -Last 8
     $displayBuildExitCode = $LASTEXITCODE
+    # The compositor and fb-console are members of the graphical-stack workspace.
+    cargo build --release --manifest-path gui/Cargo.toml -p service-compositor -p fb-console `
+        --target $target --target-dir $rpi3TargetDir 2>&1 | Select-Object -Last 8
+    if ($LASTEXITCODE -ne 0) { $displayBuildExitCode = $LASTEXITCODE }
     foreach ($artifact in @('app-init', 'driver-bcm-display', 'service-compositor', 'fb-console')) {
         if ($displayBuildExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $rpi3BuildDir $artifact))) {
             throw "RPi3 $artifact build failed; refusing to package a stale artifact"

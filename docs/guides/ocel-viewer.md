@@ -15,10 +15,10 @@ native browser engine. See [ADR-0017](../decisions/0017-dual-browser-strategy-oc
 
 | Piece | Path | Role |
 |---|---|---|
-| Viewer cell | `cells/apps/ocel/` | Window, parsers, layout, paint, address bar, tabs, search, network fetch |
-| **QuickJS engine cell** | `cells/services/ocel-quickjs/` | Vendored QuickJS `2026-06-04` behind the `JsEngine` trait; parks on IPC as `service::OCEL_JS` (16) |
-| Statement-matcher cell | `cells/services/ocel-js/` | Legacy standalone matcher; explicitly rejects document-backed DOM synchronization |
-| DOM model + wire types | `libs/dom-arena/` | `NodeId`/`DocumentArena`, `DomMutation`, `DomEvent`, `OcelJsRequest`/`OcelJsResponse` |
+| Viewer cell | `gui/cells/apps/ocel/` | Window, parsers, layout, paint, address bar, tabs, search, network fetch |
+| **QuickJS engine cell** | `gui/cells/services/ocel-quickjs/` | Vendored QuickJS `2026-06-04` behind the `JsEngine` trait; parks on IPC as `service::OCEL_JS` (16) |
+| Statement-matcher cell | `gui/cells/services/ocel-js/` | Legacy standalone matcher; explicitly rejects document-backed DOM synchronization |
+| DOM model + wire types | `gui/libs/dom-arena/` | `NodeId`/`DocumentArena`, `DomMutation`, `DomEvent`, `OcelJsRequest`/`OcelJsResponse` |
 | Lanes | `tests/integration/tests/ocel-browser.rs` (viewer), `…/ocel-quickjs.rs` (engine) | QEMU evidence; both wired into the `boot-suite` CI job |
 | Document fixture | `tests/fixtures/ocel-js-demo.html` | Placed in VIFS1 at `/data/ocel-js-demo.html` by both image builders |
 
@@ -206,7 +206,7 @@ See [ADR-0026](../decisions/0026-use-txryan-roughtime-for-dev-signed-time.md).
 
 ### The QuickJS engine cell
 
-`cells/services/ocel-quickjs/` vendors upstream QuickJS `2026-06-04`
+`gui/cells/services/ocel-quickjs/` vendors upstream QuickJS `2026-06-04`
 (<https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz>, SHA-256
 `b376e839…70ad2a`, MIT) as a source snapshot with its `LICENSE`, `VERSION` and a
 complete deviation inventory in that directory's `README.md`. It compiles the
@@ -343,7 +343,7 @@ Colors are directly derived from shared ViUI `ViTheme` tokens (`reader_bg`, `rea
 Contrast ratios satisfy WCAG 2.1 compliance across all palettes:
 - Normal reader text achieves $\ge 4.5:1$ contrast against reader background (Light: 17.5:1, Dark: 13.8:1, Paper: 12.1:1).
 - High-contrast hyperlinks use `mode.link_color()` with guaranteed contrast $\ge 5.0:1$ against reader background (Light: 6.92:1, Dark: 5.93:1, Paper: 6.04:1).
-- Themed table headers in `cells/apps/ocel/src/doc.rs` resolve palette-aware backgrounds (`#EBEDF2` Light, `#262634` Dark, `#E8E4DA` Paper) and remapped text colors, achieving contrast $\ge 11:1$ (Light: 15.64:1, Dark: 13.71:1, Paper: 11.16:1).
+- Themed table headers in `gui/cells/apps/ocel/src/doc.rs` resolve palette-aware backgrounds (`#EBEDF2` Light, `#262634` Dark, `#E8E4DA` Paper) and remapped text colors, achieving contrast $\ge 11:1$ (Light: 15.64:1, Dark: 13.71:1, Paper: 11.16:1).
 - Original source color spaces are preserved for image rasters, PDF pages, and syntax highlighting on code spans.
 
 ### Native session tabs and window title synchronization
@@ -468,7 +468,7 @@ cargo test --offline --target x86_64-unknown-linux-gnu \
   -p ocel -p dom-arena -p ocel-service-proto -p ocel-pdf-proto -p ostd -p service-net
 cargo build --offline --release --target riscv64gc-unknown-none-elf \
   -p ocel -p ocel-quickjs -p ocel-pdf -p service-net
-python3 cells/services/ocel-pdf/smoke/host.py tests/fixtures/ocel-pdf-demo.pdf
+python3 gui/cells/services/ocel-pdf/smoke/host.py tests/fixtures/ocel-pdf-demo.pdf
 ```
 
 The hosted Rust run passed 216 tests, with two existing SDK doctests ignored.

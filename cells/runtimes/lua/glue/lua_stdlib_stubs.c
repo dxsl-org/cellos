@@ -12,7 +12,7 @@
  * exposes time via sys_get_time bindings instead of os.time. Registering
  * empty tables keeps linit.c's loadedlibs table intact.
  *
- * Mirrors cells/demos/tetris-lua/src/c/lua_game_stubs.c, which proved the
+ * Mirrors gui/cells/demos/tetris-lua/src/c/lua_game_stubs.c, which proved the
  * approach: with these two libs excluded, the remaining picolibc objects
  * link cleanly into a PIE cell.
  */

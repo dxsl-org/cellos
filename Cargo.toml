@@ -2,11 +2,11 @@
 
 [workspace]
 resolver = "2"
-# tools/ contains standalone std crates (vi-compiler, viui-build) with their own
-# [workspace] roots — exclude them so Cargo doesn't see multiple workspace roots.
 exclude = [
-    "tools/vi-compiler",
-    "tools/viui-build",
+    # The graphical stack (compositor, ViUI, GUI apps and demos) is its own
+    # workspace: see gui/Cargo.toml. Core crates never depend on it
+    # (scripts/check-gui-boundary.py).
+    "gui",
     "tools/cellos-fs-provision", # offline std host tool; never a bare-metal cell
     "tools/mutable-globals",     # offline std host tool: writable-global inventory (Phase 02)
     "third_party/redoxfs",   # vendored fork — own resolver; unused since the CellosFS Native switch
@@ -54,13 +54,8 @@ members = [
     "libs/agent-proto",
     "libs/authority-protocol",
     "libs/boot-config",
-    "libs/viui",
-    "libs/viui-macros",
     "libs/cellos-fs",
     "libs/port-platform",
-    "libs/dom-arena",
-    "libs/ocel-pdf-proto",
-    "libs/ocel-service-proto",
     "libs/terminal",
     "libs/vitui",
     "libs/vipolling",
@@ -138,7 +133,6 @@ members = [
     # Cells - Services
     "cells/services/platform",
     "cells/services/vfs",
-    "cells/services/compositor",
     "cells/services/net",
     "cells/services/net-broker",
     "cells/services/input",
@@ -150,11 +144,7 @@ members = [
     "cells/services/supervisor",
     "cells/services/httpd",
     "cells/services/ai",
-    "cells/services/ocel-js",
-    "cells/services/ocel-quickjs",
-    "cells/services/ocel-pdf",
     "cells/services/machine-pin",
-    "cells/services/activator",
 
     # Cells - Tools (system + CLI)
     "cells/tools/init",
@@ -164,12 +154,6 @@ members = [
     "cells/tools/kms-ssh-admin",
     "cells/tools/wasm",
     # Cells - Apps (user applications)
-    "cells/apps/fb-console",
-    "cells/apps/robot-dashboard",
-    "cells/apps/desktop",
-    "cells/apps/ocel",
-    "cells/apps/files",
-    "cells/apps/terminal",
     "cells/apps/c2c-render",
     "cells/apps/hypha/llm-gateway",   # Hypha P0 — LLM network gateway
     "cells/apps/hypha/core",          # Hypha P1 — agent brain (chat loop)
@@ -177,14 +161,9 @@ members = [
     "cells/apps/hypha/tools/sys",     # Hypha P3 — system introspection tool cell
     "cells/apps/hypha/tools/spawn",   # Hypha P3 — cell lifecycle tool cell
     "cells/apps/haily-agent",
-    "cells/apps/chrome",
     "cells/apps/vm-runner",
 
     # Cells - Demos (hardware/feature demos + games)
-    "cells/demos/doom",
-    "cells/demos/tetris",
-    "cells/demos/tetris-c",
-    "cells/demos/tetris-lua",
     "cells/demos/hello",
     "cells/demos/hello-cell",
     "cells/demos/periph-demo",
@@ -197,7 +176,6 @@ members = [
     "cells/demos/https-demo",
     "cells/demos/http-smoke",
     "cells/demos/cfi-test",
-    "cells/demos/viui-demo",
     "cells/demos/sdk-demo",
     "cells/demos/hotswap-demo-v1",
     "cells/demos/hotswap-demo-v2",
@@ -224,7 +202,6 @@ members = [
     "cells/tests/drm-lite-x86",
     "cells/tests/test-isolation",
     "cells/tests/input-test",
-    "cells/tests/window-policy-probe",
     "cells/tests/silo-test",
     "cells/tests/wx-test",
     "cells/tests/tier2-exploit",

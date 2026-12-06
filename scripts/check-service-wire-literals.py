@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCAN = ("cells", "libs", "kernel/src", "tools")
+SCAN = ("cells", "libs", "kernel/src", "tools", "gui")
 
 # Files that own a wire and may declare its names.
 OWNERS = (

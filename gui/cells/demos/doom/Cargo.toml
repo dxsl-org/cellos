@@ -1,0 +1,20 @@
+[package]
+name = "doom"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+description = "DOOM port via doomgeneric — runs on the Cellos compositor with VirtIO keyboard input"
+
+[[bin]]
+name = "doom"
+path = "src/main.rs"
+
+[dependencies]
+abi  = { path = "../../../../libs/abi", version = "0.1.0" }
+wire = { path = "../../../../libs/wire", version = "0.1.0" }
+display-proto = { path = "../../../../libs/display-proto", version = "0.1.0" }
+posix-shim = { path = "../../../../libs/posix-shim", version = "0.1.0" }
+ostd = { path = "../../../../libs/ostd", version = "0.2.0", features = ["display"] }
+[build-dependencies]
+cc         = "1.0"
+cell-build = { path = "../../../../libs/cell-build", version = "0.2.0" }

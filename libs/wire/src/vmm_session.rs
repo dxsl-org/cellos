@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Tier 3 Linux MicroVM App Session IPC contract.
 //!
-//! Governs communication between a user-facing app launcher (`cells/apps/chrome`)
+//! Governs communication between a user-facing app launcher (`gui/cells/apps/chrome`)
 //! and the hypervisor Cell it spawned (`/bin/hypervisor app`).
 //!
 //! The launcher owns the window. It sends [`VmmLaunchRequest`] with the window's

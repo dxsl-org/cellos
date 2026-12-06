@@ -80,9 +80,12 @@ Write-Host "Building release cells..."
 # variable first — then $LASTEXITCODE reflects cargo — prints the tail, and only
 # then checks. `mode 'core'` aborts; mode 'optional' records for the summary.
 function Build-Cargo {
-    param([string[]]$Packages, [string]$What, [string]$Mode = 'core', [int]$Tail = 4)
+    param([string[]]$Packages, [string]$What, [string]$Mode = 'core', [int]$Tail = 4, [switch]$Gui)
     $pkgArgs = @()
     foreach ($p in $Packages) { $pkgArgs += @('-p', $p) }
+    # -Gui: the package lives in the graphical-stack workspace (gui/Cargo.toml),
+    # built into the shared target/ so its artifact lands beside the core cells.
+    if ($Gui) { $pkgArgs = $script:GuiCargo + $pkgArgs }
     $out = & cargo build --release @pkgArgs 2>&1
     $code = $LASTEXITCODE                    # capture BEFORE any pipe resets it
     $out | Select-Object -Last $Tail
@@ -109,6 +112,10 @@ function Assert-BuildOk([string]$what) {
 # Optional demo cells: never abort the disk, but record and report loudly at
 # the end — a stale demo binary may be shipped in place of the failed build.
 $script:FailedOptional = @()
+# The GUI workspace builds into the same target dir as the core run.
+$guiTargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+$GuiCargo = @('--manifest-path', 'gui/Cargo.toml', '--target-dir', $guiTargetDir)
+$script:GuiCargo = $GuiCargo
 function Add-FailedOptional([string]$what) {
     if ($LASTEXITCODE -ne 0) { $script:FailedOptional += $what }
 }
@@ -116,8 +123,9 @@ function Add-FailedOptional([string]$what) {
 Build-Cargo -What "core services + drivers" -Tail 5 -Packages @(
     'app-init', 'app-cellbox', 'service-platform',
     'service-vfs', 'service-config',
-    'service-input', 'service-net', 'service-compositor', 'service-kms', 'service-net-broker',
+    'service-input', 'service-net', 'service-kms', 'service-net-broker',
     'supervisor', 'driver-nvme', 'driver-e1000', 'driver-virtio-net', 'driver-virtio-blk', 'driver-virtio-gpu')
+Build-Cargo -What "compositor" -Gui -Packages @('service-compositor')
 # Spec 24 unified inference service + its QEMU oracle cell. The model fixture is
 # the deterministic tiny GGUF built by scripts/gen-ai-test-model.py.
 Build-Cargo -What "ai inference service + oracle" -Tail 3 -Packages @('service-ai', 'ai-test')
@@ -125,18 +133,19 @@ Build-Cargo -What "httpd" -Packages @('service-httpd')
 Build-Cargo -What "app-bench"      -Packages @('app-bench')       # builds bench + bench-probe
 Build-Cargo -What "app-net-tools"  -Packages @('app-net-tools')
 Build-Cargo -What "app-sys-tools"  -Packages @('app-sys-tools')
-Build-Cargo -What "robot-demo + robot-dashboard" -Packages @('robot-demo', 'robot-dashboard')
-Build-Cargo -What "fb-console + desktop + Ocel viewer + engine activator" -Packages @('fb-console', 'desktop', 'ocel', 'service-activator')
+Build-Cargo -What "robot-demo" -Packages @('robot-demo')
+Build-Cargo -What "robot-dashboard" -Gui -Packages @('robot-dashboard')
+Build-Cargo -What "fb-console + desktop + Ocel viewer + engine activator" -Gui -Packages @('fb-console', 'desktop', 'ocel', 'service-activator')
 if ($env:CELLOS_NO_OCEL_QUICKJS -ne "1") {
-    Build-Cargo -What "Ocel optional QuickJS engine" -Packages @('ocel-quickjs')
+    Build-Cargo -What "Ocel optional QuickJS engine" -Gui -Packages @('ocel-quickjs')
 }
 if ($env:CELLOS_NO_OCEL_PDF -ne "1") {
-    Build-Cargo -What "Ocel optional PDF renderer" -Packages @('ocel-pdf')
+    Build-Cargo -What "Ocel optional PDF renderer" -Gui -Packages @('ocel-pdf')
 }
 Build-Cargo -What "hypha cells"    -Packages @('hypha-llm-gateway', 'hypha-core', 'hypha-tool-fs', 'hypha-tool-sys', 'hypha-tool-spawn')
 Build-Cargo -What "input-test"     -Packages @('input-test')
-Build-Cargo -What "window-policy-probe" -Packages @('window-policy-probe')
-Build-Cargo -What "viui-demo"     -Packages @('viui-demo')
+Build-Cargo -What "window-policy-probe" -Gui -Packages @('window-policy-probe')
+Build-Cargo -What "viui-demo"     -Gui -Packages @('viui-demo')
 Build-Cargo -What "app-https-demo" -Packages @('app-https-demo')  # G14 TLS server-auth e2e gate
 Build-Cargo -What "app-http-smoke" -Packages @('app-http-smoke')  # ostd::http + ostd::json e2e gate
 Build-Cargo -What "cfi-test" -Packages @('cfi-test')   # Layer-2 CFI violation test cell
@@ -168,12 +177,12 @@ Remove-Item "$rel_dir/recovery-authority", "$rel_dir/recovery-worker", "$rel_dir
 
 # DOOM — only if doomgeneric sources have been cloned. Custom --target + -Z so
 # it can't use Build-Cargo; capture the exit code BEFORE the pipe (see Build-Cargo).
-$doom_src = "cells/demos/doom/src/c/doomgeneric/doomgeneric"
+$doom_src = "gui/cells/demos/doom/src/c/doomgeneric/doomgeneric"
 # Optional failures must omit the cell, never reuse an earlier release artifact.
 Remove-Item "$rel_dir/doom" -Force -ErrorAction SilentlyContinue
 if (Test-Path $doom_src) {
     Write-Host "Building DOOM cell..."
-    $doomOut = & cargo build --release -p doom --target riscv64gc-unknown-none-elf -Z build-std=core,alloc 2>&1
+    $doomOut = & cargo build --release @GuiCargo -p doom --target riscv64gc-unknown-none-elf -Z build-std=core,alloc 2>&1
     $doomCode = $LASTEXITCODE
     $doomOut | Select-Object -Last 3
     if ($doomCode -ne 0) { $script:FailedOptional += "doom" }
@@ -184,17 +193,17 @@ if (Test-Path $doom_src) {
 # Tetris (pure Rust) — no external deps, always buildable.
 Write-Host "Building Tetris (pure Rust)..."
 Remove-Item "$rel_dir/tetris" -Force -ErrorAction SilentlyContinue
-Build-Cargo -What "tetris" -Mode optional -Tail 3 -Packages @('tetris')
+Build-Cargo -What "tetris" -Mode optional -Tail 3 -Gui -Packages @('tetris')
 
 # Tetris-C — the Banaxi-Tech/Tetris-OS source is vendored in-tree (MIT; see
-# cells/demos/tetris-c/build.rs for provenance and the one RISC-V change).
-$tetris_os_src = "cells/demos/tetris-c/src/c/tetris-os"
+# gui/cells/demos/tetris-c/build.rs for provenance and the one RISC-V change).
+$tetris_os_src = "gui/cells/demos/tetris-c/src/c/tetris-os"
 $tetris_c_source = Join-Path $tetris_os_src "src/tetris.c"
 # Never package a prior binary when the optional source checkout is incomplete.
 Remove-Item "$rel_dir/tetris-c" -Force -ErrorAction SilentlyContinue
 if (Test-Path $tetris_c_source -PathType Leaf) {
     Write-Host "Building Tetris-C cell (Banaxi-Tech/Tetris-OS port)..."
-    Build-Cargo -What "tetris-c" -Mode optional -Tail 3 -Packages @('tetris-c')
+    Build-Cargo -What "tetris-c" -Mode optional -Tail 3 -Gui -Packages @('tetris-c')
 } elseif (Test-Path $tetris_os_src) {
     Write-Host "Skipping Tetris-C (vendored source incomplete: $tetris_c_source is missing)."
 } else {
@@ -204,7 +213,7 @@ if (Test-Path $tetris_c_source -PathType Leaf) {
 # Tetris-Lua — embeds Lua 5.4 + tetris.lua via include_bytes!, shared C sources from lua runtime.
 Write-Host "Building Tetris-Lua cell..."
 Remove-Item "$rel_dir/tetris-lua" -Force -ErrorAction SilentlyContinue
-Build-Cargo -What "tetris-lua" -Mode optional -Tail 3 -Packages @('tetris-lua')
+Build-Cargo -What "tetris-lua" -Mode optional -Tail 3 -Gui -Packages @('tetris-lua')
 
 # /bin/python: a Tier 2 rust-std cell behind CELLOS_PYTHON (off | auto | require),
 # same contract as scripts/gen-disk-ci.sh. Its build is bash-only (sysroot overlay,

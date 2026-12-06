@@ -1,6 +1,6 @@
 //! The launcher session of a hypervisor started as `hypervisor app`.
 //!
-//! A Tier 3 app launcher (`cells/apps/chrome`) spawns its own hypervisor with
+//! A Tier 3 app launcher (`gui/cells/apps/chrome`) spawns its own hypervisor with
 //! the argument `app` and sends `VMM_OP_LAUNCH_APP` with its window's content
 //! size. The session is bound to that sender for the VM's whole life: only it
 //! may forward input, resize the guest display, exchange clipboard text, or

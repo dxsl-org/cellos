@@ -15,10 +15,10 @@ ROOTS = (
     "libs/kms-codec/src/lib.rs",
     "libs/ostd/src/lib.rs",
     "libs/types/src/lib.rs",
-    "libs/viui/src/lib.rs",
-    "libs/viui-macros/src/lib.rs",
-    "libs/viui/Cargo.toml",
-    "libs/viui-macros/Cargo.toml",
+    "gui/libs/viui/src/lib.rs",
+    "gui/libs/viui-macros/src/lib.rs",
+    "gui/libs/viui/Cargo.toml",
+    "gui/libs/viui-macros/Cargo.toml",
 )
 FILE_MODULE = re.compile(
     r'(?:^\s*#\[\s*path\s*=\s*"([^"]+)"\s*\]\s*\n)?'

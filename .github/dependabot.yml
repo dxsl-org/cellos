@@ -18,7 +18,9 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: cargo
-    directory: "/"
+    directories:
+      - "/"
+      - "/gui"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

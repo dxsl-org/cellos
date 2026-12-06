@@ -5,7 +5,7 @@
 Phase04 terminal and GUI runners; `VISIBLE` is the text the GUI Terminal must show for it,
 one entry per screen row starting at the cursor row where the output begins (default
 colours, no attributes). Both are authored from the emulator contract in
-cells/apps/terminal/src/sink.rs, never by running an emulator:
+gui/cells/apps/terminal/src/sink.rs, never by running an emulator:
 
 * OSC 52 clipboard set and query, OSC 8 link, OSC 0 and OSC 2 titles: discarded strings
   (no clipboard, link or title effect, no reply). The OSC 8 link text itself is ordinary
@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 ESC, BEL, ST = b"\x1b", b"\x07", b"\x1b\\"
-# cells/apps/terminal/src/sink.rs MAX_STRING: the introducer (ESC + 1 byte) counts.
+# gui/cells/apps/terminal/src/sink.rs MAX_STRING: the introducer (ESC + 1 byte) counts.
 MAX_STRING = 4096
 BODY = MAX_STRING - 2
 PATH = "/p04-output/vt-hostile.bin"

@@ -175,7 +175,13 @@ jobs:
       - name: Check lockfiles are current
         run: |
           cargo metadata --locked --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 --manifest-path gui/Cargo.toml > /dev/null
           cargo metadata --locked --format-version 1 --manifest-path tests/integration/Cargo.toml > /dev/null
+
+      # The core workspace (kernel, terminal, CLI cells) must not reach into the
+      # graphical stack's own workspace under gui/ (ADR-0038, step 3).
+      - name: Check the core/GUI workspace boundary
+        run: python3 scripts/check-gui-boundary.py
 
       # libs/abi/src/disk.rs is the partition layout; every image/provisioning
       # tool's literal copy must equal it, and scripts/disk-layout.json is its
@@ -245,7 +251,9 @@ jobs:
           cache-on-failure: true
 
       - name: Check formatting
-        run: cargo fmt --all --check
+        run: |
+          cargo fmt --all --check
+          cargo fmt --all --check --manifest-path gui/Cargo.toml
 
       # clippy executes build scripts: littlefs2-sys (via service-vfs) compiles
       # its vendored C core, so the riscv64 cross gcc must be present even for
@@ -276,12 +284,30 @@ jobs:
           --workspace
           --exclude app-mlibc-smoke
           --exclude app-mlibc-posix-x86 --exclude app-drm-lite-x86 --exclude app-cpp-hosted-smoke
-          --exclude doom
-          --exclude tetris-c
           --exclude lua
-          --exclude tetris-lua
           --target riscv64gc-unknown-none-elf
           --features cellos-kernel/compile-only
+          -Z build-std=core,alloc
+          -- -D warnings
+
+      # The graphical stack (gui/Cargo.toml): compositor, ViUI, GUI apps and
+      # demos, linted in the shared target dir. doom, tetris-c and tetris-lua
+      # are excluded for the C-core reason given above.
+      - name: Clippy (riscv64, gui workspace)
+        env:
+          CC_riscv64gc_unknown_none_elf: riscv64-unknown-elf-gcc
+          AR_riscv64gc_unknown_none_elf: riscv64-unknown-elf-ar
+          CFLAGS_riscv64gc_unknown_none_elf: -march=rv64gc -mabi=lp64d -mcmodel=medany -ffreestanding -DLFS_NO_INTRINSICS -I${{ github.workspace }}/third_party/freestanding-include
+        run: >
+          cargo clippy
+          --locked
+          --manifest-path gui/Cargo.toml
+          --target-dir target
+          --workspace
+          --exclude doom
+          --exclude tetris-c
+          --exclude tetris-lua
+          --target riscv64gc-unknown-none-elf
           -Z build-std=core,alloc
           -- -D warnings
 
@@ -362,7 +388,10 @@ jobs:
             cells_args: >-
               --workspace --exclude cellos-kernel --exclude app-mlibc-smoke
               --exclude app-mlibc-posix-x86 --exclude app-drm-lite-x86 --exclude app-cpp-hosted-smoke
-              --exclude doom --exclude tetris-c --exclude lua --exclude tetris-lua
+              --exclude lua
+            # The graphical stack's workspace (gui/Cargo.toml), same exclusions.
+            gui_args: >-
+              --workspace --exclude doom --exclude tetris-c --exclude tetris-lua
           - target: aarch64-unknown-none-softfloat
             short: aarch64
             cc_pkg: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
@@ -380,8 +409,10 @@ jobs:
               --workspace --exclude cellos-kernel --exclude app-mlibc-smoke
               --exclude app-mlibc-posix-x86 --exclude app-drm-lite-x86 --exclude app-cpp-hosted-smoke
               --exclude c-pthread --exclude app-c-spawn --exclude app-c-spawn-child
-              --exclude ocel-pdf --exclude ocel-quickjs
-              --exclude doom --exclude tetris-c --exclude lua --exclude tetris-lua
+              --exclude lua
+            gui_args: >-
+              --workspace --exclude ocel-pdf --exclude ocel-quickjs
+              --exclude doom --exclude tetris-c --exclude tetris-lua
           - target: x86_64-unknown-none
             short: x86_64
             cc_pkg: ""
@@ -389,6 +420,7 @@ jobs:
             cells_args: >-
               -p app-init -p app-cellbox -p service-vfs -p service-machine-pin -p service-config
               -p service-platform -p driver-nvme -p driver-e1000 -p app-sys-tools
+            gui_args: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -480,6 +512,8 @@ jobs:
         # --exclude app-mlibc-smoke: links a pre-built mlibc libc.a
         #   (scripts/setup-mlibc.ps1 / build-mlibc.sh) that CI does not have —
         #   without it the link dies on undefined puts/printf/clock_gettime.
+        # gui_args builds the graphical stack's workspace (gui/Cargo.toml) into
+        #   the same target dir; doom, tetris-c and tetris-lua live there.
         # --exclude doom: links C objects from the doomgeneric clone a checkout
         #   cannot fetch (bare gitlink, no .gitmodules).
         # --exclude tetris-c: its Tetris-OS source is vendored in-tree now, but
@@ -489,12 +523,12 @@ jobs:
         # --exclude lua / tetris-lua: on riscv64 they link picolibc/newlib
         #   libc.a from the local xpack toolchain — Ubuntu's bare-elf gcc ships
         #   no libc.a, and newlib's locale/timelocal objects are non-PIC anyway.
-        run: >
-          cargo build
-          --release
-          ${{ matrix.cells_args }}
-          --target ${{ matrix.target }}
-          -Z build-std=core,alloc
+        run: |
+          cargo build --release ${{ matrix.cells_args }} --target ${{ matrix.target }} -Z build-std=core,alloc
+          if [ -n "${{ matrix.gui_args }}" ]; then
+            cargo build --release --manifest-path gui/Cargo.toml --target-dir target \
+              ${{ matrix.gui_args }} --target ${{ matrix.target }} -Z build-std=core,alloc
+          fi
 
       - name: Upload kernel ELF
         if: matrix.short == 'rv64'
@@ -803,8 +837,12 @@ jobs:
           --target aarch64-unknown-none-softfloat
           -Z build-std=core,alloc
           -p app-init -p app-cellbox -p service-vfs -p service-config
-          -p service-net -p service-input -p service-compositor
+          -p service-net -p service-input
           -p periph-demo -p input-test -p app-sys-tools
+          && cargo build --release --manifest-path gui/Cargo.toml --target-dir target
+          --target aarch64-unknown-none-softfloat
+          -Z build-std=core,alloc
+          -p service-compositor
 
       # kernel_fs.img is a gitignored build artifact; assemble it from the
       # cells built above so the kernel embeds a real VIFS1 (build.rs would
@@ -1155,15 +1193,30 @@ jobs:
           --locked
           --workspace
           --exclude app-mlibc-smoke
-          --exclude doom
-          --exclude tetris-c
           --exclude lua
-          --exclude tetris-lua
-          --exclude ocel-pdf
-          --exclude ocel-quickjs
           --exclude app-posix-shim-test
           --target x86_64-unknown-none
           --features cellos-kernel/compile-only
+          -Z build-std=core,alloc
+          -- -D warnings
+
+      - name: Clippy (x86_64, gui workspace)
+        env:
+          CC_x86_64_unknown_none: cc
+          CFLAGS_x86_64_unknown_none: -ffreestanding -fno-stack-protector -mno-red-zone -mno-sse -mno-mmx -DLFS_NO_INTRINSICS -I${{ github.workspace }}/third_party/freestanding-include
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_none: --target=x86_64-linux-gnu
+        run: >
+          cargo clippy
+          --locked
+          --manifest-path gui/Cargo.toml
+          --target-dir target
+          --workspace
+          --exclude doom
+          --exclude tetris-c
+          --exclude tetris-lua
+          --exclude ocel-pdf
+          --exclude ocel-quickjs
+          --target x86_64-unknown-none
           -Z build-std=core,alloc
           -- -D warnings
 
@@ -2302,18 +2355,22 @@ jobs:
             --target x86_64-unknown-linux-gnu
           cargo test -p cellos-fs -p http-core -p gguf-rs \
             --target x86_64-unknown-linux-gnu
-          cargo test -p viui -p service-kms -p service-net \
+          cargo test -p service-kms -p service-net \
             --target x86_64-unknown-linux-gnu
           cargo test -p cellos-boards -p app-cellbox -p service-input \
             -p service-platform --target x86_64-unknown-linux-gnu
-          cargo test -p driver-i2c-bcm -p driver-spi-bcm -p service-compositor \
+          cargo test -p driver-i2c-bcm -p driver-spi-bcm \
             -p service-hypervisor --target x86_64-unknown-linux-gnu
+          # The graphical stack's own workspace (gui/Cargo.toml).
+          cargo test --manifest-path gui/Cargo.toml --target-dir target \
+            -p viui -p service-compositor -p service-activator \
+            --target x86_64-unknown-linux-gnu
           # Phase 10 S10-3c: the NVMe driver's time budgets and init's block-driver wait.
           # Plan 261103-2218 phase 08: the e1000e cell's register/PHY/ring/IVAR tests;
           # phase 09: vmxnet3 layout/ring/command and PVSCSI layout/LUN/completion tests.
           # These bins gate `no_std`/`no_main` on `not(test)`, so the hosted test build
           # gets libtest's entry; before that, neither crate's tests ever linked.
-          cargo test -p driver-nvme -p app-init -p service-machine-pin -p service-activator -p driver-e1000e -p driver-vmxnet3 -p driver-pvscsi -p nic-driver -p driver-igc -p driver-r8169 -p driver-ixgbe -p driver-i40e -p driver-bcm57xx -p driver-igb --target x86_64-unknown-linux-gnu
+          cargo test -p driver-nvme -p app-init -p service-machine-pin -p driver-e1000e -p driver-vmxnet3 -p driver-pvscsi -p nic-driver -p driver-igc -p driver-r8169 -p driver-ixgbe -p driver-i40e -p driver-bcm57xx -p driver-igb --target x86_64-unknown-linux-gnu
           # Phase 11 sound: the virtio-snd cell's ring, control encoding, pacing and AUDIO tests.
           cargo test -p driver-virtio-snd --target x86_64-unknown-linux-gnu
           # `app-net-tools` and `app-wasm` are bin-only crates whose entry comes
@@ -2506,7 +2563,9 @@ jobs:
       # and any Tier-1 root change fails here until
       # scripts/tier1-closure.generated.toml is regenerated and reviewed.
       - name: Fetch dependency sources for the closure generator
-        run: cargo fetch --locked
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path gui/Cargo.toml
 
       - name: Tier-1 closure file is current (third-party pins, roots, in-tree packages, cell binaries)
         run: python3 scripts/gen-tier1-closure.py --check
@@ -2906,7 +2965,9 @@ jobs:
         run: scripts/ensure-cargo-deny.sh
 
       - name: cargo-deny
-        run: cargo deny --all-features check
+        run: |
+          cargo deny --all-features check
+          cargo deny --manifest-path gui/Cargo.toml --config deny.toml --all-features check
 
       - name: cargo-deny advisories (silo-guest workspace)
         # Separate workspace holding long-term P-256 signing keys; its own

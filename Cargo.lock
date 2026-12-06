@@ -164,30 +164,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-image-webp"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20be4572a507106d94cd63f4f37d446b70feb1d8a437ca1ec0aa2147a0324e2a"
-dependencies = [
- "ai-quick-error",
- "ai_byteorder_lite",
- "hashbrown 0.15.5",
- "no_std_io",
-]
-
-[[package]]
 name = "ai-proto"
 version = "0.1.0"
 dependencies = [
  "postcard",
  "serde",
 ]
-
-[[package]]
-name = "ai-quick-error"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8126403735bb6f9a373d5b48642b0ba096a4f17ba070f79173e663fb58a26978"
 
 [[package]]
 name = "ai-sdk"
@@ -214,15 +196,6 @@ name = "ai-tokenizer"
 version = "0.1.0"
 dependencies = [
  "gguf-rs",
-]
-
-[[package]]
-name = "ai_byteorder_lite"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14140b81299b0dd16e73c108358d725072f5956707b0e6c901da05ea8bf8ad40"
-dependencies = [
- "no_std_io",
 ]
 
 [[package]]
@@ -334,18 +307,6 @@ dependencies = [
  "vitui",
  "wire",
  "zeroize",
-]
-
-[[package]]
-name = "app-chrome"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "viui",
- "wire",
 ]
 
 [[package]]
@@ -1407,19 +1368,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "desktop"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "text-engine",
- "viui",
- "wire",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1459,27 +1407,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.3",
-]
-
-[[package]]
-name = "dom-arena"
-version = "0.1.0"
-dependencies = [
- "postcard",
- "serde",
-]
-
-[[package]]
-name = "doom"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cc",
- "cell-build",
- "display-proto",
- "ostd",
- "posix-shim",
- "wire",
 ]
 
 [[package]]
@@ -2089,17 +2016,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fb-console"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "wire",
-]
-
-[[package]]
 name = "fdt"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2120,19 +2036,6 @@ name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
-
-[[package]]
-name = "files"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "text-engine",
- "viui",
- "wire",
-]
 
 [[package]]
 name = "find-msvc-tools"
@@ -2410,8 +2313,6 @@ version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
- "allocator-api2",
- "equivalent",
  "foldhash 0.1.5",
 ]
 
@@ -2816,15 +2717,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "no_std_io"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fa5f306a6f2c01b4fd172f29bb46195b1764061bf926c75e96ff55df3178208"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "num-bigint-dig"
 version = "0.8.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2883,78 +2775,6 @@ checksum = "5c7398b9c8b70908f6371f47ed36737907c87c52af34c268fed0bf0ceb92ead9"
 dependencies = [
  "libc",
 ]
-
-[[package]]
-name = "ocel"
-version = "0.1.0"
-dependencies = [
- "abi",
- "ai-image-webp",
- "cell-build",
- "display-proto",
- "dom-arena",
- "no_std_io",
- "ocel-pdf-proto",
- "ocel-service-proto",
- "ostd",
- "postcard",
- "taffy",
- "viui",
- "wire",
- "zune-core",
- "zune-jpeg",
- "zune-png",
-]
-
-[[package]]
-name = "ocel-js"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "dom-arena",
- "ostd",
- "postcard",
- "serde",
-]
-
-[[package]]
-name = "ocel-pdf"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cc",
- "cell-build",
- "ocel-pdf-proto",
- "ostd",
- "posix-shim",
- "postcard",
-]
-
-[[package]]
-name = "ocel-pdf-proto"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "ocel-quickjs"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cc",
- "cell-build",
- "dom-arena",
- "libm",
- "ostd",
- "posix-shim",
- "postcard",
-]
-
-[[package]]
-name = "ocel-service-proto"
-version = "0.1.0"
 
 [[package]]
 name = "once_cell"
@@ -3438,17 +3258,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "robot-dashboard"
-version = "0.1.0"
-dependencies = [
- "cell-build",
- "display-proto",
- "ostd",
- "viui",
- "wire",
-]
-
-[[package]]
 name = "robot-demo"
 version = "0.1.0"
 dependencies = [
@@ -3636,19 +3445,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "service-activator"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "dom-arena",
- "ocel-pdf-proto",
- "ocel-service-proto",
- "ostd",
- "wire",
-]
-
-[[package]]
 name = "service-ai"
 version = "0.1.0"
 dependencies = [
@@ -3657,18 +3453,6 @@ dependencies = [
  "ai-proto",
  "cell-build",
  "ostd",
-]
-
-[[package]]
-name = "service-compositor"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "types",
- "wire",
 ]
 
 [[package]]
@@ -3907,21 +3691,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 dependencies = [
  "rand_core 0.10.1",
-]
-
-[[package]]
-name = "simd-adler32"
-version = "0.3.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
-
-[[package]]
-name = "slotmap"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
-dependencies = [
- "version_check",
 ]
 
 [[package]]
@@ -4171,38 +3940,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "taffy"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "639627c87f43b9181c811f40a6296409e093a17bc761214cba3c15df74f86b99"
-dependencies = [
- "arrayvec",
- "serde",
- "slotmap",
- "smallvec",
-]
-
-[[package]]
 name = "tensor-math"
 version = "0.1.0"
 dependencies = [
  "libm",
-]
-
-[[package]]
-name = "terminal"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "terminal-sdk",
- "text-engine",
- "unicode-width",
- "vitui",
- "viui",
- "wire",
 ]
 
 [[package]]
@@ -4222,44 +3963,6 @@ dependencies = [
  "abi",
  "cell-build",
  "ostd",
-]
-
-[[package]]
-name = "tetris"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "wire",
-]
-
-[[package]]
-name = "tetris-c"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cc",
- "cell-build",
- "display-proto",
- "ostd",
- "port-platform",
- "posix-shim",
- "wire",
-]
-
-[[package]]
-name = "tetris-lua"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cc",
- "cell-build",
- "display-proto",
- "ostd",
- "posix-shim",
- "wire",
 ]
 
 [[package]]
@@ -4593,10 +4296,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vi-compiler"
-version = "0.1.0"
-
-[[package]]
 name = "vigrep"
 version = "0.1.0"
 dependencies = [
@@ -4671,43 +4370,6 @@ dependencies = [
  "ratatui-core",
  "ratatui-widgets",
  "terminal-sdk",
-]
-
-[[package]]
-name = "viui"
-version = "0.2.0"
-dependencies = [
- "display-proto",
- "ostd",
- "viui-macros",
- "wire",
-]
-
-[[package]]
-name = "viui-build"
-version = "0.1.0"
-dependencies = [
- "vi-compiler",
-]
-
-[[package]]
-name = "viui-demo"
-version = "0.1.0"
-dependencies = [
- "abi",
- "cell-build",
- "display-proto",
- "ostd",
- "viui",
- "viui-build",
- "wire",
-]
-
-[[package]]
-name = "viui-macros"
-version = "0.2.0"
-dependencies = [
- "vi-compiler",
 ]
 
 [[package]]
@@ -4794,17 +4456,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f5f280bbb2b287bc8e7de7e3852945a0ff50d1bbcb5ed42b6c7a568c546df171"
 dependencies = [
  "rustls-pki-types",
-]
-
-[[package]]
-name = "window-policy-probe"
-version = "0.1.0"
-dependencies = [
- "cell-build",
- "display-proto",
- "ostd",
- "types",
- "wire",
 ]
 
 [[package]]
@@ -5002,37 +4653,3 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "zune-core"
-version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b"
-
-[[package]]
-name = "zune-inflate"
-version = "0.2.54"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02"
-dependencies = [
- "simd-adler32",
-]
-
-[[package]]
-name = "zune-jpeg"
-version = "0.5.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
-dependencies = [
- "zune-core",
-]
-
-[[package]]
-name = "zune-png"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a321146329f7617ba0a5b26982cba45b7ce78163135aba78be25850aefcea80"
-dependencies = [
- "zune-core",
- "zune-inflate",
-]

@@ -98,7 +98,8 @@ if [[ -n "$OCEL_PROFILE" ]]; then
         OCEL_FEATURE_ARGS=(--features desktop)
     fi
     echo "[build-cloud] Building and packaging Ocel profile: $OCEL_PROFILE"
-    RUSTFLAGS="-C relocation-model=pic" cargo build --release -p ocel \
+    RUSTFLAGS="-C relocation-model=pic" cargo build --release --manifest-path gui/Cargo.toml \
+        --target-dir "${CARGO_TARGET_DIR:-target}" -p ocel \
         --no-default-features "${OCEL_FEATURE_ARGS[@]}" \
         --target x86_64-unknown-none -Z build-std=core,alloc
     python3 scripts/cellos-sign --sign target/x86_64-unknown-none/release/ocel

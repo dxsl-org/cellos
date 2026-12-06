@@ -188,10 +188,10 @@ echo "==> Repository checks (no build): fake Terminal matcher, fake Files model 
 "$PYTHON_BIN" - "$ROOT" "$EVIDENCE" <<'PY'
 import hashlib, pathlib, sys
 root, evidence = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-terminal = root / "cells/apps/terminal"
+terminal = root / "gui/cells/apps/terminal"
 sources = sorted(p for p in terminal.rglob("*") if p.is_file() and p.suffix in (".rs", ".toml"))
 if not sources:
-    raise SystemExit("FAIL: no sources found under cells/apps/terminal")
+    raise SystemExit("FAIL: no sources found under gui/cells/apps/terminal")
 banned = [
     "CellOS GUI Terminal (x86_64)", "Available commands:", "CellOS 0.2.1 x86_64 Intel VT-x C2C",
     "Tue Oct 20 06:00:00 UTC 2026", "bin/  apps/  data/  etc/  welcome.md", "PID  NAME         STATUS",
@@ -216,23 +216,23 @@ def texts(sub):
         raise SystemExit("FAIL: no sources found under " + sub)
     return {p: p.read_text(encoding="utf-8", errors="replace") for p in files}
 c5_banned = {
-    "cells/apps/files": ['"/bin/fb-console"', '"/data/sample.pdf"', "via associated application",
+    "gui/cells/apps/files": ['"/bin/fb-console"', '"/data/sample.pdf"', "via associated application",
                          "This is a preview of the markdown content", "sample_function"],
-    "cells/apps/desktop": ["/bin/app-sys-tools", "/bin/service-httpd", "/bin/app-c-math-smoke",
+    "gui/cells/apps/desktop": ["/bin/app-sys-tools", "/bin/service-httpd", "/bin/app-c-math-smoke",
                            "SpotlightAction::Reboot", "SpotlightAction::ShutDown", "Authorized system"],
 }
 c5_found = [f"{p.relative_to(root)}: {n!r}" for sub, names in c5_banned.items()
             for p, text in texts(sub).items() for n in names if n in text]
 if c5_found:
     raise SystemExit("FAIL: fabricated Files/Desktop behaviour is still present:\n  " + "\n  ".join(c5_found))
-files_text = "\n".join(texts("cells/apps/files").values())
+files_text = "\n".join(texts("gui/cells/apps/files").values())
 for need in ("VfsClient", "VfsMutate"):
     if need not in files_text:
         raise SystemExit("FAIL: Files sources do not use " + need)
 # Source digests of the product code under test (this proof edits none of it).
 digests = {}
-for sub in ("cells/apps/terminal", "cells/services/compositor", "cells/services/input", "cells/apps/desktop",
-            "cells/apps/files", "cells/tools/cellbox", "libs/ostd/src"):
+for sub in ("gui/cells/apps/terminal", "gui/cells/services/compositor", "cells/services/input", "gui/cells/apps/desktop",
+            "gui/cells/apps/files", "cells/tools/cellbox", "libs/ostd/src"):
     h = hashlib.sha256()
     for p in sorted(q for q in (root / sub).rglob("*") if q.is_file() and "target" not in q.parts):
         h.update(str(p.relative_to(root)).encode() + b"\0" + p.read_bytes())
@@ -241,12 +241,12 @@ for sub in ("cells/apps/terminal", "cells/services/compositor", "cells/services/
 print("fake matcher check: none of", len(banned) + len(banned_in_session), "banned strings in", len(sources), "Terminal files")
 PY
 "$PYTHON_BIN" scripts/cellbox-ceiling-diff.py | tee "$EVIDENCE/cellbox-ceiling.txt"
-"$PYTHON_BIN" scripts/cellbox-ceiling-diff.py cells/apps/terminal/src/main.rs \
-    --baseline-ref HEAD --baseline-path cells/apps/terminal/src/main.rs \
+"$PYTHON_BIN" scripts/cellbox-ceiling-diff.py gui/cells/apps/terminal/src/main.rs \
+    --baseline-ref HEAD --baseline-path gui/cells/apps/terminal/src/main.rs \
     > "$EVIDENCE/terminal-ceiling-delta.txt" 2>&1 || true
 echo "terminal ceiling delta (informational):"; sed 's/^/    /' "$EVIDENCE/terminal-ceiling-delta.txt"
-"$PYTHON_BIN" scripts/cellbox-ceiling-diff.py cells/apps/files/src/main.rs \
-    --baseline-ref HEAD --baseline-path cells/apps/files/src/main.rs \
+"$PYTHON_BIN" scripts/cellbox-ceiling-diff.py gui/cells/apps/files/src/main.rs \
+    --baseline-ref HEAD --baseline-path gui/cells/apps/files/src/main.rs \
     > "$EVIDENCE/files-ceiling-delta.txt" 2>&1 || true
 echo "files ceiling delta (informational; C5 adds VfsMutate):"; sed 's/^/    /' "$EVIDENCE/files-ceiling-delta.txt"
 
@@ -271,7 +271,7 @@ echo "==> Building the host glyph renderer (libs/ostd TextFonts; private target 
 sed "s#@ROOT@#$ROOT#g" scripts/phase04-gui-glyphs/Cargo.toml.in > "$GLYPH_DIR/Cargo.toml"
 mkdir -p "$GLYPH_DIR/src"
 cp scripts/phase04-gui-glyphs/src/main.rs "$GLYPH_DIR/src/main.rs"
-cp Cargo.lock "$GLYPH_DIR/Cargo.lock"   # same dependency versions as the cells; cargo prunes unused entries
+cp gui/Cargo.lock "$GLYPH_DIR/Cargo.lock"   # same dependency versions as the GUI cells; cargo prunes unused entries
 CARGO_TARGET_DIR="$HOST_TARGET_DIR" cargo build --release --offline --target x86_64-unknown-linux-gnu \
     --manifest-path "$GLYPH_DIR/Cargo.toml"
 GLYPH_BIN="$HOST_TARGET_DIR/x86_64-unknown-linux-gnu/release/phase04-gui-glyphs"
@@ -289,7 +289,10 @@ rm -f "$REL"/{app-init,cellbox,terminal,service-vfs,service-machine-pin,service-
 if [[ -z "$CANDIDATE" ]]; then
     CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
         -p app-cellbox -p service-vfs -p service-machine-pin -p service-config -p service-input -p service-platform \
-        -p service-compositor -p desktop -p files -p fb-console -p terminal -p app-sys-tools -p app-phase03-filter
+        -p app-sys-tools -p app-phase03-filter
+    # The graphical cells are members of gui/Cargo.toml; same private target dir.
+    CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
+        --manifest-path gui/Cargo.toml -p service-compositor -p desktop -p files -p fb-console -p terminal
     CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
         -p app-init --features input,ui
 else

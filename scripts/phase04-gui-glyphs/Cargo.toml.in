@@ -10,6 +10,6 @@ publish = false
 
 [dependencies]
 ostd = { path = "@ROOT@/libs/ostd", features = ["display", "fonts"] }
-viui = { path = "@ROOT@/libs/viui" }
+viui = { path = "@ROOT@/gui/libs/viui" }
 
 [workspace]

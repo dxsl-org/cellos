@@ -56,8 +56,14 @@ from pathlib import Path
 from . import scan, tcb, tier_class
 from .allowlist import Allowlist
 
-# Directories whose crates are Cells subject to F1.
-CELL_ROOTS = ["cells"]
+# Directories whose crates are Cells subject to F1: the core cells and the
+# graphical stack's cells (gui/Cargo.toml, its own Cargo workspace).
+CELL_ROOTS = ["cells", "gui/cells"]
+
+
+def is_cell_dir(directory: str) -> bool:
+    """True when a repo-relative POSIX path lies under one of CELL_ROOTS."""
+    return any(directory == root or directory.startswith(root + "/") for root in CELL_ROOTS)
 # Classes a file declaring an `extern { … }` block may carry: `c-ffi`, which the
 # tier-class gate reads, or a deliberate test.
 EXTERN_BLOCK_CLASSES = frozenset({"c-ffi", "test-harness", "test-violation"})

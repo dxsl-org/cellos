@@ -27,7 +27,7 @@ class ReviewRegressionTests(unittest.TestCase):
     def test_public_api_resolves_explicit_module_paths(self) -> None:
         # `window_lifecycle.rs` declares its tests with `#[path = "window_lifecycle_tests.rs"]`.
         root = Path(__file__).resolve().parents[2]
-        self.assertIn("libs/viui/src/window_lifecycle_tests.rs", public_api.paths(root))
+        self.assertIn("gui/libs/viui/src/window_lifecycle_tests.rs", public_api.paths(root))
 
     def test_committed_sources_use_raw_blobs_and_reject_git_options(self) -> None:
         root = Path(tempfile.mkdtemp())
@@ -82,11 +82,11 @@ class ReviewRegressionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validator.validate(data, acceptance.NOW, baseline, root, baseline_root)
         root, data, baseline, baseline_root = self.fixture()
-        (root / "libs/viui/src/lib.rs").unlink()
+        (root / "gui/libs/viui/src/lib.rs").unlink()
         with self.assertRaises(ValueError):
             validator.validate(data, acceptance.NOW, baseline, root, baseline_root)
         root, data, baseline, baseline_root = self.fixture()
-        (root / "libs/viui-macros/src/lib.rs").unlink()
+        (root / "gui/libs/viui-macros/src/lib.rs").unlink()
         with self.assertRaises(ValueError):
             validator.validate(data, acceptance.NOW, baseline, root, baseline_root)
 

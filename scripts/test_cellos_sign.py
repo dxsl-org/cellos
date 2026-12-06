@@ -1114,7 +1114,7 @@ class ClosureFileTests(unittest.TestCase):
         closure = tcb.load_closure(REPO_ROOT)
         names = {m["name"] for m in closure.proc_macros}
         self.assertLessEqual({"zerocopy-derive", "defmt-macros", "serde_derive", "enumn"}, names)
-        self.assertEqual(closure.packages.get("viui-macros"), "libs/viui-macros")
+        self.assertEqual(closure.packages.get("viui-macros"), "gui/libs/viui-macros")
         targets = tomllib_load(REPO_ROOT / tcb.CLOSURE_PATH)["targets"]
         self.assertIn("aarch64-unknown-none-softfloat", targets)
         fatfs = [t for t in closure.thirdparty if t["name"] == "fatfs"]
@@ -1161,6 +1161,7 @@ class GeneratorTests(unittest.TestCase):
                          for d in build_edges.get(p["id"], [])]} for p in packages]}}
             with mock.patch.object(gen, "REPO", root), \
                  mock.patch.object(gen, "metadata", return_value=meta), \
+                 mock.patch.object(gen, "WORKSPACES", ("Cargo.toml",)), \
                  mock.patch.object(gen, "NON_MEMBER_CELLS", {}), \
                  mock.patch.object(gen, "REVIEWED_GENERATED_INCLUDES", reviewed or {}):
                 return gen.build()
