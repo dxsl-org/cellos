@@ -1382,7 +1382,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 13
 attrs = 0
