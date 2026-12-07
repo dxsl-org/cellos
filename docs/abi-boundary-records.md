@@ -300,7 +300,7 @@ Approved 2026-11-10 by user decision; CP2 confirmed by the user on 2026-11-10, f
 
 ## 16. Records from the CellOS Linear chrome slice (compositor appearance)
 
-Approved 2026-11-11 by user decisions (new op chosen over a desktop-only theme; push event chosen over a start-up query; CP2 confirmation pending). Two new compositor opcodes and one new compositor event; no existing frame or discriminant changes. Wire type: `libs/display-proto/src/appearance.rs`; sender: `ostd::display::ViSurface::set_appearance`; consumer: `cells/services/compositor/src/appearance.rs`.
+Approved 2026-11-11 by user decisions (new op chosen over a desktop-only theme; push event chosen over a start-up query; CP2 confirmation pending). Two new compositor opcodes and one new compositor event; no existing frame or discriminant changes. Wire type: `libs/display-proto/src/appearance.rs`; sender: `ostd::display::ViSurface::set_appearance`; consumer: `gui/cells/services/compositor/src/appearance.rs`.
 
 | Family | Class | Identity | Version | Length | Reserved / unknown | Validation before effect | CP |
 |---|---|---|---|---|---|---|---|
@@ -310,7 +310,7 @@ Approved 2026-11-11 by user decisions (new op chosen over a desktop-only theme; 
 
 ## 17. Records from the Tier 3 Chrome launcher session (ADR-0017 §5d, plan phase 3)
 
-Launcher ↔ hypervisor protocol `wire::vmm_session` (sender `cells/apps/chrome/src/guest.rs`, consumer `cells/services/hypervisor/src/app_session_x86.rs`; events the other way from `virtio_gpu/client_scanout.rs`). The session binds to the sender of the first accepted LAUNCH of a hypervisor spawned as `/bin/hypervisor app`; every later frame from any other sender is dropped. CP1 pending (user), CP2 pending.
+Launcher ↔ hypervisor protocol `wire::vmm_session` (sender `gui/cells/apps/chrome/src/guest.rs`, consumer `cells/services/hypervisor/src/app_session_x86.rs`; events the other way from `virtio_gpu/client_scanout.rs`). The session binds to the sender of the first accepted LAUNCH of a hypervisor spawned as `/bin/hypervisor app`; every later frame from any other sender is dropped. CP1 pending (user), CP2 pending.
 
 | Family | Class | Identity | Version | Length | Reserved / unknown | Validation before effect | CP |
 |---|---|---|---|---|---|---|---|

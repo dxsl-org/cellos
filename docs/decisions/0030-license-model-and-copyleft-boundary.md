@@ -25,8 +25,8 @@ The maintainer asked whether Cellos should move from "Apache 2.0" to GPL-3.0 so 
 
 | Crate | License | Manifest protection class |
 |---|---|---|
-| `cells/demos/doom` | GPL-2.0-only | `PROTECTION_CLASS_FFI` (Tier 1b, a trusted SAS profile per ADR-0003) |
-| `cells/services/ocel-pdf` (MuPDF) | AGPL-3.0-or-later | `PROTECTION_CLASS_UNTRUSTED` (the most-isolated available domain) |
+| `gui/cells/demos/doom` | GPL-2.0-only | `PROTECTION_CLASS_FFI` (Tier 1b, a trusted SAS profile per ADR-0003) |
+| `gui/cells/services/ocel-pdf` (MuPDF) | AGPL-3.0-or-later | `PROTECTION_CLASS_UNTRUSTED` (the most-isolated available domain) |
 
 **Driver Cells are not "libs/api only".** Of the 28 crates in `cells/drivers/`, only `hid` depends on `libs/api` alone. Every MMIO/DMA driver (`e1000`, `igb`, `nvme`, `ahci`, `xhci`, `gpu`, `virtio-*`, `bcm-*`) links `libs/ostd` and `libs/types`, and the RPi drivers also link `hal/soc/bcm27xx`. They call `ostd::mmio`, `ostd::dma`, `ostd::sync` and `ostd::task` directly, and they run as Tier-1 SAS Cells in the kernel's address space. Tier-1 fast-path IPC uses shared-memory SPSC rings (ADR-0015).
 
@@ -86,7 +86,7 @@ It binds no Linux or Asahi copyright holder. Linux's own syscall note does not a
   - move to its own repository, as a separately distributed GPL-2.0 work that builds against the published `libs/api` ABI only;
   - run as a Tier 2 app (`PROTECTION_CLASS_UNTRUSTED`, private MMU domain).
 
-  This keeps Doom under its own license without combining it with the Cellos image. When the move lands, remove `cells/demos/doom` from the workspace, the `doom` exception from `deny.toml`, the `doom` entry from `LEAVES`, the DOOM section of `LICENSE`, and the `doom` rows in the image scripts. Until then it stays a developer demo, and images distributed to third parties must leave it out.
+  This keeps Doom under its own license without combining it with the Cellos image. When the move lands, remove `gui/cells/demos/doom` from the workspace, the `doom` exception from `deny.toml`, the `doom` entry from `LEAVES`, the DOOM section of `LICENSE`, and the `doom` rows in the image scripts. Until then it stays a developer demo, and images distributed to third parties must leave it out.
 - `ocel-pdf` (AGPL) must stay optional (`CELLOS_NO_OCEL_PDF=1`). AGPL source-offer obligations apply to any image that ships it. ADR-0017 already flags a commercial MuPDF license as an option.
 - The license gate became meaningful only once `deny.toml` explicitly accepted the existing `ocel-pdf` (AGPL-3.0) and `webpki-roots` (CDLA-Permissive-2.0, CA data) licenses. Before that it failed on both.
 - Adding a copyleft exception now requires an ADR-0030 review entry in the PR, plus a matching edit to `LEAVES` in `scripts/check-copyleft-leaves.sh`.

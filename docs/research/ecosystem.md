@@ -514,11 +514,11 @@ Now I have a comprehensive picture. Here is the full analysis:
 Current Cellos Game/App Portfolio Baseline
 Verdict: Cellos already has working DOOM (boots, renders first frame), Tetris (native Rust), and an httpd Cell — the baseline is stronger than most hobbyist OSes at this stage.
 
-DOOM via doomgeneric: working on QEMU RV64, uses picolibc malloc sbrk wrapper + compositor Grant surface. Full 6-hook integration complete (cells/demos/doom/src/main.rs)
-Tetris: native Rust no_std, cells/demos/tetris/ — already a clean showcase
+DOOM via doomgeneric: working on QEMU RV64, uses picolibc malloc sbrk wrapper + compositor Grant surface. Full 6-hook integration complete (gui/cells/demos/doom/src/main.rs)
+Tetris: native Rust no_std, gui/cells/demos/tetris/ — already a clean showcase
 httpd: native Rust no_std at port 8080, httparse parser, VFS-backed static files (cells/services/httpd/)
 Existing demos: hello, sdk-demo, robot-demo, sensor-demo, periph-demo, adc/can/pwm demos — robotics G1 angle already populated
-What is absent: any networking application that a non-OS person finds compelling; any developer tool that generates credibility with the server/cloud audience Source: cells/demos/doom/Cargo.toml, cells/services/httpd/src/main.rs, cells/demos/tetris/Cargo.toml
+What is absent: any networking application that a non-OS person finds compelling; any developer tool that generates credibility with the server/cloud audience Source: gui/cells/demos/doom/Cargo.toml, cells/services/httpd/src/main.rs, gui/cells/demos/tetris/Cargo.toml
 Angle 1: Classic Game Ports — What Actually Moves Community Needles
 Verdict: Quake 1 (not Quake 3) is the correct next game target; Wolf3D is marginal; Duke3D is a dead end.
 

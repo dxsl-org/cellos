@@ -37,7 +37,7 @@ compatibility.
 | Signing | Unsigned OK (Tier 2 admission) |
 | Boot target | <100 ms (SAS cell launch; instant-on snapshot eligible) |
 | RAM budget | 2-16 MB typical |
-| Path | `cells/apps/ocel/` |
+| Path | `gui/cells/apps/ocel/` |
 
 **Supported formats:**
 
@@ -260,7 +260,7 @@ behaviour.
 - **QuickJS direction (decided and implemented 2026-10-06).** QuickJS is the
   engine slot, and it landed as an **opt-in engine behind the existing
   `JsEngine`/`JsContext` trait boundary**: the sibling cell
-  `cells/services/ocel-quickjs/` vendors upstream QuickJS `2026-06-04` (the
+  `gui/cells/services/ocel-quickjs/` vendors upstream QuickJS `2026-06-04` (the
   release this ADR names; MIT, SHA-256 `b376e839…70ad2a`) and serves the same
   wire protocol, so `init` prefers it when an image packages it and
   `/bin/ocel-js` remains the engine for images that do not. The port doubles as
@@ -350,7 +350,7 @@ peak memory are different quantities; none should be presented as the others.
 
 The maintainer chose to build the real §2.2 path for the x86 desktop: the taskbar
 "Chrome" runs Chromium in an Alpine guest under the Cellos hypervisor on Intel
-VT-x, and the existing `cells/apps/chrome` launcher, which draws its own
+VT-x, and the existing `gui/cells/apps/chrome` launcher, which draws its own
 browser UI and fabricates page text, is replaced rather than restyled. Ocel
 viewer keeps its §5c scope. Rendering stays software (`--disable-gpu`): the
 hypervisor's virtio-gpu is 2D-only and no Cellos GPU driver offers graphics
@@ -393,6 +393,6 @@ Plan: `.agents/261125-1100-chrome-kiosk-guest-resources/plan.md`.
 | FFI/POSIX profile | `docs/specs/05-application.md` §3 |
 | IPC wire contract | `docs/specs/17-ipc-wire-contract.md` |
 | Hypervisor service | `cells/services/hypervisor/` |
-| ViUI library | `libs/viui/` |
+| ViUI library | `gui/libs/viui/` |
 | Cellos std PAL | `patches/rust-std-cellos.patch` |
-| Desktop environment | `cells/apps/desktop/` |
+| Desktop environment | `gui/cells/apps/desktop/` |

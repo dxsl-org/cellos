@@ -42,7 +42,7 @@ Normative properties:
 - Dirty-region behavior is an optimization contract, not permission to skip correctness
   when layout changes affect ancestors or siblings.
 
-Source anchors: `libs/viui/src/signal.rs`, `node.rs`, `app_runner.rs`, and
+Source anchors: `gui/libs/viui/src/signal.rs`, `node.rs`, `app_runner.rs`, and
 `dirty_region.rs`.
 
 ## 3. Dual authoring layer
@@ -57,7 +57,7 @@ Source anchors: `libs/viui/src/signal.rs`, `node.rs`, `app_runner.rs`, and
 Both paths must produce ordinary Rust/node structures. The DSL does not introduce a
 second runtime, hidden interpreter, or compositor protocol.
 
-Source anchors: `libs/viui-macros/src/lib.rs`, `tools/viui-build/src/lib.rs`, and the
+Source anchors: `gui/libs/viui-macros/src/lib.rs`, `gui/tools/viui-build/src/lib.rs`, and the
 shared compiler/code generator used by them.
 
 ## 4. Shipped component surface
