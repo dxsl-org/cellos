@@ -58,8 +58,9 @@ pub(super) fn raw_shutdown_permitted(name: &str) -> bool {
 
 /// Gate for raw opcode 502. Runs before any platform shutdown code.
 pub(super) fn authorize_raw_shutdown(caller_id: usize) -> Result<(), SyscallError> {
-    let (name, _, _) =
-        caller_launch_state(caller_id).unwrap_or((String::from("<unknown>"), false, false));
+    let name = caller_launch_state(caller_id)
+        .map(|caller| caller.name)
+        .unwrap_or_else(|| String::from("<unknown>"));
     if raw_shutdown_permitted(&name) {
         return Ok(());
     }

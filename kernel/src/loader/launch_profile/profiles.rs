@@ -27,7 +27,7 @@ pub(super) fn init_profile(route: LaunchRoute, target: &str) -> Option<LaunchPro
     };
     // The graphical stack's fixed boot rows, and its demand engines, which
     // init reaches neither on a fixed edge nor through autoload
-    // (`gui::activator_profile`). Without `gui-apps` they have no catalog row,
+    // (`gui::role_profile`, engine activator). Without `gui-apps` they have no catalog row,
     // so the autoload arm below fails them closed.
     #[cfg(feature = "gui-apps")]
     if super::gui::INIT_BOOT_CELLS.contains(&target) {
@@ -181,7 +181,7 @@ pub(super) fn pipe_test_profile(route: LaunchRoute, target: &str) -> Option<Laun
 
 pub(super) const HYPERVISOR: &str = "/bin/hypervisor";
 
-/// The ceiling the shell's `hv` and the Chrome launcher (`gui::chrome_profile`)
+/// The ceiling the shell's `hv` and a guest launcher (`gui::role_profile`)
 /// start the hypervisor with: its own catalog boot row (`hypervisor + net_l2`
 /// over the legacy rights), which init also uses. The hypervisor has no
 /// user-target row, so no other launcher reaches it.
@@ -192,8 +192,8 @@ pub(super) fn hypervisor_edge() -> Option<CapSet> {
 /// The child ceiling of every reviewed edge that hosts the interactive shell
 /// `/bin/cellbox`: `LEGACY` plus `config_write`, which service-config bounds to
 /// the shell key namespace (Phase 01 CP1, D-Q5). Must equal the init boot row
-/// `boot_ceiling("/bin/cellbox")`. Its hosts are the GUI Terminal
-/// (`gui::terminal_profile`) and the private Phase04 driver.
+/// `boot_ceiling("/bin/cellbox")`. Its hosts are a shell host
+/// (`gui::role_profile`) and the private Phase04 driver.
 #[cfg(any(feature = "gui-apps", feature = "phase04-driver-profile"))]
 pub(super) const SHELL_EDGE: CapSet = CapSet {
     config_write: true,

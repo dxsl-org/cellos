@@ -1,0 +1,16 @@
+# Launch roles (ADR-0038 B1). `scripts/sign-cell.py` writes each program's role
+# into the `__ViCell_role` section of the bytes it signs; the kernel believes it
+# only for a verified image launched from a kernel-resolved `/bin` install.
+#
+# Key: the signed program name (`__ViCell_image`: the artifact name without its
+# `service-`/`app-`/`driver-` prefix). Value: one of `app-launcher`,
+# `shell-host`, `guest-launcher`, `engine-activator` (`abi::launch_role`).
+#
+# A row is authority: it hands the program the role's kernel-held edge. Review
+# a change here like a change to the kernel's launch profiles.
+
+[roles]
+desktop = "app-launcher"
+terminal = "shell-host"
+chrome = "guest-launcher"
+activator = "engine-activator"

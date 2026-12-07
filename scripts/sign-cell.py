@@ -23,6 +23,11 @@ reports it for a verified image and VFS binds `/srv/sshd/` to it
 section; such a cell still loads, with no name. Any section of that name the
 input already carried is dropped, so only the signer decides names.
 
+It also (re)writes `__ViCell_role`, the launch role (ADR-0038), from the
+reviewed table `config/launch-roles.toml` keyed by that program name. A program
+without a row gets no section; any section of that name the input carried is
+dropped, so only the table decides roles.
+
 Usage:
     python scripts/cellos-sign --sign cell.elf                        (the only signing route)
     python scripts/sign-cell.py --verify --in cell-signed.elf         (check signature)
@@ -87,6 +92,13 @@ IMAGE_SECTION = "__ViCell_image"
 IMAGE_NAME_PREFIXES = ("service-", "app-", "driver-")
 # Mirrors `abi::cell_image::is_valid_image_name`.
 _IMAGE_NAME = re.compile(rb"[a-z0-9_-]{1,24}")
+# ADR-0038: the signer alone writes the launch role, from the reviewed table.
+ROLE_SECTION = "__ViCell_role"
+# Mirrors `abi::launch_role::LaunchRole` wire values; a new role is a Law 1 change.
+LAUNCH_ROLES = frozenset({b"app-launcher", b"shell-host", b"guest-launcher", b"engine-activator"})
+LAUNCH_ROLE_TABLE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "launch-roles.toml"
+)
 
 
 def image_name_for(elf_path: str) -> bytes | None:
@@ -99,6 +111,35 @@ def image_name_for(elf_path: str) -> bytes | None:
             break
     raw = name.encode()
     return raw if _IMAGE_NAME.fullmatch(raw) else None
+
+
+def load_launch_roles(path: str = LAUNCH_ROLE_TABLE) -> dict[bytes, bytes]:
+    """The reviewed `program name -> launch role` table. Raises ValueError on
+    any row the kernel would not honour, so a typo fails the signing run instead
+    of shipping a launcher without its edge."""
+    import tomllib
+
+    with open(path, "rb") as f:
+        table = tomllib.load(f)
+    rows = table.get("roles")
+    if set(table) != {"roles"} or not isinstance(rows, dict):
+        raise ValueError(f"{path}: expected exactly one [roles] table")
+    roles: dict[bytes, bytes] = {}
+    for program, role in rows.items():
+        name, value = program.encode(), role.encode() if isinstance(role, str) else b""
+        if not _IMAGE_NAME.fullmatch(name) or value not in LAUNCH_ROLES:
+            raise ValueError(f"{path}: invalid row {program!r} = {role!r}")
+        roles[name] = value
+    return roles
+
+
+def role_for(elf_path: str, roles: dict[bytes, bytes] | None = None) -> bytes | None:
+    """The `__ViCell_role` bytes for an artifact: its program name's row in the
+    reviewed table, or None (no role)."""
+    name = image_name_for(elf_path)
+    if name is None:
+        return None
+    return (load_launch_roles() if roles is None else roles).get(name)
 
 
 # ── ELF helpers ───────────────────────────────────────────────────────────────
@@ -247,40 +288,46 @@ def _pub_bytes(priv: Ed25519PrivateKey) -> bytes:
 # ── Embed signature via objcopy ───────────────────────────────────────────────
 
 def _add_signature_placeholder(elf_path: str, out_path: str, objcopy: str) -> None:
-    """Create the stable final ELF layout with an excluded zero signature and
-    the signer-assigned `__ViCell_image` name (see the module docstring)."""
+    """Create the stable final ELF layout with an excluded zero signature, the
+    signer-assigned `__ViCell_image` name and the `__ViCell_role` launch role
+    (see the module docstring). Any copy of either section the input carries is
+    dropped first, so neither can come from the crate."""
     name = image_name_for(elf_path)
-    with tempfile.NamedTemporaryFile(suffix=".sig", delete=False) as f:
-        f.write(bytes(64))
-        sig_file = f.name
-    with tempfile.NamedTemporaryFile(suffix=".name", delete=False) as f:
-        f.write(name or b"")
-        name_file = f.name
-    image_args = (
-        [
-            f"--add-section={IMAGE_SECTION}={name_file}",
-            f"--set-section-flags={IMAGE_SECTION}=noload,readonly",
+    role = role_for(elf_path)
+    temps = []
+
+    def temp(suffix: str, data: bytes) -> str:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
+            f.write(data)
+        temps.append(f.name)
+        return f.name
+
+    def added(section: str, data: bytes | None) -> list[str]:
+        if not data:
+            return []
+        return [
+            f"--add-section={section}={temp('.' + section, data)}",
+            f"--set-section-flags={section}=noload,readonly",
         ]
-        if name
-        else []
-    )
+
     try:
         subprocess.run(
             [
                 objcopy,
                 f"--remove-section={SIG_SECTION}",
-                f"--add-section={SIG_SECTION}={sig_file}",
-                f"--set-section-flags={SIG_SECTION}=noload,readonly",
+                *added(SIG_SECTION, bytes(64)),
                 f"--remove-section={IMAGE_SECTION}",
-                *image_args,
+                *added(IMAGE_SECTION, name),
+                f"--remove-section={ROLE_SECTION}",
+                *added(ROLE_SECTION, role),
                 elf_path,
                 out_path,
             ],
             check=True,
         )
     finally:
-        os.unlink(sig_file)
-        os.unlink(name_file)
+        for path in temps:
+            os.unlink(path)
 
 
 def _write_signature(elf_path: str, sig: bytes) -> None:

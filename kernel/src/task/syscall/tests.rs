@@ -518,9 +518,9 @@ fn raw_shutdown_is_accepted_only_for_the_signed_shutdown_image() {
             Some(program) => {
                 let signed = ImageIdentity::signed([tid as u8; 32], ANCHOR_DEV, program.as_bytes())
                     .expect("valid image");
-                assert!(task.bind_image(signed));
+                assert!(task.bind_image(signed, None));
             }
-            None => assert!(task.bind_image(ImageIdentity::unsigned([tid as u8; 32]))),
+            None => assert!(task.bind_image(ImageIdentity::unsigned([tid as u8; 32]), None)),
         }
         task.launch_named = named;
         scheduler.tasks.insert(tid, alloc::boxed::Box::new(task));
@@ -546,8 +546,56 @@ fn raw_shutdown_is_accepted_only_for_the_signed_shutdown_image() {
     // The same identity keys the launch edges: a task's own name never
     // counts, and a signed image counts only from a kernel-resolved path.
     for (tid, expected) in [(102usize, ""), (103, "cellbox"), (105, "")] {
-        let (identity, _, _) = super::caller_launch_state(tid).expect("live task");
+        let identity = super::caller_launch_state(tid).expect("live task").name;
         assert_eq!(identity, expected, "tid {tid}");
+    }
+
+    let mut restore = SCHEDULER.lock();
+    *restore = saved;
+}
+
+/// ADR-0038: a launch role counts under exactly the launch identity's
+/// conditions, a verified image launched from a kernel-resolved install, and
+/// threads share their Cell root's role. Unsigned bytes and caller-supplied
+/// bytes (no `launch_named`) carry none, whatever role the root was bound with.
+#[test]
+fn launch_role_counts_only_for_a_signed_kernel_named_root() {
+    use abi::cell_image::{ImageIdentity, ANCHOR_DEV};
+    use abi::launch_role::LaunchRole;
+    let _guard = crate::TEST_STATE_LOCK.lock();
+    let mut previous = SCHEDULER.lock();
+    let saved = previous.take();
+    let mut scheduler = Scheduler::new();
+    // (tid, signed image, kernel-resolved install path)
+    for (tid, signed, named) in [
+        (141usize, true, true),
+        (142, false, true),
+        (143, true, false),
+    ] {
+        let mut task = Task::new(tid, CellId(tid as u64), "terminal", alloc::vec::Vec::new());
+        let image = if signed {
+            ImageIdentity::signed([tid as u8; 32], ANCHOR_DEV, b"terminal").expect("valid image")
+        } else {
+            ImageIdentity::unsigned([tid as u8; 32])
+        };
+        assert!(task.bind_image(image, Some(LaunchRole::ShellHost)));
+        task.launch_named = named;
+        scheduler.tasks.insert(tid, alloc::boxed::Box::new(task));
+    }
+    let mut thread = Task::new(144, CellId(141), "terminal", alloc::vec::Vec::new());
+    thread.root_tid = 141;
+    scheduler.tasks.insert(144, alloc::boxed::Box::new(thread));
+    *previous = Some(scheduler);
+    drop(previous);
+
+    for (tid, expected) in [
+        (141usize, Some(LaunchRole::ShellHost)),
+        (144, Some(LaunchRole::ShellHost)),
+        (142, None),
+        (143, None),
+    ] {
+        let caller = super::caller_launch_state(tid).expect("live task");
+        assert_eq!(caller.role, expected, "tid {tid}");
     }
 
     let mut restore = SCHEDULER.lock();
@@ -1395,10 +1443,18 @@ fn system_power_checks_action_and_arguments_behind_the_gate() {
 }
 
 /// A scheduler with trusted init (tid 1, which other tests latch) and named
-/// roots at tids >= 120: `(tid, signed program, launched by init's Cell)`.
-/// Returns init's Cell identity; restores the previous scheduler afterwards.
-fn with_launched_children<F>(children: &[(usize, Option<&str>, bool)], f: F)
-where
+/// roots at tids >= 120: `(tid, signed program, launch role, launched by
+/// init's Cell)`. Returns init's Cell identity; restores the previous
+/// scheduler afterwards.
+fn with_launched_children<F>(
+    children: &[(
+        usize,
+        Option<&str>,
+        Option<abi::launch_role::LaunchRole>,
+        bool,
+    )],
+    f: F,
+) where
     F: FnOnce((u64, u64)),
 {
     use abi::cell_image::{ImageIdentity, ANCHOR_DEV};
@@ -1414,12 +1470,12 @@ where
     .apply_to(&mut init);
     let init_identity = (init.cell_id.0, init.cell_generation);
     scheduler.tasks.insert(1, alloc::boxed::Box::new(init));
-    for &(tid, program, by_init) in children {
+    for &(tid, program, role, by_init) in children {
         let mut task = Task::new(tid, CellId(tid as u64), "child", alloc::vec::Vec::new());
         if let Some(program) = program {
             let signed = ImageIdentity::signed([tid as u8; 32], ANCHOR_DEV, program.as_bytes())
                 .expect("valid image");
-            assert!(task.bind_image(signed));
+            assert!(task.bind_image(signed, role));
             task.launch_named = true;
         }
         task.spawner = by_init.then_some(init_identity);
@@ -1441,10 +1497,10 @@ where
 fn register_service_admits_machine_pin_only_for_inits_machine_pin_child() {
     use abi::syscall::service::MACHINE_PIN;
     let children = [
-        (120usize, Some("machine-pin"), true),
-        (121, Some("machine-pin"), false), // not launched by init
-        (122, Some("cellbox"), true),      // another program
-        (123, None, true),                 // unsigned bytes
+        (120usize, Some("machine-pin"), None, true),
+        (121, Some("machine-pin"), None, false), // not launched by init
+        (122, Some("cellbox"), None, true),      // another program
+        (123, None, None, true),                 // unsigned bytes
     ];
     with_launched_children(&children, |_| {
         assert!(
@@ -1483,19 +1539,26 @@ fn register_service_admits_machine_pin_only_for_inits_machine_pin_child() {
     });
 }
 
-/// Phase 13: the `activator` identity publishes exactly `OCEL_JS` and
-/// `OCEL_PDF`, and only for a live root it launched itself. A core kernel
-/// (`gui-apps` off) admits it to neither (`..._in_a_core_kernel` below).
+/// Phase 13 + ADR-0038: the `engine-activator` launch role publishes exactly
+/// `OCEL_JS` and `OCEL_PDF`, and only for a live root it launched itself. The
+/// program name `activator` alone publishes nothing. A core kernel (`gui-apps`
+/// off) admits neither (`..._in_a_core_kernel` below).
 #[cfg(feature = "gui-apps")]
 #[test]
-fn register_service_admits_engine_ids_only_from_the_activator_for_its_child() {
+fn register_service_admits_engine_ids_only_from_the_engine_activator_for_its_child() {
+    use abi::launch_role::LaunchRole;
     use abi::syscall::service::{MACHINE_PIN, OCEL_JS, OCEL_PDF, VFS};
     let children = [
-        (130usize, Some("activator"), true),
-        (131, Some("ocel-quickjs"), false),
-        (132, Some("ocel-pdf"), false),
-        (133, Some("ocel-pdf"), false), // launched by someone else
-        (134, Some("cellbox"), true),   // a non-activator spawner
+        (
+            130usize,
+            Some("activator"),
+            Some(LaunchRole::EngineActivator),
+            true,
+        ),
+        (131, Some("ocel-quickjs"), None, false),
+        (132, Some("ocel-pdf"), None, false),
+        (133, Some("ocel-pdf"), None, false), // launched by someone else
+        (134, Some("activator"), None, true), // the name without the role
     ];
     with_launched_children(&children, |_| {
         {
@@ -1511,7 +1574,7 @@ fn register_service_admits_engine_ids_only_from_the_activator_for_its_child() {
             for tid in [131usize, 132] {
                 sched.tasks.get_mut(&tid).expect("engine").spawner = Some(identity);
             }
-            // A second Cell whose program is not `activator` but that also
+            // A second Cell signed as `activator` without the role that also
             // launched an engine.
             let other = sched.tasks.get_mut(&134).expect("other");
             CapSet {
@@ -1560,16 +1623,21 @@ fn register_service_admits_engine_ids_only_from_the_activator_for_its_child() {
     });
 }
 
-/// A core kernel (`gui-apps` off) has no activator: the same caller, holding
-/// spawn and the launch identity `activator`, may not publish either engine id
-/// even for its own live child.
+/// A core kernel (`gui-apps` off) honours no launch role: the same caller,
+/// holding spawn and the `engine-activator` role, may not publish either engine
+/// id even for its own live child.
 #[cfg(not(feature = "gui-apps"))]
 #[test]
 fn register_service_refuses_engine_ids_in_a_core_kernel() {
     use abi::syscall::service::{OCEL_JS, OCEL_PDF};
     let children = [
-        (130usize, Some("activator"), true),
-        (131, Some("ocel-quickjs"), false),
+        (
+            130usize,
+            Some("activator"),
+            Some(abi::launch_role::LaunchRole::EngineActivator),
+            true,
+        ),
+        (131, Some("ocel-quickjs"), None, false),
     ];
     with_launched_children(&children, |_| {
         {

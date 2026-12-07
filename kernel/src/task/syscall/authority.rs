@@ -124,7 +124,7 @@ pub(super) fn caller_has_supervisor(caller_id: usize) -> bool {
 /// Logs the refused query so a missing row is visible in the boot log.
 pub(super) fn caller_pci_query_allowed(caller_id: usize, allowed: impl Fn(&str) -> bool) -> bool {
     let program = caller_launch_state(caller_id)
-        .map(|(name, _, _)| name)
+        .map(|caller| caller.name)
         .unwrap_or_default();
     let ok = allowed(&program);
     if !ok {
@@ -614,16 +614,19 @@ pub(super) fn register_service(
     {
         return Err(SyscallError::PermissionDenied);
     }
-    // Ocel demand engines (Phase 13): the `activator` launch identity may
-    // publish exactly `OCEL_JS` and `OCEL_PDF`, and only for a live root it
-    // launched itself. Every other well-known id stays the namespace owners'.
-    // A core kernel (`gui-apps` off) has no activator, so nobody may.
+    // Ocel demand engines (Phase 13): a Cell holding the signed
+    // `engine-activator` launch role (ADR-0038) may publish exactly `OCEL_JS`
+    // and `OCEL_PDF`, and only for a live root it launched itself. Every other
+    // well-known id stays the namespace owners'. A core kernel (`gui-apps`
+    // off) honours no such role, so nobody may.
     #[cfg(feature = "gui-apps")]
     if matches!(
         service_id,
         abi::syscall::service::OCEL_JS | abi::syscall::service::OCEL_PDF
     ) && flags == 0
-        && caller_launch_state(caller_id).is_some_and(|(identity, _, _)| identity == "activator")
+        && caller_launch_state(caller_id).is_some_and(|caller| {
+            caller.role == Some(abi::launch_role::LaunchRole::EngineActivator)
+        })
     {
         let Some((_, cell_id, generation)) = launched_child(caller_id, tid) else {
             return Err(SyscallError::PermissionDenied);

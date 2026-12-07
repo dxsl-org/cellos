@@ -2,6 +2,7 @@ use crate::loader::boot_ceiling;
 
 use super::{authorize, CallerLaunchState, LaunchProfile, LaunchRoute};
 use crate::task::cap::CapSet;
+use abi::launch_role::LaunchRole;
 
 /// Annex S2-T/S2-W D-TW1: every reviewed non-sandbox edge keeps X/M/W, so a
 /// "capability-free" edge is exactly this; only the sandbox arm is EMPTY.
@@ -10,9 +11,25 @@ const LEGACY: CapSet = CapSet::LEGACY_OBSERVE_MUTATE;
 fn caller(name: &'static str, has_spawn: bool, has_supervisor: bool) -> CallerLaunchState<'static> {
     CallerLaunchState {
         name,
+        role: None,
         has_spawn,
         has_supervisor,
     }
+}
+
+/// A Cell whose signed image declares `role` and no program name.
+fn holder(role: LaunchRole, has_spawn: bool, has_supervisor: bool) -> CallerLaunchState<'static> {
+    CallerLaunchState {
+        name: "",
+        role: Some(role),
+        has_spawn,
+        has_supervisor,
+    }
+}
+
+/// One holder of every launch role, for sweeps that must cover role edges.
+fn role_holders(has_spawn: bool, has_supervisor: bool) -> [CallerLaunchState<'static>; 4] {
+    LaunchRole::ALL.map(|role| holder(role, has_spawn, has_supervisor))
 }
 
 fn shell_edge(route: LaunchRoute, target: &str) -> LaunchProfile {
@@ -20,31 +37,39 @@ fn shell_edge(route: LaunchRoute, target: &str) -> LaunchProfile {
         .expect("cellbox launch edge must exist")
 }
 
-/// Phase 13: the demand engines are the activator's edges, not init's. Each
-/// edge keeps the engine's empty ceiling and needs lifecycle authority.
+/// Phase 13: the demand engines are the engine activator's edges, not init's.
+/// Each edge keeps the engine's empty ceiling and needs lifecycle authority.
 #[cfg(feature = "gui-apps")]
 #[test]
-fn engine_edges_belong_to_the_activator_alone() {
+fn engine_edges_belong_to_the_engine_activator_alone() {
+    let activator = holder(LaunchRole::EngineActivator, true, false);
     for engine in ["/bin/ocel-js", "/bin/ocel-quickjs", "/bin/ocel-pdf"] {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-            let profile = authorize(caller("activator", true, false), route, engine)
-                .expect("the activator launches the demand engines");
+            let profile = authorize(activator, route, engine)
+                .expect("the engine activator launches the demand engines");
             assert_eq!(profile.child_ceiling, LEGACY, "{engine}");
             assert!(profile.requires_lifecycle_authority);
-            assert!(authorize(caller("activator", false, false), route, engine).is_none());
+            assert!(authorize(
+                holder(LaunchRole::EngineActivator, false, false),
+                route,
+                engine
+            )
+            .is_none());
             assert!(
                 authorize(caller("init", true, false), route, engine).is_none(),
                 "{engine}"
             );
             assert!(authorize(caller("ocel", false, false), route, engine).is_none());
+            // The program name alone no longer selects the edge (ADR-0038).
+            assert!(authorize(caller("activator", true, false), route, engine).is_none());
         }
         for route in [LaunchRoute::Mem, LaunchRoute::Pinned] {
-            assert!(authorize(caller("activator", true, false), route, engine).is_none());
+            assert!(authorize(activator, route, engine).is_none());
         }
     }
     for other in ["/bin/vfs", "/bin/cellbox", "/bin/ocel", "/bin/activator"] {
         assert!(
-            authorize(caller("activator", true, false), LaunchRoute::Path, other).is_none(),
+            authorize(activator, LaunchRoute::Path, other).is_none(),
             "{other}"
         );
     }
@@ -80,10 +105,17 @@ fn init_launches_the_cells_that_left_it_on_their_boot_rows() {
             assert!(profile.requires_lifecycle_authority);
         }
         // No other launcher reaches them: no reviewed user-target row.
-        for name in ["cellbox", "desktop", "activator", "fixture-launcher"] {
+        for name in ["cellbox", "fixture-launcher"] {
             assert!(
                 authorize(caller(name, true, false), LaunchRoute::Path, target).is_none(),
                 "{name} -> {target}"
+            );
+        }
+        for who in role_holders(true, false) {
+            assert!(
+                authorize(who, LaunchRoute::Path, target).is_none(),
+                "{:?} -> {target}",
+                who.role
             );
         }
     }
@@ -163,11 +195,23 @@ fn only_init_the_shell_and_chrome_reach_the_hypervisor() {
         super::targets::reviewed_user_target_ceiling("/bin/hypervisor"),
         None
     );
-    for name in ["desktop", "terminal", "hypha-tool-spawn", "files", "ocel"] {
+    for name in ["hypha-tool-spawn", "files", "ocel", "desktop", "terminal"] {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             assert!(
                 authorize(caller(name, true, false), route, "/bin/hypervisor").is_none(),
                 "{name} {route:?}"
+            );
+        }
+    }
+    for who in role_holders(true, false)
+        .into_iter()
+        .filter(|who| who.role != Some(LaunchRole::GuestLauncher))
+    {
+        for route in [LaunchRoute::Path, LaunchRoute::Elf] {
+            assert!(
+                authorize(who, route, "/bin/hypervisor").is_none(),
+                "{:?} {route:?}",
+                who.role
             );
         }
     }
@@ -211,12 +255,12 @@ fn shell_can_launch_the_hypervisor_cell_with_only_its_own_authority() {
     );
 }
 
-/// The Chrome launcher starts its guest's hypervisor with exactly the shell's
+/// A guest launcher starts its guest's hypervisor with exactly the shell's
 /// hypervisor edge, and nothing else: no other target, no other route.
 #[cfg(feature = "gui-apps")]
 #[test]
-fn chrome_can_launch_only_its_hypervisor_with_its_own_authority() {
-    let chrome = caller("chrome", true, false);
+fn guest_launcher_can_launch_only_its_hypervisor_with_its_own_authority() {
+    let chrome = holder(LaunchRole::GuestLauncher, true, false);
     let edge = authorize(chrome, LaunchRoute::Path, "/bin/hypervisor")
         .expect("chrome must reach the hypervisor");
     assert_eq!(
@@ -367,15 +411,17 @@ fn lua_net_edge_is_exactly_net_client() {
         );
     }
     // Every other caller that reaches the reviewed table sees the same row.
-    let reviewed_callers: &[&str] = if cfg!(feature = "gui-apps") {
-        &["desktop", "hypha-tool-spawn"]
-    } else {
-        &["hypha-tool-spawn"]
-    };
-    for &name in reviewed_callers {
-        let edge = authorize(caller(name, true, false), LaunchRoute::Path, "/bin/lua-net")
-            .expect("reviewed table row");
-        assert_eq!(edge.child_ceiling, net_client, "{name}");
+    let mut reviewed_callers = alloc::vec![caller("hypha-tool-spawn", true, false)];
+    if cfg!(feature = "gui-apps") {
+        reviewed_callers.push(holder(LaunchRole::AppLauncher, true, false));
+    }
+    for who in reviewed_callers {
+        let edge = authorize(who, LaunchRoute::Path, "/bin/lua-net").expect("reviewed table row");
+        assert_eq!(
+            edge.child_ceiling, net_client,
+            "{} {:?}",
+            who.name, who.role
+        );
     }
     // Look-alike paths get no network row.
     for target in ["/bin/lua-net2", "/bin/lua-net/", "/bin/luanet"] {
@@ -427,11 +473,20 @@ fn cellbox_ssh_edge_is_shell_only_path_only_client() {
         "/bin/cellbox-ssh"
     )
     .is_none());
-    for name in ["init", "desktop", "cellbox-ssh", "terminal"] {
+    for name in ["init", "cellbox-ssh"] {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             assert!(
                 authorize(caller(name, true, false), route, "/bin/cellbox-ssh").is_none(),
                 "{name} must not launch /bin/cellbox-ssh on {route:?}"
+            );
+        }
+    }
+    for who in role_holders(true, false) {
+        for route in [LaunchRoute::Path, LaunchRoute::Elf] {
+            assert!(
+                authorize(who, route, "/bin/cellbox-ssh").is_none(),
+                "{:?} must not launch /bin/cellbox-ssh on {route:?}",
+                who.role
             );
         }
     }
@@ -487,8 +542,6 @@ fn kms_ssh_admin_edge_is_shell_only_path_only_admin() {
     }
     for name in [
         "init",
-        "desktop",
-        "terminal",
         "kms",
         "cellbox-ssh",
         "kms-ssh-admin",
@@ -507,6 +560,13 @@ fn kms_ssh_admin_edge_is_shell_only_path_only_admin() {
                         .is_none(),
                     "{name} must not launch /bin/kms-ssh-admin on {route:?}"
                 );
+                for who in role_holders(spawn, supervisor) {
+                    assert!(
+                        authorize(who, route, "/bin/kms-ssh-admin").is_none(),
+                        "{:?} must not launch /bin/kms-ssh-admin on {route:?}",
+                        who.role
+                    );
+                }
             }
         }
     }
@@ -765,13 +825,7 @@ fn shutdown_worker_edge_is_shell_path_only_and_capability_free() {
         );
     }
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-        for name in [
-            "hypha-tool-spawn",
-            "supervisor",
-            "init",
-            "desktop",
-            "shutdown",
-        ] {
+        for name in ["hypha-tool-spawn", "supervisor", "init", "shutdown"] {
             assert!(
                 authorize(
                     caller(name, true, name == "supervisor"),
@@ -780,6 +834,13 @@ fn shutdown_worker_edge_is_shell_path_only_and_capability_free() {
                 )
                 .is_none(),
                 "{name} must not inherit the /bin/shutdown edge on {route:?}"
+            );
+        }
+        for who in role_holders(true, false) {
+            assert!(
+                authorize(who, route, "/bin/shutdown").is_none(),
+                "{:?} must not inherit the /bin/shutdown edge on {route:?}",
+                who.role
             );
         }
     }
@@ -1058,17 +1119,17 @@ fn renderer_cannot_launch_privileged_or_unreviewed_children() {
 
 #[cfg(feature = "gui-apps")]
 #[test]
-fn terminal_owns_exactly_one_capability_free_cellbox_path_edge() {
-    let terminal = caller("terminal", false, false);
+fn shell_host_owns_exactly_one_capability_free_cellbox_path_edge() {
+    let terminal = holder(LaunchRole::ShellHost, false, false);
     let edge = authorize(terminal, LaunchRoute::Path, "/bin/cellbox")
-        .expect("terminal -> /bin/cellbox edge must exist");
+        .expect("shell host -> /bin/cellbox edge must exist");
     // X/M/W plus the Q Config-write right (Phase 01 CP1, D-Q5); nothing else.
     assert_eq!(edge.child_ceiling, SHELL_EDGE_Q);
     assert!(!edge.requires_lifecycle_authority);
     // The edge does not depend on caller lifecycle capabilities.
     assert_eq!(
         authorize(
-            caller("terminal", true, true),
+            holder(LaunchRole::ShellHost, true, true),
             LaunchRoute::Path,
             "/bin/cellbox"
         ),
@@ -1103,7 +1164,7 @@ fn terminal_owns_exactly_one_capability_free_cellbox_path_edge() {
         ] {
             assert!(
                 authorize(terminal, route, target).is_none(),
-                "terminal must not launch {target} on {route:?}"
+                "shell host must not launch {target} on {route:?}"
             );
         }
     }
@@ -1175,6 +1236,13 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
                 )
                 .is_none(),
                 "{name}"
+            );
+        }
+        for who in role_holders(true, true) {
+            assert!(
+                authorize(who, LaunchRoute::Path, "/bin/phase04-terminal-driver").is_none(),
+                "{:?}",
+                who.role
             );
         }
     }
@@ -1640,20 +1708,20 @@ fn config_write_is_held_only_by_the_shell_edges() {
 
     let request = CapSet::EMPTY.with_path_caps("/bin/cellbox");
     assert!(request.config_write, "/bin/cellbox requests Q");
-    // Boot row and terminal edge are the same ceiling; a core kernel has no
-    // terminal edge at all.
+    // Boot row and shell-host edge are the same ceiling; a core kernel has no
+    // shell-host edge at all.
     assert_eq!(boot_ceiling::lookup("/bin/cellbox"), Some(SHELL_EDGE_Q));
     let terminal = authorize(
-        caller("terminal", false, false),
+        holder(LaunchRole::ShellHost, false, false),
         LaunchRoute::Path,
         "/bin/cellbox",
     );
     if cfg!(feature = "gui-apps") {
-        let terminal = terminal.expect("terminal -> /bin/cellbox edge");
+        let terminal = terminal.expect("shell host -> /bin/cellbox edge");
         assert_eq!(terminal.child_ceiling, SHELL_EDGE_Q);
         assert!(request.intersect(terminal.child_ceiling).config_write);
     } else {
-        assert!(terminal.is_none(), "a core kernel has no terminal edge");
+        assert!(terminal.is_none(), "a core kernel has no shell-host edge");
     }
     let init = authorize(
         caller("init", true, false),
@@ -1844,6 +1912,8 @@ fn kms_ssh_sign_is_held_only_by_the_ssh_edge() {
         "cellbox",
         "terminal",
         "desktop",
+        "chrome",
+        "activator",
         "pipe-test",
         "c-spawn",
         "hypha-core",
@@ -1882,38 +1952,40 @@ fn kms_ssh_sign_is_held_only_by_the_ssh_edge() {
             assert_eq!(ceiling.kms_caller_flags(), 0, "reviewed target {path}");
         }
         // Edge side: only (shell, kernel-resolved path, /bin/cellbox-ssh).
-        for name in callers {
-            for has_spawn in [false, true] {
-                for has_supervisor in [false, true] {
+        for has_spawn in [false, true] {
+            for has_supervisor in [false, true] {
+                let mut whos: Vec<CallerLaunchState<'_>> = callers
+                    .iter()
+                    .map(|&name| caller(name, has_spawn, has_supervisor))
+                    .collect();
+                whos.extend(role_holders(has_spawn, has_supervisor));
+                for who in whos {
                     for route in [
                         LaunchRoute::Path,
                         LaunchRoute::Elf,
                         LaunchRoute::Mem,
                         LaunchRoute::Pinned,
                     ] {
-                        let Some(profile) =
-                            authorize(caller(name, has_spawn, has_supervisor), route, path)
-                        else {
+                        let Some(profile) = authorize(who, route, path) else {
                             continue;
                         };
                         let ceiling = profile.child_ceiling;
-                        let ssh_edge = name == "cellbox"
-                            && route == LaunchRoute::Path
-                            && path == "/bin/cellbox-ssh";
+                        let shell = who.name == "cellbox" && who.role.is_none();
+                        let ssh_edge =
+                            shell && route == LaunchRoute::Path && path == "/bin/cellbox-ssh";
                         assert_eq!(
                             ceiling.kms_ssh_sign, ssh_edge,
-                            "{name} {route:?} {path}: sign right on the wrong edge"
+                            "{who:?} {route:?} {path}: sign right on the wrong edge"
                         );
-                        let admin_edge = name == "cellbox"
-                            && route == LaunchRoute::Path
-                            && path == "/bin/kms-ssh-admin";
+                        let admin_edge =
+                            shell && route == LaunchRoute::Path && path == "/bin/kms-ssh-admin";
                         assert_eq!(
                             ceiling.kms_ssh_admin, admin_edge,
-                            "{name} {route:?} {path}: admin right on the wrong edge"
+                            "{who:?} {route:?} {path}: admin right on the wrong edge"
                         );
                         assert!(
                             !(ceiling.kms_ssh_sign && ceiling.kms_ssh_admin),
-                            "{name} {route:?} {path}: both KMS rights on one ceiling"
+                            "{who:?} {route:?} {path}: both KMS rights on one ceiling"
                         );
                         ssh_edges += ssh_edge as usize;
                         admin_edges += admin_edge as usize;
@@ -1921,12 +1993,12 @@ fn kms_ssh_sign_is_held_only_by_the_ssh_edge() {
                         assert_eq!(
                             request.intersect(ceiling).kms_ssh_sign,
                             ssh_edge && request.kms_ssh_sign,
-                            "{name} {route:?} {path}"
+                            "{who:?} {route:?} {path}"
                         );
                         assert_eq!(
                             request.intersect(ceiling).kms_ssh_admin,
                             admin_edge && request.kms_ssh_admin,
-                            "{name} {route:?} {path}"
+                            "{who:?} {route:?} {path}"
                         );
                         assert!(
                             !(request.intersect(ceiling).kms_ssh_sign
@@ -2027,7 +2099,110 @@ fn core_kernel_has_no_gui_row_or_edge() {
                         );
                     }
                 }
+                // A core kernel honours no launch role.
+                for who in role_holders(has_spawn, has_supervisor) {
+                    for path in &every_path {
+                        assert!(
+                            authorize(who, route, path).is_none(),
+                            "{who:?} {route:?} {path}"
+                        );
+                    }
+                }
             }
+        }
+    }
+}
+
+/// ADR-0038: each launch role reaches exactly its reviewed edges, with exactly
+/// their ceilings, in every capability state, on every route and on every
+/// catalogued, reviewed or sandbox path; nothing else.
+#[cfg(feature = "gui-apps")]
+#[test]
+fn each_role_reaches_exactly_its_reviewed_edges() {
+    use super::targets::reviewed_user_target_ceiling;
+    const ENGINES: [&str; 3] = ["/bin/ocel-js", "/bin/ocel-quickjs", "/bin/ocel-pdf"];
+    let mut paths: Vec<&str> = crate::catalog::rows().map(|row| row.path).collect();
+    paths.extend(ENGINES);
+    paths.extend([
+        "/bin/hypervisor",
+        "/bin/cellbox",
+        "/bin/lua-net",
+        "/bin/unreviewed",
+        "/apps/x",
+        "/data/bin/x",
+        "/home/user/x",
+    ]);
+    let mut edges = [0usize; 4];
+    for (index, role) in LaunchRole::ALL.into_iter().enumerate() {
+        for has_spawn in [false, true] {
+            for has_supervisor in [false, true] {
+                for route in [
+                    LaunchRoute::Path,
+                    LaunchRoute::Elf,
+                    LaunchRoute::Mem,
+                    LaunchRoute::Pinned,
+                ] {
+                    let file_route = matches!(route, LaunchRoute::Path | LaunchRoute::Elf);
+                    for &path in &paths {
+                        let ceiling = match role {
+                            // The caller-owned ELF route keeps only ceilings
+                            // without authority beyond X/M/W.
+                            LaunchRole::AppLauncher => file_route
+                                .then(|| reviewed_user_target_ceiling(path))
+                                .flatten()
+                                .filter(|ceiling| {
+                                    route == LaunchRoute::Path
+                                        || ceiling.without_observe_mutate() == CapSet::EMPTY
+                                }),
+                            LaunchRole::ShellHost => (route == LaunchRoute::Path
+                                && path == "/bin/cellbox")
+                                .then_some(SHELL_EDGE_Q),
+                            LaunchRole::GuestLauncher => (route == LaunchRoute::Path
+                                && path == "/bin/hypervisor")
+                                .then(|| boot_ceiling::boot_ceiling("/bin/hypervisor")),
+                            LaunchRole::EngineActivator => {
+                                (has_spawn && file_route && ENGINES.contains(&path))
+                                    .then(|| boot_ceiling::boot_ceiling(path))
+                            }
+                        };
+                        // Only the engine activator's edges need lifecycle authority.
+                        let expected =
+                            ceiling.map(|ceiling| (ceiling, role == LaunchRole::EngineActivator));
+                        let got = authorize(holder(role, has_spawn, has_supervisor), route, path)
+                            .map(|profile| {
+                                (profile.child_ceiling, profile.requires_lifecycle_authority)
+                            });
+                        assert_eq!(
+                            got, expected,
+                            "{role:?} spawn={has_spawn} supervisor={has_supervisor} {route:?} {path}"
+                        );
+                        edges[index] += got.is_some() as usize;
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        edges.iter().all(|&count| count > 0),
+        "a role never reached an edge: {edges:?}"
+    );
+}
+
+/// A role holder is judged by its role alone: the program name it is signed
+/// with adds no edge, so a role-table row can never stack on a named edge.
+#[test]
+fn a_role_holder_gets_no_edge_from_its_program_name() {
+    for role in LaunchRole::ALL {
+        let who = CallerLaunchState {
+            name: "cellbox",
+            ..holder(role, true, true)
+        };
+        for path in ["/bin/cellbox-ssh", "/bin/kms-ssh-admin", "/bin/shutdown"] {
+            assert!(shell_edge(LaunchRoute::Path, path).child_ceiling != CapSet::EMPTY);
+            assert!(
+                authorize(who, LaunchRoute::Path, path).is_none(),
+                "{role:?} {path}"
+            );
         }
     }
 }

@@ -1,9 +1,9 @@
 # ADR-0038 — Launch edges declared by signed manifests; the kernel keeps no GUI program name
 
 **Date:** 2026-11-22
-**Status:** Proposed. Not approved; no code, ABI, manifest field or policy format change is authorised by this document.
-**Decider:** Cellos maintainer (pending).
-**Implementation authority:** None. Every concrete delta (manifest section, POLICY.BIN version, syscall behaviour) needs its own Law-1 checkpoint on its exact revision.
+**Status:** Accepted (B1, items 1, 2, 4 and 5) on 2026-12-07 and implemented the same day (Law 1 CP1 and CP2, `docs/abi-boundary-records.md` §34). Item 3 is out of scope; see "Decision".
+**Decider:** Cellos maintainer (owner), 2026-12-07.
+**Implementation authority:** This acceptance authorises the design only. Every concrete delta (manifest field, signer format, POLICY.BIN version, syscall behaviour) still needs its own Law-1 checkpoint on its exact revision.
 
 ## Context
 
@@ -55,8 +55,9 @@ With the feature off the kernel is a CLI core: those paths fail closed and those
 - Negative: the manifest gains an authority-relevant field. Signing and manifest tooling (`sign-policy.py`, the cell signer, `check-catalog.py`) must learn it. The test matrix doubles while both forms coexist.
 - Unchanged: the `compositor` service id (`ServiceLookup` name table) and the `GpuFlush`/scanout registration check stay. They key on a registered service role, not on a program name, and belong to display mechanism.
 
-## Open questions for the maintainer
+## Decision (owner, 2026-12-07)
 
-1. Is a manifest-declared role acceptable as an authority input under ADR-0024, given that the role ceiling is a kernel constant? Or must B wait for B3?
-2. Should catalog rows (3.) move in this ADR's scope, or in a separate policy-semantics amendment?
-3. Is `fb-console`, the kernel-log mirror on the display, part of the graphical stack (current split) or of the core?
+1. **B1 is accepted as an authority input under ADR-0024.** A role declared in the signed manifest selects one of a closed set of role ceilings, and those ceilings are kernel constants. Proposed-decision items 1, 2, 4 and 5 are in scope. B3 stays the long-term end state; it does not block B1.
+2. **The catalog rows move in a separate amendment of the policy semantics,** not in this ADR. `catalog/gui.rs` keeps its rows until that amendment is accepted.
+3. **`fb-console` belongs to the graphical stack.** The current split stands: it is an `INIT_BOOT_CELLS` entry behind `gui-apps`.
+4. **Carrier (Law 1 CP1, 2026-12-07).** The role travels in a signer-written ELF section `__ViCell_role`, not in a new manifest version: the signer assigns it from the reviewed table `config/launch-roles.toml` (program name → role) and strips any copy the crate emitted, exactly as it does for `__ViCell_image`. The closed role set is `abi::launch_role::LaunchRole`. A Cell holding a role is judged by its role alone, never also by its program name. Records: `docs/abi-boundary-records.md` §34.

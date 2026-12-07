@@ -28,6 +28,9 @@ pub struct StagedMeasurement {
     /// The kernel resolved `path` itself and it may name its Cell
     /// (`catalog::names_launch_identity`); copied to `Task::launch_named`.
     pub launch_named: bool,
+    /// Launch role of the verified image (`__ViCell_role`), bound with `image`.
+    /// Only consulted while the root is `launch_named` (`launch_role_in`).
+    pub role: Option<abi::launch_role::LaunchRole>,
 }
 
 /// Security-complete data and reservations for one unpublished ELF task.
@@ -207,7 +210,7 @@ pub fn publish_prepared(
         .map(|caller| (caller.cell_id, caller.generation));
     if let Some(measurement) = state.measurement.as_ref() {
         // A fresh task from `into_task`, so the first binding always lands.
-        task.bind_image(measurement.image);
+        task.bind_image(measurement.image, measurement.role);
         task.launch_named = measurement.launch_named;
     }
     task.live_slot = live_slot;
@@ -580,7 +583,7 @@ impl SessionPublication {
         task.is_critical = state.is_critical;
         state.granted.apply_to(&mut task);
         if let Some(measurement) = state.measurement.as_ref() {
-            task.bind_image(measurement.image);
+            task.bind_image(measurement.image, measurement.role);
             task.launch_named = measurement.launch_named;
         }
         task.live_slot = live_slot;
@@ -652,12 +655,14 @@ impl SessionPublication {
         let Some(identity) = super::syscall::launch_identity_in(sched, caller_tid) else {
             return false;
         };
+        let role = super::syscall::launch_role_in(sched, caller_tid);
         let rights = sched.cell_rights(caller_tid);
         let Some(measurement) = self.state.measurement.as_ref() else {
             return false;
         };
         let state = crate::loader::launch_profile::CallerLaunchState {
             name: &identity,
+            role,
             has_spawn: rights.spawn,
             has_supervisor: rights.supervisor,
         };

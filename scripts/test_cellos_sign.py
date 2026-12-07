@@ -1408,6 +1408,69 @@ class ImageNameTests(unittest.TestCase):
         self.assertFalse(any(a.startswith(f"--add-section={image}") for a in args))
 
 
+class LaunchRoleTests(unittest.TestCase):
+    """`__ViCell_role` comes from the reviewed table only (ADR-0038)."""
+
+    def setUp(self):
+        self.signer = signing.load_signer(REPO_ROOT)
+
+    def table(self, text: str) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(Path(tmp), "roles.toml", text)
+            return self.signer.load_launch_roles(str(path))
+
+    def test_repository_table_assigns_the_four_gui_launchers(self):
+        role = self.signer.role_for
+        self.assertEqual(role("/r/desktop"), b"app-launcher")
+        self.assertEqual(role("/r/terminal"), b"shell-host")
+        self.assertEqual(role("/r/chrome"), b"guest-launcher")
+        self.assertEqual(role("/r/service-activator"), b"engine-activator")
+        for path in ("/r/cellbox", "/r/files", "/r/service-vfs", "/r/cell.elf"):
+            self.assertIsNone(role(path), path)
+
+    def test_signer_roles_match_the_abi_wire_values(self):
+        import re
+
+        source = (REPO_ROOT / "libs/abi/src/launch-role.rs").read_text()
+        as_str = source[source.index("pub const fn as_str"):]
+        wire = {value.encode() for value in re.findall(r'=> "([a-z-]+)"', as_str)}
+        self.assertEqual(len(wire), 4)
+        self.assertEqual(self.signer.LAUNCH_ROLES, wire)
+
+    def test_table_refuses_unknown_roles_and_bad_names(self):
+        for text in (
+            '[roles]\ndesktop = "launcher"\n',
+            '[roles]\ndesktop = "App-launcher"\n',
+            '[roles]\nDesktop = "app-launcher"\n',
+            '[roles]\ndesktop = 1\n',
+            'desktop = "app-launcher"\n',
+            '[roles]\ndesktop = "app-launcher"\n[extra]\n',
+        ):
+            with self.assertRaises(ValueError, msg=text):
+                self.table(text)
+        self.assertEqual(
+            self.table('[roles]\nfiles = "app-launcher"\n'), {b"files": b"app-launcher"}
+        )
+
+    def objcopy_args(self, target: str) -> list:
+        with mock.patch.object(self.signer.subprocess, "run") as run:
+            self.signer._add_signature_placeholder(target, target + ".out", "objcopy")
+        return run.call_args.args[0]
+
+    def test_placeholder_pass_replaces_the_role_section(self):
+        section = self.signer.ROLE_SECTION
+        args = self.objcopy_args("/r/terminal")
+        self.assertIn(f"--remove-section={section}", args)
+        added = [a for a in args if a.startswith(f"--add-section={section}=")]
+        self.assertEqual(len(added), 1)
+        # The section is removed before it is added, so a crate copy never survives.
+        self.assertLess(args.index(f"--remove-section={section}"), args.index(added[0]))
+        # A program without a row drops any inherited section and adds none.
+        args = self.objcopy_args("/r/cellbox")
+        self.assertIn(f"--remove-section={section}", args)
+        self.assertFalse(any(a.startswith(f"--add-section={section}") for a in args))
+
+
 class SignPathStrictnessTests(unittest.TestCase):
     """The sign path must fail closed on an unverifiable F5, flag or no flag."""
 

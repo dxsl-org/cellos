@@ -107,7 +107,29 @@ pub(super) fn names_child(
     matches!(route, LaunchRoute::Path | LaunchRoute::Pinned) || caller_is_trusted_init(caller_root)
 }
 
-/// The caller's launch identity, spawn and supervisor flags.
+/// What the kernel measured about a caller for launch decisions.
+pub(super) struct CallerLaunch {
+    /// Launch identity; see [`caller_launch_state`].
+    pub(super) name: String,
+    /// Launch role (ADR-0038); see [`launch_role_in`].
+    pub(super) role: Option<abi::launch_role::LaunchRole>,
+    pub(super) has_spawn: bool,
+    pub(super) has_supervisor: bool,
+}
+
+impl CallerLaunch {
+    /// A caller that no longer exists: no identity, no role, no rights.
+    fn unknown() -> Self {
+        Self {
+            name: String::from("<unknown>"),
+            role: None,
+            has_spawn: false,
+            has_supervisor: false,
+        }
+    }
+}
+
+/// The caller's launch identity, launch role, spawn and supervisor flags.
 ///
 /// The identity is **never the task name** (the basename of a spawner-chosen
 /// path, architecture review C-1). It is `"init"` for any task of the Cell
@@ -116,11 +138,17 @@ pub(super) fn names_child(
 /// (`Task::image`) when the kernel itself resolved that root's install path
 /// (`Task::launch_named`), and empty otherwise — unsigned or unnamed images,
 /// caller-supplied ELF/Mem bytes, sandbox paths and aliases match no launch row. Threads share their Cell root's identity.
-pub(super) fn caller_launch_state(caller_id: usize) -> Option<(String, bool, bool)> {
+pub(super) fn caller_launch_state(caller_id: usize) -> Option<CallerLaunch> {
     crate::task::SCHEDULER.lock().as_ref().and_then(|sched| {
-        let identity = launch_identity_in(sched, caller_id)?;
+        let name = launch_identity_in(sched, caller_id)?;
+        let role = launch_role_in(sched, caller_id);
         let rights = sched.cell_rights(caller_id);
-        Some((identity, rights.spawn, rights.supervisor))
+        Some(CallerLaunch {
+            name,
+            role,
+            has_spawn: rights.spawn,
+            has_supervisor: rights.supervisor,
+        })
     })
 }
 
@@ -305,15 +333,35 @@ pub(in crate::task) fn launch_identity_in(
     Some(if init_tid != 0 && task.root_tid == init_tid {
         String::from("init")
     } else {
-        sched
-            .tasks
-            .get(&task.root_tid)
-            .filter(|root| root.launch_named)
+        signed_named_root(sched, task)
             .and_then(|root| root.image())
-            .filter(|image| image.is_signed())
             .and_then(|image| core::str::from_utf8(image.name()).ok().map(String::from))
             .unwrap_or_default()
     })
+}
+
+/// The launch role of `caller_id`'s Cell (ADR-0038), read under a scheduler the
+/// caller already holds. It comes from the same root as the launch identity,
+/// so trusted init, unsigned images, caller-supplied ELF/Mem bytes, sandbox
+/// paths and aliases carry none.
+pub(in crate::task) fn launch_role_in(
+    sched: &crate::sched::scheduler::Scheduler,
+    caller_id: usize,
+) -> Option<abi::launch_role::LaunchRole> {
+    let task = sched.tasks.get(&caller_id)?;
+    signed_named_root(sched, task)?.launch_role()
+}
+
+/// `task`'s Cell root when the kernel resolved its install path itself and its
+/// image signature verified: the only roots whose image speaks for the Cell.
+fn signed_named_root<'a>(
+    sched: &'a crate::sched::scheduler::Scheduler,
+    task: &crate::task::Task,
+) -> Option<&'a crate::task::Task> {
+    sched
+        .tasks
+        .get(&task.root_tid)
+        .filter(|root| root.launch_named && root.image().is_some_and(|image| image.is_signed()))
 }
 
 pub(super) fn authorize_launch_edge(
@@ -321,20 +369,21 @@ pub(super) fn authorize_launch_edge(
     route: crate::loader::launch_profile::LaunchRoute,
     target: &str,
 ) -> Result<crate::loader::launch_profile::LaunchProfile, SyscallError> {
-    let (caller_name, has_spawn, has_supervisor) =
-        caller_launch_state(caller_id).unwrap_or((String::from("<unknown>"), false, false));
+    let state = caller_launch_state(caller_id).unwrap_or_else(CallerLaunch::unknown);
     let caller = crate::loader::launch_profile::CallerLaunchState {
-        name: &caller_name,
-        has_spawn,
-        has_supervisor,
+        name: &state.name,
+        role: state.role,
+        has_spawn: state.has_spawn,
+        has_supervisor: state.has_supervisor,
     };
     let profile = crate::loader::launch_profile::authorize(caller, route, target).ok_or_else(|| {
         log::warn!(
-            "[loader] DENY launch edge: caller={} name={} route={:?} target={} spawn_cap={} supervisor_cap={}",
+            "[loader] DENY launch edge: caller={} name={} route={:?} target={} role={:?} spawn_cap={} supervisor_cap={}",
             caller_id,
             caller.name,
             route,
             target,
+            caller.role,
             caller.has_spawn,
             caller.has_supervisor
         );
@@ -342,11 +391,12 @@ pub(super) fn authorize_launch_edge(
     })?;
     if profile.requires_lifecycle_authority && !caller.has_spawn {
         log::warn!(
-            "[loader] DENY launch edge: caller={} name={} route={:?} target={} lacks lifecycle authority",
+            "[loader] DENY launch edge: caller={} name={} route={:?} target={} role={:?} lacks lifecycle authority",
             caller_id,
             caller.name,
             route,
-            target
+            target,
+            caller.role
         );
         return Err(SyscallError::PermissionDenied);
     }
@@ -1153,7 +1203,7 @@ pub(super) fn state_stash(
 ) -> SyscallResult {
     let raw_key = key as u64;
     let is_shell =
-        caller_launch_state(caller_id).is_some_and(|(name, _, _)| name.as_str() == "cellbox");
+        caller_launch_state(caller_id).is_some_and(|caller| caller.name.as_str() == "cellbox");
     if is_shell
         && (raw_key != SPAWN_ARGV_KEY || buf_len > crate::cell::state_stash::MAX_SPAWN_ARGV_LEN)
     {

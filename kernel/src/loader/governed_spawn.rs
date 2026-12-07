@@ -110,6 +110,7 @@ fn prepare_gated(
     // Past this point a present signature has verified (every other outcome
     // returned above).
     let image = super::image_name_section::measured_identity(elf, elf_digest, signature.is_some());
+    let role = super::image_name_section::measured_role(elf, &image);
 
     // Common owner admission gate: verify owner authorization for this ELF
     // before capability derivation or task creation.
@@ -233,6 +234,7 @@ fn prepare_gated(
             image,
             launch_named: request.kernel_resolved_path
                 && crate::catalog::names_launch_identity(path),
+            role,
         }),
         is_domain,
     );
@@ -334,6 +336,7 @@ fn spawn_init(elf: &[u8], #[cfg(feature = "p01-trace")] bootstrap_init: bool) ->
             image: abi::cell_image::ImageIdentity::unsigned(init_digest),
             // Init is named by the trusted-init latch, not by an image.
             launch_named: false,
+            role: None,
         }),
         false,
     );

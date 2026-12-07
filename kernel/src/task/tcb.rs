@@ -300,6 +300,9 @@ pub struct Task {
     /// [`Task::bind_image`], which refuses a second binding: the record is the
     /// image of this incarnation for as long as the root lives.
     image: Option<abi::cell_image::ImageIdentity>,
+    /// Launch role declared by that same signed image (ADR-0038), written only
+    /// together with `image` by [`Task::bind_image`].
+    launch_role: Option<abi::launch_role::LaunchRole>,
     /// The root was launched by the kernel from a catalogued install path, so
     /// its signed image name is its launch identity (`caller_launch_state`).
     /// False for caller-supplied ELF/Mem bytes, sandbox paths and aliases.
@@ -578,6 +581,7 @@ impl Task {
             staged_argv: None,
             inherited_argv: None,
             image: None,
+            launch_role: None,
             launch_named: false,
             live_slot: None,
             spawner: None,
@@ -623,20 +627,30 @@ impl Task {
         }
     }
 
-    /// Record the measured image identity before the task is published.
-    /// Returns `false`, changing nothing, when an identity is already bound:
-    /// an incarnation is admitted from exactly one image.
-    pub(crate) fn bind_image(&mut self, image: abi::cell_image::ImageIdentity) -> bool {
+    /// Record the measured image identity and its launch role before the task
+    /// is published. Returns `false`, changing nothing, when an identity is
+    /// already bound: an incarnation is admitted from exactly one image.
+    pub(crate) fn bind_image(
+        &mut self,
+        image: abi::cell_image::ImageIdentity,
+        role: Option<abi::launch_role::LaunchRole>,
+    ) -> bool {
         if self.image.is_some() {
             return false;
         }
         self.image = Some(image);
+        self.launch_role = role;
         true
     }
 
     /// The image identity bound by [`Self::bind_image`], if any.
     pub(crate) fn image(&self) -> Option<abi::cell_image::ImageIdentity> {
         self.image
+    }
+
+    /// The launch role bound by [`Self::bind_image`], if any.
+    pub(crate) fn launch_role(&self) -> Option<abi::launch_role::LaunchRole> {
+        self.launch_role
     }
 
     #[cfg(all(feature = "native-domains", cellos_wide))]

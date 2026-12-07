@@ -86,7 +86,7 @@ mod tests {
     fn fixture(sched: &mut Scheduler, image: Option<ImageIdentity>) -> u64 {
         let mut root = Box::new(Task::new(ROOT, CellId(CELL), "sshd", alloc::vec![]));
         if let Some(image) = image {
-            assert!(root.bind_image(image));
+            assert!(root.bind_image(image, None));
         }
         let generation = root.cell_generation;
         sched.tasks.insert(ROOT, root);
@@ -101,9 +101,14 @@ mod tests {
         let _guard = crate::TEST_STATE_LOCK.lock();
         let mut task = Task::new(ROOT, CellId(CELL), "sshd", alloc::vec![]);
         assert_eq!(task.image(), None);
-        assert!(task.bind_image(sshd()));
-        assert!(!task.bind_image(ImageIdentity::unsigned([9; 32])));
+        assert!(task.bind_image(sshd(), Some(abi::launch_role::LaunchRole::ShellHost)));
+        assert!(!task.bind_image(ImageIdentity::unsigned([9; 32]), None));
         assert_eq!(task.image(), Some(sshd()));
+        // The role is bound with the image, once.
+        assert_eq!(
+            task.launch_role(),
+            Some(abi::launch_role::LaunchRole::ShellHost)
+        );
     }
 
     #[test]

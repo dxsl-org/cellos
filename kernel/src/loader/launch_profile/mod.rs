@@ -2,7 +2,8 @@
 //!
 //! Authorization is by the exact `(caller identity, route, target path)` edge,
 //! where the caller identity is the kernel-measured program name (see
-//! [`CallerLaunchState::name`]), never a spawner-chosen task name.
+//! [`CallerLaunchState::name`]), never a spawner-chosen task name, or by the
+//! caller's signed launch role (ADR-0038, [`CallerLaunchState::role`]).
 //! This is deliberately narrower than ambient `SpawnCap`: callers keep their
 //! own lifecycle authority model, while child ceilings come from reviewed rows.
 
@@ -28,8 +29,10 @@ pub enum LaunchRoute {
 pub struct CallerLaunchState<'a> {
     /// Kernel-measured launch identity: `"init"` for the trusted init Cell, else
     /// the signed `__ViCell_image` program name of the caller's Cell, else empty.
-    /// Never the task name (spawner-chosen path basename).
     pub name: &'a str,
+    /// Launch role from the signed `__ViCell_role` section of the same Cell
+    /// root, under the same conditions as `name`; `None` otherwise and for init.
+    pub role: Option<abi::launch_role::LaunchRole>,
     pub has_spawn: bool,
     pub has_supervisor: bool,
 }
@@ -58,15 +61,62 @@ impl LaunchProfile {
     }
 }
 
+/// The edge `caller` holds for `(route, target)`. A caller holding a launch
+/// role is judged by that role alone, never also by its program name, so a
+/// role-table row can neither widen nor replace a named edge.
 pub fn authorize(
     caller: CallerLaunchState<'_>,
     route: LaunchRoute,
     target: &str,
 ) -> Option<LaunchProfile> {
-    let profile = match caller.name {
+    let profile = match caller.role {
+        Some(role) => role_edge(role, caller.has_spawn, route, target),
+        None => named_edge(caller, route, target),
+    }?;
+
+    // SpawnFromElf carries caller-owned bytes and only an advisory path. Until
+    // VFS can attest grant provenance, arbitrary bytes must not borrow a launch
+    // profile that carries authority. Service-IPC tools use an empty ceiling;
+    // capability-bearing ELF routes remain lifecycle-only. The S2-T/S2-W rights
+    // do not count here: they were ambient to every ELF before that annex, so a
+    // row holding only them stays reachable on this route (D-TW1).
+    if matches!(route, LaunchRoute::Elf)
+        && profile.child_ceiling.without_observe_mutate() != CapSet::EMPTY
+        && !profile.requires_lifecycle_authority
+    {
+        return None;
+    }
+
+    Some(profile)
+}
+
+/// The edge a signed launch role selects (ADR-0038). Only a kernel with the
+/// graphical stack honours roles.
+fn role_edge(
+    role: abi::launch_role::LaunchRole,
+    has_spawn: bool,
+    route: LaunchRoute,
+    target: &str,
+) -> Option<LaunchProfile> {
+    #[cfg(feature = "gui-apps")]
+    {
+        gui::role_profile(role, has_spawn, route, target)
+    }
+    #[cfg(not(feature = "gui-apps"))]
+    {
+        let _ = (role, has_spawn, route, target);
+        None
+    }
+}
+
+/// The edge the caller's measured program name selects.
+fn named_edge(
+    caller: CallerLaunchState<'_>,
+    route: LaunchRoute,
+    target: &str,
+) -> Option<LaunchProfile> {
+    match caller.name {
         "init" if caller.has_spawn => profiles::init_profile(route, target),
-        #[cfg(feature = "gui-apps")]
-        "activator" if caller.has_spawn => gui::activator_profile(route, target),
         "fixture-launcher" if caller.has_spawn => profiles::fixture_launcher_profile(route, target),
         #[cfg(feature = "phase02-terminal-profile")]
         "phase02-session-parent" | "phase02-session-child" => {
@@ -83,17 +133,10 @@ pub fn authorize(
             }
             profiles::cellbox_profile(route, target)
         }
-        // Reviewed GUI Terminal edge (Phase 04 S3): the only row `terminal` owns.
-        #[cfg(feature = "gui-apps")]
-        "terminal" => gui::terminal_profile(route, target),
-        #[cfg(feature = "gui-apps")]
-        "chrome" => gui::chrome_profile(route, target),
-        // Private Phase04 fixture: the same one edge for the test driver that links
-        // the Terminal's SDK host. Never compiled into an ordinary image.
+        // Private Phase04 fixture: the shell-host edge for the test driver that
+        // links the Terminal's SDK host. Never compiled into an ordinary image.
         #[cfg(feature = "phase04-driver-profile")]
         "phase04-terminal-driver" => profiles::phase04_driver_profile(route, target),
-        #[cfg(feature = "gui-apps")]
-        "desktop" => gui::desktop_profile(route, target),
         "pipe-test" => profiles::pipe_test_profile(route, target),
         "c-spawn" => profiles::c_spawn_profile(route, target),
         // Hypha binaries are signed as `hypha-core` / `hypha-tool-spawn` (the signer
@@ -116,20 +159,5 @@ pub fn authorize(
         }
         "periph-demo" => profiles::pinned_profile(caller.name, route, target),
         _ => None,
-    }?;
-
-    // SpawnFromElf carries caller-owned bytes and only an advisory path. Until
-    // VFS can attest grant provenance, arbitrary bytes must not borrow a launch
-    // profile that carries authority. Service-IPC tools use an empty ceiling;
-    // capability-bearing ELF routes remain lifecycle-only. The S2-T/S2-W rights
-    // do not count here: they were ambient to every ELF before that annex, so a
-    // row holding only them stays reachable on this route (D-TW1).
-    if matches!(route, LaunchRoute::Elf)
-        && profile.child_ceiling.without_observe_mutate() != CapSet::EMPTY
-        && !profile.requires_lifecycle_authority
-    {
-        return None;
     }
-
-    Some(profile)
 }

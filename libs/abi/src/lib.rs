@@ -45,6 +45,8 @@ pub mod fs;
 pub mod hypervisor;
 pub mod input_producer;
 pub mod kernel_ipc;
+#[path = "launch-role.rs"]
+pub mod launch_role;
 pub mod machine_facts;
 pub mod manifest;
 #[cfg(test)]

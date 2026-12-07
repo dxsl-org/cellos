@@ -18,6 +18,7 @@ type PrivCapCase = (&'static str, fn(&CapSet) -> bool);
 
 const SHELL: CallerLaunchState<'static> = CallerLaunchState {
     name: "cellbox",
+    role: None,
     has_spawn: false,
     has_supervisor: false,
 };
