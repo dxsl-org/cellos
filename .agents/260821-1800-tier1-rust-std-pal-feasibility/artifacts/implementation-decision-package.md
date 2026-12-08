@@ -7,7 +7,7 @@ Recommendation: **CONDITIONAL GO — PAL-IMPLEMENTATION-CHECKPOINT is unblocked 
 
 | Input manifest | SHA-256 | Inputs | State |
 |---|---|---:|---|
-| `artifacts/approval-input-manifest.json` | `764d709ab6ad9e684e69cf70e498bc8309d8a48d904b10ea6a97620beccd4df9` | 114 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
+| `artifacts/approval-input-manifest.json` | `15fbd5bc203180deacce734d90689cb5e0b4d388275739c204f4ff2ad0447fb0` | 114 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
 
 The canonical manifest binds all six package plans, three upstream plans, six contracts including the hook/source map and governed GetRandom hostile-evidence report, 46 pinned Rust sources, twelve other cited Cellos backing sources (three added by the COMPILER-INTEGRATION re-decision of 2026-11-30: `patches/rust-std-cellos.patch`, `libs/cell-build/src/cell.ld.in` and `libs/cell-build/src/lib.rs`, the PAL heap allocator and its linker placement), the exact eleven-file kernel security-backing inventory, three hostile-evidence fixture sources, the hostile-evidence runner, eight benchmark sources, six tools, both tests, all eight fixtures, and both expected reports. It explicitly excludes itself, this decision record, and all approval/checkpoint records so those records can embed the manifest digest without a hash cycle. No individual digest substitution outside that manifest is an approval input.
 
@@ -36,7 +36,7 @@ Final verification passed 33/33 feasibility tests, 57/57 validator adversarial a
 | `BENCHMARK-CONTRACT-APPROVAL` | performance owner; independent measurement reviewer | GRANTED (APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT 2026-09-16) |
 | `PAL-IMPLEMENTATION-CHECKPOINT` | all six roles above plus umbrella Phase 03 production-gate owner | UNBLOCKED / CONDITIONAL GO (2026-09-16) |
 
-All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `764d709ab6ad9e684e69cf70e498bc8309d8a48d904b10ea6a97620beccd4df9` as of 2026-09-16.
+All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `15fbd5bc203180deacce734d90689cb5e0b4d388275739c204f4ff2ad0447fb0` as of 2026-09-16.
 
 ## Non-Waivable Blockers and Risks
 
@@ -65,3 +65,5 @@ Digest re-bound 2026-12-05 under condition 6, owner-approved (dmin) for the x86 
 Digest re-bound 2026-12-07 under condition 6, owner-approved (dmin) for the `gui-apps` kernel feature (`003aeb9cf7`): `kernel/Cargo.toml` (new `gui-apps` feature, added to `default`, `release-posture`, `production-relay-image` and `browser-engine-profile`; `dev-weak-rng` stays in `default` only, so the production dev-weak-rng exclusion is unchanged) `f014dd0e…` → `ed9c7e38…`. Inventory digest `1f94980b…` → `de09c9c5…`, support map `cccd7266…` → `4e638c35…`, manifest `e62df5c7…` → `bf24eefc…`; still eleven paths and 114 inputs. Not a new signer decision.
 
 Digest re-bound again 2026-12-07 under condition 6, owner-approved (dmin) for the launch-role ABI module (ADR-0038 B1, Law 1 CP2): `libs/abi/src/lib.rs` (one added `pub mod launch_role` line; no existing item changed) `b704079f…` → `b0ab6920…`. Support map and inventory digest unchanged (`libs/abi/src/lib.rs` is a `cellos-backing-source`, not kernel security backing); manifest `bf24eefc…` → `764d709a…`; still 114 inputs. Not a new signer decision.
+
+Digest re-bound again 2026-12-08 under condition 6, owner-approved (dmin) for the row-class ABI module (ADR-0039, Law 1 CP2): `libs/abi/src/lib.rs` (one added `pub mod row_class` line; no existing item changed) `b0ab6920…` → `b6571224…`. Support map and inventory digest unchanged; manifest `764d709a…` → `15fbd5bc…`; still 114 inputs. Not a new signer decision.
