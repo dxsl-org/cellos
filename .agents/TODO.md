@@ -42,6 +42,41 @@ AArch64 QEMU virt nhận interrupt, lane hypervisor-machinery tới guest shell)
 - [ ] Close explicit all-tier adapters and relay identity/time/persistence gates;
   measure a bounded workload against Linux on identical hardware/semantics.
 
+## CLI-first: core đủ để dev làm việc trên Cellos (rà 2026-12-08)
+
+GUI đã tách sang `dxsl-org/cellos-gui` (submodule `gui/`); `scripts/check-gui-boundary.py` OK (194 core
+package, không crate nào với vào `gui/`). Mục dưới là những gì core còn thiếu, xếp theo mức chặn dev.
+
+**A. Phần GUI còn sót trong core**
+- [ ] `libs/wire/src/mime/registry.rs` gắn MIME → `/bin/ocel`, `/bin/terminal`, `/bin/files`; người dùng duy nhất là
+  `gui/cells/apps/{files,desktop}`. Chuyển registry sang `gui/` (cần commit cả hai repo).
+- [ ] `cells/apps/hypha/tools/spawn/src/spawn-policy.rs`: `SPAWN_ALLOWLIST` chỉ có `/bin/tetris` (cell GUI) ⇒ trên
+  cây CLI-only `spawn_cell` không khởi chạy được gì. Chọn một cell CLI không quyền thay thế.
+- [ ] `.github/workflows/ci.yml`: các bước/job GUI (clippy/test/build `gui/Cargo.toml`, phase04 GUI lane) chuyển
+  sang CI của `cellos-gui`; core giữ job `cli-only` và bước kiểm tra gitlink.
+- [ ] Script dựng image có GUI (`run-desktop.sh`, `run-gui.ps1`, `qemu-phase04-gui-test.sh`,
+  `qemu-tetris-c-port.sh`, `package-ocel-profile.py`) nên chuyển sang repo GUI khi repo đó có tooling image riêng.
+- Ghi chú: `kernel/src/embedded/boot-config/*.toml` (còn dòng `fb-console`/`desktop`) là file sinh, bị gitignore;
+  `generate-boot-config.py` chỉ chọn cell có artifact thật nên image CLI-only không có các dòng đó.
+
+**B. Thiếu để dev làm việc (thứ tự ưu tiên)**
+- [ ] **B1 sshd chưa có shell thật:** `cells/services/sshd/src/shell.rs` là lệnh in sẵn (`ls` in `/bin` cố định có
+  `compositor`, `free` in cứng 4096 KB); `exec` luôn trả `exit-status 0`; không `pty-req`/`window-change`/`env`;
+  một kết nối một lúc. Cần nối kênh SSH vào phiên `cellbox` thật qua `libs/terminal`.
+- [ ] **B2 cài chương trình:** cellbox chỉ chạy `/bin/<prog>`; launch edge do kernel review
+  (`kernel/src/loader/launch_profile/profiles.rs`, H-2). Plan `260712-1000-cell-package-distribution` đang
+  `pending/blocked` (writable cell store, `pkg install`, upgrade/rollback ký, nguồn HTTP).
+- [ ] **B3 chép file vào/ra:** chưa có SFTP/scp; httpd `/api/files` còn lỗi liệt kê theo path dưới cwd handle.
+- [ ] **B4 lệnh còn thiếu trong cellbox:** `diff`, `less`/`more`, `xargs`, `cut`, `tr`, `stat`, `du`, `df`,
+  `printf`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump`, `tar`/`gzip`, `chmod`/`ln` (cần ABI), `man`.
+- [ ] **B5 chạy nền `&` lệnh ngoài:** `executor.rs` `run_foreground` từ chối
+  ("SDK background launch requires explicit nonterminal streams"); cần cấp stream không phải terminal cho job nền.
+- [ ] **B6 `PATH`:** `export PATH` bị config service từ chối (PermissionDenied) — xác nhận chủ ý và ghi vào
+  `docs/cellbox-cli.md`, hoặc mở có kiểm soát.
+- [ ] **B7 ghi file:** VFS `OP_WRITE` tối đa 65535 byte/lần (u16), `/data` là FAT16, chưa có chmod/symlink.
+- [ ] **B8 toolchain:** chỉ có Lua và Python (Monty, Tier 2). Chốt hướng dev: build chéo trên host + đẩy vào,
+  hay hộp dev Linux qua Tier 3 (`hv`).
+
 ## Desktop Ecosystem & GUI Roadmap
 
 [Unified desktop](261019-1310-unified-desktop/plan.md) ghi 11/11 pha completed (2026-10-19); theme,
