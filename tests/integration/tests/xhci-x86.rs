@@ -213,14 +213,16 @@ fn xhci_injected_key_decodes_in_cell_x86() {
     // not just the cell's log. Executing the (unknown) command `qq` proves both
     // characters survived the full producer → input-service → shell path:
     // Cellbox resolves the bare name to `/bin/qq`, and the loader refuses that
-    // unreviewed launch edge before any file lookup, so the shell reports the
-    // refusal (`foreground preparation failed: Denied`) rather than "command not
-    // found". The loader line names the exact target, so a dropped or extra key
+    // launch edge: a core kernel before any file lookup, a `gui-apps` kernel
+    // because no signed row class reaches it (ADR-0039; a missing image is
+    // refused like an unclassed one). Either way the shell reports the refusal
+    // (`foreground preparation failed: Denied`) rather than "command not found".
+    // The loader's DENY line names the exact target, so a dropped or extra key
     // cannot satisfy it.
     thread::sleep(Duration::from_millis(500));
     qemu.send_qemu_key("ret");
     for marker in [
-        "name=cellbox route=Path target=/bin/qq ",
+        "target=/bin/qq ",
         "shell: foreground preparation failed: Denied",
     ] {
         qemu.wait_for_after(marker, checkpoint, KEY_TIMEOUT)
@@ -344,7 +346,7 @@ fn verify_keyboard_input(mut qemu: QemuRunner) {
     thread::sleep(Duration::from_millis(500));
     qemu.send_qemu_key("ret");
     for marker in [
-        "name=cellbox route=Path target=/bin/qq ",
+        "target=/bin/qq ",
         "shell: foreground preparation failed: Denied",
     ] {
         qemu.wait_for_after(marker, checkpoint, KEY_TIMEOUT)

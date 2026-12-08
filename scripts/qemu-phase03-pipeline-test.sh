@@ -888,7 +888,9 @@ chk("s1-no-effect-process-set-unchanged", bool(s1_before) and sorted((r.get("tid
 # unchanged process set; an absent file or a command that never ran is a FAIL.
 serial = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", open(sys.argv[2], errors="replace").read()).replace("\r", "")
 def deny_for(cmd, target):
-    pat = r"\[loader\] DENY launch edge: caller=\d+ name=cellbox route=\w+ target=" + re.escape(target) + r" "
+    # Fixed edges are refused at authorization (caller/name/route); a deferred
+    # edge (ADR-0039) at admission, where the loader names only the target.
+    pat = r"\[loader\] DENY launch edge: (?:caller=\d+ name=cellbox route=\w+ )?target=" + re.escape(target) + r" "
     return re.search(pat, outs(cmd)) is not None and re.search(pat, serial) is not None
 def joined(cmd): return "\n".join(body(cmd))
 def key(rs): return sorted((r.get("tid"), r.get("name")) for r in rs)

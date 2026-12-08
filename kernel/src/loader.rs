@@ -78,7 +78,7 @@ pub fn spawn_from_path(path: &str, request: SpawnRequest) -> ViResult<usize> {
     {
         return Err(ViError::InvalidInput);
     }
-    let elf = early::EarlyLoader::read_file(path)?;
+    let elf = governed_spawn::read_launch_image(path, &request)?;
     spawn_gated(&elf, path, request)
 }
 

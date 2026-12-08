@@ -878,6 +878,7 @@ pub(super) fn spawn_from_path(
                 );
                 SyscallError::OutOfMemory
             }
+            types::ViError::PermissionDenied => SyscallError::PermissionDenied,
             _ => SyscallError::InvalidInput,
         }
     })?;

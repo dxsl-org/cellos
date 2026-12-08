@@ -276,6 +276,31 @@ pub(super) fn spawn_gated(elf: &[u8], path: &str, request: super::SpawnRequest) 
     crate::task::publish_prepared(prepared, state).map(|(tid, _)| tid)
 }
 
+/// Read the install at `path` for a path-route launch. On a deferred edge
+/// (ADR-0039) a missing image has no class, so it is refused exactly as an
+/// unclassed one: the caller learns nothing about which `/bin/` names exist
+/// that its edges do not already reach.
+pub(super) fn read_launch_image(
+    path: &str,
+    request: &super::SpawnRequest,
+) -> ViResult<alloc::boxed::Box<[u8]>> {
+    super::early::EarlyLoader::read_file(path).map_err(|error| {
+        let deferred = matches!(request.spawner, crate::task::cap::Spawner::Class { .. });
+        if error != ViError::NotFound || !deferred {
+            return error;
+        }
+        log::warn!(
+            "[loader] DENY launch edge: target={} class=None has no row on this edge",
+            path
+        );
+        crate::audit::log_event(
+            crate::audit::AuditEvent::CellSpawnDenied,
+            &crate::audit::encode_subject(spawner_subject(request), 5, 0),
+        );
+        ViError::PermissionDenied
+    })
+}
+
 impl super::SpawnRequest {
     /// Admit the exact artifact bytes once: the prepared image, digest and
     /// staged measurement all derive from this single read, so commit never
@@ -286,7 +311,7 @@ impl super::SpawnRequest {
         path: &str,
     ) -> ViResult<(crate::task::PreparedElfTask, crate::task::TaskLaunchState)> {
         session_path_valid(path)?;
-        let bytes = super::early::EarlyLoader::read_file(path)?;
+        let bytes = read_launch_image(path, &self)?;
         prepare_gated(&bytes, path, self)
     }
 
