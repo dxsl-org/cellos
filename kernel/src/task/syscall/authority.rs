@@ -614,6 +614,20 @@ pub(super) fn register_service(
     {
         return Err(SyscallError::PermissionDenied);
     }
+    // The engine activator's endpoint (ADR-0039): init registers it from its
+    // configuration, so the kernel binds it as it binds the machine pin, to a
+    // live child of trusted init that holds the signed `engine-activator`
+    // launch role. A core kernel honours no role, so nobody may.
+    if service_id == abi::syscall::service::OCEL_ACTIVATOR
+        && !(cfg!(feature = "gui-apps")
+            && caller_is_trusted_init(caller_id)
+            && launched_child(caller_id, tid).is_some()
+            && caller_launch_state(tid).is_some_and(|child| {
+                child.role == Some(abi::launch_role::LaunchRole::EngineActivator)
+            }))
+    {
+        return Err(SyscallError::PermissionDenied);
+    }
     // Ocel demand engines (Phase 13): a Cell holding the signed
     // `engine-activator` launch role (ADR-0038) may publish exactly `OCEL_JS`
     // and `OCEL_PDF`, and only for a live root it launched itself. Every other

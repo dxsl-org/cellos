@@ -42,6 +42,12 @@ pub fn boot_ceiling(path: &str) -> CapSet {
     lookup(path).unwrap_or(CapSet::EMPTY)
 }
 
+/// [`boot_ceiling`] for an image whose believed row class is `class`
+/// (ADR-0039): the class row's boot field for a path the catalog does not name.
+pub fn boot_ceiling_for(path: &str, class: Option<abi::row_class::RowClass>) -> CapSet {
+    crate::catalog::boot_for(path, class).unwrap_or(CapSet::EMPTY)
+}
+
 /// Report, at `error` level, every cap the boot ceiling refused for `path`.
 ///
 /// Written for a reader who has only a boot log: it prints whether the path is

@@ -40,18 +40,18 @@ impl SpawnRequest {
     }
 
     /// Governed syscall path with separately captured caller authority and
-    /// edge-specific child ceiling.
+    /// edge-specific child bound (`LaunchProfile::spawner`).
     pub(crate) fn governed_caller(
         tid: usize,
         (cell_id, generation): (u64, u64),
         caller_authority: crate::task::cap::CapSet,
-        child_ceiling: crate::task::cap::CapSet,
+        child: crate::task::cap::Spawner,
         priority: u8,
         argv: Option<Vec<u8>>,
         kernel_resolved_path: bool,
     ) -> Self {
         Self {
-            spawner: crate::task::cap::Spawner::Ceiling(child_ceiling),
+            spawner: child,
             caller: Some(crate::task::CallerLaunchAuthority {
                 tid,
                 cell_id,
@@ -74,13 +74,12 @@ impl SpawnRequest {
         tid: usize,
         (cell_id, generation): (u64, u64),
         caller_authority: crate::task::cap::CapSet,
-        route_ceiling: crate::task::cap::CapSet,
+        route: crate::task::cap::Spawner,
         replacement: crate::cell::hotswap::ReplacementReservation,
         argv: Option<Vec<u8>>,
     ) -> Self {
-        let child_ceiling = route_ceiling.intersect(replacement.ceiling());
         Self {
-            spawner: crate::task::cap::Spawner::Ceiling(child_ceiling),
+            spawner: route.bounded_by(replacement.ceiling()),
             caller: Some(crate::task::CallerLaunchAuthority {
                 tid,
                 cell_id,
@@ -115,7 +114,7 @@ mod tests {
             7,
             (3, 11),
             caller_authority,
-            CapSet::EMPTY,
+            Spawner::Ceiling(CapSet::EMPTY),
             abi::TaskPriority::Normal as u8,
             None,
             false,

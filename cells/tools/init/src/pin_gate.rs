@@ -213,9 +213,8 @@ mod tests {
         services.extend(plan.cells.into_iter().map(Service::new));
         services.extend(autoload.cells.into_iter().map(Service::new));
         let autoload_end = services.len();
-        // Init's fixed rows after the plan are never part of the safe set.
+        // Init's fixed row after the plan is never part of the safe set.
         services.push(Service::machine_pin(2));
-        services.push(Service::activator());
         let (service, shell, withheld) = safe_set(&services, autoload_offset, autoload_end);
         let service = service.expect("input in the plan");
         let shell = shell.expect("cellbox in autoload");
@@ -234,6 +233,8 @@ mod tests {
                 "{name} withheld: {withheld:?}"
             );
         }
+        // Safe mode reports only required services as withheld; the optional
+        // engine activator (a configured row since ADR-0039) is not one.
         assert!(!withheld.iter().any(|entry| {
             ["input", "cellbox", "vfs", "machine-pin", "activator"].contains(&entry.as_str())
         }));

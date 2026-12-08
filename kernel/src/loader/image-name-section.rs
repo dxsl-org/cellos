@@ -10,6 +10,7 @@
 use super::elf_section::{ElfSections, SHT_NOBITS};
 use abi::cell_image::{is_valid_image_name, ImageIdentity, IMAGE_NAME_SECTION};
 use abi::launch_role::{LaunchRole, LAUNCH_ROLE_SECTION};
+use abi::row_class::{RowClass, ROW_CLASS_SECTION};
 
 /// The identity recorded for an admitted image. `verified` is true only when
 /// its signature verified under this kernel's anchor: the name is believed
@@ -34,6 +35,15 @@ pub(super) fn measured_role(data: &[u8], identity: &ImageIdentity) -> Option<Lau
         return None;
     }
     declared_section(data, LAUNCH_ROLE_SECTION).and_then(LaunchRole::from_bytes)
+}
+
+/// The row class (ADR-0039) of an image already measured as `identity`, under
+/// the same rules as [`measured_role`].
+pub(super) fn measured_class(data: &[u8], identity: &ImageIdentity) -> Option<RowClass> {
+    if !identity.is_signed() {
+        return None;
+    }
+    declared_section(data, ROW_CLASS_SECTION).and_then(RowClass::from_bytes)
 }
 
 /// The declared program name, or `None` when the image declares none or the
@@ -65,14 +75,16 @@ fn declared_section<'a>(data: &'a [u8], wanted: &str) -> Option<&'a [u8]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{declared_name, measured_identity, measured_role};
+    use super::{declared_name, measured_class, measured_identity, measured_role};
     use abi::launch_role::LaunchRole;
+    use abi::row_class::RowClass;
 
-    const NAMES: &[u8] = b"\0.shstrtab\0__ViCell_image\0__ViCell_role\0";
+    const NAMES: &[u8] = b"\0.shstrtab\0__ViCell_image\0__ViCell_role\0__ViCell_class\0";
     const IMAGE: u32 = 11;
     const ROLE: u32 = 26;
-    const DATA: usize = 112;
-    const SHOFF: usize = 144;
+    const CLASS: u32 = 40;
+    const DATA: usize = 128;
+    const SHOFF: usize = 160;
 
     fn put(elf: &mut [u8], at: usize, value: u64, width: usize) {
         elf[at..at + width].copy_from_slice(&value.to_le_bytes()[..width]);
@@ -190,6 +202,33 @@ mod tests {
             elf64_with(IMAGE, b"app-launcher", 1, 1),
         ] {
             assert_eq!(measured_role(&bad, &signed(&bad)), None);
+        }
+    }
+
+    #[test]
+    fn class_is_read_only_from_one_section_of_a_signed_image() {
+        let signed = |elf: &[u8]| measured_identity(elf, [7; 32], true);
+        let elf = elf64_with(CLASS, b"boot-app", 1, 1);
+        let identity = signed(&elf);
+        if crate::signing::anchor_class() == abi::cell_image::ANCHOR_UNSIGNED {
+            assert_eq!(measured_class(&elf, &identity), None);
+        } else {
+            assert_eq!(measured_class(&elf, &identity), Some(RowClass::BootApp));
+        }
+        assert_eq!(
+            measured_class(&elf, &measured_identity(&elf, [7; 32], false)),
+            None
+        );
+        for bad in [
+            elf64_with(CLASS, b"boot-app", 0, 1),
+            elf64_with(CLASS, b"boot-app", 2, 1),
+            elf64_with(CLASS, b"boot-app", 1, 8),
+            elf64_with(CLASS, b"app-launcher", 1, 1),
+            // A role or a name section never declares a class.
+            elf64_with(ROLE, b"boot-app", 1, 1),
+            elf64_with(IMAGE, b"boot-app", 1, 1),
+        ] {
+            assert_eq!(measured_class(&bad, &signed(&bad)), None);
         }
     }
 }

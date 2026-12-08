@@ -313,7 +313,14 @@ impl CapSet {
     /// `/bin/vfs`, for example, requests the cell-store block region there so the
     /// same ceiling and operator-policy intersection also bounds bit 3.
     pub fn with_path_caps(self, path: &str) -> CapSet {
-        crate::catalog::union(self, crate::catalog::request(path))
+        self.with_row_caps(path, None)
+    }
+
+    /// [`Self::with_path_caps`] for an image whose believed row class is
+    /// `class` (ADR-0039): a path the catalog does not name requests its class
+    /// row's authority.
+    pub fn with_row_caps(self, path: &str, class: Option<abi::row_class::RowClass>) -> CapSet {
+        crate::catalog::union(self, crate::catalog::request_for(path, class))
     }
 
     /// Whether `with_path_caps` layers any privileged (P-TRUST) authority onto a
@@ -523,6 +530,31 @@ pub enum Spawner {
     /// Kernel-internal re-spawn (HotSwap) bounded by an explicit ceiling
     /// (the replaced cell's caps) — NOT the `Root` exemption.
     Ceiling(CapSet),
+    /// A launch edge whose ceiling the child's signed row class decides at
+    /// admission (ADR-0039), further bounded by `bound` when present (a
+    /// hot-swap's replaced caps). Unresolved refuses the spawn.
+    Class {
+        ceiling: crate::loader::launch_profile::ClassCeiling,
+        bound: Option<CapSet>,
+    },
+}
+
+impl Spawner {
+    /// This spawner additionally bounded by `bound` (a hot-swap's replaced
+    /// caps). `Root` never reaches a bounded route; it fails closed to `EMPTY`.
+    pub fn bounded_by(self, bound: CapSet) -> Self {
+        match self {
+            Spawner::Root => Spawner::Ceiling(CapSet::EMPTY),
+            Spawner::Ceiling(ceiling) => Spawner::Ceiling(ceiling.intersect(bound)),
+            Spawner::Class {
+                ceiling,
+                bound: old,
+            } => Spawner::Class {
+                ceiling,
+                bound: Some(old.map_or(bound, |old| old.intersect(bound))),
+            },
+        }
+    }
 }
 
 #[cfg(test)]

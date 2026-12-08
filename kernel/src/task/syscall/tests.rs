@@ -1539,6 +1539,61 @@ fn register_service_admits_machine_pin_only_for_inits_machine_pin_child() {
     });
 }
 
+/// ADR-0039: trusted init registers `OCEL_ACTIVATOR` from configuration, and
+/// only for its own live child holding the `engine-activator` role; a core
+/// kernel (`gui-apps` off) admits nobody.
+#[test]
+fn register_service_admits_the_activator_endpoint_only_for_inits_role_holder() {
+    use abi::launch_role::LaunchRole;
+    use abi::syscall::service::OCEL_ACTIVATOR;
+    let children = [
+        (
+            140usize,
+            Some("activator"),
+            Some(LaunchRole::EngineActivator),
+            true,
+        ),
+        (141, Some("activator"), None, true), // the name without the role
+        (
+            142,
+            Some("activator"),
+            Some(LaunchRole::EngineActivator),
+            false,
+        ), // not init's
+        (143, None, None, true),              // unsigned bytes
+    ];
+    with_launched_children(&children, |_| {
+        let register = |caller, target| {
+            super::handle_syscall(
+                caller,
+                Syscall::RegisterService {
+                    service_id: OCEL_ACTIVATOR,
+                    tid: target,
+                    flags: 0,
+                },
+            )
+        };
+        for target in [141usize, 142, 143, 199] {
+            assert_eq!(
+                register(1, target),
+                Err(SyscallError::PermissionDenied),
+                "target {target}"
+            );
+        }
+        assert_eq!(register(141, 140), Err(SyscallError::PermissionDenied));
+        if cfg!(feature = "gui-apps") {
+            assert_eq!(register(1, 140), Ok(0));
+            assert_eq!(
+                crate::cell::service_registry::lookup(OCEL_ACTIVATOR),
+                Some(140)
+            );
+            crate::cell::service_registry::clear_tid(140);
+        } else {
+            assert_eq!(register(1, 140), Err(SyscallError::PermissionDenied));
+        }
+    });
+}
+
 /// Phase 13 + ADR-0038: the `engine-activator` launch role publishes exactly
 /// `OCEL_JS` and `OCEL_PDF`, and only for a live root it launched itself. The
 /// program name `activator` alone publishes nothing. A core kernel (`gui-apps`

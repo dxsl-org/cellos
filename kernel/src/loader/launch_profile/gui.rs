@@ -3,35 +3,14 @@
 //! Which program holds a role is signed data (`__ViCell_role`, written by the
 //! signing tool from `config/launch-roles.toml`); what each role may start, and
 //! with which child ceiling, is fixed here. [`super::authorize`] consults these
-//! edges only when the feature is on, so a core kernel honours no role.
-//!
-//! The target paths below (init's boot cells, the demand engines) are catalog
-//! rows of the graphical stack; they leave the kernel with those rows, in a
-//! separate policy amendment (ADR-0038 Decision 2).
+//! edges only when the feature is on, so a core kernel honours no role. The
+//! graphical-stack targets carry no path here: their ceilings come from the
+//! child's signed row class (ADR-0039).
 
 use abi::launch_role::LaunchRole;
 
-use super::super::boot_ceiling;
-use super::profiles::{hypervisor_edge, HYPERVISOR, SHELL_EDGE};
-use super::targets::reviewed_user_target_ceiling;
-use super::{LaunchProfile, LaunchRoute};
-
-/// GUI boot cells init starts on a fixed edge with their own boot ceiling.
-pub(super) const INIT_BOOT_CELLS: &[&str] = &[
-    "/bin/compositor",
-    "/bin/fb-console",
-    "/bin/desktop",
-    "/bin/chrome",
-    "/bin/files",
-    "/bin/terminal",
-    // Phase 13: the Ocel activator keeps its own boot ceiling and alone
-    // reaches the demand engines (`engine_activator_profile`).
-    "/bin/activator",
-];
-
-/// The Ocel demand engines: the engine activator's alone, never init's
-/// (neither a fixed edge nor autoload).
-pub(super) const DEMAND_ENGINES: &[&str] = &["/bin/ocel-js", "/bin/ocel-quickjs", "/bin/ocel-pdf"];
+use super::profiles::{hypervisor_edge, reviewed_target, HYPERVISOR, SHELL_EDGE};
+use super::{ClassEdge, LaunchProfile, LaunchRoute};
 
 /// The edge `role` selects for `(route, target)`. `has_spawn` is the caller
 /// Cell's lifecycle authority, which the engine activator needs to hold.
@@ -50,28 +29,23 @@ pub(super) fn role_profile(
     }
 }
 
-/// Ocel demand activation (Phase 13): the engine activator starts exactly the
-/// fixed Tier 2 engine targets on a document lease, never through the boot
-/// plan. Each engine keeps its own (empty) boot ceiling; domain admission
+/// Ocel demand activation (Phase 13): the engine activator starts only images
+/// whose signed class is an engine, on a document lease, never through the
+/// boot plan. Each engine keeps its own boot row; domain admission
 /// independently decides whether the artifact may run in a private root.
 fn engine_activator_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
-    if !matches!(route, LaunchRoute::Path | LaunchRoute::Elf) || !DEMAND_ENGINES.contains(&target) {
+    if !matches!(route, LaunchRoute::Path | LaunchRoute::Elf) {
         return None;
     }
-    Some(LaunchProfile::new(
-        boot_ceiling::boot_ceiling(target),
-        "engine-activator-edge",
-        true,
-    ))
+    LaunchProfile::deferred(target, ClassEdge::Engine, "engine-activator-edge", true)
 }
 
 /// An app launcher starts reviewed applications with their reviewed ceiling.
 fn app_launcher_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
-    let ceiling = match route {
-        LaunchRoute::Path | LaunchRoute::Elf => reviewed_user_target_ceiling(target)?,
-        LaunchRoute::Mem | LaunchRoute::Pinned => return None,
-    };
-    Some(LaunchProfile::new(ceiling, "app-launcher-edge", false))
+    match route {
+        LaunchRoute::Path | LaunchRoute::Elf => reviewed_target(target, "app-launcher-edge", false),
+        LaunchRoute::Mem | LaunchRoute::Pinned => None,
+    }
 }
 
 /// A guest launcher (the Tier 3 Chrome launcher, ADR-0017 §5d) may start

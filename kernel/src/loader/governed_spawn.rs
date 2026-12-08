@@ -111,6 +111,13 @@ fn prepare_gated(
     // returned above).
     let image = super::image_name_section::measured_identity(elf, elf_digest, signature.is_some());
     let role = super::image_name_section::measured_role(elf, &image);
+    let launch_named = request.kernel_resolved_path && crate::catalog::names_launch_identity(path);
+    // ADR-0039: the row class is the signed program's own, so a verified image
+    // carries it on every route. Where it may apply is the path's business:
+    // `catalog::row_for` honours it only at a `/bin/` non-alias label the kernel
+    // catalog does not name. On a caller-owned ELF route that label is advisory,
+    // which gains nothing: the bytes still get only their own program's row.
+    let class = super::image_name_section::measured_class(elf, &image);
 
     // Common owner admission gate: verify owner authorization for this ELF
     // before capability derivation or task creation.
@@ -135,10 +142,10 @@ fn prepare_gated(
         .as_ref()
         .map(CapSet::from_manifest)
         .unwrap_or_else(|| super::legacy_path_caps(path))
-        .with_path_caps(path);
+        .with_row_caps(path, class);
     let bounded = match request.spawner {
         Spawner::Root => {
-            let ceiling = super::boot_ceiling::boot_ceiling(path);
+            let ceiling = super::boot_ceiling::boot_ceiling_for(path, class);
             let bounded = requested.intersect(ceiling);
             if bounded != requested {
                 super::boot_ceiling::log_refusal(path, requested, ceiling, bounded);
@@ -146,6 +153,23 @@ fn prepare_gated(
             bounded
         }
         Spawner::Ceiling(ceiling) => requested.intersect(ceiling),
+        Spawner::Class { ceiling, bound } => {
+            let Some(ceiling) = ceiling.resolve(class) else {
+                log::warn!(
+                    "[loader] DENY launch edge: target={} class={:?} has no row on this edge",
+                    path,
+                    class
+                );
+                crate::audit::log_event(
+                    crate::audit::AuditEvent::CellSpawnDenied,
+                    &crate::audit::encode_subject(spawner_subject(&request), 5, 0),
+                );
+                return Err(ViError::PermissionDenied);
+            };
+            requested
+                .intersect(ceiling)
+                .intersect(bound.unwrap_or(ceiling))
+        }
     };
     let granted = match request.spawner {
         Spawner::Root if !crate::policy::is_resolved() => bounded,
@@ -214,7 +238,7 @@ fn prepare_gated(
         request.replacement.take(),
         crate::memory::cell_quota::default_quota_bytes(),
         // Kernel-resolved path: a `/mem/` label matches no row and gets 0.
-        crate::catalog::find(path).map_or(0, |row| row.guest_memory),
+        crate::catalog::row_for(path, class).map_or(0, |row| row.guest_memory),
         allowlist,
         request.priority,
         pku_key,
@@ -232,9 +256,9 @@ fn prepare_gated(
             path: path.to_string(),
             digest: elf_digest,
             image,
-            launch_named: request.kernel_resolved_path
-                && crate::catalog::names_launch_identity(path),
+            launch_named,
             role,
+            class,
         }),
         is_domain,
     );
@@ -337,6 +361,7 @@ fn spawn_init(elf: &[u8], #[cfg(feature = "p01-trace")] bootstrap_init: bool) ->
             // Init is named by the trusted-init latch, not by an image.
             launch_named: false,
             role: None,
+            class: None,
         }),
         false,
     );

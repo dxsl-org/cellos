@@ -1,0 +1,37 @@
+# Catalog row classes (ADR-0039). `scripts/sign-cell.py` writes each program's
+# class into the `__ViCell_class` section of the bytes it signs; the kernel
+# believes it only for a verified image it loaded from a kernel-resolved `/bin`
+# install, and only for a path its own catalog does not name.
+#
+# Key: the signed program name (`__ViCell_image`: the artifact name without its
+# `service-`/`app-`/`driver-` prefix), installed as `/bin/<name>`. Value: one of
+# `boot-app`, `boot-service`, `app`, `net-client-app`, `demand-engine`,
+# `browser-engine`, `engine-activator-service` (`abi::row_class`). The rows each
+# class selects are `row_classes` in `scripts/catalog.generated.json`.
+#
+# A row is authority: it hands the program its class's kernel-held ceilings.
+# Review a change here like a change to the kernel catalog.
+
+[classes]
+# Started by init on a fixed edge, and reviewed launch targets.
+chrome = "boot-app"
+desktop = "boot-app"
+files = "boot-app"
+terminal = "boot-app"
+# Started by init on a fixed edge only.
+compositor = "boot-service"
+fb-console = "boot-service"
+# Reviewed launch targets.
+doom = "app"
+robot-dashboard = "app"
+tetris = "app"
+tetris-c = "app"
+tetris-lua = "app"
+viui-demo = "app"
+window-policy-probe = "app"
+ocel = "net-client-app"
+# Started only by the engine activator.
+ocel-js = "demand-engine"
+ocel-pdf = "demand-engine"
+ocel-quickjs = "browser-engine"
+activator = "engine-activator-service"

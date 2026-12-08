@@ -205,11 +205,6 @@ fn fixed_bootstrap_and_demand_only_registry_ownership_cannot_be_overridden() {
         "/bin/NVME",
         "/bin/ahci",
         "/bin/machine-pin",
-        "/bin/ACTIVATOR",
-        "/bin/ocel-js",
-        "/bin/ocel-quickjs",
-        "/bin/OCEL-QUICKJS",
-        "/bin/OCEL-PDF",
     ] {
         assert!(
             cells(&format!(
@@ -219,7 +214,7 @@ fn fixed_bootstrap_and_demand_only_registry_ownership_cannot_be_overridden() {
             "{path}"
         );
     }
-    for name in ["init", "block", "nvme", "ahci", "machine-pin", "activator"] {
+    for name in ["init", "block", "nvme", "ahci", "machine-pin"] {
         assert!(
             cells(&format!("[[cells]]\nname='{name}'\npath='/bin/echo'")).is_err(),
             "{name}"
@@ -227,7 +222,6 @@ fn fixed_bootstrap_and_demand_only_registry_ownership_cannot_be_overridden() {
     }
     for id in [
         service::BLOCK_DRIVER,
-        service::OCEL_ACTIVATOR,
         service::MACHINE_PIN,
         service::OCEL_JS,
         service::OCEL_PDF,
@@ -238,6 +232,12 @@ fn fixed_bootstrap_and_demand_only_registry_ownership_cannot_be_overridden() {
         );
     }
     assert!(cells(&(entry("net") + "service_id=2")).is_ok());
+    // ADR-0039: the engine activator is an ordinary configured row.
+    assert!(cells(&format!(
+        "[[cells]]\nname='activator'\npath='/bin/activator'\nservice_id={}",
+        service::OCEL_ACTIVATOR
+    ))
+    .is_ok());
 }
 
 #[test]

@@ -278,17 +278,12 @@ fn validate_local(config: &CellConfig) -> Result<(), ConfigError> {
         {
             return Err(invalid(cell, "path (expected /bin/<basename>)"));
         }
-        // Init's fixed rows (Phase 13 adds the machine-pin Cell and the Ocel
-        // activator after the VFS) are never configured entries.
-        const FIXED_NAMES: &[&str] = &[
-            "init",
-            "vfs",
-            "block",
-            "nvme",
-            "ahci",
-            "machine-pin",
-            "activator",
-        ];
+        // Init's fixed rows (Phase 13 adds the machine-pin Cell after the VFS)
+        // are never configured entries. The demand engines' ids stay
+        // unregistrable here: only the engine activator publishes them, for its
+        // own children (kernel `RegisterService`). The engine activator itself
+        // is an ordinary configured row (`config/services.toml`, ADR-0039).
+        const FIXED_NAMES: &[&str] = &["init", "vfs", "block", "nvme", "ahci", "machine-pin"];
         const FIXED_PATHS: &[&str] = &[
             "/bin/init",
             "/bin/vfs",
@@ -296,10 +291,6 @@ fn validate_local(config: &CellConfig) -> Result<(), ConfigError> {
             "/bin/nvme",
             "/bin/ahci",
             "/bin/machine-pin",
-            "/bin/activator",
-            "/bin/ocel-js",
-            "/bin/ocel-quickjs",
-            "/bin/ocel-pdf",
         ];
         if FIXED_NAMES
             .iter()
@@ -312,7 +303,6 @@ fn validate_local(config: &CellConfig) -> Result<(), ConfigError> {
                     id,
                     service::VFS
                         | service::BLOCK_DRIVER
-                        | service::OCEL_ACTIVATOR
                         | service::MACHINE_PIN
                         | service::OCEL_JS
                         | service::OCEL_PDF

@@ -3,7 +3,7 @@ use crate::task::cap::CapSet;
 
 use super::super::boot_ceiling;
 use super::targets::{reviewed_user_target_ceiling, NET_CLIENT};
-use super::{LaunchProfile, LaunchRoute};
+use super::{ClassEdge, LaunchProfile, LaunchRoute};
 
 const CONSOLE_MMIO: u8 = DEV_GPIO | DEV_UART;
 /// The pre-annex X/M/W rights every reviewed non-sandbox edge keeps (annex
@@ -25,18 +25,6 @@ pub(super) fn init_profile(route: LaunchRoute, target: &str) -> Option<LaunchPro
             true,
         ))
     };
-    // The graphical stack's fixed boot rows, and its demand engines, which
-    // init reaches neither on a fixed edge nor through autoload
-    // (`gui::role_profile`, engine activator). Without `gui-apps` they have no catalog row,
-    // so the autoload arm below fails them closed.
-    #[cfg(feature = "gui-apps")]
-    if super::gui::INIT_BOOT_CELLS.contains(&target) {
-        return init_edge();
-    }
-    #[cfg(feature = "gui-apps")]
-    if super::gui::DEMAND_ENGINES.contains(&target) {
-        return None;
-    }
     match target {
         "/bin/ai" | "/bin/ahci" | "/bin/xhci" | "/bin/bcm-display" | "/bin/block" | "/bin/config"
         | "/bin/dwc2-usb" | "/bin/e1000" | "/bin/e1000e" | "/bin/igb" | "/bin/hypervisor" | "/bin/input"
@@ -54,8 +42,34 @@ pub(super) fn init_profile(route: LaunchRoute, target: &str) -> Option<LaunchPro
         // Autoload may select applications already reviewed for interactive
         // launch. Reuse their exact ceiling, never init's union of authority;
         // unknown paths still fail closed and lifecycle authority is required.
+        // A graphical-stack target's row is its signed class: a fixed-boot
+        // class on its boot row, an application on its reviewed row, an
+        // engine never (ADR-0039).
         _ => reviewed_user_target_ceiling(target)
-            .map(|ceiling| LaunchProfile::new(ceiling, "init-autoload-edge", true)),
+            .map(|ceiling| LaunchProfile::new(ceiling, "init-autoload-edge", true))
+            .or_else(|| LaunchProfile::deferred(target, ClassEdge::Init, "init-class-edge", true)),
+    }
+}
+
+/// A reviewed launch target: its catalog row, else its signed class's
+/// reviewed row (ADR-0039). `None` for a target with neither.
+pub(super) fn reviewed_target(
+    target: &str,
+    denial_label: &'static str,
+    requires_lifecycle_authority: bool,
+) -> Option<LaunchProfile> {
+    match reviewed_user_target_ceiling(target) {
+        Some(ceiling) => Some(LaunchProfile::new(
+            ceiling,
+            denial_label,
+            requires_lifecycle_authority,
+        )),
+        None => LaunchProfile::deferred(
+            target,
+            ClassEdge::UserTarget,
+            denial_label,
+            requires_lifecycle_authority,
+        ),
     }
 }
 
@@ -96,6 +110,7 @@ pub(super) fn fixture_launcher_profile(route: LaunchRoute, target: &str) -> Opti
 }
 
 pub(super) fn cellbox_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
+    const LABEL: &str = "cellbox-launch-edge";
     let ceiling = match route {
         LaunchRoute::Path | LaunchRoute::Elf if target == "/bin/hotswap" => LEGACY,
         // Retained power-off worker: the only caller of raw opcode 502 (see
@@ -118,10 +133,10 @@ pub(super) fn cellbox_profile(route: LaunchRoute, target: &str) -> Option<Launch
         // Tier 3 on demand (`hv`): the kernel-resolved path route only, exactly the
         // hypervisor's own ceiling. Not in the generic reviewed table.
         LaunchRoute::Path if target == HYPERVISOR => hypervisor_edge()?,
-        LaunchRoute::Path | LaunchRoute::Elf => reviewed_user_target_ceiling(target)?,
+        LaunchRoute::Path | LaunchRoute::Elf => return reviewed_target(target, LABEL, false),
         LaunchRoute::Mem | LaunchRoute::Pinned => return None,
     };
-    Some(LaunchProfile::new(ceiling, "cellbox-launch-edge", false))
+    Some(LaunchProfile::new(ceiling, LABEL, false))
 }
 
 pub(super) fn hypha_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
@@ -143,11 +158,12 @@ pub(super) fn hypha_profile(route: LaunchRoute, target: &str) -> Option<LaunchPr
 }
 
 pub(super) fn tool_spawn_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
-    let ceiling = match route {
-        LaunchRoute::Path | LaunchRoute::Elf => reviewed_user_target_ceiling(target)?,
-        LaunchRoute::Mem | LaunchRoute::Pinned => return None,
-    };
-    Some(LaunchProfile::new(ceiling, "tool-spawn-launch-edge", false))
+    match route {
+        LaunchRoute::Path | LaunchRoute::Elf => {
+            reviewed_target(target, "tool-spawn-launch-edge", false)
+        }
+        LaunchRoute::Mem | LaunchRoute::Pinned => None,
+    }
 }
 
 /// The DWC2 transport cell may create only its capability-free LAN front-end.
@@ -365,11 +381,14 @@ pub(super) fn render_worker_profile(route: LaunchRoute, target: &str) -> Option<
 }
 
 pub(super) fn supervisor_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
+    const LABEL: &str = "supervisor-hotswap-edge";
     if !matches!(route, LaunchRoute::Path | LaunchRoute::Elf) || !target.starts_with("/bin/") {
         return None;
     }
-    let ceiling = boot_ceiling::lookup(target).or_else(|| reviewed_user_target_ceiling(target))?;
-    Some(LaunchProfile::new(ceiling, "supervisor-hotswap-edge", true))
+    match boot_ceiling::lookup(target).or_else(|| reviewed_user_target_ceiling(target)) {
+        Some(ceiling) => Some(LaunchProfile::new(ceiling, LABEL, true)),
+        None => LaunchProfile::deferred(target, ClassEdge::Hotswap, LABEL, true),
+    }
 }
 
 /// Compatibility edge: `periph-demo` uses `SpawnPinned("/bin/periph-demo", ..)`

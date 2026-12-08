@@ -168,14 +168,13 @@ fn start_services() {
     );
     let autoload_end = services.len();
     services.append(&mut block_drivers);
-    // Phase 13 fixed rows after the VFS: the machine-pin Cell (x86) and the
-    // Ocel activator, launched in that order before any configured service.
+    // Phase 13 fixed row after the VFS: the machine-pin Cell (x86), launched
+    // before any configured service. The Ocel engine activator is a configured
+    // row (`config/services.toml`, ADR-0039).
     let pin_index = cfg!(target_arch = "x86_64").then(|| {
         services.push(service_table::Service::machine_pin(init_tid));
         services.len() - 1
     });
-    services.push(service_table::Service::activator());
-    let activator_index = services.len() - 1;
 
     // ADR-0029 §3: the machine pin gates every configured service. The VFS and
     // the boot-critical block drivers above are already running and stay so.
@@ -189,12 +188,6 @@ fn start_services() {
             pin_index,
         );
         supervisor::run(&mut services, console);
-    }
-
-    // Optional: images without Ocel engines do not package the activator.
-    match service_table::spawn(&mut services[activator_index]) {
-        Some(_) => println("Init: activator launched."),
-        None => println("Init: activator unavailable — Ocel engines cannot be activated."),
     }
 
     if !launch_order(&mut services, &service_order, 1) {

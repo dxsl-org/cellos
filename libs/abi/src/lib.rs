@@ -58,6 +58,8 @@ pub mod manifest_parse;
 mod manifest_tests;
 pub mod pcie_function;
 pub mod retirement;
+#[path = "row-class.rs"]
+pub mod row_class;
 pub mod service_binding;
 pub mod supervisor_power;
 pub mod syscall;

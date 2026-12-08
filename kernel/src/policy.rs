@@ -244,6 +244,13 @@ pub fn is_resolved() -> bool {
     POLICY.lock().is_some()
 }
 
+/// Whether a signature-verified policy is in force (not absent, invalid or
+/// unresolved).
+#[cfg(all(feature = "browser-engine-profile", target_arch = "x86_64"))]
+pub fn is_loaded() -> bool {
+    matches!(*POLICY.lock(), Some(PolicyState::Loaded(_)))
+}
+
 fn mark_invalid(reason: u32) {
     crate::audit::log_event(
         crate::audit::AuditEvent::PolicyInvalid,
@@ -1638,15 +1645,31 @@ mod tests {
         assert_eq!(body[4], VERSION_V8, "the signer must emit v8");
         let policy = parse(body).expect("kernel parser accepts the signed v8 body");
         assert!(!policy.entries.is_empty());
-        // The signer writes the default image's policy, GUI rows included; a
-        // core kernel (`gui-apps` off) has no request for those paths, and
-        // request ∩ policy grants them nothing there.
+        // The signer writes the default image's policy, GUI rows included. A
+        // GUI path requests what its signed class's row requests (ADR-0039,
+        // `config/launch-classes.toml`); a core kernel (`gui-apps` off) honours
+        // no class, and request ∩ policy grants those paths nothing there.
+        let classes = std::fs::read_to_string(repo.join("config/launch-classes.toml"))
+            .expect("read config/launch-classes.toml");
+        let class_of = |path: &str| {
+            let program = path.strip_prefix("/bin/")?;
+            classes.lines().find_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                (key.trim() == program)
+                    .then(|| {
+                        abi::row_class::RowClass::from_bytes(
+                            value.trim().trim_matches('"').as_bytes(),
+                        )
+                    })
+                    .flatten()
+            })
+        };
         for e in policy
             .entries
             .iter()
-            .filter(|e| crate::catalog::expect_row(&e.path))
+            .filter(|e| cfg!(feature = "gui-apps") || crate::catalog::expect_row(&e.path))
         {
-            let requested = CapSet::EMPTY.with_path_caps(&e.path);
+            let requested = CapSet::EMPTY.with_row_caps(&e.path, class_of(&e.path));
             assert_eq!(
                 net_rights(e.caps),
                 net_rights(requested),

@@ -81,25 +81,6 @@ impl Service {
         })
     }
 
-    /// The Ocel engine activator, a fixed row launched after the gate and
-    /// registered by init as `OCEL_ACTIVATOR`. Optional: an image without
-    /// Ocel engines does not package it, and Ocel then reports the engine as
-    /// unavailable.
-    pub(crate) fn activator() -> Self {
-        Self::new(CellSpec {
-            name: String::from("activator"),
-            path: String::from("/bin/activator"),
-            args: Vec::new(),
-            enabled: true,
-            required: false,
-            restart: RestartPolicy::Always,
-            service_id: Some(service::OCEL_ACTIVATOR),
-            registration: Registration::Init,
-            after: Vec::new(),
-            ready_timeout_ticks: 500,
-        })
-    }
-
     pub(crate) fn available(&self) -> bool {
         self.spec.enabled
             && self.ready

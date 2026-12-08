@@ -21,20 +21,21 @@
 //! restriction (`loader::boot_ceiling::self_test` pins this). An unknown path has
 //! no boot row and gets `CapSet::EMPTY` (fail-closed).
 //!
-//! The rows of the graphical stack (compositor, desktop, GUI applications,
-//! Ocel and its engines, Chrome) live in [`gui`] behind the `gui-apps` feature,
-//! so a core kernel built without it has no row for them and fails them
-//! closed like any unknown path.
+//! The graphical stack (compositor, desktop, GUI applications, Ocel and its
+//! engines, Chrome) has no row here: the image installed at such a path selects
+//! one of a closed set of rows by its signed row class (ADR-0039, [`classes`]),
+//! honoured only with `gui-apps` and only for a path this table does not name.
 
 use crate::resource_registry::{DEV_DISPLAY, DEV_GPIO, DEV_I2C, DEV_SPI, DEV_UART};
 use crate::task::cap::CapSet;
+use abi::row_class::RowClass;
 
 #[cfg(feature = "gui-apps")]
-pub mod gui;
+mod classes;
 
-/// Install paths of the `gui-apps` rows (`gui::GUI_CELLS`), present in every
-/// test build so the tables of a core kernel can leave out exactly these and no
-/// core row. `gui_row_paths_name_exactly_the_gui_rows` pins it to the rows.
+/// Install paths of the graphical stack, whose rows come from a signed row
+/// class (ADR-0039), never from this table. Test-only: the cross-cutting row
+/// tables leave out exactly these, and the class tests compare their rows.
 #[cfg(test)]
 pub const GUI_ROW_PATHS: &[&str] = &[
     "/bin/activator",
@@ -57,11 +58,11 @@ pub const GUI_ROW_PATHS: &[&str] = &[
     "/bin/ocel",
 ];
 
-/// Whether `path` is a row this kernel holds, or a `gui-apps` row a core kernel
-/// leaves out by design: the filter the cross-cutting row tables use.
+/// Whether `path` is a row of this table: the filter the cross-cutting row
+/// tables use to leave out the class-row paths of the graphical stack.
 #[cfg(test)]
 pub fn expect_row(path: &str) -> bool {
-    cfg!(feature = "gui-apps") || !GUI_ROW_PATHS.contains(&path)
+    !GUI_ROW_PATHS.contains(&path)
 }
 
 /// One install path's authority rows. See the module documentation.
@@ -251,8 +252,8 @@ const fn vfs_target(path: &'static str) -> Cell {
     }
 }
 
-/// Every production catalog row of the core system; the graphical stack's rows
-/// are `gui::GUI_CELLS`.
+/// Every production catalog row; the graphical stack's rows come from signed
+/// row classes ([`row_for`]).
 pub const CELLS: &[Cell] = &[
     // ── root authority ──────────────────────────────────────────────────────
     // Not spawned from a path (the kernel writes init's caps directly), listed
@@ -266,7 +267,7 @@ pub const CELLS: &[Cell] = &[
         boot: Some(CapSet {
             block_io: true,             // delegated to /bin/vfs
             network: true,              // delegated to /bin/net, /bin/net-broker
-            spawn: true, // delegated to /bin/supervisor, /bin/activator, /bin/fixture-launcher
+            spawn: true, // delegated to /bin/supervisor, the engine activator, /bin/fixture-launcher
             hypervisor: true, // delegated to /bin/silo, /bin/hypervisor
             mmio_devices: ROOT_MMIO, // delegated through reviewed launch profiles
             block_regions: VFS_REGIONS, // delegated to /bin/vfs
@@ -381,6 +382,18 @@ pub const CELLS: &[Cell] = &[
         },
         ..ROW
     },
+    // Shell-only tools whose edges are the shell's alone (`cellbox_profile`):
+    // the raw-shutdown worker (opcode 502 is keyed on its image name) and the
+    // hotswap CLI. Bare rows grant nothing; they exist so these paths are never
+    // class paths (ADR-0039) and no signed class can open another edge to them.
+    Cell {
+        path: "/bin/shutdown",
+        ..ROW
+    },
+    Cell {
+        path: "/bin/hotswap",
+        ..ROW
+    },
     // Hotswap orchestration: re-spawns cells (spawn) and freezes/resumes them.
     Cell {
         path: "/bin/supervisor",
@@ -398,7 +411,7 @@ pub const CELLS: &[Cell] = &[
     // Phase 13: the endpoints that left init. The ADR-0029 machine-pin cell
     // (x86) holds no capability: 433 answers only the live `MACHINE_PIN`
     // provider and the VFS admits only it to the pin store. (The Ocel
-    // activator's row is in `gui`.)
+    // activator's row comes from its signed class, ADR-0039.)
     boot_only("/bin/machine-pin"),
     // Test images only (packaged by the lanes that use it, selected from the
     // boot plan by artifact): launches the test fixtures init used to start.
@@ -677,13 +690,10 @@ pub const TEST_HOOK_CELLS: &[Cell] = &[
 #[cfg(feature = "phase04-driver-profile")]
 pub const PHASE04_DRIVER_CELLS: &[Cell] = &[target("/bin/s2tw-probe")];
 
-/// Every production row compiled into this kernel: the core rows, then the
-/// graphical stack's when `gui-apps` is on. Fixture rows are not included.
+/// Every production catalog row compiled into this kernel. Fixture rows are
+/// not included.
 pub fn production_rows() -> impl Iterator<Item = &'static Cell> {
-    let rows = CELLS.iter();
-    #[cfg(feature = "gui-apps")]
-    let rows = rows.chain(gui::GUI_CELLS.iter());
-    rows
+    CELLS.iter()
 }
 
 /// Every row compiled into this kernel, production rows first.
@@ -700,10 +710,46 @@ pub fn find(path: &str) -> Option<&'static Cell> {
     rows().find(|row| row.path == path)
 }
 
+/// The row a signed row class selects, in a kernel that honours classes
+/// (`gui-apps`); `None` otherwise. The row carries no path.
+pub fn class_row(class: RowClass) -> Option<Cell> {
+    #[cfg(feature = "gui-apps")]
+    {
+        Some(classes::class_row(class))
+    }
+    #[cfg(not(feature = "gui-apps"))]
+    {
+        let _ = class;
+        None
+    }
+}
+
+/// The row of `path` for an image whose believed row class is `class`: this
+/// table's row when it names the path, else the class row for a `/bin/`
+/// install that is not an alias. A class never replaces or widens a row here.
+pub fn row_for(path: &str, class: Option<RowClass>) -> Option<Cell> {
+    match find(path) {
+        Some(row) => Some(*row),
+        None if names_launch_identity(path) => class.and_then(class_row),
+        None => None,
+    }
+}
+
+/// Whether `path` takes its row from the image's signed class: a `/bin/`
+/// install this table does not name, in a kernel that honours classes.
+pub fn is_class_path(path: &str) -> bool {
+    cfg!(feature = "gui-apps") && find(path).is_none() && names_launch_identity(path)
+}
+
 /// Authority `path` requests on top of its manifest: the row's `request`, plus
 /// the S2-T/S2-W observe/mutate rights for every non-sandbox path (annex §3).
 pub fn request(path: &str) -> CapSet {
-    let row = find(path).map_or(CapSet::EMPTY, |row| row.request);
+    request_for(path, None)
+}
+
+/// [`request`] for an image whose believed row class is `class`.
+pub fn request_for(path: &str, class: Option<RowClass>) -> CapSet {
+    let row = row_for(path, class).map_or(CapSet::EMPTY, |row| row.request);
     if is_sandbox(path) {
         row
     } else {
@@ -713,7 +759,12 @@ pub fn request(path: &str) -> CapSet {
 
 /// Boot ceiling row, `Some(EMPTY)` for the sandbox, `None` for an unknown path.
 pub fn boot(path: &str) -> Option<CapSet> {
-    match find(path).and_then(|row| row.boot) {
+    boot_for(path, None)
+}
+
+/// [`boot`] for an image whose believed row class is `class`.
+pub fn boot_for(path: &str, class: Option<RowClass>) -> Option<CapSet> {
+    match row_for(path, class).and_then(|row| row.boot) {
         Some(caps) => Some(caps),
         None if is_sandbox(path) => Some(CapSet::EMPTY),
         None => None,
@@ -896,8 +947,8 @@ mod tests {
         assert!(!names_launch_identity("/srv/sshd"));
     }
 
-    /// `find` returns the first row for a path, so a path listed twice (a core
-    /// row and a GUI row, say) would silently shadow the second one.
+    /// `find` returns the first row for a path, so a path listed twice would
+    /// silently shadow the second one.
     #[test]
     fn every_install_path_has_at_most_one_row() {
         let paths: alloc::vec::Vec<&str> = rows().map(|row| row.path).collect();
@@ -906,31 +957,112 @@ mod tests {
         }
     }
 
-    /// [`super::GUI_ROW_PATHS`] is exactly the `gui-apps` row set, and a core
-    /// kernel holds none of those rows.
+    /// ADR-0039: every graphical-stack path, under the class the signing table
+    /// gives it, gets exactly the row the kernel held for it until 2026-12-07
+    /// (`catalog/gui.rs`), and nothing without a class or in a core kernel.
     #[test]
-    fn gui_row_paths_name_exactly_the_gui_rows() {
-        #[cfg(feature = "gui-apps")]
-        {
-            let gui: alloc::vec::Vec<&str> =
-                super::gui::GUI_CELLS.iter().map(|row| row.path).collect();
-            assert_eq!(gui.len(), GUI_ROW_PATHS.len());
-            for path in GUI_ROW_PATHS {
-                assert!(gui.contains(path), "{path}");
-            }
-            for path in &gui {
-                assert!(GUI_ROW_PATHS.contains(path), "{path} is missing");
+    fn gui_paths_get_their_former_rows_only_from_their_class() {
+        use abi::row_class::RowClass::{self, *};
+        let spawn = legacy_with(CapSet {
+            spawn: true,
+            ..CapSet::EMPTY
+        });
+        let none = CapSet::EMPTY;
+        // (path, class, request, boot, user_target) of the former rows.
+        let former: [(&str, RowClass, CapSet, Option<CapSet>, Option<CapSet>); 18] = [
+            (
+                "/bin/activator",
+                EngineActivatorService,
+                none,
+                Some(spawn),
+                None,
+            ),
+            (
+                "/bin/ocel-js",
+                DemandEngine,
+                none,
+                Some(LEGACY),
+                Some(LEGACY),
+            ),
+            (
+                "/bin/ocel-quickjs",
+                BrowserEngine,
+                none,
+                Some(LEGACY),
+                Some(LEGACY),
+            ),
+            (
+                "/bin/ocel-pdf",
+                DemandEngine,
+                none,
+                Some(LEGACY),
+                Some(LEGACY),
+            ),
+            ("/bin/chrome", BootApp, none, Some(LEGACY), Some(LEGACY)),
+            ("/bin/files", BootApp, none, Some(LEGACY), Some(LEGACY)),
+            ("/bin/terminal", BootApp, none, Some(LEGACY), Some(LEGACY)),
+            ("/bin/desktop", BootApp, none, Some(LEGACY), Some(LEGACY)),
+            ("/bin/compositor", BootService, none, Some(LEGACY), None),
+            ("/bin/fb-console", BootService, none, Some(LEGACY), None),
+            ("/bin/doom", App, none, None, Some(LEGACY)),
+            ("/bin/window-policy-probe", App, none, None, Some(LEGACY)),
+            ("/bin/robot-dashboard", App, none, None, Some(LEGACY)),
+            ("/bin/viui-demo", App, none, None, Some(LEGACY)),
+            ("/bin/tetris", App, none, None, Some(LEGACY)),
+            ("/bin/tetris-c", App, none, None, Some(LEGACY)),
+            ("/bin/tetris-lua", App, none, None, Some(LEGACY)),
+            (
+                "/bin/ocel",
+                NetClientApp,
+                NET_CLIENT,
+                Some(LEGACY),
+                Some(legacy_with(NET_CLIENT)),
+            ),
+        ];
+        assert_eq!(former.len(), GUI_ROW_PATHS.len());
+        for (path, class, request, boot, user_target) in former {
+            assert!(GUI_ROW_PATHS.contains(&path), "{path}");
+            assert!(find(path).is_none(), "{path} is a kernel row");
+            assert!(row_for(path, None).is_none(), "{path} without a class");
+            match row_for(path, Some(class)) {
+                Some(row) if cfg!(feature = "gui-apps") => {
+                    assert_eq!(row.request, request, "{path}");
+                    assert_eq!(row.boot, boot, "{path}");
+                    assert_eq!(row.user_target, user_target, "{path}");
+                    assert!(!row.trusted_core && row.guest_memory == 0, "{path}");
+                }
+                row => assert!(
+                    row.is_none() && !cfg!(feature = "gui-apps"),
+                    "{path}: {row:?}"
+                ),
             }
         }
-        for (i, path) in GUI_ROW_PATHS.iter().enumerate() {
-            assert!(!GUI_ROW_PATHS[i + 1..].contains(path), "{path} twice");
-        }
-        for path in GUI_ROW_PATHS {
-            assert!(
-                !CELLS.iter().any(|row| row.path == *path),
-                "{path} is a core row"
-            );
-            assert_eq!(find(path).is_some(), cfg!(feature = "gui-apps"), "{path}");
+    }
+
+    /// A class never replaces or widens a kernel row, and never applies off
+    /// `/bin/` or to an alias install.
+    #[test]
+    fn a_class_never_shadows_a_kernel_row_or_leaves_bin() {
+        use abi::row_class::RowClass;
+        for class in RowClass::ALL {
+            for row in CELLS {
+                let got = row_for(row.path, Some(class)).expect("kernel row");
+                assert_eq!(got.boot, row.boot, "{} {class:?}", row.path);
+                assert_eq!(got.user_target, row.user_target, "{} {class:?}", row.path);
+                assert_eq!(got.request, row.request, "{} {class:?}", row.path);
+            }
+            for path in [
+                "/home/user/doom",
+                "/apps/doom",
+                "/srv/doom",
+                "/bin/cellbox-ssh",
+            ] {
+                assert_eq!(
+                    row_for(path, Some(class)).map(|row| row.boot),
+                    find(path).map(|row| row.boot),
+                    "{path} {class:?}"
+                );
+            }
         }
     }
 

@@ -2,10 +2,11 @@
 """Cross-check the exported kernel catalog against what images start and ship.
 
 Inputs: `scripts/catalog.generated.json` (export of `kernel/src/catalog.rs`),
-`config/services.toml` (what init starts), and every committed image manifest
-under `kernel/src/embedded*/manifest.json` (what an image ships).
+`config/launch-classes.toml` (the graphical stack's signed row classes,
+ADR-0039), `config/services.toml` (what init starts), and every committed image
+manifest under `kernel/src/embedded*/manifest.json` (what an image ships).
 
-Each `/bin/` path there must have a catalog row, or be listed in
+Each `/bin/` path there must have a catalog row or a class row, or be listed in
 `OUTSIDE_CATALOG` below with the reason it may run without one. Every Ethernet
 ID the kernel hands out must name a catalog row that requests PCIe authority,
 and every `pcie_driver` row must map to one `catalog::PCI_DRIVERS` program.
@@ -20,6 +21,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import catalog_rows  # noqa: E402
 
 # Paths that may appear in an image or service plan without a catalog row.
 # Every entry needs a reason; a new entry is a review decision, not a fix.
@@ -27,7 +30,6 @@ OUTSIDE_CATALOG = {
     "/bin/ai": "init launch edge with the empty boot ceiling (pure IPC service)",
     "/bin/intel-gpu": "service row only; no image packages it yet (config/services.toml)",
     "/bin/kill": "shell-launched tool; ceiling comes from the cellbox launch edge",
-    "/bin/shutdown": "shell-launched tool; ceiling comes from the cellbox launch edge",
     "/bin/bcm57xx": "packaged but inert: no catalog row and no Ethernet ID (x86 breadth S5)",
     "/bin/i40e": "packaged but inert: no catalog row and no Ethernet ID (x86 breadth S5)",
     "/bin/igc": "packaged but inert: no catalog row and no Ethernet ID (x86 breadth S5)",
@@ -54,8 +56,11 @@ PCI_ROW_WITHOUT_CATALOG = {
 
 
 def main() -> int:
-    catalog = json.loads((ROOT / "scripts/catalog.generated.json").read_text())
-    rows = {cell["path"]: cell for cell in catalog["cells"]}
+    try:
+        catalog, rows = catalog_rows.load()
+    except ValueError as exc:
+        print(f"FAIL {exc}")
+        return 1
     errors: list[str] = []
 
     sources: dict[str, set[str]] = {}

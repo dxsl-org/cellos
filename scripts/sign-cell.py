@@ -23,10 +23,11 @@ reports it for a verified image and VFS binds `/srv/sshd/` to it
 section; such a cell still loads, with no name. Any section of that name the
 input already carried is dropped, so only the signer decides names.
 
-It also (re)writes `__ViCell_role`, the launch role (ADR-0038), from the
-reviewed table `config/launch-roles.toml` keyed by that program name. A program
-without a row gets no section; any section of that name the input carried is
-dropped, so only the table decides roles.
+It also (re)writes `__ViCell_role`, the launch role (ADR-0038), and
+`__ViCell_class`, the catalog row class (ADR-0039), from the reviewed tables
+`config/launch-roles.toml` and `config/launch-classes.toml` keyed by that
+program name. A program without a row gets no section; any section of either
+name the input carried is dropped, so only the tables decide them.
 
 Usage:
     python scripts/cellos-sign --sign cell.elf                        (the only signing route)
@@ -92,13 +93,20 @@ IMAGE_SECTION = "__ViCell_image"
 IMAGE_NAME_PREFIXES = ("service-", "app-", "driver-")
 # Mirrors `abi::cell_image::is_valid_image_name`.
 _IMAGE_NAME = re.compile(rb"[a-z0-9_-]{1,24}")
+_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config")
 # ADR-0038: the signer alone writes the launch role, from the reviewed table.
 ROLE_SECTION = "__ViCell_role"
 # Mirrors `abi::launch_role::LaunchRole` wire values; a new role is a Law 1 change.
 LAUNCH_ROLES = frozenset({b"app-launcher", b"shell-host", b"guest-launcher", b"engine-activator"})
-LAUNCH_ROLE_TABLE = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "launch-roles.toml"
-)
+LAUNCH_ROLE_TABLE = os.path.join(_CONFIG, "launch-roles.toml")
+# ADR-0039: the signer alone writes the catalog row class, from the reviewed table.
+CLASS_SECTION = "__ViCell_class"
+# Mirrors `abi::row_class::RowClass` wire values; a new class is a Law 1 change.
+ROW_CLASSES = frozenset({
+    b"boot-app", b"boot-service", b"app", b"net-client-app",
+    b"demand-engine", b"browser-engine", b"engine-activator-service",
+})
+LAUNCH_CLASS_TABLE = os.path.join(_CONFIG, "launch-classes.toml")
 
 
 def image_name_for(elf_path: str) -> bytes | None:
@@ -113,24 +121,34 @@ def image_name_for(elf_path: str) -> bytes | None:
     return raw if _IMAGE_NAME.fullmatch(raw) else None
 
 
-def load_launch_roles(path: str = LAUNCH_ROLE_TABLE) -> dict[bytes, bytes]:
-    """The reviewed `program name -> launch role` table. Raises ValueError on
-    any row the kernel would not honour, so a typo fails the signing run instead
-    of shipping a launcher without its edge."""
+def _load_program_table(path: str, key: str, values: frozenset) -> dict[bytes, bytes]:
+    """A reviewed `program name -> value` table with exactly one `[key]` table.
+    Raises ValueError on any row the kernel would not honour, so a typo fails
+    the signing run instead of shipping a program without its authority."""
     import tomllib
 
     with open(path, "rb") as f:
         table = tomllib.load(f)
-    rows = table.get("roles")
-    if set(table) != {"roles"} or not isinstance(rows, dict):
-        raise ValueError(f"{path}: expected exactly one [roles] table")
-    roles: dict[bytes, bytes] = {}
-    for program, role in rows.items():
-        name, value = program.encode(), role.encode() if isinstance(role, str) else b""
-        if not _IMAGE_NAME.fullmatch(name) or value not in LAUNCH_ROLES:
-            raise ValueError(f"{path}: invalid row {program!r} = {role!r}")
-        roles[name] = value
-    return roles
+    rows = table.get(key)
+    if set(table) != {key} or not isinstance(rows, dict):
+        raise ValueError(f"{path}: expected exactly one [{key}] table")
+    out: dict[bytes, bytes] = {}
+    for program, value in rows.items():
+        name, raw = program.encode(), value.encode() if isinstance(value, str) else b""
+        if not _IMAGE_NAME.fullmatch(name) or raw not in values:
+            raise ValueError(f"{path}: invalid row {program!r} = {value!r}")
+        out[name] = raw
+    return out
+
+
+def load_launch_roles(path: str = LAUNCH_ROLE_TABLE) -> dict[bytes, bytes]:
+    """The reviewed `program name -> launch role` table (ADR-0038)."""
+    return _load_program_table(path, "roles", LAUNCH_ROLES)
+
+
+def load_row_classes(path: str = LAUNCH_CLASS_TABLE) -> dict[bytes, bytes]:
+    """The reviewed `program name -> row class` table (ADR-0039)."""
+    return _load_program_table(path, "classes", ROW_CLASSES)
 
 
 def role_for(elf_path: str, roles: dict[bytes, bytes] | None = None) -> bytes | None:
@@ -140,6 +158,15 @@ def role_for(elf_path: str, roles: dict[bytes, bytes] | None = None) -> bytes | 
     if name is None:
         return None
     return (load_launch_roles() if roles is None else roles).get(name)
+
+
+def class_for(elf_path: str, classes: dict[bytes, bytes] | None = None) -> bytes | None:
+    """The `__ViCell_class` bytes for an artifact: its program name's row in the
+    reviewed table, or None (no class)."""
+    name = image_name_for(elf_path)
+    if name is None:
+        return None
+    return (load_row_classes() if classes is None else classes).get(name)
 
 
 # ── ELF helpers ───────────────────────────────────────────────────────────────
@@ -289,11 +316,12 @@ def _pub_bytes(priv: Ed25519PrivateKey) -> bytes:
 
 def _add_signature_placeholder(elf_path: str, out_path: str, objcopy: str) -> None:
     """Create the stable final ELF layout with an excluded zero signature, the
-    signer-assigned `__ViCell_image` name and the `__ViCell_role` launch role
-    (see the module docstring). Any copy of either section the input carries is
-    dropped first, so neither can come from the crate."""
+    signer-assigned `__ViCell_image` name, `__ViCell_role` launch role and
+    `__ViCell_class` row class (see the module docstring). Any copy of those
+    sections the input carries is dropped first, so none can come from the crate."""
     name = image_name_for(elf_path)
     role = role_for(elf_path)
+    row_class = class_for(elf_path)
     temps = []
 
     def temp(suffix: str, data: bytes) -> str:
@@ -320,6 +348,8 @@ def _add_signature_placeholder(elf_path: str, out_path: str, objcopy: str) -> No
                 *added(IMAGE_SECTION, name),
                 f"--remove-section={ROLE_SECTION}",
                 *added(ROLE_SECTION, role),
+                f"--remove-section={CLASS_SECTION}",
+                *added(CLASS_SECTION, row_class),
                 elf_path,
                 out_path,
             ],

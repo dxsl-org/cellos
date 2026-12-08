@@ -740,7 +740,8 @@ pub(crate) fn supervisor_device_spans() -> impl Iterator<Item = (usize, usize)> 
     core::iter::empty()
 }
 
-/// The browser-engine profile's Tier 2 admission posture (QuickJS only).
+/// The browser-engine profile's Tier 2 admission posture: only `browser-engine`
+/// class images whose path the verified policy permits (ADR-0039).
 /// `true` when it decided and logged the posture.
 #[cfg(all(
     feature = "native-domains",
@@ -752,7 +753,9 @@ pub(crate) fn browser_engine_admission() -> bool {
         if crate::loader::domain_admission::browser_engine_policy_permitted()
             && crate::loader::domain_admission::enable_for_boot()
         {
-            log_info("Tier 2 admission: ENABLED (browser engine profile, QuickJS only)");
+            log_info(
+                "Tier 2 admission: ENABLED (browser engine profile, policy-permitted browser-engine class only)",
+            );
         } else {
             log_info(
                 "Tier 2 admission: DISABLED (browser engine policy or x86 substrate gate) \

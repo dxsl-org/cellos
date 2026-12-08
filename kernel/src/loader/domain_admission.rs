@@ -193,23 +193,30 @@ pub(crate) fn unenforceable_authority(caps: CapSet, requests_dma: bool) -> bool 
 }
 
 /// The browser profile is a two-factor opt-in: the image selects the feature,
-/// and a verified operator policy explicitly lists the capability-free engine.
-/// Missing, invalid or unresolved policy never authorizes this profile.
-/// "Capability-free" disregards the S2-T/S2-W rights, which every reviewed
-/// non-sandbox row keeps from before that annex (D-TW1).
+/// and a verified operator policy is in force. The per-artifact factor is
+/// [`artifact_eligible`]: the policy must list the admitted path itself as a
+/// capability-free `Permit`. Missing, invalid or unresolved policy never
+/// authorizes this profile.
 #[cfg(all(feature = "browser-engine-profile", target_arch = "x86_64"))]
 pub(crate) fn browser_engine_policy_permitted() -> bool {
-    matches!(
-        crate::policy::lookup("/bin/ocel-quickjs"),
-        crate::policy::PolicyDecision::Permit(caps) if caps.without_observe_mutate() == CapSet::EMPTY
-    )
+    crate::policy::is_loaded()
 }
 
-fn artifact_eligible(path: &str, granted: CapSet) -> bool {
+/// Under the browser-engine profile only an image of the `browser-engine` row
+/// class (ADR-0039), capability-free after its grant, whose own install path
+/// the verified policy lists as a capability-free `Permit`. "Capability-free"
+/// disregards the S2-T/S2-W rights, which every reviewed non-sandbox row keeps
+/// from before that annex (D-TW1).
+fn artifact_eligible(path: &str, class: Option<abi::row_class::RowClass>, granted: CapSet) -> bool {
     if cfg!(feature = "browser-engine-profile") {
         cfg!(target_arch = "x86_64")
-            && path == "/bin/ocel-quickjs"
+            && class == Some(abi::row_class::RowClass::BrowserEngine)
             && granted.without_observe_mutate() == CapSet::EMPTY
+            && matches!(
+                crate::policy::lookup(path),
+                crate::policy::PolicyDecision::Permit(caps)
+                    if caps.without_observe_mutate() == CapSet::EMPTY
+            )
     } else {
         // The ordinary development profile retains its existing class gate.
         true
@@ -224,6 +231,7 @@ fn artifact_eligible(path: &str, granted: CapSet) -> bool {
 /// §2.1 as amended 2026-10-31). A path that bypassed it would defeat §2.1.
 pub(crate) fn evaluate_for_launch(
     path: &str,
+    class: Option<abi::row_class::RowClass>,
     granted: CapSet,
 ) -> Result<DomainAdmissionLease, DomainAdmissionDenial> {
     evaluate_domain_admission(DomainAdmissionRequest {
@@ -231,9 +239,9 @@ pub(crate) fn evaluate_for_launch(
         // quota surfaces as `OutOfMemory` from the reservation itself.
         resource_quota_available: true,
         // Class eligibility was established by the signature/manifest gate.
-        // The browser profile additionally allows only its exact reviewed path;
+        // The browser profile additionally allows only its signed engine class;
         // other signed Tier 2 fixtures must not inherit this boot's enablement.
-        artifact_eligible: artifact_eligible(path, granted),
+        artifact_eligible: artifact_eligible(path, class, granted),
         copied_ipc_ready: architecture_covered(),
         requested_caps: granted,
         requests_dma: granted.pcie_driver || granted.platform || granted.usb_driver,
@@ -246,9 +254,10 @@ pub(crate) fn evaluate_for_launch(
 /// that never appears because admission refused it leaves no task to inspect.
 pub(crate) fn admit_for_launch(
     path: &str,
+    class: Option<abi::row_class::RowClass>,
     granted: CapSet,
 ) -> Result<DomainAdmissionLease, ViError> {
-    evaluate_for_launch(path, granted).map_err(|denial| {
+    evaluate_for_launch(path, class, granted).map_err(|denial| {
         crate::audit::log_event(
             crate::audit::AuditEvent::CellSpawnDenied,
             &crate::audit::encode_u32x2(0, denial.audit_code()),
@@ -618,33 +627,38 @@ fn frames_in_use() -> Option<usize> {
 mod browser_profile_tests {
     use super::*;
 
+    /// Under the browser-engine profile only a `browser-engine` class image
+    /// that stays capability-free, at a path a verified policy permits, is
+    /// eligible; no other class, no grant beyond X/M/W and no policy-less boot
+    /// ever is. Outside the profile the class gate is unchanged.
     #[test]
-    fn browser_profile_admits_only_the_exact_capability_free_quickjs_path() {
-        let covered = cfg!(target_arch = "x86_64");
+    fn browser_profile_admits_only_a_permitted_capability_free_engine_class() {
+        use abi::row_class::RowClass;
         let profile = cfg!(feature = "browser-engine-profile");
-        assert_eq!(
-            artifact_eligible("/bin/ocel-quickjs", CapSet::EMPTY),
-            !profile || covered
-        );
-        // The engine's reviewed row keeps the pre-annex S2-T/S2-W rights; they
-        // are not authority this gate counts.
-        assert_eq!(
-            artifact_eligible("/bin/ocel-quickjs", CapSet::LEGACY_OBSERVE_MUTATE),
-            !profile || covered
-        );
-        for path in [
-            "",
-            "/bin/ocel-js",
-            "/bin/ocel-pdf",
-            "/bin/tier2-smoke",
-            "/bin/tier2-exploit",
-            "/bin/OCEL-QUICKJS",
-            "/mem/ocel-quickjs",
-        ] {
-            assert_eq!(artifact_eligible(path, CapSet::EMPTY), !profile, "{path}");
+        let mut spawn = CapSet::EMPTY;
+        spawn.spawn = true;
+        let mut classes: alloc::vec::Vec<Option<RowClass>> =
+            RowClass::ALL.iter().copied().map(Some).collect();
+        classes.push(None);
+        for class in classes {
+            for granted in [CapSet::EMPTY, CapSet::LEGACY_OBSERVE_MUTATE, spawn] {
+                for path in ["/bin/ocel-quickjs", "/bin/ocel-js", "/bin/tier2-smoke", ""] {
+                    let eligible = artifact_eligible(path, class, granted);
+                    if !profile {
+                        assert!(eligible, "{path} {class:?}");
+                    } else if class != Some(RowClass::BrowserEngine) || granted == spawn {
+                        assert!(!eligible, "{path} {class:?} {granted:?}");
+                    }
+                }
+            }
         }
-        let mut caps = CapSet::EMPTY;
-        caps.spawn = true;
-        assert_eq!(artifact_eligible("/bin/ocel-quickjs", caps), !profile);
+        // Host tests run with no policy loaded: the profile then admits nothing.
+        if profile {
+            assert!(!artifact_eligible(
+                "/bin/ocel-quickjs",
+                Some(RowClass::BrowserEngine),
+                CapSet::EMPTY
+            ));
+        }
     }
 }

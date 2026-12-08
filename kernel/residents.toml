@@ -215,7 +215,7 @@
 
 # ---- catalog ----
 "kernel/src/catalog.rs" = { category = "B", owner = "catalog" }
-"kernel/src/catalog/gui.rs" = { category = "exception", owner = "catalog", target = "signed manifest-declared launch rows, kernel keeps no GUI install path (ADR-0038)" }
+"kernel/src/catalog/classes.rs" = { category = "B", owner = "catalog" }
 
 # ---- catalog_export ----
 "kernel/src/catalog_export.rs" = { category = "test", owner = "catalog_export" }
@@ -312,8 +312,9 @@
 "kernel/src/loader/image-name-section.rs" = { category = "C", owner = "loader" }
 "kernel/src/loader/image-va-tests.rs" = { category = "test", owner = "loader" }
 "kernel/src/loader/image-va.rs" = { category = "C", owner = "loader" }
+"kernel/src/loader/launch_profile/class_ceiling.rs" = { category = "C", owner = "loader" }
 "kernel/src/loader/launch_profile/mod.rs" = { category = "C", owner = "loader" }
-"kernel/src/loader/launch_profile/gui.rs" = { category = "exception", owner = "loader", target = "generic manifest-declared launch edges, kernel keeps no GUI caller name (ADR-0038)" }
+"kernel/src/loader/launch_profile/gui.rs" = { category = "C", owner = "loader" }
 "kernel/src/loader/launch_profile/profiles.rs" = { category = "C", owner = "loader" }
 "kernel/src/loader/launch_profile/targets.rs" = { category = "C", owner = "loader" }
 "kernel/src/loader/launch_profile/tests.rs" = { category = "test", owner = "loader" }

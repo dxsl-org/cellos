@@ -3,6 +3,40 @@ use crate::loader::boot_ceiling;
 use super::{authorize, CallerLaunchState, LaunchProfile, LaunchRoute};
 use crate::task::cap::CapSet;
 use abi::launch_role::LaunchRole;
+use abi::row_class::RowClass;
+
+/// The kernel-row edge `caller` holds, leaving out deferred edges: those grant
+/// nothing until the child's signed row class resolves them (ADR-0039), which
+/// [`resolved`] and the class tests cover.
+fn fixed_edge(
+    caller: CallerLaunchState<'_>,
+    route: LaunchRoute,
+    target: &str,
+) -> Option<LaunchProfile> {
+    authorize(caller, route, target).filter(|profile| profile.class_ceiling.is_none())
+}
+
+/// The `(child ceiling, lifecycle authority)` the edge grants a child whose
+/// believed row class is `class`: a fixed edge's own ceiling, or a deferred
+/// edge's resolution. `None` when no spawn would be admitted.
+fn resolved(
+    caller: CallerLaunchState<'_>,
+    route: LaunchRoute,
+    target: &str,
+    class: Option<RowClass>,
+) -> Option<(CapSet, bool)> {
+    let profile = authorize(caller, route, target)?;
+    let ceiling = match profile.class_ceiling {
+        Some(deferred) => deferred.resolve(class)?,
+        None => profile.child_ceiling,
+    };
+    Some((ceiling, profile.requires_lifecycle_authority))
+}
+
+/// Every believed class, and no class.
+fn classes() -> impl Iterator<Item = Option<RowClass>> {
+    RowClass::ALL.into_iter().map(Some).chain([None])
+}
 
 /// Annex S2-T/S2-W D-TW1: every reviewed non-sandbox edge keeps X/M/W, so a
 /// "capability-free" edge is exactly this; only the sandbox arm is EMPTY.
@@ -33,47 +67,61 @@ fn role_holders(has_spawn: bool, has_supervisor: bool) -> [CallerLaunchState<'st
 }
 
 fn shell_edge(route: LaunchRoute, target: &str) -> LaunchProfile {
-    authorize(caller("cellbox", false, false), route, target)
+    fixed_edge(caller("cellbox", false, false), route, target)
         .expect("cellbox launch edge must exist")
 }
 
-/// Phase 13: the demand engines are the engine activator's edges, not init's.
-/// Each edge keeps the engine's empty ceiling and needs lifecycle authority.
+/// Phase 13 + ADR-0039: only the engine activator starts an engine-class image,
+/// on its boot row and with lifecycle authority; init, other callers and every
+/// other class get nothing.
 #[cfg(feature = "gui-apps")]
 #[test]
 fn engine_edges_belong_to_the_engine_activator_alone() {
     let activator = holder(LaunchRole::EngineActivator, true, false);
     for engine in ["/bin/ocel-js", "/bin/ocel-quickjs", "/bin/ocel-pdf"] {
-        for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-            let profile = authorize(activator, route, engine)
-                .expect("the engine activator launches the demand engines");
-            assert_eq!(profile.child_ceiling, LEGACY, "{engine}");
-            assert!(profile.requires_lifecycle_authority);
-            assert!(authorize(
-                holder(LaunchRole::EngineActivator, false, false),
-                route,
-                engine
-            )
-            .is_none());
-            assert!(
-                authorize(caller("init", true, false), route, engine).is_none(),
-                "{engine}"
+        for class in classes() {
+            let is_engine = matches!(
+                class,
+                Some(RowClass::DemandEngine | RowClass::BrowserEngine)
             );
-            assert!(authorize(caller("ocel", false, false), route, engine).is_none());
-            // The program name alone no longer selects the edge (ADR-0038).
-            assert!(authorize(caller("activator", true, false), route, engine).is_none());
-        }
-        for route in [LaunchRoute::Mem, LaunchRoute::Pinned] {
-            assert!(authorize(activator, route, engine).is_none());
+            for route in [LaunchRoute::Path, LaunchRoute::Elf] {
+                assert_eq!(
+                    resolved(activator, route, engine, class),
+                    is_engine.then_some((LEGACY, true)),
+                    "{engine} {class:?}"
+                );
+                let no_spawn = holder(LaunchRole::EngineActivator, false, false);
+                assert_eq!(resolved(no_spawn, route, engine, class), None);
+                if is_engine {
+                    assert_eq!(
+                        resolved(caller("init", true, false), route, engine, class),
+                        None
+                    );
+                }
+                assert_eq!(
+                    resolved(caller("ocel", false, false), route, engine, class),
+                    None
+                );
+                // The program name alone no longer selects the edge (ADR-0038).
+                assert_eq!(
+                    resolved(caller("activator", true, false), route, engine, class),
+                    None
+                );
+            }
+            for route in [LaunchRoute::Mem, LaunchRoute::Pinned] {
+                assert_eq!(resolved(activator, route, engine, class), None);
+            }
+            // A kernel row is never an engine, whatever class its image claims.
+            for other in ["/bin/vfs", "/bin/cellbox"] {
+                assert_eq!(
+                    resolved(activator, LaunchRoute::Path, other, class),
+                    None,
+                    "{other}"
+                );
+            }
         }
     }
-    for other in ["/bin/vfs", "/bin/cellbox", "/bin/ocel", "/bin/activator"] {
-        assert!(
-            authorize(activator, LaunchRoute::Path, other).is_none(),
-            "{other}"
-        );
-    }
-    assert!(authorize(
+    assert!(fixed_edge(
         caller("ocel-pdf", true, false),
         LaunchRoute::Path,
         "/bin/vfs"
@@ -100,20 +148,20 @@ fn init_launches_the_cells_that_left_it_on_their_boot_rows() {
     {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             let profile =
-                authorize(caller("init", true, false), route, target).expect("init edge exists");
+                fixed_edge(caller("init", true, false), route, target).expect("init edge exists");
             assert_eq!(profile.child_ceiling, ceiling, "{target}");
             assert!(profile.requires_lifecycle_authority);
         }
         // No other launcher reaches them: no reviewed user-target row.
         for name in ["cellbox", "fixture-launcher"] {
             assert!(
-                authorize(caller(name, true, false), LaunchRoute::Path, target).is_none(),
+                fixed_edge(caller(name, true, false), LaunchRoute::Path, target).is_none(),
                 "{name} -> {target}"
             );
         }
         for who in role_holders(true, false) {
             assert!(
-                authorize(who, LaunchRoute::Path, target).is_none(),
+                fixed_edge(who, LaunchRoute::Path, target).is_none(),
                 "{:?} -> {target}",
                 who.role
             );
@@ -126,7 +174,7 @@ fn init_launches_the_cells_that_left_it_on_their_boot_rows() {
 #[test]
 fn fixture_launcher_holds_the_former_init_fixture_edges() {
     let launcher = |target| {
-        authorize(
+        fixed_edge(
             caller("fixture-launcher", true, false),
             LaunchRoute::Path,
             target,
@@ -141,7 +189,7 @@ fn fixture_launcher_holds_the_former_init_fixture_edges() {
     ] {
         let profile = launcher(target).expect("boot test edge");
         assert_eq!(profile.child_ceiling, boot_ceiling::boot_ceiling(target));
-        assert!(authorize(
+        assert!(fixed_edge(
             caller("fixture-launcher", false, false),
             LaunchRoute::Path,
             target
@@ -176,7 +224,7 @@ fn fixture_launcher_holds_the_former_init_fixture_edges() {
 #[test]
 fn shell_has_no_mem_launch_edge() {
     assert!(
-        authorize(
+        fixed_edge(
             caller("cellbox", false, false),
             LaunchRoute::Mem,
             "/mem/demo"
@@ -198,7 +246,7 @@ fn only_init_the_shell_and_chrome_reach_the_hypervisor() {
     for name in ["hypha-tool-spawn", "files", "ocel", "desktop", "terminal"] {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             assert!(
-                authorize(caller(name, true, false), route, "/bin/hypervisor").is_none(),
+                fixed_edge(caller(name, true, false), route, "/bin/hypervisor").is_none(),
                 "{name} {route:?}"
             );
         }
@@ -209,19 +257,19 @@ fn only_init_the_shell_and_chrome_reach_the_hypervisor() {
     {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             assert!(
-                authorize(who, route, "/bin/hypervisor").is_none(),
+                fixed_edge(who, route, "/bin/hypervisor").is_none(),
                 "{:?} {route:?}",
                 who.role
             );
         }
     }
-    assert!(authorize(
+    assert!(fixed_edge(
         caller("cellbox", false, false),
         LaunchRoute::Elf,
         "/bin/hypervisor"
     )
     .is_none());
-    let init = authorize(
+    let init = fixed_edge(
         caller("init", true, false),
         LaunchRoute::Path,
         "/bin/hypervisor",
@@ -261,16 +309,16 @@ fn shell_can_launch_the_hypervisor_cell_with_only_its_own_authority() {
 #[test]
 fn guest_launcher_can_launch_only_its_hypervisor_with_its_own_authority() {
     let chrome = holder(LaunchRole::GuestLauncher, true, false);
-    let edge = authorize(chrome, LaunchRoute::Path, "/bin/hypervisor")
+    let edge = fixed_edge(chrome, LaunchRoute::Path, "/bin/hypervisor")
         .expect("chrome must reach the hypervisor");
     assert_eq!(
         edge.child_ceiling,
         shell_edge(LaunchRoute::Path, "/bin/hypervisor").child_ceiling
     );
-    assert!(authorize(chrome, LaunchRoute::Elf, "/bin/hypervisor").is_none());
+    assert!(fixed_edge(chrome, LaunchRoute::Elf, "/bin/hypervisor").is_none());
     for other in ["/bin/cellbox", "/bin/terminal", "/bin/net"] {
         assert!(
-            authorize(chrome, LaunchRoute::Path, other).is_none(),
+            fixed_edge(chrome, LaunchRoute::Path, other).is_none(),
             "{other}"
         );
     }
@@ -315,7 +363,7 @@ fn network_worker_edges_carry_only_their_grant() {
             "{target}: request ∩ ceiling must keep the grant"
         );
         assert!(
-            authorize(caller("cellbox", false, false), LaunchRoute::Elf, target).is_none(),
+            fixed_edge(caller("cellbox", false, false), LaunchRoute::Elf, target).is_none(),
             "{target}: caller-owned ELF must not borrow a network right"
         );
     }
@@ -355,11 +403,11 @@ fn network_worker_edges_carry_only_their_grant() {
         }
     }
     // Init autoload reuses the same reviewed rows.
-    let autoload = authorize(caller("init", true, false), LaunchRoute::Path, "/bin/curl")
+    let autoload = fixed_edge(caller("init", true, false), LaunchRoute::Path, "/bin/curl")
         .expect("reviewed network client may be autoloaded");
     assert_eq!(net_rights(autoload.child_ceiling), client);
     // Boot-started network services keep their grant on the init edge.
-    let sshd = authorize(caller("init", true, false), LaunchRoute::Path, "/bin/sshd")
+    let sshd = fixed_edge(caller("init", true, false), LaunchRoute::Path, "/bin/sshd")
         .expect("init sshd edge exists");
     assert_eq!(
         sshd.child_ceiling,
@@ -388,7 +436,7 @@ fn lua_net_edge_is_exactly_net_client() {
     let request = CapSet::EMPTY.with_path_caps("/bin/lua-net");
     assert_eq!(request.intersect(path.child_ceiling), net_client);
     assert_eq!(
-        authorize(
+        fixed_edge(
             caller("cellbox", false, false),
             LaunchRoute::Elf,
             "/bin/lua-net"
@@ -416,7 +464,7 @@ fn lua_net_edge_is_exactly_net_client() {
         reviewed_callers.push(holder(LaunchRole::AppLauncher, true, false));
     }
     for who in reviewed_callers {
-        let edge = authorize(who, LaunchRoute::Path, "/bin/lua-net").expect("reviewed table row");
+        let edge = fixed_edge(who, LaunchRoute::Path, "/bin/lua-net").expect("reviewed table row");
         assert_eq!(
             edge.child_ceiling, net_client,
             "{} {:?}",
@@ -426,7 +474,7 @@ fn lua_net_edge_is_exactly_net_client() {
     // Look-alike paths get no network row.
     for target in ["/bin/lua-net2", "/bin/lua-net/", "/bin/luanet"] {
         assert!(
-            authorize(caller("cellbox", false, false), LaunchRoute::Path, target).is_none(),
+            fixed_edge(caller("cellbox", false, false), LaunchRoute::Path, target).is_none(),
             "{target}"
         );
     }
@@ -467,7 +515,7 @@ fn cellbox_ssh_edge_is_shell_only_path_only_client() {
         net_rights(CapSet::EMPTY.with_path_caps("/bin/cellbox")),
         (false, false, false, false)
     );
-    assert!(authorize(
+    assert!(fixed_edge(
         caller("cellbox", false, false),
         LaunchRoute::Elf,
         "/bin/cellbox-ssh"
@@ -476,7 +524,7 @@ fn cellbox_ssh_edge_is_shell_only_path_only_client() {
     for name in ["init", "cellbox-ssh"] {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             assert!(
-                authorize(caller(name, true, false), route, "/bin/cellbox-ssh").is_none(),
+                fixed_edge(caller(name, true, false), route, "/bin/cellbox-ssh").is_none(),
                 "{name} must not launch /bin/cellbox-ssh on {route:?}"
             );
         }
@@ -484,7 +532,7 @@ fn cellbox_ssh_edge_is_shell_only_path_only_client() {
     for who in role_holders(true, false) {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
             assert!(
-                authorize(who, route, "/bin/cellbox-ssh").is_none(),
+                fixed_edge(who, route, "/bin/cellbox-ssh").is_none(),
                 "{:?} must not launch /bin/cellbox-ssh on {route:?}",
                 who.role
             );
@@ -536,7 +584,7 @@ fn kms_ssh_admin_edge_is_shell_only_path_only_admin() {
     // caller other than the shell, on any route.
     for route in [LaunchRoute::Elf, LaunchRoute::Mem, LaunchRoute::Pinned] {
         assert!(
-            authorize(caller("cellbox", true, true), route, "/bin/kms-ssh-admin").is_none(),
+            fixed_edge(caller("cellbox", true, true), route, "/bin/kms-ssh-admin").is_none(),
             "{route:?}"
         );
     }
@@ -556,13 +604,13 @@ fn kms_ssh_admin_edge_is_shell_only_path_only_admin() {
         ] {
             for (spawn, supervisor) in [(false, false), (true, false), (true, true)] {
                 assert!(
-                    authorize(caller(name, spawn, supervisor), route, "/bin/kms-ssh-admin")
+                    fixed_edge(caller(name, spawn, supervisor), route, "/bin/kms-ssh-admin")
                         .is_none(),
                     "{name} must not launch /bin/kms-ssh-admin on {route:?}"
                 );
                 for who in role_holders(spawn, supervisor) {
                     assert!(
-                        authorize(who, route, "/bin/kms-ssh-admin").is_none(),
+                        fixed_edge(who, route, "/bin/kms-ssh-admin").is_none(),
                         "{:?} must not launch /bin/kms-ssh-admin on {route:?}",
                         who.role
                     );
@@ -582,7 +630,7 @@ fn kms_ssh_admin_edge_is_shell_only_path_only_admin() {
         "/home/user/kms-ssh-admin",
     ] {
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-            if let Some(profile) = authorize(caller("cellbox", false, false), route, path) {
+            if let Some(profile) = fixed_edge(caller("cellbox", false, false), route, path) {
                 assert!(!profile.child_ceiling.kms_ssh_admin, "{path} {route:?}");
             }
         }
@@ -615,7 +663,7 @@ fn shell_reviewed_capability_free_edges_remain_empty() {
         );
     }
     assert!(
-        authorize(
+        fixed_edge(
             caller("cellbox", false, false),
             LaunchRoute::Elf,
             "/bin/vfs"
@@ -629,14 +677,14 @@ fn shell_reviewed_capability_free_edges_remain_empty() {
 fn pipe_test_has_only_its_capability_free_peer_edge() {
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
         assert_eq!(
-            authorize(caller("pipe-test", false, false), route, "/bin/pipe-peer")
+            fixed_edge(caller("pipe-test", false, false), route, "/bin/pipe-peer")
                 .expect("pipe witness peer edge must exist")
                 .child_ceiling,
             LEGACY
         );
     }
     assert!(
-        authorize(
+        fixed_edge(
             caller("pipe-test", false, false),
             LaunchRoute::Elf,
             "/bin/anything-else"
@@ -657,7 +705,7 @@ fn capacity_probe_path_grants_only_spawn_and_elf_is_denied() {
         "the denial probe needs only its declared SpawnPinned authority"
     );
     assert!(
-        authorize(
+        fixed_edge(
             caller("cellbox", false, false),
             LaunchRoute::Elf,
             "/bin/capacity-probe"
@@ -669,7 +717,7 @@ fn capacity_probe_path_grants_only_spawn_and_elf_is_denied() {
 
 #[test]
 fn bench_alone_may_pin_the_tier2_echo_peer() {
-    let edge = authorize(
+    let edge = fixed_edge(
         caller("bench", true, false),
         LaunchRoute::Pinned,
         "/bin/bench-peer-t2",
@@ -680,11 +728,11 @@ fn bench_alone_may_pin_the_tier2_echo_peer() {
     // Only the pinned route, and only with bench's declared spawn authority.
     for route in [LaunchRoute::Path, LaunchRoute::Elf, LaunchRoute::Mem] {
         assert!(
-            authorize(caller("bench", true, false), route, "/bin/bench-peer-t2").is_none(),
+            fixed_edge(caller("bench", true, false), route, "/bin/bench-peer-t2").is_none(),
             "{route:?}"
         );
     }
-    assert!(authorize(
+    assert!(fixed_edge(
         caller("bench", false, false),
         LaunchRoute::Pinned,
         "/bin/bench-peer-t2"
@@ -707,7 +755,7 @@ fn bench_alone_may_pin_the_tier2_echo_peer() {
         ] {
             for (spawn, supervisor) in [(false, false), (true, false), (true, true)] {
                 assert!(
-                    authorize(caller(name, spawn, supervisor), route, "/bin/bench-peer-t2")
+                    fixed_edge(caller(name, spawn, supervisor), route, "/bin/bench-peer-t2")
                         .is_none(),
                     "{name} {route:?}"
                 );
@@ -731,7 +779,7 @@ fn c_pthread_witness_has_no_process_lifecycle_authority() {
 fn c_spawn_adapter_has_only_its_capability_free_child_edge() {
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
         assert_eq!(
-            authorize(caller("c-spawn", false, false), route, "/bin/c-spawn-child")
+            fixed_edge(caller("c-spawn", false, false), route, "/bin/c-spawn-child")
                 .expect("the C spawn witness child edge must exist")
                 .child_ceiling,
             LEGACY,
@@ -745,7 +793,7 @@ fn c_spawn_adapter_has_only_its_capability_free_child_edge() {
         "/bin/c-spawn-child/../init",
     ] {
         assert!(
-            authorize(caller("c-spawn", false, false), LaunchRoute::Path, target).is_none(),
+            fixed_edge(caller("c-spawn", false, false), LaunchRoute::Path, target).is_none(),
             "the C spawn adapter must not gain an ambient launcher edge to {target}"
         );
     }
@@ -755,7 +803,7 @@ fn c_spawn_adapter_has_only_its_capability_free_child_edge() {
 fn c_spawn_child_cannot_relaunch_anything() {
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
         assert!(
-            authorize(
+            fixed_edge(
                 caller("c-spawn-child", false, false),
                 route,
                 "/bin/c-spawn-child"
@@ -792,7 +840,7 @@ fn hardware_bus_demo_edges_are_class_scoped() {
 fn hotswap_cli_is_shell_only() {
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
         assert!(
-            authorize(
+            fixed_edge(
                 caller("hypha-tool-spawn", true, false),
                 route,
                 "/bin/hotswap"
@@ -801,11 +849,11 @@ fn hotswap_cli_is_shell_only() {
             "tool-spawn must not reach the shell-only hotswap CLI on {route:?}"
         );
         assert!(
-            authorize(caller("supervisor", true, true), route, "/bin/hotswap").is_none(),
+            fixed_edge(caller("supervisor", true, true), route, "/bin/hotswap").is_none(),
             "supervisor must not relaunch the hotswap CLI on {route:?}"
         );
         assert!(
-            authorize(caller("init", true, false), route, "/bin/hotswap").is_none(),
+            fixed_edge(caller("init", true, false), route, "/bin/hotswap").is_none(),
             "non-shell launchers must not inherit the hotswap CLI edge on {route:?}"
         );
     }
@@ -820,14 +868,14 @@ fn shutdown_worker_edge_is_shell_path_only_and_capability_free() {
     assert!(!edge.requires_lifecycle_authority);
     for route in [LaunchRoute::Elf, LaunchRoute::Mem, LaunchRoute::Pinned] {
         assert!(
-            authorize(caller("cellbox", false, false), route, "/bin/shutdown").is_none(),
+            fixed_edge(caller("cellbox", false, false), route, "/bin/shutdown").is_none(),
             "shell must not reach /bin/shutdown on {route:?}"
         );
     }
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
         for name in ["hypha-tool-spawn", "supervisor", "init", "shutdown"] {
             assert!(
-                authorize(
+                fixed_edge(
                     caller(name, true, name == "supervisor"),
                     route,
                     "/bin/shutdown"
@@ -838,7 +886,7 @@ fn shutdown_worker_edge_is_shell_path_only_and_capability_free() {
         }
         for who in role_holders(true, false) {
             assert!(
-                authorize(who, route, "/bin/shutdown").is_none(),
+                fixed_edge(who, route, "/bin/shutdown").is_none(),
                 "{:?} must not inherit the /bin/shutdown edge on {route:?}",
                 who.role
             );
@@ -849,13 +897,13 @@ fn shutdown_worker_edge_is_shell_path_only_and_capability_free() {
 #[test]
 fn capability_bearing_elf_route_requires_lifecycle_authority() {
     assert_eq!(
-        authorize(caller("init", true, false), LaunchRoute::Elf, "/bin/vfs")
+        fixed_edge(caller("init", true, false), LaunchRoute::Elf, "/bin/vfs")
             .expect("init lifecycle authority keeps the boot-service edge")
             .child_ceiling,
         boot_ceiling::boot_ceiling("/bin/vfs")
     );
     assert!(
-        authorize(
+        fixed_edge(
             caller("hypha-tool-spawn", true, false),
             LaunchRoute::Elf,
             "/bin/tool-spawn"
@@ -867,13 +915,13 @@ fn capability_bearing_elf_route_requires_lifecycle_authority() {
 
 #[test]
 fn init_edge_reuses_boot_ceiling_for_boot_services() {
-    let profile = authorize(caller("init", true, false), LaunchRoute::Path, "/bin/vfs")
+    let profile = fixed_edge(caller("init", true, false), LaunchRoute::Path, "/bin/vfs")
         .expect("init vfs edge exists");
     assert_eq!(
         profile.child_ceiling,
         boot_ceiling::boot_ceiling("/bin/vfs")
     );
-    let kms = authorize(caller("init", true, false), LaunchRoute::Path, "/bin/kms")
+    let kms = fixed_edge(caller("init", true, false), LaunchRoute::Path, "/bin/kms")
         .expect("init kms edge exists");
     assert_eq!(kms.child_ceiling, LEGACY);
 }
@@ -881,7 +929,7 @@ fn init_edge_reuses_boot_ceiling_for_boot_services() {
 #[test]
 fn init_can_launch_bcm_display_with_its_boot_ceiling() {
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-        let profile = authorize(caller("init", true, false), route, "/bin/bcm-display")
+        let profile = fixed_edge(caller("init", true, false), route, "/bin/bcm-display")
             .expect("RPi3 init must be authorized to launch the BCM display driver");
         assert_eq!(
             profile.child_ceiling,
@@ -898,26 +946,26 @@ fn init_can_launch_bcm_display_with_its_boot_ceiling() {
 #[test]
 fn hypha_fixed_edges_remain_exact() {
     let hypha = caller("hypha-core", true, false);
-    let gateway = authorize(hypha, LaunchRoute::Path, "/bin/llm-gateway")
+    let gateway = fixed_edge(hypha, LaunchRoute::Path, "/bin/llm-gateway")
         .expect("hypha llm-gateway edge exists");
     assert_eq!(
         net_rights(gateway.child_ceiling),
         (true, true, false, false)
     );
     assert!(
-        authorize(hypha, LaunchRoute::Elf, "/bin/llm-gateway").is_none(),
+        fixed_edge(hypha, LaunchRoute::Elf, "/bin/llm-gateway").is_none(),
         "caller-owned ELF must not borrow the gateway's network right"
     );
-    assert!(authorize(hypha, LaunchRoute::Path, "/bin/tool-fs").is_some());
-    assert!(authorize(hypha, LaunchRoute::Path, "/bin/tool-sys").is_some());
-    assert!(authorize(hypha, LaunchRoute::Path, "/bin/tool-spawn").is_some());
-    assert!(authorize(hypha, LaunchRoute::Path, "/bin/vfs").is_none());
+    assert!(fixed_edge(hypha, LaunchRoute::Path, "/bin/tool-fs").is_some());
+    assert!(fixed_edge(hypha, LaunchRoute::Path, "/bin/tool-sys").is_some());
+    assert!(fixed_edge(hypha, LaunchRoute::Path, "/bin/tool-spawn").is_some());
+    assert!(fixed_edge(hypha, LaunchRoute::Path, "/bin/vfs").is_none());
 }
 
 #[test]
 fn supervisor_requires_supervisor_cap_for_hotswap_route() {
     assert!(
-        authorize(
+        fixed_edge(
             caller("supervisor", true, false),
             LaunchRoute::Path,
             "/bin/net"
@@ -925,7 +973,7 @@ fn supervisor_requires_supervisor_cap_for_hotswap_route() {
         .is_none(),
         "task name alone must not unlock supervisor hotswap"
     );
-    assert!(authorize(
+    assert!(fixed_edge(
         caller("supervisor", true, true),
         LaunchRoute::Path,
         "/bin/net"
@@ -936,7 +984,7 @@ fn supervisor_requires_supervisor_cap_for_hotswap_route() {
 #[test]
 fn backend_supervisor_edge_is_exact_and_lifecycle_gated() {
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-        let profile = authorize(
+        let profile = fixed_edge(
             caller("backend-supervisor", true, false),
             route,
             "/bin/backend-worker",
@@ -953,7 +1001,7 @@ fn backend_supervisor_edge_is_exact_and_lifecycle_gated() {
     }
 
     assert!(
-        authorize(
+        fixed_edge(
             caller("backend-supervisor", false, false),
             LaunchRoute::Path,
             "/bin/backend-worker"
@@ -962,7 +1010,7 @@ fn backend_supervisor_edge_is_exact_and_lifecycle_gated() {
         "a task named backend-supervisor without SpawnCap must not borrow the edge"
     );
     assert!(
-        authorize(
+        fixed_edge(
             caller("backend-supervisor", true, false),
             LaunchRoute::Path,
             "/bin/vfs"
@@ -971,7 +1019,7 @@ fn backend_supervisor_edge_is_exact_and_lifecycle_gated() {
         "the edge is exact: the worker path only"
     );
     assert!(
-        authorize(
+        fixed_edge(
             caller("backend-supervisor", true, false),
             LaunchRoute::Mem,
             "/bin/backend-worker"
@@ -985,7 +1033,7 @@ fn backend_supervisor_edge_is_exact_and_lifecycle_gated() {
 fn recovery_authority_edge_is_exact_and_lifecycle_gated() {
     use super::targets::reviewed_user_target_ceiling;
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-        let profile = authorize(
+        let profile = fixed_edge(
             caller("recovery-authority", true, false),
             route,
             "/bin/recovery-worker",
@@ -1002,7 +1050,7 @@ fn recovery_authority_edge_is_exact_and_lifecycle_gated() {
     }
 
     assert!(
-        authorize(
+        fixed_edge(
             caller("recovery-authority", false, false),
             LaunchRoute::Path,
             "/bin/recovery-worker"
@@ -1017,7 +1065,7 @@ fn recovery_authority_edge_is_exact_and_lifecycle_gated() {
         "/bin/vfs",
     ] {
         assert!(
-            authorize(
+            fixed_edge(
                 caller("recovery-authority", true, false),
                 LaunchRoute::Path,
                 target
@@ -1027,7 +1075,7 @@ fn recovery_authority_edge_is_exact_and_lifecycle_gated() {
         );
     }
     assert!(
-        authorize(
+        fixed_edge(
             caller("recovery-authority", true, false),
             LaunchRoute::Mem,
             "/bin/recovery-worker"
@@ -1062,21 +1110,21 @@ fn shell_reaches_the_backend_cells_with_the_intended_ceilings() {
 #[test]
 fn init_autoload_keeps_reviewed_application_ceiling_and_authority_gate() {
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-        let echo = authorize(caller("init", true, false), route, "/bin/echo")
+        let echo = fixed_edge(caller("init", true, false), route, "/bin/echo")
             .expect("reviewed applications may be autoloaded");
         assert_eq!(echo.child_ceiling, LEGACY);
         assert!(echo.requires_lifecycle_authority);
-        let bench = authorize(caller("init", true, false), route, "/bin/bench")
+        let bench = fixed_edge(caller("init", true, false), route, "/bin/bench")
             .expect("reviewed spawning application may be autoloaded");
         assert!(bench.child_ceiling.spawn);
         assert!(!bench.child_ceiling.block_io);
         assert!(!bench.child_ceiling.network);
         assert!(!bench.child_ceiling.hypervisor);
-        assert!(authorize(caller("init", false, false), route, "/bin/echo").is_none());
-        assert!(authorize(caller("init", true, false), route, "/bin/unreviewed-app").is_none());
+        assert!(fixed_edge(caller("init", false, false), route, "/bin/echo").is_none());
+        assert!(fixed_edge(caller("init", true, false), route, "/bin/unreviewed-app").is_none());
     }
     for route in [LaunchRoute::Mem, LaunchRoute::Pinned] {
-        assert!(authorize(caller("init", true, false), route, "/bin/echo").is_none());
+        assert!(fixed_edge(caller("init", true, false), route, "/bin/echo").is_none());
     }
 }
 
@@ -1085,23 +1133,23 @@ fn renderer_cannot_launch_privileged_or_unreviewed_children() {
     let renderer = caller("c2c-render", true, false);
     for route in [LaunchRoute::Path, LaunchRoute::Elf] {
         for target in ["/bin/c2c-render-worker", "/bin/c2c-render-domain-worker"] {
-            let worker = authorize(renderer, route, target).unwrap();
+            let worker = fixed_edge(renderer, route, target).unwrap();
             assert_eq!(worker.child_ceiling, LEGACY);
             assert!(worker.requires_lifecycle_authority);
-            assert!(authorize(caller("c2c-render", false, false), route, target).is_none());
+            assert!(fixed_edge(caller("c2c-render", false, false), route, target).is_none());
         }
         for target in ["/bin/vfs", "/bin/net", "/bin/c2c-render", "/bin/unreviewed"] {
-            assert!(authorize(renderer, route, target).is_none());
+            assert!(fixed_edge(renderer, route, target).is_none());
         }
         for worker in ["c2c-render-worker", "c2c-render-domain-worker"] {
             for target in ["/bin/c2c-render-worker", "/bin/c2c-render-domain-worker"] {
-                assert!(authorize(caller(worker, true, false), route, target).is_none());
+                assert!(fixed_edge(caller(worker, true, false), route, target).is_none());
             }
         }
     }
     for route in [LaunchRoute::Mem, LaunchRoute::Pinned] {
         for target in ["/bin/c2c-render-worker", "/bin/c2c-render-domain-worker"] {
-            assert!(authorize(renderer, route, target).is_none());
+            assert!(fixed_edge(renderer, route, target).is_none());
         }
     }
     assert!(
@@ -1109,7 +1157,7 @@ fn renderer_cannot_launch_privileged_or_unreviewed_children() {
             .child_ceiling
             .spawn
     );
-    assert!(authorize(
+    assert!(fixed_edge(
         caller("cellbox", false, false),
         LaunchRoute::Elf,
         "/bin/c2c-render"
@@ -1121,14 +1169,14 @@ fn renderer_cannot_launch_privileged_or_unreviewed_children() {
 #[test]
 fn shell_host_owns_exactly_one_capability_free_cellbox_path_edge() {
     let terminal = holder(LaunchRole::ShellHost, false, false);
-    let edge = authorize(terminal, LaunchRoute::Path, "/bin/cellbox")
+    let edge = fixed_edge(terminal, LaunchRoute::Path, "/bin/cellbox")
         .expect("shell host -> /bin/cellbox edge must exist");
     // X/M/W plus the Q Config-write right (Phase 01 CP1, D-Q5); nothing else.
     assert_eq!(edge.child_ceiling, SHELL_EDGE_Q);
     assert!(!edge.requires_lifecycle_authority);
     // The edge does not depend on caller lifecycle capabilities.
     assert_eq!(
-        authorize(
+        fixed_edge(
             holder(LaunchRole::ShellHost, true, true),
             LaunchRoute::Path,
             "/bin/cellbox"
@@ -1137,7 +1185,7 @@ fn shell_host_owns_exactly_one_capability_free_cellbox_path_edge() {
     );
     for route in [LaunchRoute::Elf, LaunchRoute::Mem, LaunchRoute::Pinned] {
         assert!(
-            authorize(terminal, route, "/bin/cellbox").is_none(),
+            fixed_edge(terminal, route, "/bin/cellbox").is_none(),
             "{route:?}"
         );
     }
@@ -1163,7 +1211,7 @@ fn shell_host_owns_exactly_one_capability_free_cellbox_path_edge() {
             LaunchRoute::Pinned,
         ] {
             assert!(
-                authorize(terminal, route, target).is_none(),
+                fixed_edge(terminal, route, target).is_none(),
                 "shell host must not launch {target} on {route:?}"
             );
         }
@@ -1176,20 +1224,23 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
     let init = caller("init", true, false);
     #[cfg(feature = "phase04-driver-profile")]
     {
-        let edge = authorize(driver, LaunchRoute::Path, "/bin/cellbox")
+        let edge = fixed_edge(driver, LaunchRoute::Path, "/bin/cellbox")
             .expect("driver -> /bin/cellbox edge must exist under the fixture feature");
         assert_eq!(edge.child_ceiling, SHELL_EDGE_Q);
         assert!(!edge.requires_lifecycle_authority);
-        let output_probe = authorize(driver, LaunchRoute::Path, "/bin/echo")
+        let output_probe = fixed_edge(driver, LaunchRoute::Path, "/bin/echo")
             .expect("private driver may probe stock echo output grants");
         assert_eq!(output_probe.child_ceiling, LEGACY);
         assert!(!output_probe.requires_lifecycle_authority);
         for route in [LaunchRoute::Elf, LaunchRoute::Mem, LaunchRoute::Pinned] {
-            assert!(authorize(driver, route, "/bin/echo").is_none(), "{route:?}");
+            assert!(
+                fixed_edge(driver, route, "/bin/echo").is_none(),
+                "{route:?}"
+            );
         }
         for route in [LaunchRoute::Elf, LaunchRoute::Mem, LaunchRoute::Pinned] {
             assert!(
-                authorize(driver, route, "/bin/cellbox").is_none(),
+                fixed_edge(driver, route, "/bin/cellbox").is_none(),
                 "{route:?}"
             );
         }
@@ -1201,7 +1252,7 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
             "/bin/shutdown",
         ] {
             assert!(
-                authorize(driver, LaunchRoute::Path, target).is_none(),
+                fixed_edge(driver, LaunchRoute::Path, target).is_none(),
                 "{target}"
             );
         }
@@ -1209,11 +1260,11 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
         // the ELF route, never Mem/Pinned; the ceiling is empty either way and
         // lifecycle authority is required.
         for route in [LaunchRoute::Path, LaunchRoute::Elf] {
-            let boot = authorize(init, route, "/bin/phase04-terminal-driver")
+            let boot = fixed_edge(init, route, "/bin/phase04-terminal-driver")
                 .expect("init -> driver edge must exist under the fixture feature");
             assert_eq!(boot.child_ceiling, LEGACY);
             assert!(boot.requires_lifecycle_authority);
-            assert!(authorize(
+            assert!(fixed_edge(
                 caller("init", false, false),
                 route,
                 "/bin/phase04-terminal-driver"
@@ -1222,14 +1273,14 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
         }
         for route in [LaunchRoute::Mem, LaunchRoute::Pinned] {
             assert!(
-                authorize(init, route, "/bin/phase04-terminal-driver").is_none(),
+                fixed_edge(init, route, "/bin/phase04-terminal-driver").is_none(),
                 "{route:?}"
             );
         }
         // The driver is no one else's launch target.
         for name in ["cellbox", "terminal", "desktop"] {
             assert!(
-                authorize(
+                fixed_edge(
                     caller(name, true, true),
                     LaunchRoute::Path,
                     "/bin/phase04-terminal-driver"
@@ -1240,7 +1291,7 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
         }
         for who in role_holders(true, true) {
             assert!(
-                authorize(who, LaunchRoute::Path, "/bin/phase04-terminal-driver").is_none(),
+                fixed_edge(who, LaunchRoute::Path, "/bin/phase04-terminal-driver").is_none(),
                 "{:?}",
                 who.role
             );
@@ -1248,8 +1299,8 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
     }
     #[cfg(not(feature = "phase04-driver-profile"))]
     {
-        assert!(authorize(driver, LaunchRoute::Path, "/bin/cellbox").is_none());
-        assert!(authorize(driver, LaunchRoute::Path, "/bin/echo").is_none());
+        assert!(fixed_edge(driver, LaunchRoute::Path, "/bin/cellbox").is_none());
+        assert!(fixed_edge(driver, LaunchRoute::Path, "/bin/echo").is_none());
         for route in [
             LaunchRoute::Path,
             LaunchRoute::Elf,
@@ -1257,7 +1308,7 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
             LaunchRoute::Pinned,
         ] {
             assert!(
-                authorize(init, route, "/bin/phase04-terminal-driver").is_none(),
+                fixed_edge(init, route, "/bin/phase04-terminal-driver").is_none(),
                 "{route:?}"
             );
         }
@@ -1653,7 +1704,7 @@ fn s2tw_probe_fixture_row_is_feature_gated() {
             CapSet::EMPTY,
             "{route:?}"
         );
-        let control = authorize(caller("cellbox", false, false), route, "/bin/s2tw-probe");
+        let control = fixed_edge(caller("cellbox", false, false), route, "/bin/s2tw-probe");
         #[cfg(feature = "phase04-driver-profile")]
         assert_eq!(control.map(|p| p.child_ceiling), Some(LEGACY), "{route:?}");
         #[cfg(not(feature = "phase04-driver-profile"))]
@@ -1673,7 +1724,7 @@ fn elf_route_ignores_only_the_legacy_rights() {
         "/bin/hotswap",
     ] {
         assert_eq!(
-            authorize(caller("cellbox", false, false), LaunchRoute::Elf, target)
+            fixed_edge(caller("cellbox", false, false), LaunchRoute::Elf, target)
                 .map(|p| p.child_ceiling),
             Some(LEGACY),
             "{target}"
@@ -1686,7 +1737,7 @@ fn elf_route_ignores_only_the_legacy_rights() {
         "/bin/periph-demo",
     ] {
         assert!(
-            authorize(caller("cellbox", false, false), LaunchRoute::Elf, target).is_none(),
+            fixed_edge(caller("cellbox", false, false), LaunchRoute::Elf, target).is_none(),
             "{target}"
         );
     }
@@ -1711,7 +1762,7 @@ fn config_write_is_held_only_by_the_shell_edges() {
     // Boot row and shell-host edge are the same ceiling; a core kernel has no
     // shell-host edge at all.
     assert_eq!(boot_ceiling::lookup("/bin/cellbox"), Some(SHELL_EDGE_Q));
-    let terminal = authorize(
+    let terminal = fixed_edge(
         holder(LaunchRole::ShellHost, false, false),
         LaunchRoute::Path,
         "/bin/cellbox",
@@ -1723,7 +1774,7 @@ fn config_write_is_held_only_by_the_shell_edges() {
     } else {
         assert!(terminal.is_none(), "a core kernel has no shell-host edge");
     }
-    let init = authorize(
+    let init = fixed_edge(
         caller("init", true, false),
         LaunchRoute::Path,
         "/bin/cellbox",
@@ -1757,7 +1808,8 @@ fn config_write_is_held_only_by_the_shell_edges() {
         "/bin/shutdown",
         "/bin/lua",
     ] {
-        if let Some(profile) = authorize(caller("cellbox", false, false), LaunchRoute::Path, target)
+        if let Some(profile) =
+            fixed_edge(caller("cellbox", false, false), LaunchRoute::Path, target)
         {
             assert!(!profile.child_ceiling.config_write, "{target}");
         }
@@ -1966,7 +2018,7 @@ fn kms_ssh_sign_is_held_only_by_the_ssh_edge() {
                         LaunchRoute::Mem,
                         LaunchRoute::Pinned,
                     ] {
-                        let Some(profile) = authorize(who, route, path) else {
+                        let Some(profile) = fixed_edge(who, route, path) else {
                             continue;
                         };
                         let ceiling = profile.child_ceiling;
@@ -2084,7 +2136,7 @@ fn core_kernel_has_no_gui_row_or_edge() {
                 for name in &callers {
                     for path in &gui_paths {
                         assert!(
-                            authorize(caller(name, has_spawn, has_supervisor), route, path)
+                            fixed_edge(caller(name, has_spawn, has_supervisor), route, path)
                                 .is_none(),
                             "{name} {has_spawn} {has_supervisor} {route:?} {path}"
                         );
@@ -2093,7 +2145,7 @@ fn core_kernel_has_no_gui_row_or_edge() {
                 for name in GUI_CALLERS {
                     for path in &every_path {
                         assert!(
-                            authorize(caller(name, has_spawn, has_supervisor), route, path)
+                            fixed_edge(caller(name, has_spawn, has_supervisor), route, path)
                                 .is_none(),
                             "{name} {has_spawn} {has_supervisor} {route:?} {path}"
                         );
@@ -2103,7 +2155,7 @@ fn core_kernel_has_no_gui_row_or_edge() {
                 for who in role_holders(has_spawn, has_supervisor) {
                     for path in &every_path {
                         assert!(
-                            authorize(who, route, path).is_none(),
+                            fixed_edge(who, route, path).is_none(),
                             "{who:?} {route:?} {path}"
                         );
                     }
@@ -2113,16 +2165,16 @@ fn core_kernel_has_no_gui_row_or_edge() {
     }
 }
 
-/// ADR-0038: each launch role reaches exactly its reviewed edges, with exactly
-/// their ceilings, in every capability state, on every route and on every
-/// catalogued, reviewed or sandbox path; nothing else.
+/// ADR-0038 + ADR-0039: each launch role reaches exactly its reviewed edges,
+/// with exactly their ceilings, in every capability state, on every route, on
+/// every catalogued, class-row, reviewed or sandbox path and for every believed
+/// row class; nothing else.
 #[cfg(feature = "gui-apps")]
 #[test]
 fn each_role_reaches_exactly_its_reviewed_edges() {
     use super::targets::reviewed_user_target_ceiling;
-    const ENGINES: [&str; 3] = ["/bin/ocel-js", "/bin/ocel-quickjs", "/bin/ocel-pdf"];
     let mut paths: Vec<&str> = crate::catalog::rows().map(|row| row.path).collect();
-    paths.extend(ENGINES);
+    paths.extend(crate::catalog::GUI_ROW_PATHS);
     paths.extend([
         "/bin/hypervisor",
         "/bin/cellbox",
@@ -2143,40 +2195,51 @@ fn each_role_reaches_exactly_its_reviewed_edges() {
                     LaunchRoute::Pinned,
                 ] {
                     let file_route = matches!(route, LaunchRoute::Path | LaunchRoute::Elf);
+                    // The caller-owned ELF route keeps only ceilings without
+                    // authority beyond X/M/W unless the edge needs lifecycle authority.
+                    let elf_ok = |ceiling: &CapSet| {
+                        route == LaunchRoute::Path
+                            || ceiling.without_observe_mutate() == CapSet::EMPTY
+                    };
                     for &path in &paths {
-                        let ceiling = match role {
-                            // The caller-owned ELF route keeps only ceilings
-                            // without authority beyond X/M/W.
-                            LaunchRole::AppLauncher => file_route
-                                .then(|| reviewed_user_target_ceiling(path))
-                                .flatten()
-                                .filter(|ceiling| {
-                                    route == LaunchRoute::Path
-                                        || ceiling.without_observe_mutate() == CapSet::EMPTY
-                                }),
-                            LaunchRole::ShellHost => (route == LaunchRoute::Path
-                                && path == "/bin/cellbox")
-                                .then_some(SHELL_EDGE_Q),
-                            LaunchRole::GuestLauncher => (route == LaunchRoute::Path
-                                && path == "/bin/hypervisor")
-                                .then(|| boot_ceiling::boot_ceiling("/bin/hypervisor")),
-                            LaunchRole::EngineActivator => {
-                                (has_spawn && file_route && ENGINES.contains(&path))
-                                    .then(|| boot_ceiling::boot_ceiling(path))
-                            }
-                        };
-                        // Only the engine activator's edges need lifecycle authority.
-                        let expected =
-                            ceiling.map(|ceiling| (ceiling, role == LaunchRole::EngineActivator));
-                        let got = authorize(holder(role, has_spawn, has_supervisor), route, path)
-                            .map(|profile| {
-                                (profile.child_ceiling, profile.requires_lifecycle_authority)
-                            });
-                        assert_eq!(
-                            got, expected,
-                            "{role:?} spawn={has_spawn} supervisor={has_supervisor} {route:?} {path}"
-                        );
-                        edges[index] += got.is_some() as usize;
+                        let class_path = crate::catalog::is_class_path(path);
+                        for class in classes() {
+                            let row = class.and_then(crate::catalog::class_row);
+                            let ceiling = match role {
+                                LaunchRole::AppLauncher if !file_route => None,
+                                LaunchRole::AppLauncher if class_path => {
+                                    row.and_then(|row| row.user_target).filter(elf_ok)
+                                }
+                                LaunchRole::AppLauncher => {
+                                    reviewed_user_target_ceiling(path).filter(elf_ok)
+                                }
+                                LaunchRole::ShellHost => (route == LaunchRoute::Path
+                                    && path == "/bin/cellbox")
+                                    .then_some(SHELL_EDGE_Q),
+                                LaunchRole::GuestLauncher => (route == LaunchRoute::Path
+                                    && path == "/bin/hypervisor")
+                                    .then(|| boot_ceiling::boot_ceiling("/bin/hypervisor")),
+                                LaunchRole::EngineActivator => (has_spawn
+                                    && file_route
+                                    && class_path
+                                    && matches!(
+                                        class,
+                                        Some(RowClass::DemandEngine | RowClass::BrowserEngine)
+                                    ))
+                                .then_some(LEGACY),
+                            };
+                            // Only the engine activator's edges need lifecycle authority.
+                            let expected = ceiling
+                                .map(|ceiling| (ceiling, role == LaunchRole::EngineActivator));
+                            let who = holder(role, has_spawn, has_supervisor);
+                            let got = resolved(who, route, path, class);
+                            assert_eq!(
+                                got, expected,
+                                "{role:?} spawn={has_spawn} supervisor={has_supervisor} \
+                                 {route:?} {path} {class:?}"
+                            );
+                            edges[index] += got.is_some() as usize;
+                        }
                     }
                 }
             }
@@ -2186,6 +2249,49 @@ fn each_role_reaches_exactly_its_reviewed_edges() {
         edges.iter().all(|&count| count > 0),
         "a role never reached an edge: {edges:?}"
     );
+}
+
+/// ADR-0039: init starts a fixed-boot class on its boot row and an application
+/// class on its reviewed row, never an engine, and only with lifecycle
+/// authority on a file route; a supervisor hot-swap takes the boot row, else
+/// the reviewed row.
+#[cfg(feature = "gui-apps")]
+#[test]
+fn init_and_hotswap_resolve_a_class_target_to_its_row() {
+    let init = caller("init", true, false);
+    let supervisor = caller("supervisor", true, true);
+    for class in classes() {
+        let row = class.and_then(crate::catalog::class_row);
+        let init_row = match class {
+            Some(RowClass::DemandEngine | RowClass::BrowserEngine) | None => None,
+            Some(RowClass::App | RowClass::NetClientApp) => row.and_then(|r| r.user_target),
+            Some(_) => row.and_then(|r| r.boot),
+        };
+        let hotswap_row = row.and_then(|r| r.boot.or(r.user_target));
+        for route in [LaunchRoute::Path, LaunchRoute::Elf] {
+            assert_eq!(
+                resolved(init, route, "/bin/doom", class),
+                init_row.map(|c| (c, true)),
+                "init {route:?} {class:?}"
+            );
+            assert_eq!(
+                resolved(supervisor, route, "/bin/doom", class),
+                hotswap_row.map(|c| (c, true)),
+                "supervisor {route:?} {class:?}"
+            );
+        }
+        for route in [LaunchRoute::Mem, LaunchRoute::Pinned] {
+            assert_eq!(resolved(init, route, "/bin/doom", class), None);
+        }
+        // Off `/bin/` or at an alias there is no class row to resolve.
+        for path in ["/home/user/doom", "/bin/cellbox-ssh"] {
+            assert_eq!(
+                authorize(init, LaunchRoute::Path, path).and_then(|profile| profile.class_ceiling),
+                None,
+                "{path}"
+            );
+        }
+    }
 }
 
 /// A role holder is judged by its role alone: the program name it is signed
@@ -2205,4 +2311,62 @@ fn a_role_holder_gets_no_edge_from_its_program_name() {
             );
         }
     }
+}
+
+/// ADR-0039: a deferred edge admits exactly what its resolved class row bounds,
+/// nothing without a resolving class, only a capability-free row on the
+/// caller-owned ELF route, and hot-swap bounds compose by intersection.
+#[cfg(feature = "gui-apps")]
+#[test]
+fn deferred_edges_admit_only_their_class_row_and_bounds_compose() {
+    use crate::task::cap::Spawner;
+    let launcher = holder(LaunchRole::AppLauncher, false, false);
+    let profile = authorize(launcher, LaunchRoute::Path, "/bin/doom").expect("deferred edge");
+    assert!(profile.class_ceiling.is_some());
+    assert_eq!(profile.child_ceiling, CapSet::EMPTY);
+    let client = CapSet {
+        net_resolve: true,
+        net_connect: true,
+        ..LEGACY
+    };
+    assert!(profile.admits(LEGACY, Some(RowClass::App)));
+    assert!(!profile.admits(LEGACY, None));
+    assert!(!profile.admits(LEGACY, Some(RowClass::BootService)));
+    assert!(!profile.admits(client, Some(RowClass::App)));
+    assert!(profile.admits(client, Some(RowClass::NetClientApp)));
+
+    // The caller-owned ELF route keeps only a capability-free class row.
+    let elf = authorize(launcher, LaunchRoute::Elf, "/bin/doom").expect("deferred edge");
+    assert!(elf.admits(LEGACY, Some(RowClass::App)));
+    assert!(!elf.admits(LEGACY, Some(RowClass::NetClientApp)));
+
+    // A hot-swap bound narrows a deferred edge and composes by intersection.
+    let observe = CapSet {
+        observe_tasks: true,
+        observe_memory: true,
+        ..CapSet::EMPTY
+    };
+    let tasks_only = CapSet {
+        observe_tasks: true,
+        ..CapSet::EMPTY
+    };
+    match profile.spawner().bounded_by(observe).bounded_by(tasks_only) {
+        Spawner::Class {
+            ceiling,
+            bound: Some(bound),
+        } => {
+            assert_eq!(Some(ceiling), profile.class_ceiling);
+            assert_eq!(bound, tasks_only);
+        }
+        other => panic!("{other:?}"),
+    }
+    let fixed = shell_edge(LaunchRoute::Path, "/bin/lua");
+    assert!(matches!(
+        fixed.spawner().bounded_by(tasks_only),
+        Spawner::Ceiling(c) if c == fixed.child_ceiling.intersect(tasks_only)
+    ));
+    assert!(matches!(
+        Spawner::Root.bounded_by(tasks_only),
+        Spawner::Ceiling(CapSet::EMPTY)
+    ));
 }

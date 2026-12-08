@@ -5,8 +5,11 @@
 //! [`CallerLaunchState::name`]), never a spawner-chosen task name, or by the
 //! caller's signed launch role (ADR-0038, [`CallerLaunchState::role`]).
 //! This is deliberately narrower than ambient `SpawnCap`: callers keep their
-//! own lifecycle authority model, while child ceilings come from reviewed rows.
+//! own lifecycle authority model, while child ceilings come from reviewed rows,
+//! or, for a graphical-stack target, from the child's signed row class
+//! (ADR-0039, [`ClassCeiling`]).
 
+mod class_ceiling;
 #[cfg(feature = "gui-apps")]
 mod gui;
 mod profiles;
@@ -15,7 +18,9 @@ mod targets;
 #[cfg(test)]
 mod tests;
 
-use crate::task::cap::CapSet;
+pub use class_ceiling::{ClassCeiling, ClassEdge};
+
+use crate::task::cap::{CapSet, Spawner};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum LaunchRoute {
@@ -41,8 +46,12 @@ pub struct CallerLaunchState<'a> {
 pub struct LaunchProfile {
     /// Maximum authority a child on this exact reviewed edge may receive.
     /// This is deliberately independent of the caller capability snapshot used
-    /// to authorize publication.
+    /// to authorize publication. `EMPTY` on a deferred edge, whose ceiling is
+    /// `class_ceiling`.
     pub child_ceiling: CapSet,
+    /// Set when the target has no kernel row: the ceiling is resolved from the
+    /// child's signed row class at admission (ADR-0039).
+    pub class_ceiling: Option<ClassCeiling>,
     pub denial_label: &'static str,
     pub requires_lifecycle_authority: bool,
 }
@@ -55,9 +64,51 @@ impl LaunchProfile {
     ) -> Self {
         Self {
             child_ceiling,
+            class_ceiling: None,
             denial_label,
             requires_lifecycle_authority,
         }
+    }
+
+    /// An edge to `target` whose ceiling the child's row class decides, when
+    /// `target` takes its row from a class (`catalog::is_class_path`).
+    pub(super) fn deferred(
+        target: &str,
+        edge: ClassEdge,
+        denial_label: &'static str,
+        requires_lifecycle_authority: bool,
+    ) -> Option<Self> {
+        crate::catalog::is_class_path(target).then_some(Self {
+            child_ceiling: CapSet::EMPTY,
+            class_ceiling: Some(ClassCeiling::new(edge)),
+            denial_label,
+            requires_lifecycle_authority,
+        })
+    }
+
+    /// How the loader bounds the child: the fixed ceiling, or the class
+    /// ceiling it resolves after measuring the image.
+    pub fn spawner(&self) -> Spawner {
+        match self.class_ceiling {
+            Some(ceiling) => Spawner::Class {
+                ceiling,
+                bound: None,
+            },
+            None => Spawner::Ceiling(self.child_ceiling),
+        }
+    }
+
+    /// Whether `granted` fits this edge for a child whose believed row class
+    /// is `class` (the Cell-session commit re-check).
+    pub fn admits(&self, granted: CapSet, class: Option<abi::row_class::RowClass>) -> bool {
+        let ceiling = match self.class_ceiling {
+            Some(ceiling) => match ceiling.resolve(class) {
+                Some(ceiling) => ceiling,
+                None => return false,
+            },
+            None => self.child_ceiling,
+        };
+        granted.intersect(ceiling) == granted
     }
 }
 
@@ -69,7 +120,7 @@ pub fn authorize(
     route: LaunchRoute,
     target: &str,
 ) -> Option<LaunchProfile> {
-    let profile = match caller.role {
+    let mut profile = match caller.role {
         Some(role) => role_edge(role, caller.has_spawn, route, target),
         None => named_edge(caller, route, target),
     }?;
@@ -79,12 +130,14 @@ pub fn authorize(
     // profile that carries authority. Service-IPC tools use an empty ceiling;
     // capability-bearing ELF routes remain lifecycle-only. The S2-T/S2-W rights
     // do not count here: they were ambient to every ELF before that annex, so a
-    // row holding only them stays reachable on this route (D-TW1).
-    if matches!(route, LaunchRoute::Elf)
-        && profile.child_ceiling.without_observe_mutate() != CapSet::EMPTY
-        && !profile.requires_lifecycle_authority
-    {
-        return None;
+    // row holding only them stays reachable on this route (D-TW1). A deferred
+    // ceiling carries the same rule to admission.
+    if matches!(route, LaunchRoute::Elf) && !profile.requires_lifecycle_authority {
+        if let Some(ceiling) = profile.class_ceiling.as_mut() {
+            ceiling.capability_free_only = true;
+        } else if profile.child_ceiling.without_observe_mutate() != CapSet::EMPTY {
+            return None;
+        }
     }
 
     Some(profile)

@@ -183,8 +183,6 @@ pub fn run() -> bool {
         "/bin/supervisor",
         "/bin/nvme",
         "/bin/lan9514",
-        #[cfg(feature = "gui-apps")]
-        "/bin/compositor",
         "/bin/sshd",
     ] {
         let g = CapSet::EMPTY
@@ -242,10 +240,6 @@ pub fn run() -> bool {
         ("/bin/cellbox", true),
         ("/bin/config", false),
         ("/bin/init", false),
-        // Core kernels have no GUI row: these two are then unknown paths
-        // with the empty ceiling, so the expectation holds either way.
-        ("/bin/terminal", false),
-        ("/bin/desktop", false),
         ("/bin/net", false),
         ("/bin/sshd", false),
     ] {
@@ -274,8 +268,6 @@ pub fn run() -> bool {
         "/bin/kms",
         "/bin/config",
         "/bin/init",
-        "/bin/terminal",
-        "/bin/desktop",
         "/bin/net",
         "/bin/sshd",
     ] {

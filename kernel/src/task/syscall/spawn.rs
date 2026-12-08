@@ -263,7 +263,7 @@ pub(super) fn staged_spawn_argv_cleanup(
 pub(super) fn governed_spawn_request(
     caller_id: usize,
     route: crate::loader::launch_profile::LaunchRoute,
-    child_ceiling: crate::task::cap::CapSet,
+    child: crate::task::cap::Spawner,
     priority: u8,
     #[cfg(feature = "p01-trace")] trace: Option<crate::p01_measurement::Attempt>,
 ) -> Result<crate::loader::SpawnRequest, SyscallError> {
@@ -288,7 +288,7 @@ pub(super) fn governed_spawn_request(
         caller_id,
         incarnation,
         caller_authority,
-        child_ceiling,
+        child,
         priority,
         argv,
         names_child(caller_root, route),
@@ -297,7 +297,7 @@ pub(super) fn governed_spawn_request(
 
 pub(super) fn governed_replacement_request(
     caller_id: usize,
-    route_ceiling: crate::task::cap::CapSet,
+    route: crate::task::cap::Spawner,
     replacement: crate::cell::hotswap::ReplacementReservation,
 ) -> Result<crate::loader::SpawnRequest, SyscallError> {
     let (incarnation, caller_authority) = crate::task::SCHEDULER
@@ -316,7 +316,7 @@ pub(super) fn governed_replacement_request(
         caller_id,
         incarnation,
         caller_authority,
-        route_ceiling,
+        route,
         replacement,
         argv,
     ))
@@ -440,7 +440,7 @@ pub(crate) fn session_launch_request(
         caller,
         (task.cell_id.0, task.cell_generation),
         ceiling,
-        profile.child_ceiling,
+        profile.spawner(),
         abi::TaskPriority::Normal as u8,
         None,
         names_child(task.root_tid, route),
@@ -834,7 +834,7 @@ pub(super) fn spawn_from_path(
     let request = match governed_spawn_request(
         caller_id,
         crate::loader::launch_profile::LaunchRoute::Path,
-        profile.child_ceiling,
+        profile.spawner(),
         abi::TaskPriority::Normal as u8,
         #[cfg(feature = "p01-trace")]
         *trace,
@@ -944,7 +944,7 @@ pub(super) fn spawn_from_elf(
     let request = match governed_spawn_request(
         caller_id,
         crate::loader::launch_profile::LaunchRoute::Elf,
-        profile.child_ceiling,
+        profile.spawner(),
         abi::TaskPriority::Normal as u8,
         #[cfg(feature = "p01-trace")]
         *trace,
@@ -1015,7 +1015,7 @@ pub(super) fn spawn_pinned(
     let request = match governed_spawn_request(
         caller_id,
         crate::loader::launch_profile::LaunchRoute::Pinned,
-        profile.child_ceiling,
+        profile.spawner(),
         priority,
         #[cfg(feature = "p01-trace")]
         *trace,
@@ -1111,7 +1111,7 @@ pub(super) fn spawn_from_mem(
     let request = match governed_spawn_request(
         caller_id,
         crate::loader::launch_profile::LaunchRoute::Mem,
-        profile.child_ceiling,
+        profile.spawner(),
         abi::TaskPriority::Normal as u8,
         #[cfg(feature = "p01-trace")]
         *trace,
@@ -1353,8 +1353,7 @@ pub(super) fn spawn_replacement(
     let replacement = crate::cell::hotswap::reserve_frozen_replacement(old_tid)
         .ok_or(SyscallError::PermissionDenied)?;
     let old_incarnation = stash_incarnation(old_tid)?;
-    let request = match governed_replacement_request(caller_id, profile.child_ceiling, replacement)
-    {
+    let request = match governed_replacement_request(caller_id, profile.spawner(), replacement) {
         Ok(request) => request,
         Err(error) => {
             crate::task::dir_inherit::clear_staged(caller_id);

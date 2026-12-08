@@ -111,6 +111,15 @@ path = "/bin/compositor"
 service_id = 5
 restart = "always"
 
+# The Ocel engine activator (ADR-0039: an ordinary configured row, no longer an
+# init fixed row). Optional: an image without Ocel engines does not package it,
+# and Ocel then reports the engine as unavailable. service_id 19 = OCEL_ACTIVATOR.
+[[cells]]
+name = "activator"
+path = "/bin/activator"
+service_id = 19
+restart = "always"
+
 [[cells]]
 name = "silo"
 path = "/bin/silo"

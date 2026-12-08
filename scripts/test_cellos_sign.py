@@ -1471,6 +1471,54 @@ class LaunchRoleTests(unittest.TestCase):
         self.assertFalse(any(a.startswith(f"--add-section={section}") for a in args))
 
 
+class RowClassTests(unittest.TestCase):
+    """`__ViCell_class` comes from the reviewed table only (ADR-0039)."""
+
+    def setUp(self):
+        self.signer = signing.load_signer(REPO_ROOT)
+
+    def test_repository_table_classes_every_former_gui_row(self):
+        cls = self.signer.class_for
+        self.assertEqual(cls("/r/desktop"), b"boot-app")
+        self.assertEqual(cls("/r/service-compositor"), b"boot-service")
+        self.assertEqual(cls("/r/doom"), b"app")
+        self.assertEqual(cls("/r/ocel"), b"net-client-app")
+        self.assertEqual(cls("/r/ocel-pdf"), b"demand-engine")
+        self.assertEqual(cls("/r/ocel-quickjs"), b"browser-engine")
+        self.assertEqual(cls("/r/service-activator"), b"engine-activator-service")
+        self.assertEqual(len(self.signer.load_row_classes()), 18)
+        for path in ("/r/cellbox", "/r/service-vfs", "/r/cell.elf"):
+            self.assertIsNone(cls(path), path)
+
+    def test_signer_classes_match_the_abi_wire_values(self):
+        import re
+
+        source = (REPO_ROOT / "libs/abi/src/row-class.rs").read_text()
+        as_str = source[source.index("pub const fn as_str"):]
+        wire = {value.encode() for value in re.findall(r'=> "([a-z-]+)"', as_str)}
+        self.assertEqual(len(wire), 7)
+        self.assertEqual(self.signer.ROW_CLASSES, wire)
+
+    def test_table_refuses_unknown_classes_roles_and_bad_names(self):
+        for text in (
+            '[classes]\ndoom = "game"\n',
+            '[classes]\ndoom = "app-launcher"\n',
+            '[classes]\nDoom = "app"\n',
+            '[roles]\ndoom = "app"\n',
+        ):
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError, msg=text):
+                self.signer.load_row_classes(str(write(Path(tmp), "c.toml", text)))
+
+    def test_placeholder_pass_replaces_the_class_section(self):
+        section = self.signer.CLASS_SECTION
+        with mock.patch.object(self.signer.subprocess, "run") as run:
+            self.signer._add_signature_placeholder("/r/doom", "/r/doom.out", "objcopy")
+        args = run.call_args.args[0]
+        added = [a for a in args if a.startswith(f"--add-section={section}=")]
+        self.assertEqual(len(added), 1)
+        self.assertLess(args.index(f"--remove-section={section}"), args.index(added[0]))
+
+
 class SignPathStrictnessTests(unittest.TestCase):
     """The sign path must fail closed on an unverifiable F5, flag or no flag."""
 

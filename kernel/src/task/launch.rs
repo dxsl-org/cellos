@@ -31,6 +31,9 @@ pub struct StagedMeasurement {
     /// Launch role of the verified image (`__ViCell_role`), bound with `image`.
     /// Only consulted while the root is `launch_named` (`launch_role_in`).
     pub role: Option<abi::launch_role::LaunchRole>,
+    /// Row class (ADR-0039) of the verified image; resolves a deferred edge
+    /// ceiling and the class row of a path the kernel catalog does not name.
+    pub class: Option<abi::row_class::RowClass>,
 }
 
 /// Security-complete data and reservations for one unpublished ELF task.
@@ -231,11 +234,13 @@ pub fn publish_prepared(
     }
     if state.is_domain {
         // ADR-0019 §2.1: the one admission policy (see `admit_and_bind_domain`).
-        let path = state
+        let (path, class) = state
             .measurement
             .as_ref()
-            .map_or("", |measurement| measurement.path.as_str());
-        admit_and_bind_domain(&mut task, path, state.granted)?;
+            .map_or(("", None), |measurement| {
+                (measurement.path.as_str(), measurement.class)
+            });
+        admit_and_bind_domain(&mut task, path, class, state.granted)?;
         log_domain_admitted(&task.name);
     }
 
@@ -447,9 +452,10 @@ pub(crate) fn audit_domain_drain_refusal() {
 fn admit_and_bind_domain(
     task: &mut super::Task,
     path: &str,
+    class: Option<abi::row_class::RowClass>,
     granted: super::cap::CapSet,
 ) -> Result<DomainLease, ViError> {
-    let lease = crate::loader::domain_admission::admit_for_launch(path, granted)?;
+    let lease = crate::loader::domain_admission::admit_for_launch(path, class, granted)?;
     let (Some(ks), Some(us), Some(seg)) = (&task.kernel_stack, &task.user_stack, &task.segment_mem)
     else {
         log::error!(
@@ -478,6 +484,7 @@ fn admit_and_bind_domain(
 fn admit_and_bind_domain(
     task: &mut super::Task,
     _path: &str,
+    _class: Option<abi::row_class::RowClass>,
     _granted: super::cap::CapSet,
 ) -> Result<DomainLease, ViError> {
     log::error!(
@@ -588,8 +595,16 @@ impl SessionPublication {
         }
         task.live_slot = live_slot;
         let domain_lease = if state.is_domain {
-            let path = state.measurement.as_ref().map_or("", |m| m.path.as_str());
-            Some(admit_and_bind_domain(&mut task, path, state.granted)?)
+            let (path, class) = state
+                .measurement
+                .as_ref()
+                .map_or(("", None), |m| (m.path.as_str(), m.class));
+            Some(admit_and_bind_domain(
+                &mut task,
+                path,
+                class,
+                state.granted,
+            )?)
         } else {
             None
         };
@@ -668,7 +683,7 @@ impl SessionPublication {
         };
         crate::loader::launch_profile::authorize(state, self.route, &measurement.path).is_some_and(
             |profile| {
-                self.state.granted.intersect(profile.child_ceiling) == self.state.granted
+                profile.admits(self.state.granted, measurement.class)
                     && (!profile.requires_lifecycle_authority || rights.spawn)
             },
         )
