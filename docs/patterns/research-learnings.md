@@ -1,8 +1,8 @@
 # Research Learnings & External References
 > Part of [Cellos Patterns](../patterns.md)
 
-**Last Updated**: 2026-06-05
-**Source**: Adversarial research (108 agents, 26 sources, 5/25 claims verified) + engineering analysis
+**Last Updated**: 2026-12-08
+**Source**: Adversarial research (108 agents, 26 sources, 5/25 claims verified) + engineering analysis; §10 EwokOS: researcher review of the repo/wiki (2026-12-08), not independently verified
 
 Những gì Cellos cần học từ các dự án OS khác, kèm nguồn và repo để triển khai lần lượt.
 
@@ -323,6 +323,53 @@ async fn net_task(stack: Stack<'static>) {
 
 ---
 
+## 10. EwokOS — C Microkernel, Userspace Drivers
+
+**Repo**: https://github.com/MisaZhu/ewokos (Apache-2.0, C/asm, ~4.2k stars, ~7.9k commits)
+**Wiki**: https://github.com/MisaZhu/EwokOS/wiki
+
+**Tại sao quan trọng**: Microkernel nhỏ (wiki: "only a few thousand lines") với driver, VFS, GUI đều là process userspace qua IPC. Phần lớn cơ chế lõi Cellos đã có và chặt hơn (driver Cell + `RequestMmio`, `dev/ownership.rs`, `cell/service_registry.rs`, supervisor hotswap, VFS mount/grant). Chỉ 4 ý dưới đây còn đáng tham khảo.
+
+**Độ tin cậy nguồn**: Đọc README/wiki/vài file gốc. Chi tiết capability lấy từ fork `Junchi-Shen/ewokos_cuda`, chi tiết `vdevice` từ DeepWiki (AI-generated) — đối chiếu repo gốc trước khi dựa vào. Không phải verified claim.
+
+### 10.1 Elastic IPC Worker Pool → Cellos P03 (thread ownership)
+
+Server chạy chế độ `IPC_MULTI_TASK`/`IPC_MULTI_CORE`: worker "hatches on demand ... if still idle after 3 seconds, the thread exits" (wiki 09-ipc). Cellos hiện chưa có worker pool co giãn trong `libs/ostd` hay `kernel/src/task`.
+
+**Cellos action**: Worker pool của Cell co giãn theo tải nhưng **bị chặn bởi trần thread/budget của Cell**; worker idle trả lại tài nguyên. Retirement của worker phải đi qua cùng đường quiescence với whole-Cell retirement (không tự thoát ngoài sổ sách của kernel).
+**EwokOS source**: `kernel/kernel/src/ipc.c`, wiki `09-ipc`.
+
+### 10.2 Userspace IRQ Handler Watchdog → Cellos P06 (failure classes)
+
+Driver đăng ký IRQ bằng `SYS_INTR_SETUP`, kết thúc bằng `SYS_INTR_END`; kernel có watchdog timeout cho handler không kết thúc, và `interrupt_release()` mask IRQ khi process exit/exec.
+
+**Cellos hiện tại**: Dọn IRQ khi task chết (`dev/irq_wait.rs::release_waiters_for`, `dev/ownership.rs::release_for`). Chưa thấy xử lý trường hợp driver **còn sống nhưng không ack** (line bị mask vô hạn).
+
+**Cellos action**: Khai báo "live driver, IRQ not acknowledged before deadline" là một failure class: deadline ack theo line, vượt thì mask + báo supervisor (retire/replace driver Cell), không tự unmask. Thêm test âm cho trường hợp này.
+**EwokOS source**: `kernel/kernel/src/interrupt.c`, wiki `06-interrupt`.
+
+### 10.3 Contiguous DMA Allocation with Compaction → Cellos P04 (DMA quiescence)
+
+EwokOS cấp phát DMA/`shm_contig` động bằng `mm_alloc_contig` có page-migration compaction (README "Latest Progress"), thay vì pool tĩnh.
+
+**Cellos action**: Khi NIC/NVMe Intel cần buffer liên tục lớn, cân nhắc allocator contiguous động. Điều kiện: chỉ migrate trang **không** nằm trong DMA mapping đang hoạt động (IOMMU/quiescence của P04 là tiền đề); ghi charge vào budget Cell sở hữu.
+**EwokOS source**: `kernel/kernel/src/mm/` (`shm.c`, contiguous allocator).
+
+### 10.4 W^X Anonymous Window for `dlopen` → Cellos Tier 2 (Paged domain)
+
+Trên AArch64, `dlopen` dùng một cửa sổ ẩn danh 256MB với W^X thực sự qua `SYS_MMAP_ANON`/`SYS_MPROTECT` (README).
+
+**Cellos action**: Tier 2 chạy C/C++, dynamic runtime, JIT → cần vùng ánh xạ riêng cho code nạp động; chuyển trang ghi→thực thi là một thao tác có thẩm quyền, trang không bao giờ đồng thời W và X. Không áp dụng cho Tier 1 SAS.
+**EwokOS source**: `dlopen`/mmap trong `system/basic/libc/libewoksys`, kernel `svc.c`.
+
+### 10.5 Anti-patterns (không học)
+
+- Capability fail-open: `CAP_ROOT` làm mọi `proc_cap_check_*` short-circuit; thiếu `/etc/cap.json` → boot chạy như root. Cellos: Cell không manifest phải bị từ chối (test âm).
+- `errno` global, không TLS — POSIX personality Cell cần per-thread `errno` từ đầu.
+- "Context hijacking" (mượn context server cho IPC/IRQ) rẻ nhưng không mang deadline/cancellation/incarnation binding — chỉ dùng làm baseline benchmark IPC (EwokOS: copy 2 lần + 2 context switch).
+
+---
+
 ## Tổng Hợp Theo Phase
 
 | Phase | Learn From | Concept | Source |
@@ -340,6 +387,10 @@ async fn net_task(stack: Stack<'static>) {
 | **29** | Singularity | Cell capability manifests trong ELF `.Cellos_manifest` | [SOSP 2007 paper](https://www.microsoft.com/en-us/research/publication/singularity-rethinking-the-software-stack/) |
 | **net** | Embassy | IRQ-driven async waker thay vì smoltcp busy-poll | [embassy-rs/embassy](https://github.com/embassy-rs/embassy) `embassy-net/src/` |
 | **32** | RustyHermit | SMP per-CPU scheduler + work stealing | [hermit-os/kernel](https://github.com/hermit-os/kernel) `src/scheduler/` |
+| **P03** | EwokOS | Elastic IPC worker pool trong trần budget Cell | [MisaZhu/ewokos](https://github.com/MisaZhu/ewokos) `kernel/kernel/src/ipc.c` |
+| **P04** | EwokOS | Contiguous DMA allocation + compaction | [MisaZhu/ewokos](https://github.com/MisaZhu/ewokos) `kernel/kernel/src/mm/` |
+| **P06** | EwokOS | Watchdog cho IRQ handler userspace không ack | [MisaZhu/ewokos](https://github.com/MisaZhu/ewokos) `kernel/kernel/src/interrupt.c` |
+| **Tier 2** | EwokOS | W^X anonymous window cho `dlopen`/JIT | [MisaZhu/ewokos](https://github.com/MisaZhu/ewokos) `libewoksys`, `svc.c` |
 
 ## Academic Validation
 
