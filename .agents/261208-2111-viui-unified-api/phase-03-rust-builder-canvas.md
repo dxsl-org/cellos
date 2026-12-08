@@ -68,3 +68,35 @@ None.
 
 ## Next Steps
 Phase 04 generates exactly this builder code.
+
+## Results (2026-12-09)
+- `value::Value<T>`: a constant, a shared `Signal<T>`/`&Signal<T>`, or a `Computed<T>`. It derefs to the signal and
+  keeps a computed's source subscription alive. `Label`, `ProgressBar`, `CheckBox` (checked and label), `Slider`,
+  `TextEdit` (text and placeholder) and `ListView` (items) take `impl Into<Value<T>>`.
+- `build` module:
+  - `IntoNode` for any widget or `Box<dyn ViNode>`;
+  - builder functions `text`, `button`, `checkbox`, `slider`, `progress`, `text_edit`, `list`, `image`, `space`,
+    `card`, `scroll`, `touch`, `dropdown`, `divider`, `flex_row`, `flex_column` and `canvas`;
+  - `column!`/`row!` replace `vstack!`/`hstack!`.
+- `Canvas` node: a paint closure clipped to its bounds, `.width`/`.height` (fills what it is offered otherwise),
+  `.on_event(|event, bounds, cx|)` and `.redraw_on(&signal)`.
+- Uniform modifiers:
+  - `Column`/`Row` `.padding`/`.spacing` (was `with_*`);
+  - `Label::color` (was `with_color`);
+  - `Button::on_click`;
+  - `CheckBox::label`, `TextEdit::placeholder` and `ListView::selected` take values (`label_str`,
+    `placeholder_str` and `with_selected` are gone).
+  - The codegen emits the new names.
+- `robot-dashboard` is ported: no `Box<dyn ViNode>` and no manual subscription handles.
+
+### Deviations
+- `column!`/`row!` are not in `viui::prelude`. A glob import of `column` is ambiguous with `core::column!` (E0659),
+  so write `viui::column![..]` or `use viui::{column, row};`. Phase 04 codegen emits the full path.
+- `flex()` became `flex_row()`/`flex_column()`, matching the two constructors `FlexBox` has.
+- A constant value is a signal nobody else holds, so it still subscribes; it just never fires. Making constants skip
+  subscription would need a second storage path in every widget, for no observable gain.
+- `Value<T>` lives in `src/value.rs` rather than under `build/`, because widgets depend on it and should not depend
+  on the builder.
+- `viui-demo` has no hand-written widget code (its UI is `counter.vi`), so it moves in phase 04.
+- `image()` and `dropdown()` still take a `Signal`: their only properties are images and the selection the app
+  shares.
