@@ -41,6 +41,15 @@ name = "xhci"
 path = "/bin/xhci"
 restart = "never"
 
+# Second xHCI instance (phase 11 multi-controller): each instance claims the first
+# controller no live driver owns, so two rows cover two controllers in any spawn
+# order. With one controller the second instance finds none and exits.
+
+[[cells]]
+name = "xhci-2"
+path = "/bin/xhci"
+restart = "never"
+
 [[cells]]
 name = "input"
 path = "/bin/input"
@@ -55,8 +64,18 @@ required = true
 restart = "always"
 
 [[cells]]
+name = "kms"
+path = "/bin/kms"
+service_id = 13
+restart = "always"
+
+[[cells]]
 name = "supervisor"
 path = "/bin/supervisor"
 service_id = 11
 restart = "always"
-# cellos-generated sha256=b57f552dbcace2cf57da54c93b23594ce9c8bd7858f4ad56400b83e5bc911409
+
+# Test images only: the fixture launcher starts the test fixtures init used to start
+# (Phase 13). The generator selects it only when an image packages /bin/fixture-launcher;
+# it starts its fixtures and exits.
+# cellos-generated sha256=6141daef97ab17b8d5dbcf646dc7a966150cb975250d82232f0dc7d5299a5aa1
