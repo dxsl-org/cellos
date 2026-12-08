@@ -36,7 +36,10 @@ while [[ $# -gt 0 ]]; do
         # Strongest way to turn Tier 3 off: the guest-hosting cell and the guest
         # files are not packaged at all, so nothing in the image can start one.
         --no-tier3) TIER3=0; shift ;;
-        --ui) UI=1; shift ;;
+        --ui)
+            # The compositor and fb-console live in the gui/ submodule.
+            [[ -f gui/Cargo.toml ]] || { echo "ERROR: --ui needs the gui/ submodule (git submodule update --init gui)" >&2; exit 1; }
+            UI=1; shift ;;
         # Guest profile (one per image): alpine (128 MiB, default), alpine-wide
         # (256 MiB, for Python/Node/a headless browser) or alpine-gui (512 MiB,
         # for a guest that draws -- the presentation path is not built yet).

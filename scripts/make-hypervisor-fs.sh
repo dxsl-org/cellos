@@ -88,8 +88,13 @@ cargo build --release \
     -p service-net -p service-input -p supervisor \
     -p driver-virtio-blk -p driver-virtio-gpu -p service-hypervisor
 
-# The compositor is a member of the graphical-stack workspace (gui/Cargo.toml).
-cargo build --release --target "$TARGET" --manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" -p service-compositor
+# The compositor is a member of the graphical-stack workspace (gui/Cargo.toml, the
+# gui/ submodule). A CLI-only clone has none; the image loop below skips the cell.
+if [[ -f gui/Cargo.toml ]]; then
+    cargo build --release --target "$TARGET" --manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" -p service-compositor
+else
+    echo "[make-hv-fs] gui/ submodule absent: no /bin/compositor in this image"
+fi
 
 # shellcheck source=scripts/lib-sign-cells.sh
 source "$(dirname "$0")/lib-sign-cells.sh"

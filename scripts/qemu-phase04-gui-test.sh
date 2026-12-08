@@ -291,6 +291,7 @@ if [[ -z "$CANDIDATE" ]]; then
         -p app-cellbox -p service-vfs -p service-machine-pin -p service-config -p service-input -p service-platform \
         -p app-sys-tools -p app-phase03-filter
     # The graphical cells are members of gui/Cargo.toml; same private target dir.
+    [[ -f gui/Cargo.toml ]] || { echo "FAIL: the GUI proof needs the gui/ submodule (git submodule update --init gui)" >&2; exit 2; }
     CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \
         --manifest-path gui/Cargo.toml -p service-compositor -p desktop -p files -p fb-console -p terminal
     CARGO_TARGET_DIR="$CELLS_TARGET_DIR" cargo build --release --locked --offline --target "$TARGET" -Z build-std=core,alloc \

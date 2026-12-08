@@ -206,6 +206,11 @@ cells/apps/vove/
 /apps/chrome/*.ext4
 *.qcow2
 
+# DOOM shareware WAD (gen-disk-ci.sh / gen_disk.ps1 add it to VIFS1 only when present;
+# DOOM itself is in the gui/ submodule) and run-gui.ps1's QEMU audiodev capture.
+/doom1.wad
+/vicell-audio.wav
+
 # QEMU framebuffer screenshots / screendumps
 /build/*.ppm
 /build/*.png

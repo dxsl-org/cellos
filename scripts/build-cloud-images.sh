@@ -93,6 +93,11 @@ fi
 mkdir -p build deploy/kubevirt
 
 if [[ -n "$OCEL_PROFILE" ]]; then
+    # Ocel is a member of the graphical-stack workspace (the gui/ submodule).
+    if [[ ! -f gui/Cargo.toml ]]; then
+        echo "FAIL: --ocel-profile needs the gui/ submodule (git submodule update --init gui)" >&2
+        exit 1
+    fi
     OCEL_FEATURE_ARGS=()
     if [[ "$OCEL_PROFILE" == "desktop" ]]; then
         OCEL_FEATURE_ARGS=(--features desktop)

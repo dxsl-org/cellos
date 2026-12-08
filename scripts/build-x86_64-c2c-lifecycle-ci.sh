@@ -100,6 +100,12 @@ for package in "${SERVICE_PACKAGES[@]}"; do
     # built into the same target directory.
     workspace=()
     if [[ "$package" == service-compositor ]]; then
+        # `bench nonreceiving-client` needs a live compositor: refuse a CLI-only clone
+        # rather than fail later inside cargo.
+        [[ -f gui/Cargo.toml ]] || {
+            echo "FAIL: C2C_WORKLOAD=$WORKLOAD needs the gui/ submodule (git submodule update --init gui)" >&2
+            exit 1
+        }
         workspace=(--manifest-path gui/Cargo.toml --target-dir "$CARGO_TARGET_DIR")
     fi
     cargo build --release --target "$TARGET" -Z build-std=core,alloc "${workspace[@]}" -p "$package"

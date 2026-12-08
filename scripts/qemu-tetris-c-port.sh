@@ -10,6 +10,7 @@ DISK="${2:-disk_v3.img}"
 QEMU="${ViCell_QEMU:-qemu-system-riscv64}"
 
 for tool in "$QEMU" python3; do command -v "$tool" >/dev/null || { echo "FAIL: missing $tool" >&2; exit 1; }; done
+[[ -f gui/Cargo.toml ]] || { echo "FAIL: tetris-c lives in the gui/ submodule (git submodule update --init gui)" >&2; exit 1; }
 [[ -f "$DISK" ]] || { echo "FAIL: missing disk image $DISK" >&2; exit 1; }
 # The pair gen-disk-ci.sh / gen_disk.ps1 wrote alongside $DISK.
 EMBEDDED_OVERRIDE="${EMBEDDED_OVERRIDE:-kernel/src/embedded}" \

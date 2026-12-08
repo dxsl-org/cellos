@@ -22,6 +22,7 @@ ISO="build/cellos-x86_64-desktop.qcow2"
 # the repository. The image carries /bin/python (`assemble-x86-image.py`; needs
 # `bash scripts/fetch-monty.sh` first); CELLOS_PYTHON=off builds it without.
 if [[ "${1:-}" == "--rebuild" ]]; then
+    [[ -f gui/Cargo.toml ]] || { echo "FAIL: the desktop image needs the gui/ submodule (git submodule update --init gui)" >&2; exit 1; }
     WORK="${CELLOS_DESKTOP_WORK:-/tmp/cellos-desktop-fixture}"
     KFS="$WORK/embedded/kernel_fs.img"
     mkdir -p build "$WORK"

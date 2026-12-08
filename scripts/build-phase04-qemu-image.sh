@@ -42,8 +42,15 @@ done
 
 echo "[phase04-image] building ${#PACKAGES[@]} cells for $TARGET"
 cargo build --release --target "$TARGET" "${PACKAGE_ARGS[@]}"
-# The compositor is a member of the graphical-stack workspace (gui/Cargo.toml).
-cargo build --release --target "$TARGET" --manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" -p service-compositor
+# The compositor is a member of the graphical-stack workspace (gui/Cargo.toml, the
+# gui/ submodule). A CLI-only clone has no gui/ and its image carries no compositor.
+HAVE_GUI=0
+if [[ -f gui/Cargo.toml ]]; then
+  HAVE_GUI=1
+  cargo build --release --target "$TARGET" --manifest-path gui/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" -p service-compositor
+else
+  echo "[phase04-image] gui/ submodule absent: building a CLI-only image (no /bin/compositor)"
+fi
 
 REL="target/$TARGET/release"
 PAIRS=(
@@ -56,7 +63,6 @@ PAIRS=(
   driver-virtio-gpu /bin/virtio-gpu
   service-input /bin/input
   service-net /bin/net
-  service-compositor /bin/compositor
   service-net-broker /bin/net-broker
   supervisor /bin/supervisor
   periph-demo /bin/periph-demo
@@ -67,6 +73,9 @@ PAIRS=(
   can-demo /bin/can-demo
   robot-demo /bin/robot-demo
 )
+if (( HAVE_GUI )); then
+  PAIRS+=( service-compositor /bin/compositor )
+fi
 
 for ((index = 0; index < ${#PAIRS[@]}; index += 2)); do
   binary="${PAIRS[index]}"
