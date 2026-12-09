@@ -111,10 +111,11 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   sandbox), `&`, `which`, `export PATH` gợi ý, `pkg remove`, `pkg install` từ chối file không phải ELF.
   Smoke bắt được lỗi có từ trước và đã sửa: `wc`/`head`/`tail`/`sort`/`uniq`/`awk` đọc file qua BootFS nên không mở
   được file trong `/data`; nay đọc qua VFS trước (≤1 MiB), BootFS chỉ là fallback.
-  Còn mở (smoke 2026-12-09, có từ trước, không do pkg): trên serial shell của image headless, stdout của lệnh ngoài đi
-  thẳng UART (đường legacy, `typed::admit_legacy`). Vì vậy `/bin/echo zz > /data/e.txt` tạo file rỗng và in ra màn hình;
-  `ext | tr` chạy lệnh ngoài nhưng bỏ qua builtin mà không báo lỗi. Cần: nối stream của lệnh ngoài khi không có
-  session, hoặc ít nhất từ chối rõ ràng. `push` chưa smoke (chưa có script dựng image có `/bin/sshd`);
+  Smoke cũng bắt được lỗi có từ trước: trên shell legacy (image headless, không có terminal session), lệnh ngoài ghi thẳng
+  console. Vì vậy `/bin/echo zz > /data/e.txt` tạo file rỗng và `ext | tr` bỏ qua builtin mà không báo gì. Đã sửa
+  theo hướng từ chối rõ ràng: `typed::admit` (`externals=false`) từ chối `>`/`>>` của lệnh ngoài và mọi pipeline có
+  stage ngoài, status 2, trước khi chạy. Còn mở: cho shell legacy tự tạo terminal session (để nối được stream)
+  thay vì từ chối. `push` chưa smoke (chưa có script dựng image có `/bin/sshd`);
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
   trên Cellos, hộp dev Linux Tier 3.
 

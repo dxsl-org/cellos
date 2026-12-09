@@ -130,6 +130,8 @@ GUI Terminal attaches to the real shell/foreground session, interprets output an
   - A file over 1 MiB is `cat: PATH: File too large`, status 1, unless it is a boot-image file, which still streams at any size.
   - Before S10-3b, a non-UTF-8 or over-1-MiB disk file was reported as "No such file or directory".
 
+**External commands without a terminal session (2026-12-09).** The compositor-present legacy shell (`ViShell`, the headless RV64 `disk_v3.img` included) has no terminal session, so a spawned Cell writes straight to the console. Admission (`typed::admit`, `externals = false`) refuses with status 2, before anything starts, an external whose stdout is redirected (`> FILE`, `>> FILE`) and every pipeline that contains an external stage. Before, these ran: the file was left empty or the built-in stage was skipped, and the output appeared on the console. A bare external, `2> FILE` and `&` are unchanged. `wc`/`head`/`tail`/`sort`/`uniq`/`awk`/`cp FILE` read VFS paths (`/data`, `/tmp`, mounts; up to 1 MiB) before falling back to the boot image.
+
 **UART input on the desktop image.** When the desktop profile is running and a GUI Terminal window has focus, bytes typed on the UART go to that focused Terminal, not to the serial `cellbox sh`. The user accepted this on 2026-10-26. The serial shell is qualified on the headless image; the desktop image is qualified through the GUI.
 
 New independent apps consume the SDK/backend as libraries. Their static executables may contain required TUI code; no dynamic linking, stable Rust ABI or universal render-service dependency is implied. Accepting Ratatui does not force an existing third-party app to rewrite its own TUI.

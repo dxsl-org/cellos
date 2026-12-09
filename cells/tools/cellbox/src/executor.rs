@@ -1639,10 +1639,12 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
             .iter()
             .map(|word| word.text.as_str())
             .collect();
-        let redirected_external = serial_active()
-            && cmd.redirects.iter().any(|redirect| {
-                matches!(redirect, Redirect::StdoutTo(_) | Redirect::StdoutAppend(_))
-            })
+        // Admitted with or without a terminal session: without one, admission refuses the
+        // redirect (the spawned Cell would write the console, not the file).
+        let redirected_external = cmd
+            .redirects
+            .iter()
+            .any(|redirect| matches!(redirect, Redirect::StdoutTo(_) | Redirect::StdoutAppend(_)))
             && (matches!(
                 typed::classify_command(core::slice::from_ref(&first.text)),
                 typed::CmdClass::External

@@ -353,6 +353,13 @@ fn stateful_message(name: &str, context: &str) -> String {
     format!("`{}` changes shell state and cannot run {}", name, context)
 }
 
+fn no_session_message(name: &str, what: &str) -> String {
+    format!(
+        "external command `{}` cannot {} without a terminal session (its output goes straight to the console)",
+        name, what
+    )
+}
+
 fn session_message(name: &str) -> String {
     format!(
         "`{}` is an interactive session; it must be the only stage with no redirects",
@@ -365,8 +372,10 @@ fn session_message(name: &str) -> String {
 ///
 /// `externals` is true only while a terminal session owns the shell: spawned
 /// cells can then join a pipeline through shell-owned byte streams. Without a
-/// session every external stage of a typed pipeline is refused and plain byte
-/// pipelines keep their legacy composition.
+/// session a spawned cell writes straight to the console, so an external stage in
+/// any pipeline, or an external whose stdout is redirected, is refused before
+/// anything runs (it would otherwise print to the console and leave the file or the
+/// next stage empty).
 pub fn admit(stages: &[StageIn], externals: bool) -> Admission {
     match admit_inner(stages, externals, false) {
         Ok(admission) => admission,
@@ -460,7 +469,13 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
             }
             // An external whose stdout is redirected runs as a one-stage byte pipeline:
             // its stdout is a stream into the file, never the terminal session.
-            if externals && is_external(&classes[0]) && has_output_redirect(&stages[0]) {
+            if is_external(&classes[0]) && has_output_redirect(&stages[0]) {
+                if !externals {
+                    return reject(no_session_message(
+                        &stages[0].argv[0],
+                        "redirect its output",
+                    ));
+                }
                 return admit_bytes(stages, &classes);
             }
             return Ok(Admission::Legacy);
@@ -480,7 +495,13 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
                 _ => {}
             }
         }
-        if externals && classes.iter().any(is_external) {
+        if let Some(index) = classes.iter().position(is_external) {
+            if !externals {
+                return reject(no_session_message(
+                    &stages[index].argv[0],
+                    "join a pipeline",
+                ));
+            }
             return admit_bytes(stages, &classes);
         }
         return Ok(Admission::Legacy);
@@ -2300,6 +2321,13 @@ mod tests {
         super::admit(stages, false)
     }
 
+    fn rejected_legacy(stages: &[StageIn]) -> String {
+        match admit_legacy(stages) {
+            Admission::Reject(message) => message,
+            other => panic!("expected a refusal, got {:?}", other),
+        }
+    }
+
     #[test]
     fn external_tail_after_to_is_admitted_with_a_redirect() {
         let plan = match admit(&[
@@ -2426,9 +2454,22 @@ mod tests {
             assert_eq!((plan.head, plan.prefix), (ByteHead::None, 0));
             assert_eq!(plan.output, Some((String::from("/tmp/x"), append)));
         }
-        // Without a terminal session, and for built-ins, a redirect changes nothing.
+        // Without a terminal session an external's output cannot be redirected (a lone
+        // `2>` keeps the foreground launch); built-ins redirect as before.
+        assert!(
+            rejected_legacy(&[with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/x")])
+                .contains("terminal session")
+        );
+        assert!(
+            rejected_legacy(&[with(stage(&["/bin/cat"]), RedirKind::Append, "/tmp/x")])
+                .contains("terminal session")
+        );
         assert!(matches!(
-            admit_legacy(&[with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/x")]),
+            admit_legacy(&[with(stage(&["/bin/cat"]), RedirKind::Err, "/tmp/e")]),
+            Admission::Legacy
+        ));
+        assert!(matches!(
+            admit_legacy(&[stage(&["/bin/cat"])]),
             Admission::Legacy
         ));
         assert!(matches!(
@@ -2573,11 +2614,11 @@ mod tests {
         }
         // A built-in cannot consume the output of an external, ssh included.
         assert!(rejected(&[stage_of(&exec), stage(&["grep", "x"])]).contains("cannot consume"));
-        // Without a terminal session the legacy composition is unchanged.
-        assert!(matches!(
-            admit_legacy(&[stage(&["cat", "/tmp/blob"]), stage_of(&exec)]),
-            Admission::Legacy
-        ));
+        // Without a terminal session the external stage is refused before anything runs.
+        assert!(
+            rejected_legacy(&[stage(&["cat", "/tmp/blob"]), stage_of(&exec)])
+                .contains("terminal session")
+        );
         // The child sees `ssh` plus every argument: that whole list has to fit one launch.
         let long = ssh(&KEY, &["--command", &"x".repeat(600)]);
         assert!(rejected(&[stage(&["cat", "/tmp/blob"]), stage_of(&long)]).contains("512-byte"));
@@ -2614,9 +2655,22 @@ mod tests {
             admit_legacy(&[stage(&["/bin/echo", "{}"]), stage(&["from", "json"])]),
             Admission::Reject(_)
         ));
-        // Plain byte pipelines keep the legacy composition there.
+        // Byte pipelines with an external stage are refused there too, whichever end
+        // the external is on: its output would reach the console, not the next stage.
+        for stages in [
+            vec![stage(&["/bin/echo", "x"]), stage(&["/bin/cat"])],
+            vec![stage(&["/bin/echo", "x"]), stage(&["tr", "a-z", "A-Z"])],
+            vec![stage(&["echo", "x"]), stage(&["/bin/cat"])],
+            vec![stage(&["hello-pkg", "q"]), stage(&["wc"])],
+        ] {
+            assert!(
+                rejected_legacy(&stages).contains("terminal session"),
+                "{stages:?}"
+            );
+        }
+        // Built-in pipelines keep the legacy composition.
         assert!(matches!(
-            admit_legacy(&[stage(&["/bin/echo", "x"]), stage(&["/bin/cat"])]),
+            admit_legacy(&[stage(&["echo", "x"]), stage(&["wc"])]),
             Admission::Legacy
         ));
     }

@@ -83,10 +83,12 @@ python3 scripts/cellos-pkg-build.py push target/riscv64gc-unknown-none-elf/relea
 `pkg install` over an existing name keeps the old image as `NAME.prev`; `pkg list`, `pkg info
 NAME` and `pkg remove NAME` manage the rest. `which NAME` shows which file a name runs.
 
-On the serial shell of a headless image an external program's stdout goes straight to the
-console: `mytool > FILE` leaves FILE empty and `mytool | tr …` skips the built-in (open in
-`.agents/TODO.md`, B8). Under a terminal session (GUI Terminal, `dev-sshd-shell`) external
-stages join byte pipelines and redirects.
+On the serial shell of a headless image there is no terminal session: an external program's
+stdout goes straight to the console. The shell therefore refuses, before anything runs,
+`mytool > FILE`, `mytool >> FILE` and any pipeline with an external stage (`mytool | tr …`),
+with status 2 and a message naming the missing terminal session. `mytool`, `mytool 2> FILE`
+and `mytool &` run as usual. Under a terminal session (GUI Terminal, `dev-sshd-shell`)
+external stages join byte pipelines and redirects.
 
 ## Not covered yet
 
