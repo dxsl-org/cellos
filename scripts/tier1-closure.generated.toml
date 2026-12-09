@@ -1968,6 +1968,12 @@ dir = "cells/demos/hello-cell"
 src = "cells/demos/hello-cell/src/main.rs"
 
 [[bin]]
+name = "hello-pkg"
+package = "hello-pkg"
+dir = "cells/demos/hello-pkg"
+src = "cells/demos/hello-pkg/src/main.rs"
+
+[[bin]]
 name = "hotswap-demo-v1"
 package = "hotswap-demo-v1"
 dir = "cells/demos/hotswap-demo-v1"
