@@ -24,7 +24,7 @@ A crates.io version cannot be deleted, so phases 01–05 must be done before the
 | # | Phase | Size | Depends | Status |
 |---|---|---|---|---|
 | 01 | [Correctness quick fixes](phase-01-correctness-quick-fixes.md): panics, animations, overlay, signals, clipping | S×10 | — | done 2026-12-10 |
-| 02 | [Focus and tree traversal](phase-02-focus-and-traversal.md): `children()` on `ViNode`, one focus owner | L | 01 | pending |
+| 02 | [Focus and tree traversal](phase-02-focus-and-traversal.md): `children()` on `ViNode`, one focus owner | L | 01 | done 2026-12-10 |
 | 03 | [Layout contract](phase-03-layout-contract.md): `INFINITY` = unbounded, measure/layout, scroll at paint | M | 02 | pending |
 | 04 | [API surface](phase-04-api-surface.md): narrow and settle the 0.x public API, unify both adapters, rename to Lipos (`.lps`) | L | 02, 03 | pending |
 | 05 | [`.vi` DSL](phase-05-vi-dsl.md): spec, typed AST + diagnostics, `::viui::__vi` ABI, widget table | L | 04 | pending |
@@ -34,16 +34,15 @@ Order: 01 is independent and can start now. 02 and 03 touch the same containers,
 what 02 and 03 add, so it follows them. 05 needs 04's widget names. 06 needs a settled surface.
 
 ## Owner decisions (needed before phases 04–06)
-- **D1 `Vi` prefix.** Drop it (`App`, `Node`, `Theme`, `Renderer`) or keep it (`ViApp` …). Recommendation: drop.
-  The crate name already namespaces these, and the rename is mechanical.
-- **D2 GPU skeleton and `gles2`.** Remove them before publishing. They are part of the app-tier matrix (Spec 23,
-  ledger-bound), which then needs a `source_amendment`. Recommendation: remove.
-- **D3 Two stacking systems.** Make `column!`/`row!` thin presets over `FlexBox` (recommended), or keep both.
-- **D4 `.vi` and Rust.** A closed expression grammar plus an explicit escape (recommended), or "anything rustc
-  accepts" as today.
-- **D5 `#=` binding.** Remove it before 1.0 (recommended, S) or implement it (M).
-- **D6 Licenses.** The MIT crates could become `MIT OR Apache-2.0`, like the compiler, or stay MIT.
-  `viui-raster`/`viui-text` stay MPL-2.0 (D1 of plan 261209). Also confirm the copyright line "DXSL".
+- **D1–D6 — DECIDED 2026-12-10 (owner: follow the recommendations).**
+  - **D1:** drop the `Vi` prefix (`App`, `Node`, `Theme`, `Renderer`, …), in the same pass as the Lipos rename.
+  - **D2:** remove the GPU skeleton and `gles2` before publishing; Spec 23 needs a ledger `source_amendment` first.
+  - **D3:** `column!`/`row!` become thin presets over `FlexBox`.
+  - **D4:** a closed `.lps` expression grammar plus an explicit Rust escape.
+  - **D5:** remove `#=` before 1.0.
+  - **D6:** relicense the MIT crates (`lipos`, `lipos-macros`, `lipos-winit`, `lipos-cellos`) as `MIT OR Apache-2.0`,
+    to match the compiler. `lipos-raster`/`lipos-text` stay MPL-2.0 and the fonts stay OFL-1.1. Copyright line:
+    "DXSL".
 - **D7 Names and versions — DECIDED 2026-12-10.**
   - The library is renamed **Lipos** (from *liposome*, the lipid vesicle a cell sends out; it pairs with Cellos).
   - Crates: `lipos`, `lipos-raster`, `lipos-text`, `lipos-fonts`, `lipos-macros`, `lipos-compiler`, `lipos-build`,
