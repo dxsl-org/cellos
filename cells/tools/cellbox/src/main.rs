@@ -83,6 +83,7 @@ mod cmd_cwd;
 mod cmd_fs;
 mod cmd_machine;
 mod cmd_sys;
+mod cmd_text;
 mod commands;
 mod context_session;
 mod edit;

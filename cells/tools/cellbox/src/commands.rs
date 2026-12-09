@@ -9,6 +9,9 @@ pub fn cmd_help() -> ViResult<()> {
         "  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit",
     );
     crate::executor::shell_println(
+        "  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  true  false",
+    );
+    crate::executor::shell_println(
         "  System:  ps  top  pwd  uname  free  env  uptime  sleep  clear  exec  (power off: /bin/shutdown)",
     );
     crate::executor::shell_println(

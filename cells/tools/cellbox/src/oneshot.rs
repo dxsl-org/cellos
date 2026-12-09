@@ -98,6 +98,18 @@ pub const TABLE: &[(&str, Class)] = &[
     ("vcat", Class::Run),
     ("vwrite", Class::Run),
     ("wc", Class::Run),
+    ("basename", Class::Run),
+    ("cut", Class::Run),
+    ("diff", Class::Run),
+    ("dirname", Class::Run),
+    ("false", Class::Run),
+    ("hexdump", Class::Run),
+    ("printf", Class::Run),
+    ("seq", Class::Run),
+    ("stat", Class::Run),
+    ("tr", Class::Run),
+    ("true", Class::Run),
+    ("which", Class::Run),
     ("alias", Class::State),
     ("unalias", Class::State),
     ("cd", Class::State),
@@ -137,7 +149,8 @@ pub fn class_of(name: &str) -> Option<Class> {
 /// Run rows that read stdin when the command itself asks for it (it got no file operand).
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const STDIN_CONSUMERS: &[&str] = &[
-    "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg",
+    "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg", "cut", "tr",
+    "hexdump", "diff",
 ];
 
 /// True when `name`'s row may read the Stdin grant.
@@ -491,7 +504,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 70);
+        assert_eq!(TABLE.len(), 82);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -502,7 +515,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [44, 16, 1, 2, 1, 6]
+            [56, 16, 1, 2, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));
@@ -649,7 +662,8 @@ mod tests {
             .map(|(name, _)| *name)
             .collect();
         let expected: BTreeSet<&str> = [
-            "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg",
+            "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg", "cut",
+            "tr", "hexdump", "diff",
         ]
         .into_iter()
         .collect();

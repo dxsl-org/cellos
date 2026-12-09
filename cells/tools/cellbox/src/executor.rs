@@ -1118,6 +1118,18 @@ pub const BUILTINS: &[&str] = &[
     "vwrite",
     "wc",
     "cp",
+    "basename",
+    "cut",
+    "diff",
+    "dirname",
+    "false",
+    "hexdump",
+    "printf",
+    "seq",
+    "stat",
+    "tr",
+    "true",
+    "which",
 ];
 
 // ── Shell-global state ────────────────────────────────────────────────────────
@@ -2519,6 +2531,18 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "shutdown" => Status(|_| crate::cmd_sys::cmd_shutdown()),
         "machine" => Status(crate::cmd_machine::cmd_machine),
         "pkg" => Status(crate::pkg::cmd_pkg),
+        "basename" => Status(crate::cmd_text::cmd_basename),
+        "cut" => Status(crate::cmd_text::cmd_cut),
+        "diff" => Status(crate::cmd_text::cmd_diff),
+        "dirname" => Status(crate::cmd_text::cmd_dirname),
+        "false" => Status(crate::cmd_text::cmd_false),
+        "hexdump" => Status(crate::cmd_text::cmd_hexdump),
+        "printf" => Status(crate::cmd_text::cmd_printf),
+        "seq" => Status(crate::cmd_text::cmd_seq),
+        "stat" => Status(crate::cmd_text::cmd_stat),
+        "tr" => Status(crate::cmd_text::cmd_tr),
+        "true" => Status(crate::cmd_text::cmd_true),
+        "which" => Status(crate::cmd_text::cmd_which),
         "help" => Status(|_| crate::commands::cmd_help().map(|_| 0).unwrap_or(1)),
         "test" => Status(|args| {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();

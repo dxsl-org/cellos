@@ -220,6 +220,18 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `vcat` | InSuite |
 | builtin | `vwrite` | InSuite |
 | builtin | `wc` | InSuite |
+| builtin | `basename` | InSuite |
+| builtin | `cut` | InSuite |
+| builtin | `diff` | InSuite |
+| builtin | `dirname` | InSuite |
+| builtin | `false` | InSuite |
+| builtin | `hexdump` | InSuite |
+| builtin | `printf` | InSuite |
+| builtin | `seq` | InSuite |
+| builtin | `stat` | InSuite |
+| builtin | `tr` | InSuite |
+| builtin | `true` | InSuite |
+| builtin | `which` | InSuite |
 | sys-tool | `ls` | RetainedWorker |
 | sys-tool | `cat` | RetainedWorker |
 | sys-tool | `echo` | RetainedWorker |
@@ -307,6 +319,18 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `vcat` | Run |
 | `vwrite` | Run |
 | `wc` | Run (reads stdin) |
+| `basename` | Run |
+| `cut` | Run (reads stdin) |
+| `diff` | Run (reads stdin) |
+| `dirname` | Run |
+| `false` | Run |
+| `hexdump` | Run (reads stdin) |
+| `printf` | Run |
+| `seq` | Run |
+| `stat` | Run |
+| `tr` | Run (reads stdin) |
+| `true` | Run |
+| `which` | Run |
 | `alias` | Refused 2: shell state |
 | `unalias` | Refused 2: shell state |
 | `cd` | Refused 2: shell state |
@@ -435,3 +459,5 @@ The cross product is explicit: e.g. `wget` requires N+D+W for each caller above;
 2026-10-29 — Catalog revision for Phase 10 S10-5 (user CP1 approved 2026-10-29): §6 "As built" and "Source changes since preparation" updated to the promoted state. No ledger block, §3 table or command contract changed. The catalog digest changed (the new value is recorded in the S10-5.13 results of [phase-10-s0-proposal.md](phase-10-s0-proposal.md)); it needs user acknowledgement at the S10-5 CP2; this revision is not an approval.
 
 2026-12-09 — B2 (pkg v0, user-approved design `../260712-1000-cell-package-distribution/pkg-v0-sandbox.md`): `pkg` added to the ledger and one-shot blocks (Run; installs into the `/data/bin/` sandbox, external lookup `/bin/NAME` then `/data/bin/NAME`). No other row changed.
+
+2026-12-09 — B4: twelve text/path tools added to the ledger and one-shot blocks (all Run; `cut`, `tr`, `hexdump`, `diff` read stdin): `basename cut diff dirname false hexdump printf seq stat tr true which` (`cells/tools/cellbox/src/cmd_text.rs`). None launches a Cell or mutates state. No other row changed.

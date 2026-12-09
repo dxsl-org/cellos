@@ -77,8 +77,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   stat, ls, mkdir, rm, rmdir, rename. Danh tính sshd + luật VFS; `/srv/sshd` bị chặn trước VFS. Docs: KL5.
   Còn mở: ghi random-offset (chờ B7 write_at), setstat/symlink, rename thư mục (VFS chỉ đổi tên file),
   chưa smoke QEMU; httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
-- [ ] **B4 lệnh còn thiếu trong cellbox:** `diff`, `less`/`more`, `xargs`, `cut`, `tr`, `stat`, `du`, `df`,
-  `printf`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump`, `tar`/`gzip`, `chmod`/`ln` (cần ABI), `man`.
+- [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
+  `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.
+  Còn mở: `xargs` (cần chạy lệnh con từ builtin), `less`/`more` (cần terminal raw), `du`, `df` (cần syscall/VFS
+  stat dung lượng), `tar`/`gzip`, `chmod`/`ln` (cần ABI, owner duyệt), `man`.
 - [ ] **B5 chạy nền `&` lệnh ngoài:** `executor.rs` `run_foreground` từ chối
   ("SDK background launch requires explicit nonterminal streams"); cần cấp stream không phải terminal cho job nền.
 - [ ] **B6 `PATH`:** `export PATH` bị config service từ chối (PermissionDenied) — xác nhận chủ ý và ghi vào
