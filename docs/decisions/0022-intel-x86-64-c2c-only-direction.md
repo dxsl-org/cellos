@@ -225,7 +225,9 @@ Haily's local inference on the Intel node.
 - It follows the Intel single-WIP rule and the admission rule (milestone,
   acceptance scenario, evidence ceiling).
 - Display, media, discrete GPUs, NVIDIA and AMD GPUs stay parked. NVIDIA's route
-  is a later owner decision.
+  is a later owner decision. (2026-12-10: the route is set in
+  [ADR-0041](0041-nvidia-gpu-driver-domain-first.md), a driver domain first; the work stays
+  unscheduled under this ADR's WIP and admission rules.)
 - No hardware purchase, ABI change or file handoff is implied.
 
 ## Related operational tooling decision

@@ -5,6 +5,7 @@
 - Pay the cost of a native driver rather than starting with guest passthrough.
 - Integrated GPU first ("Đồng ý. Chọn iGPU trước.").
 - Decide NVIDIA's route later ("NVIDIA sẽ chọn hướng đi sau.").
+- Amended 2026-12-10: Level Zero added as the fallback compute userspace ([amendment](#amendment-2026-12-10--level-zero-as-the-fallback-compute-userspace)).
 
 It amends [ADR-0022](0022-intel-x86-64-c2c-only-direction.md) §Paused scope and [ADR-0031](0031-x86-platform-breadth-kvm-vmware-intel.md) §2.
 **Decider:** Cellos maintainer (owner).
@@ -50,7 +51,7 @@ It amends [ADR-0022](0022-intel-x86-64-c2c-only-direction.md) §Paused scope and
    - The driver phase (G2) cannot start before breadth 04a, 04b and 12.
    - G0 and G1's `xe` uAPI subset and kernel ABI inventory are documents and can be prepared without the WIP slot.
 7. **Not decided here.**
-   - NVIDIA: the options are native NVK, passthrough after VMX P09, or a host model server. Owner decision later.
+   - NVIDIA: the options are native NVK, passthrough after VMX P09, or a host model server. Decided 2026-12-10 in [ADR-0041](0041-nvidia-gpu-driver-domain-first.md): driver domain first, NVK long-term, 2% budget.
    - AMD dGPU stays parked.
    - The Apple Silicon lane (ADR-0032) is unchanged.
 
@@ -70,7 +71,43 @@ It amends [ADR-0022](0022-intel-x86-64-c2c-only-direction.md) §Paused scope and
 - Images that ship GuC firmware carry `LICENSE.xe` in `NOTICE`/`LICENSE` material.
 - Results are compared with Linux on the same machine (same model, prompts and backend). An unfavourable result is reported.
 
+## Amendment 2026-12-10 — Level Zero as the fallback compute userspace
+
+Owner decision (2026-12-10): add Level Zero as a fallback. Vulkan stays the default.
+
+**Why.**
+
+- Published llama.cpp results on Intel Arc under Linux (Nov 2025 – Nov 2026, [collected here](https://hearthscale.com/blog/local-ai-intel-gpu)):
+  - SYCL, which runs on Level Zero, generates 19–49% faster than Vulkan;
+  - SYCL reads prompts 1.7–2.6× faster.
+  - These are discrete cards. On the iGPU class this ADR targets (Arc 140V), Vulkan on Linux matched Windows on generation (about 24 tok/s, 8B model).
+- Intel's compute runtime (`intel/compute-runtime`, "NEO", MIT) provides Level Zero and OpenCL over the `xe` KMD. It is therefore a second userspace on the same driver Cell, not a second driver.
+
+**Decision.**
+
+1. Vulkan through Mesa `anv` remains the only admitted application API until the fallback is admitted. G3 and G4 do not change.
+2. Level Zero is the fallback, and it reuses the G2 driver Cell unchanged in role. It is still not a new API: Level Zero is an existing published standard, and the driver Cell keeps serving the Linux `xe` uAPI.
+3. **Trigger.** After G4, the owner compares Vulkan with Level Zero/SYCL on Linux on the G0 machine, using the same model and prompts. The fallback is admitted only if the owner judges the gap material for the `ai` service.
+4. **Shape when admitted.**
+   - NEO runs as a Tier-2 C++ Cell, with a transport shim like `mesa-anv`.
+   - Its kernel compiler (`intel-graphics-compiler`, MIT, LLVM-based) and the hosted C++ runtime ([ADR-0034](0034-hosted-cxx-runtime-profile.md)) are part of that Cell's cost.
+   - Only the `ai` service may use Level Zero. Other applications stay on Vulkan.
+   - SYCL or oneAPI libraries above Level Zero need their own licence and size review.
+5. **Before any code.**
+   - Inventory the `xe` uAPI that NEO uses beyond the G1 subset (for example exec-queue, VM-bind or user-fence variants).
+   - Any addition to the Cellos IPC framing or kernel authority goes through Law-1 CP1/CP2, like G1.
+6. **Still rejected:** a CUDA-shaped Cellos API, such as KUDA in [ADR-0040](0040-llm-inference-reference-sources.md).
+   - On non-NVIDIA hardware it would need its own runtime and kernel compiler, and the kernels underneath would be the same compute shaders.
+   - Real CUDA needs NVIDIA's closed userspace.
+   - It adds nothing the `xe` driver Cell plus a standard API does not give.
+
+**Consequences.**
+
+- No work is scheduled.
+- G2 should keep its `xe` uAPI service general enough for a second userspace: no `anv`-only shortcuts in the wire.
+- The G4 report includes the Level Zero/SYCL comparison on Linux next to the Vulkan one.
+
 ## Related
 
 - [ADR-0022](0022-intel-x86-64-c2c-only-direction.md), [ADR-0024](0024-cell-kernel-authority-contract.md), [ADR-0029](0029-platform-image-families-and-runtime-detection.md), [ADR-0030](0030-license-model-and-copyleft-boundary.md), [ADR-0031](0031-x86-platform-breadth-kvm-vmware-intel.md), [ADR-0032](0032-apple-silicon-secondary-lane.md)
-- [HCL](../hardware-compatibility-list.md), [Haily roadmap](../roadmap/haily-personal-assistant.md)
+- [HCL](../hardware-compatibility-list.md), [Haily roadmap](../roadmap/haily-personal-assistant.md), [ADR-0040](0040-llm-inference-reference-sources.md) (reference sources for the Vulkan operators, W3), [ADR-0041](0041-nvidia-gpu-driver-domain-first.md) (NVIDIA route)
