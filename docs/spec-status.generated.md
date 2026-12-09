@@ -6,12 +6,12 @@ Layer 3 of [Spec 21](specs/21-documentation-architecture.md). `Anchor:` lines in
 
 | Metric | Value |
 |---|---:|
-| Sections scanned | 439 |
+| Sections scanned | 440 |
 | Sections with an anchor | 20 |
-| Ratified/Accepted sections | 298 |
+| Ratified/Accepted sections | 299 |
 | …of those, anchored | 20 |
 | Anchor violations | 0 |
-| Coverage gaps (ratified, unanchored) | 278 |
+| Coverage gaps (ratified, unanchored) | 279 |
 | Status-prose hits | 81 |
 | Plans linked from status docs | 14 |
 | Structural errors (plan frontmatter, doc links) | 0 |
@@ -346,12 +346,13 @@ Plans linked from `.agents/plan-portfolio.md`, `README.md`, `docs/README.md` wit
 - `docs/specs/24-ai-inference-architecture.md:213` — 7. Implementation Checkpoints
 - `docs/specs/28-viui.md:10` — 1. Decision
 - `docs/specs/28-viui.md:21` — 2. Runtime architecture
-- `docs/specs/28-viui.md:48` — 3. Dual authoring layer
-- `docs/specs/28-viui.md:65` — 4. Shipped component surface
-- `docs/specs/28-viui.md:83` — 5. Rendering and text
-- `docs/specs/28-viui.md:93` — 6. Non-goals
-- `docs/specs/28-viui.md:104` — 7. Verification gates
-- `docs/specs/28-viui.md:114` — See also
+- `docs/specs/28-viui.md:48` — 2.1 Crate layout and platform adapters
+- `docs/specs/28-viui.md:77` — 3. Dual authoring layer
+- `docs/specs/28-viui.md:94` — 4. Shipped component surface
+- `docs/specs/28-viui.md:112` — 5. Rendering and text
+- `docs/specs/28-viui.md:122` — 6. Non-goals
+- `docs/specs/28-viui.md:133` — 7. Verification gates
+- `docs/specs/28-viui.md:143` — See also
 
 ### Status prose in specs (Spec 21 §2 Layer 3)
 

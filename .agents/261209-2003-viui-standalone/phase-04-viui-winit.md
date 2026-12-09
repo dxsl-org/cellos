@@ -137,3 +137,25 @@ Phase 05 proves the viUI crates build on their own, outside the Cellos tree.
 - The example stacks the panes vertically. `row![counter, scroll(markdown)]` gave the scroll area zero width,
   and `FlexBox::child` does not take a `Box<dyn ViNode>` (the type a `.vi` component's `into_node` returns). Both
   are core layout/API gaps, recorded for later.
+
+### Review fixes (phase 05 checkpoint review, 2026-12-09)
+- `gui/.gitignore` now tracks `libs/viui-winit/Cargo.lock`. CI's `--locked` steps, cargo-deny and the standalone
+  seed need it; it had been ignored.
+- Core `ViApp::tick_with_dt` no longer adds the `dt` of the tick that delivers a `KeyPress`. Before the fix, a
+  press after a ≥500 ms idle wait was repeated in the same tick (test
+  `a_press_after_an_idle_wait_is_not_repeated_in_the_same_tick`).
+- `present.rs`:
+  - only `age() == 1` gets the damage-only copy; ages 0 and 2+ (Wayland double buffering) get the whole frame;
+  - `present_all` serves a `RedrawRequested` that the adapter did not ask for, such as an X11 expose.
+- `app.rs`:
+  - `pre_present_notify` before presenting;
+  - while `ViApp::has_timers()` (new: an animation is registered or a toast is counting down), ticks run every
+    16 ms through `ControlFlow::WaitUntil`; otherwise the loop uses `Wait`. Measured idle CPU: 0 ticks over 3 s.
+  - `CursorLeft` sends a `MouseMove` to (−1, −1), which ends hover.
+- New `run_app(title, size, |renderer, scale| ViApp)` and core `ViApp::with_action_queue`. A tree with a `dropdown`
+  can now share the app's queue, and an app can add animations or toasts or set its own theme or font.
+- Text typed with Ctrl alone is a shortcut. Ctrl+Alt (AltGr) and Alt (macOS Option) still type.
+- The example uses `vi_design!` (the same counter markup). `build.rs` and the `viui-build` build-dependency are gone,
+  so users no longer build `vi-compiler`.
+- Docs: Linux always uses the Light palette (X11 has no theme, and Wayland reports only one the app chose). The font
+  size is set from the DPI scale when the window opens; a later scale change keeps it.

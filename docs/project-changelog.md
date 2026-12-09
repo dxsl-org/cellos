@@ -4,6 +4,19 @@
 
 ## [Unreleased] Intel x86-64 C2C-only direction
 
+- **2026-12-09 — viUI is a standalone library with a Cellos adapter and a desktop adapter (plan `.agents/261209-2003-viui-standalone`, phases 02-05).**
+  - `viui` draws through `target::PixelTarget` (a CPU buffer plus damage); `TargetRenderer<T>` replaces `FramebufferRenderer` and the headless `ViSurfaceRenderer`.
+  - The theme palette is set with `theme::set_system`.
+  - `viui` no longer depends on `ostd`, `wire` or `display-proto`; CI fails if it does again.
+  - New `viui-cellos` holds everything Cellos-specific:
+    - `Surface` (a `ViSurface` newtype);
+    - `window_lifecycle`, `managed_surface` and `input` (formerly `viui::input_bridge`);
+    - `icon_for_mime`;
+    - `appearance::sync`.
+  - New `viui-winit` runs a viUI tree in a desktop window (winit 0.30 + softbuffer 0.4), with a `counter.vi` + Markdown example; CI type-checks it for Windows and macOS.
+  - `scripts/check-viui-standalone.sh` (CI job `viui-standalone`) builds and tests the viUI crates in a fresh workspace outside the Cellos tree.
+  - Each crate carries its license file, and `gui/libs/viui/README.md` lists the crates and their licenses.
+
 - **2026-12-09 — Raster and text drawing leave `ostd` for the gui crates `viui-raster`, `viui-text`, `viui-fonts` (plan `.agents/261209-2003-viui-standalone`, phase 01).**
   - The linear canvas, line icons, shadow and 8×8 bitmap font (`viui-raster`, MPL-2.0), the glyph atlas and typography (`viui-text`, MPL-2.0) and the Inter / JetBrains Mono fonts (`viui-fonts`, OFL-1.1) moved unchanged; `ostd` loses `display::linear`, `font`, `font_atlas`, `typography` and the `fonts` feature, and the core no longer links `ab_glyph`.
   - `ViSurface::set_icon` takes the icon's wire value (`LineIcon::Folder as u8`); the values are pinned by a test. `LineIcon::for_mime` is now `viui::surface::icon_for_mime`.

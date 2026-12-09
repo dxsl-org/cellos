@@ -2470,6 +2470,25 @@ jobs:
           # and the REPL's incomplete-chunk detection.
           cargo test -p lua --target x86_64-unknown-linux-gnu
 
+  viui-standalone:
+    name: viUI standalone (crates built outside the Cellos tree)
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
+        with:
+          toolchain: nightly-2026-11-21
+          targets: riscv64gc-unknown-none-elf
+
+      - name: Build and test the viUI crate set in a fresh workspace
+        # Fails if any viUI crate needs a path outside the copy or Cellos config.
+        run: scripts/check-viui-standalone.sh "$RUNNER_TEMP/viui-standalone"
+
   # KSSH (KMS SSH key custody): `ssh-dev-custody` and `ssh-dev-persist` are opt-in
   # DEV_POSTURE features that are OFF in every other job, so no other job compiles their
   # code, runs their ~190 host tests, or proves that the default KMS binary stays free

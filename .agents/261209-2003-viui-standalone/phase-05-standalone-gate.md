@@ -55,10 +55,10 @@ Show that the viUI stack is a library of its own:
 4. Checkpoint.
 
 ## Todo List
-- [ ] standalone script
-- [ ] licenses, README
-- [ ] CI job, docs
-- [ ] checkpoint
+- [x] standalone script
+- [x] licenses, README
+- [x] CI job, docs
+- [x] checkpoint
 
 ## Success Criteria
 - The script passes locally and in CI.
@@ -79,3 +79,53 @@ Show that the viUI stack is a library of its own:
 
 ## Next Steps
 A later plan covers a separate repository and crates.io publishing (D2), and web/embedded adapters (D3).
+
+## Results (2026-12-09)
+- `scripts/check-viui-standalone.sh [work-dir]` builds and tests the viUI crates outside the Cellos tree:
+  - It copies `viui`, `viui-raster`, `viui-text`, `viui-fonts`, `viui-macros`, `viui-winit`, `vi-compiler` and
+    `viui-build` (not `viui-cellos`) into a fresh workspace with the same `libs/`/`tools/` layout.
+  - It drops the members' own `[workspace]` tables, generates a root workspace, copies the pinned
+    `rust-toolchain.toml`, and seeds `Cargo.lock` from viui-winit's.
+  - `cargo metadata` must show every local package inside the copy.
+  - It runs `cargo test --workspace` on the host triple (from `rustc -vV`) and
+    `cargo build -p viui -p viui-raster -p viui-text -p viui-fonts --target riscv64gc-unknown-none-elf`.
+  - `RUSTFLAGS`, `CARGO_BUILD_TARGET` and the rv64 `CARGO_TARGET_*` overrides are cleared first.
+  - Safety: the work dir is made absolute and must be outside the repository, and either empty or an earlier copy
+    (marker `.viui-standalone-work`).
+  - Runs:
+    - passes twice with a relative dir (`/tmp/p06/rel-standalone`);
+    - fails, as it should, when an out-of-tree path dep (`wire`) is injected (it lists `abi`, `types` and `wire`);
+    - refuses `.`, `gui` and a non-empty foreign dir.
+- CI job `viui-standalone` (30 min) runs the script in `$RUNNER_TEMP/viui-standalone`, with the nightly toolchain
+  and the rv64 target installed.
+- Licenses:
+  - `LICENSE` (MIT, "Copyright (c) 2025-2026 DXSL", from the workspace `authors`) in `viui`, `viui-macros`,
+    `viui-winit` and `viui-cellos`;
+  - `LICENSE-MIT` and `LICENSE-APACHE` (the full Apache-2.0 text) in `vi-compiler` and `viui-build`;
+  - the MPL `LICENSE` in `viui-raster`/`viui-text` and `OFL.txt` per font family were added in phase 01.
+- `gui/libs/viui/README.md` covers:
+  - the crate table with roles and licenses;
+  - the contract a platform implements;
+  - the three ways to build UI (builder, `.vi` with `viui-build`, `vi_design!`);
+  - the desktop quick start (`run`/`run_app`);
+  - license obligations (MIT; Apache-2.0 OR MIT; MPL-2.0 §3.2 for the raster/text files, changed or not; OFL for
+    the fonts).
+- Docs:
+  - spec 28 §2.1 "Crate layout and platform adapters", with source anchors (spec-status regenerated);
+  - guide section "Running on the desktop";
+  - changelog entry for phases 02-05.
+- Review (`haily-reviewer`, phases 04-05): BLOCKED. Every finding is fixed; see phase 04 "Review fixes". Phase 05
+  items:
+  - the script's work-dir safety and relative paths;
+  - environment cleanup and the host triple;
+  - CI job placement (moved above the KSSH comment block);
+  - the README's MPL wording;
+  - the guide's theme and DPI statements.
+- Checks after the fixes:
+  - gui workspace clippy for rv64 with `-D warnings`, and gles2: clean;
+  - host tests: viui 106 (2 ignored), viui-cellos 6;
+  - viui-winit: `cargo test --locked` gives 7 + 1; `cargo check --locked --all-targets` passes for Windows-gnu and
+    aarch64-apple-darwin; `cargo deny` is OK;
+  - the Xvfb run shows `Count: 0` then `2`, with the Markdown pane and 0 CPU ticks while idle;
+  - `cellos-sign --check --strict` and `check-gui-boundary.py`: OK.
+  - checkpoint lanes after the fixes: `viui-managed-surface` passed; Tier 3 Chrome x86 39/39.

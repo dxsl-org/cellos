@@ -207,6 +207,38 @@ All three standard palettes are verified by an automated mathematical relative l
 
 `WindowChrome` (`gui/libs/viui/src/window.rs`) provides client-side window decorations. To satisfy accessibility and pointer hit targets without compromising compact titlebar aesthetics, `close_btn_rect` defines a 20 DIP pointer hit area while `close_btn_icon_rect` centers a 16 DIP visual icon within that hit area.
 
+## Running on the desktop
+
+The same tree runs in a desktop window through `viui-winit`, which uses winit for the window and softbuffer for
+presentation:
+
+```sh
+cargo run --manifest-path gui/libs/viui-winit/Cargo.toml --example counter
+```
+
+```rust,ignore
+use viui::prelude::*;
+
+fn main() {
+    viui_winit::run("Hello", (480, 320), || text("Hello from viUI").into_node()).unwrap();
+}
+```
+
+Frames are drawn on the CPU into viUI's own back buffer, and only the damaged region is copied to the window.
+Keys, text, mouse and wheel arrive as the same `Event`s the Cellos adapter produces. Text typed with Ctrl alone is
+treated as a shortcut; AltGr and macOS Option still type characters.
+
+On Windows and macOS, a dark window theme selects the Dark palette. Linux reports no theme (X11), or only one the
+app chose (Wayland), so it stays Light. Layout is in physical pixels, and `run` sets the default font size from the
+DPI scale when the window opens.
+
+`viui_winit::run_app(title, size, |renderer, scale| ViApp::new(..))` builds the `ViApp` itself, for an app that
+needs:
+- a `dropdown` sharing its action queue (`ViApp::with_action_queue`);
+- animations or toasts, which keep ticks coming while they run;
+- its own theme or font.
+`gui/libs/viui/README.md` lists the crates and their licenses.
+
 ## Further reading
 
 - [ViUI contract](../specs/28-viui.md) — normative architecture, non-goals, and verification gates.

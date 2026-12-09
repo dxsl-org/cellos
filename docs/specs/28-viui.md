@@ -45,6 +45,35 @@ Normative properties:
 Source anchors: `gui/libs/viui/src/signal.rs`, `node.rs`, `app_runner.rs`, and
 `dirty_region.rs`.
 
+### 2.1 Crate layout and platform adapters
+
+`viui` depends on no OS crate. A platform supplies the following:
+- a `viui::target::PixelTarget`, which is a CPU pixel buffer plus damage reporting;
+- `viui::event::Event`s;
+- the session palette, through `viui::theme::set_system`.
+
+| Crate | Role |
+|---|---|
+| `viui` | Core: layout, widgets, signals, themes, `TargetRenderer` |
+| `viui-raster` | Pixel primitives (MPL-2.0) |
+| `viui-text` | Glyph atlas and typography (MPL-2.0) |
+| `viui-fonts` | Bundled fonts (OFL-1.1) |
+| `viui-macros`, `vi-compiler`, `viui-build` | `.vi` authoring |
+| `viui-cellos` | Cellos adapter (see below) |
+| `viui-winit` | Desktop adapter: a winit window presented with softbuffer, std |
+
+The Cellos adapter, `viui-cellos`, provides:
+- `Surface`, the compositor `ViSurface` as a `PixelTarget`;
+- `window_lifecycle` and `managed_surface`;
+- `input`, the input-service frames as `Event`s;
+- `appearance::sync`, which moves the compositor palette into the theme after each receive path.
+
+`scripts/check-viui-standalone.sh` (CI job `viui-standalone`) copies every crate in the table except `viui-cellos`
+into a fresh workspace, then tests it on the host and builds the `no_std` core for `riscv64gc-unknown-none-elf`.
+A path outside the copy fails the check.
+
+Source anchors: `gui/libs/viui/src/target.rs`, `gui/libs/viui-cellos/src/lib.rs`, `gui/libs/viui-winit/src/lib.rs`.
+
 ## 3. Dual authoring layer
 
 "Dual layer" means two ways to create the same reactive node graph:
