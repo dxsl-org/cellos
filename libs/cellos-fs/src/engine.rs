@@ -148,7 +148,7 @@ impl<D: BlockDevice> CellosFs<D> {
     /// blocks are not each allocated and owned by one extent: an aliased inode
     /// or block lets a write through one name corrupt another, and an unset bit
     /// lets a later allocation overwrite live data. Bounded by the inode table
-    /// (`next_inode_num` <= 257, each visited once) and by the volume size
+    /// (`next_inode_num` <= 2049, each visited once) and by the volume size
     /// (claimed ranges are disjoint and inside `total_blocks`).
     fn verify_reachable_tree(&mut self) -> Result<(), FsError> {
         let limit =

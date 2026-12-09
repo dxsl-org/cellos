@@ -107,6 +107,8 @@ impl<D: BlockDevice> Cow<D> {
             || sb.free_bitmap_block != FIRST_USABLE_BLOCK
             || sb.free_bitmap_blocks != 1
             || sb.sequence == 0
+            // The experiment models the original 32 table slots only.
+            || sb.next_inode_num > MAX_INODES as u64 + 1
         {
             return Err(FsError::Corrupted);
         }

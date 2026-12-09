@@ -1,6 +1,6 @@
 //! Inode-number reuse and all-or-nothing staging.
 //!
-//! The inode table holds 256 numbers. Without reuse, every create (including
+//! The inode table holds 2048 numbers. Without reuse, every create (including
 //! each D03 save stage) consumes one for good and the volume refuses creates
 //! forever once the high-water mark is reached.
 //!
@@ -76,7 +76,7 @@ impl<D: BlockDevice> CellosFs<D> {
     }
 
     fn try_scan_free_inodes(&mut self) -> Result<BTreeMap<u64, u64>, FsError> {
-        // `validate_geometry` bounds this by the 256-entry table + 1.
+        // `validate_geometry` bounds this by the 2048-entry table + 1.
         let limit =
             usize::try_from(self.active_sb.next_inode_num).map_err(|_| FsError::Corrupted)?;
         let mut table: Vec<Option<InodeRecord>> = vec![None; limit];

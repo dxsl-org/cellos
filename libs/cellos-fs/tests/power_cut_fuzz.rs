@@ -529,11 +529,17 @@ fn direct_library_seven_mutations_propagate_both_flush_failures() {
 fn inode_number_exhaustion_and_unlink_release_errors_propagate() {
     let mut disk = MemDisk::new(128);
     CellosFs::format(disk.clone(), 128).unwrap();
-    rewrite_superblock(&mut disk, |sb| sb.next_inode_num = 257);
+    // The table's last number; the host CoW experiment models 32 slots only.
+    let past_last: u64 = if cfg!(feature = "g2-cow-experiment") {
+        257
+    } else {
+        2049
+    };
+    rewrite_superblock(&mut disk, |sb| sb.next_inode_num = past_last);
     let mut fs = CellosFs::open(disk.clone()).unwrap();
     let writes = disk.write_count();
     assert_eq!(fs.create_file("/exhausted").err(), Some(FsError::NoSpace));
-    assert_eq!(fs.superblock().next_inode_num, 257);
+    assert_eq!(fs.superblock().next_inode_num, past_last);
     assert_eq!(disk.write_count(), writes);
     drop(fs);
 

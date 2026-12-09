@@ -3,7 +3,7 @@
 // The default-off host CoW experiment keeps its own inline-only directories.
 #![cfg(not(feature = "g2-cow-experiment"))]
 
-use cellos_fs::{CellosFs, FsError, MemDisk, BLOCK_SIZE};
+use cellos_fs::{BlockDevice, CellosFs, FsError, MemDisk, Superblock, BLOCK_SIZE};
 
 fn volume() -> CellosFs<MemDisk> {
     CellosFs::format(MemDisk::new(1024), 1024).expect("format")
@@ -140,12 +140,73 @@ fn the_committed_directory_survives_unsynced_changes() {
 
 #[test]
 fn the_directory_cap_is_the_inode_table() {
-    let mut fs = volume();
-    for i in 0..255 {
+    let mut fs = CellosFs::format(MemDisk::new(2048), 2048).expect("format");
+    for i in 0..2047 {
         fs.create_file(&format!("/{i}")).unwrap();
+        if i % 500 == 0 {
+            fs.sync().unwrap();
+        }
     }
     assert_eq!(fs.create_file("/one-more").err(), Some(FsError::NoSpace));
     fs.sync().unwrap();
     let mut fs = CellosFs::open(fs.into_disk()).unwrap();
-    assert_eq!(fs.list_dir("/").unwrap().len(), 255);
+    assert_eq!(fs.list_dir("/").unwrap().len(), 2047);
+    // Numbers in the extended table slots are reused after an unlink.
+    fs.unlink("/2000").unwrap();
+    fs.create_file("/again").unwrap();
+    assert_eq!(fs.lookup("/again").unwrap().inode_num, 2002);
+}
+
+#[test]
+fn extended_table_slots_persist_in_formerly_reserved_superblock_bytes() {
+    let mut fs = volume();
+    fs.create_dir("/d").unwrap();
+    for i in 0..300 {
+        fs.create_file(&format!("/d/{i}")).unwrap();
+    }
+    fs.write_file("/d/299", 0, b"slot 37").unwrap();
+    fs.sync().unwrap();
+    let sb = *fs.superblock();
+    assert_eq!(sb.next_inode_num, 303);
+    // Inode 302 lives in slot 37, past the original 32.
+    assert_ne!(sb.inode_blocks[37], 0);
+    assert!(sb.inode_blocks[38..].iter().all(|&b| b == 0));
+    let mut raw = [0u8; BLOCK_SIZE];
+    let mut disk = fs.into_disk();
+    let active = if Superblock::from_bytes(&{
+        disk.read_block(0, &mut raw).unwrap();
+        raw
+    })
+    .is_some_and(|a| a.sequence == sb.sequence)
+    {
+        0
+    } else {
+        1
+    };
+    disk.read_block(active, &mut raw).unwrap();
+    assert_eq!(
+        u64::from_le_bytes(raw[88 + 37 * 8..88 + 38 * 8].try_into().unwrap()),
+        sb.inode_blocks[37]
+    );
+    let mut fs = CellosFs::open(disk).unwrap();
+    let mut buf = [0u8; 7];
+    assert_eq!(fs.read_file("/d/299", 0, &mut buf).unwrap(), 7);
+    assert_eq!(&buf, b"slot 37");
+}
+
+#[test]
+fn an_extended_slot_past_the_high_water_mark_is_refused() {
+    let mut fs = volume();
+    fs.create_file("/a").unwrap();
+    fs.sync().unwrap();
+    let mut sb = *fs.superblock();
+    let mut disk = fs.into_disk();
+    // A table block for numbers 257..264 while only 1..2 exist: invisible to a
+    // 32-slot engine and to the reachability scan, so it is a forged layout.
+    sb.inode_blocks[32] = sb.total_blocks - 1;
+    sb.sequence += 1;
+    sb.update_checksum();
+    disk.write_block(0, &sb.to_bytes()).unwrap();
+    disk.write_block(1, &sb.to_bytes()).unwrap();
+    assert_eq!(CellosFs::open(disk).err(), Some(FsError::Corrupted));
 }

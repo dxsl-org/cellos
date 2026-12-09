@@ -45,6 +45,16 @@ pub const INODE_FLAG_DIR_BLOCKS: u16 = 1 << 1;
 /// Maximum length of a filename in a compact DirEntry (56 bytes total).
 pub const MAX_NAME_LEN: usize = 46;
 
+/// Inode-table block slots in the superblock (8 inodes each, 2048 inodes).
+/// Slots 0..32 sit at bytes 88..344 (the original layout); slots 32..256 at
+/// 344..2136, formerly reserved zeros. An engine that knows only 32 slots
+/// refuses a volume past inode 256 (`next_inode_num` fails its geometry check).
+pub const INODE_TABLE_SLOTS: usize = 256;
+/// Slots stored in the original superblock layout.
+pub const BASE_INODE_TABLE_SLOTS: usize = 32;
+const SLOTS_END: usize = 88 + INODE_TABLE_SLOTS * 8;
+const RESERVED_LEN: usize = 4092 - SLOTS_END;
+
 /// Superblock structure (4096 bytes, stored at block 0 and block 1).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -62,8 +72,8 @@ pub struct Superblock {
     pub next_inode_num: u64,
     pub created_at: u64,
     pub mounted_at: u64,
-    pub inode_blocks: [u64; 32],
-    pub reserved: [u8; 3748],
+    pub inode_blocks: [u64; 256],
+    pub reserved: [u8; RESERVED_LEN],
     pub checksum: u32,
 }
 
@@ -85,11 +95,11 @@ impl Superblock {
             created_at: 0,
             mounted_at: 0,
             inode_blocks: {
-                let mut arr = [0u64; 32];
+                let mut arr = [0u64; INODE_TABLE_SLOTS];
                 arr[0] = FIRST_USABLE_BLOCK + free_bitmap_blocks as u64;
                 arr
             },
-            reserved: [0u8; 3748],
+            reserved: [0u8; RESERVED_LEN],
             checksum: 0,
         };
         sb.update_checksum();
@@ -114,7 +124,7 @@ impl Superblock {
         for (i, &blk) in self.inode_blocks.iter().enumerate() {
             buf[88 + i * 8..88 + (i + 1) * 8].copy_from_slice(&blk.to_le_bytes());
         }
-        buf[344..4092].copy_from_slice(&self.reserved);
+        buf[SLOTS_END..4092].copy_from_slice(&self.reserved);
         buf[4092..4096].copy_from_slice(&self.checksum.to_le_bytes());
         buf
     }
@@ -130,12 +140,12 @@ impl Superblock {
             return None;
         }
 
-        let mut inode_blocks = [0u64; 32];
-        for (i, chunk) in buf[88..344].as_chunks::<8>().0.iter().enumerate() {
+        let mut inode_blocks = [0u64; INODE_TABLE_SLOTS];
+        for (i, chunk) in buf[88..SLOTS_END].as_chunks::<8>().0.iter().enumerate() {
             inode_blocks[i] = u64::from_le_bytes(*chunk);
         }
-        let mut reserved = [0u8; 3748];
-        reserved.copy_from_slice(&buf[344..4092]);
+        let mut reserved = [0u8; RESERVED_LEN];
+        reserved.copy_from_slice(&buf[SLOTS_END..4092]);
 
         Some(Self {
             magic,
@@ -194,7 +204,12 @@ impl Superblock {
             if block != 0
                 && (block < bitmap_end
                     || block >= self.total_blocks
-                    || self.inode_blocks[..i].contains(&block))
+                    || self.inode_blocks[..i].contains(&block)
+                    // An extended slot is only ever written for an inode below the
+                    // high-water mark; one past it would be invisible to a
+                    // 32-slot engine and to the reachability scan.
+                    || (i >= BASE_INODE_TABLE_SLOTS
+                        && (i * INODES_PER_BLOCK) as u64 + 1 >= self.next_inode_num))
             {
                 return false;
             }
@@ -369,7 +384,7 @@ impl DirEntryRecord {
     /// Entries per directory block (`INODE_FLAG_DIR_BLOCKS`); the block tail is zero.
     pub const PER_BLOCK: usize = BLOCK_SIZE / Self::SIZE;
     /// Entries in one directory: every inode number except the root's.
-    pub const DIR_MAX: usize = 32 * INODES_PER_BLOCK - 1;
+    pub const DIR_MAX: usize = INODE_TABLE_SLOTS * INODES_PER_BLOCK - 1;
 
     pub fn new(inode_num: u64, file_type: u8, name_str: &str) -> Option<Self> {
         let bytes = name_str.as_bytes();

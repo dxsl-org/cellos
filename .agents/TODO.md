@@ -84,7 +84,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Đã sửa (2026-12-09, anh duyệt đổi format): thư mục quá 7 entry chuyển sang block (`INODE_FLAG_DIR_BLOCKS`, 73
   entry/block, ghi COW, block cũ trả sau khi lật superblock; `engine/dirs.rs`), trần mới = bảng inode 256.
   Volume cũ mở bình thường; engine cũ từ chối volume có thư mục block (`Corrupted`).
-  Còn mở: file bị phân mảnh (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent; tổng 256 inode/volume.
+  Đã sửa (2026-12-09): bảng inode 32 → 256 slot = 2048 inode/volume; slot 32..255 nằm ở byte 344..2136 của
+  superblock (trước là `reserved` = 0), không tăng `FORMAT_VERSION`. Engine cũ từ chối volume đã vượt inode 256.
+  Còn mở: file bị phân mảnh (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent.
   Còn mở: setstat/symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.

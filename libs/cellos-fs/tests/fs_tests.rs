@@ -278,16 +278,16 @@ fn positional_inline_transition_and_reused_blocks_zero_fill_gaps() {
 #[test]
 fn creation_and_mapping_limits_refuse_without_counter_or_disk_changes() {
     for scenario in 0..4 {
-        let disk = MemDisk::new(128);
+        let disk = MemDisk::new(1024);
         let observer = disk.clone();
-        let mut fs = CellosFs::format(disk, 128).unwrap();
+        let mut fs = CellosFs::format(disk, 1024).unwrap();
         if scenario != 0 {
-            // Directories hold every inode number (the table, 256, is the limit);
-            // the host CoW experiment keeps inline-only directories (7).
+            // Directories hold every inode number (the table, 2048, is the
+            // limit); the host CoW experiment keeps inline-only directories (7).
             let fill = if cfg!(feature = "g2-cow-experiment") {
                 7
             } else {
-                255
+                2047
             };
             for i in 0..fill {
                 fs.create_file(&format!("/f{i}")).unwrap();

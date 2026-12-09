@@ -6,8 +6,11 @@
 //! - Dual alternating superblocks with sequence numbers and CRC.
 //! - Packed 512-byte Inodes with small-file inlining (< 428 bytes).
 //! - Directories inline up to 7 entries, then in extent-mapped blocks
-//!   (`INODE_FLAG_DIR_BLOCKS`, 73 entries per block) up to the 256-inode table.
+//!   (`INODE_FLAG_DIR_BLOCKS`, 73 entries per block) up to the inode table.
 //!   Engines before that flag refuse such a volume as corrupted.
+//! - 2048 inodes per volume (256 table slots, `INODE_TABLE_SLOTS`); slots past
+//!   32 use formerly reserved superblock bytes, so an older engine refuses a
+//!   volume that has grown past inode 256.
 //! - Extent-based B-tree allocation for NVMe and SSD speed with low tree depth.
 //! - Strict partition bounds enforcement (`BoundedDisk`).
 //! - SAS Grant zero-copy compatibility.
@@ -37,5 +40,6 @@ pub use disk::{BlockDevice, BoundedDisk, FsError, MemDisk};
 pub use engine::{CellosFs, DurabilityUnavailable, Expect};
 pub use format::{
     DirEntryRecord, Extent, InodeRecord, Superblock, BLOCK_SIZE, FORMAT_VERSION,
-    INODE_FLAG_DIR_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR, INODE_MODE_FILE, INODE_SIZE, MAGIC,
+    INODE_FLAG_DIR_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR, INODE_MODE_FILE, INODE_SIZE,
+    INODE_TABLE_SLOTS, MAGIC,
 };
