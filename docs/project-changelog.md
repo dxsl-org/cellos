@@ -4,6 +4,8 @@
 
 ## [Unreleased] Intel x86-64 C2C-only direction
 
+- **2026-12-10 — cellbox: Ctrl-C during `top`'s frame wait now stops a pipeline that ends in an external stage with `^C` and status 130.** Example: `top --records | to jsonl | /bin/p03-filter cat`. `top` saw the interrupt through the job latch and ended its rows like a finished stream. The external segment then closed its input and the pipeline reported the last stage's status 0. `ExtRun` now counts a latch set by any poller of the job as an interrupt. This was the intermittent `cc=0` failure at GUI-4 of the phase04 GUI lane.
+
 - **2026-12-09 — viUI is a standalone library with a Cellos adapter and a desktop adapter (plan `.agents/261209-2003-viui-standalone`, phases 02-05).**
   - `viui` draws through `target::PixelTarget` (a CPU buffer plus damage); `TargetRenderer<T>` replaces `FramebufferRenderer` and the headless `ViSurfaceRenderer`.
   - The theme palette is set with `theme::set_system`.

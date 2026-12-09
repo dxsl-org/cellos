@@ -141,7 +141,12 @@ A later plan covers a separate repository and crates.io publishing (D2), and web
 - The desktop example is back to the planned side-by-side layout: `row![Counter::new(), scroll(markdown(..))]`.
 - New core `ViApp::set_font`. `viui_winit::run` resizes the default font on `ScaleFactorChanged`; `run_app` leaves
   font choice to the app.
-- Not fixed here: the phase04 lane's GUI-4 Ctrl-C flake. The Terminal sends Ctrl-C to the session (only
-  Ctrl+Shift+C is copy). cellbox reads the session `Interrupt` through the job latch. In the failing runs the
-  shell printed no `^C` and returned status 0, i.e. the pipeline ended without the shell seeing the interrupt.
-  Ownership: cellbox/terminal session.
+- GUI-4 Ctrl-C flake in the phase04 lane: fixed in cellbox (2026-12-10). It was not caused by viUI.
+  - Cause: `TopSource` (`native_rows.rs`) polls the job latch while it waits for the next frame. When Ctrl-C
+    arrived during that wait, it ended its rows like a finished stream. `ExtRun::refill` then closed the external
+    stage's stdin, `p03-filter` exited 0, and `settle_external_segment` read only `ExtRun`'s own `interrupted`
+    flag. The result was status 0 with no `^C`. Whether it showed up depended on which poller saw Ctrl-C first.
+  - Fix: `ExtRun` treats a latch set by any poller of the job as an interrupt, both in `refill` after a fill and in
+    `interrupted()`/`conclude`.
+  - Checks: `cargo test -p app-cellbox` 252 passed; clippy for rv64 and x86_64-none clean; phase04 lane 3/3 green
+    (268 checks, `GUI-4-ctrl-c-status-130-exact`). Before the fix the same tree passed 1/4.

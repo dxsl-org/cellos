@@ -4931,6 +4931,13 @@ impl ExtRun {
             return Ok(false);
         };
         match rows.fill(&mut self.feed, 2 * typed::STREAM_CHUNK) {
+            // A producer that saw Ctrl-C in its own wait (`top`) ends its rows
+            // like a finished stream; the shared latch tells the two apart.
+            Ok(_) if self.latch.is_set() => {
+                self.interrupted = true;
+                self.close_rows();
+                Err(StreamStop::Interrupted)
+            }
             Ok(more) => {
                 if !more {
                     self.close_rows();
@@ -5181,7 +5188,7 @@ impl ExtRun {
     /// failure) is cancelled first so the reap cannot block on a live stage.
     fn conclude(&mut self) -> Vec<i32> {
         if !self.reaped {
-            let clean = self.output_eof && !self.interrupted && !self.cancelled;
+            let clean = self.output_eof && !self.interrupted() && !self.cancelled;
             if clean && self.settle().is_ok() {
                 self.reap(false);
             } else {
@@ -5278,8 +5285,10 @@ impl ExtRun {
         }
     }
 
+    /// Ctrl-C ended the run, whoever of the job saw it (this pump or a producer
+    /// polling the same latch).
     fn interrupted(&self) -> bool {
-        self.interrupted
+        self.interrupted || self.latch.is_set()
     }
 
     /// Leading stages (`0..n`) that were never started because their consumer had
