@@ -85,6 +85,17 @@ impl Fs for MemFs {
             .extend_from_slice(bytes);
         Ok(())
     }
+    fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError> {
+        self.check(path)?;
+        let file = self.files.get_mut(path).ok_or(FsError::NotFound)?;
+        let (start, end) = (offset as usize, offset as usize + bytes.len());
+        assert!(start <= file.len(), "write_at past the end");
+        if file.len() < end {
+            file.resize(end, 0);
+        }
+        file[start..end].copy_from_slice(bytes);
+        Ok(())
+    }
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError> {
         if !self.dirs.iter().any(|d| d == path) {
             return Err(FsError::NotFound);
@@ -324,7 +335,8 @@ fn scp_upload_then_download_round_trips_the_bytes() {
     }
     assert_eq!(back, payload);
     call(&mut s, &mut fs, handle_req(FXP_CLOSE, 99, &h, |_| {}));
-    assert_eq!(fs.released, ["/data/up.bin"]);
+    // Closing the upload handle and the download handle each release the path.
+    assert_eq!(fs.released, ["/data/up.bin", "/data/up.bin"]);
 }
 
 #[test]
@@ -457,19 +469,16 @@ fn the_vfs_verdict_and_unsupported_operations_become_status_codes() {
         ),
         R::Status(FX_PERMISSION_DENIED)
     );
-    // Random-offset writes and read-write handles are refused, not faked.
+    // A hole larger than GAP_MAX is refused, not faked.
     let R::Handle(h) = call(&mut s, &mut fs, open_req(2, "/data/f", PF_WRITE | PF_CREAT)) else {
         panic!("no handle");
     };
     let gap = handle_req(FXP_WRITE, 3, &h, |w| {
-        w.u64(10);
+        w.u64(GAP_MAX + 1);
         w.string(b"x");
     });
     assert_eq!(call(&mut s, &mut fs, gap), R::Status(FX_OP_UNSUPPORTED));
-    assert_eq!(
-        call(&mut s, &mut fs, open_req(4, "/data/f", PF_READ | PF_WRITE)),
-        R::Status(FX_OP_UNSUPPORTED)
-    );
+    assert_eq!(fs.files["/data/f"], b"");
     // Append continues at the end; EXCL refuses an existing file.
     let R::Handle(a) = call(
         &mut s,
@@ -594,4 +603,65 @@ fn framing_violations_end_the_subsystem_and_partial_input_waits() {
     // Undecoded input above the bound stops the socket reads.
     s.feed(&vec![0u8; INBOX_LIMIT]);
     assert!(!s.accepts_input());
+}
+
+#[test]
+fn writes_at_any_offset_and_read_write_handles() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    let write = |s: &mut Server, fs: &mut MemFs, id, h: &[u8], at: u64, data: &[u8]| {
+        let req = handle_req(FXP_WRITE, id, h, |w| {
+            w.u64(at);
+            w.string(data);
+        });
+        call(s, fs, req)
+    };
+    // Overwrite inside, extend across the end, open a hole (zero-filled).
+    let R::Handle(h) = call(
+        &mut s,
+        &mut fs,
+        open_req(1, "/data/hello.txt", PF_READ | PF_WRITE),
+    ) else {
+        panic!("no handle");
+    };
+    assert_eq!(write(&mut s, &mut fs, 2, &h, 0, b"HE"), R::Status(FX_OK));
+    assert_eq!(write(&mut s, &mut fs, 3, &h, 9, b"LD!"), R::Status(FX_OK));
+    assert_eq!(fs.files["/data/hello.txt"], b"HEllo worLD!");
+    assert_eq!(write(&mut s, &mut fs, 4, &h, 14, b"#"), R::Status(FX_OK));
+    assert_eq!(fs.files["/data/hello.txt"], b"HEllo worLD!\0\0#");
+    // The same handle reads what it wrote.
+    let read = handle_req(FXP_READ, 5, &h, |w| {
+        w.u64(0);
+        w.u32(5);
+    });
+    assert_eq!(call(&mut s, &mut fs, read), R::Data(b"HEllo".to_vec()));
+    assert_eq!(
+        call(&mut s, &mut fs, handle_req(FXP_FSTAT, 6, &h, |_| {})),
+        R::Attrs(15, false)
+    );
+    call(&mut s, &mut fs, handle_req(FXP_CLOSE, 7, &h, |_| {}));
+    assert_eq!(fs.released, ["/data/hello.txt"]);
+    // Out-of-order chunks of an upload land where they belong.
+    let R::Handle(u) = call(
+        &mut s,
+        &mut fs,
+        open_req(8, "/data/u", PF_WRITE | PF_CREAT | PF_TRUNC),
+    ) else {
+        panic!("no handle");
+    };
+    assert_eq!(write(&mut s, &mut fs, 9, &u, 4, b"5678"), R::Status(FX_OK));
+    assert_eq!(write(&mut s, &mut fs, 10, &u, 0, b"1234"), R::Status(FX_OK));
+    assert_eq!(fs.files["/data/u"], b"12345678");
+    // A write-only handle still refuses READ; the VFS verdict still applies.
+    let read_u = handle_req(FXP_READ, 11, &u, |w| {
+        w.u64(0);
+        w.u32(4);
+    });
+    assert_eq!(call(&mut s, &mut fs, read_u), R::Status(FX_FAILURE));
+    fs.denied.push("/data/u");
+    assert_eq!(
+        write(&mut s, &mut fs, 12, &u, 0, b"x"),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+    assert_eq!(fs.files["/data/u"], b"12345678");
 }

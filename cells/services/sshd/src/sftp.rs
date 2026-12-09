@@ -12,9 +12,10 @@
 //! - The server acts with sshd's identity, which the VFS admits to sshd's own store.
 //!   [`protected`] refuses `/srv/sshd` (host key seed, `authorized_keys`) here, before
 //!   the VFS is asked.
-//! - Writes are sequential: a file opened for writing is created or truncated (or
-//!   appended to) and each `WRITE` must continue at the current end. Random-offset
-//!   writes, `SETSTAT`/`FSETSTAT`, links and extensions are `OP_UNSUPPORTED`.
+//! - A `WRITE` at the current end appends; one inside the file overwrites in place
+//!   ([`Fs::write_at`]); one past the end fills the gap with zeros first, at most
+//!   [`GAP_MAX`] bytes. A handle may be opened for reading and writing.
+//!   `SETSTAT`/`FSETSTAT`, links and extensions are `OP_UNSUPPORTED`.
 //! - One message is at most [`MAX_MESSAGE`] bytes; a larger length, a message before
 //!   `INIT` or a second `INIT` ends the subsystem ([`Fatal`]).
 
@@ -38,6 +39,8 @@ pub const REPLY_MAX: usize = READ_MAX as usize + 1024;
 const DIR_REPLY_BYTES: usize = 16 * 1024;
 const MAX_HANDLES: usize = 16;
 const MAX_PATH: usize = 1024;
+/// Largest hole a `WRITE` past the end may open; the hole is written as zeros.
+pub const GAP_MAX: u64 = 1024 * 1024;
 /// Where relative paths start.
 pub const HOME: &str = "/";
 
@@ -108,6 +111,9 @@ pub trait Fs {
     /// Create `path` empty, or truncate it.
     fn create(&mut self, path: &str) -> Result<(), FsError>;
     fn append(&mut self, path: &str, bytes: &[u8]) -> Result<(), FsError>;
+    /// Overwrite `bytes` at `offset` of the existing file `path`, extending it when the
+    /// range runs past the end; `offset` is never past the end.
+    fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError>;
     /// Entry names of a directory with their stat.
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError>;
     fn mkdir(&mut self, path: &str) -> Result<(), FsError>;
@@ -153,8 +159,13 @@ pub fn protected(path: &str) -> bool {
 enum Handle {
     /// Read-only file.
     Reader { path: String },
-    /// Write-only file; the next `WRITE` must start at `size`.
-    Writer { path: String, size: u64 },
+    /// File opened for writing, and for reading too when `readable`; `size` is its
+    /// length as this handle wrote it.
+    Writer {
+        path: String,
+        size: u64,
+        readable: bool,
+    },
     Dir {
         entries: Vec<(String, Stat)>,
         next: usize,
@@ -350,7 +361,7 @@ impl Server {
     /// The subsystem ends: give up every handle.
     pub fn close<F: Fs>(&mut self, fs: &mut F) {
         for handle in self.handles.drain(..).flatten() {
-            if let Handle::Reader { path } = handle {
+            if let Handle::Reader { path } | Handle::Writer { path, .. } = handle {
                 fs.release(&path);
             }
         }
@@ -442,7 +453,9 @@ impl Server {
             }
             FXP_CLOSE => {
                 let index = self.slot(r)?;
-                if let Some(Handle::Reader { path }) = self.handles[index].take() {
+                if let Some(Handle::Reader { path } | Handle::Writer { path, .. }) =
+                    self.handles[index].take()
+                {
                     fs.release(&path);
                 }
                 Ok(OK)
@@ -451,8 +464,14 @@ impl Server {
                 let index = self.slot(r)?;
                 let offset = r.u64().ok_or(BAD)?;
                 let len = r.u32().ok_or(BAD)?.min(READ_MAX) as usize;
-                let Some(Handle::Reader { path }) = &self.handles[index] else {
-                    return Err((FX_FAILURE, "handle not open for reading"));
+                let path = match &self.handles[index] {
+                    Some(Handle::Reader { path })
+                    | Some(Handle::Writer {
+                        path,
+                        readable: true,
+                        ..
+                    }) => path,
+                    _ => return Err((FX_FAILURE, "handle not open for reading")),
                 };
                 let mut buf = vec![0u8; len];
                 match fs.read(path, offset, &mut buf).map_err(fs_status)? {
@@ -467,16 +486,10 @@ impl Server {
                 let index = self.slot(r)?;
                 let offset = r.u64().ok_or(BAD)?;
                 let data = r.string().ok_or(BAD)?;
-                let Some(Handle::Writer { path, size }) = &mut self.handles[index] else {
+                let Some(Handle::Writer { path, size, .. }) = &mut self.handles[index] else {
                     return Err((FX_FAILURE, "handle not open for writing"));
                 };
-                if offset != *size {
-                    return Err((FX_OP_UNSUPPORTED, "only sequential writes are supported"));
-                }
-                if !data.is_empty() {
-                    fs.append(path, data).map_err(fs_status)?;
-                    *size += data.len() as u64;
-                }
+                write(fs, path, size, offset, data)?;
                 Ok(OK)
             }
             FXP_OPENDIR => {
@@ -543,9 +556,6 @@ impl Server {
             }
             return self.insert(Handle::Reader { path });
         }
-        if flags & PF_READ != 0 {
-            return Err((FX_OP_UNSUPPORTED, "read-write handles are not supported"));
-        }
         if flags & (PF_WRITE | PF_APPEND) == 0 {
             return Err(BAD);
         }
@@ -568,8 +578,44 @@ impl Server {
                 0
             }
         };
-        self.insert(Handle::Writer { path, size })
+        self.insert(Handle::Writer {
+            path,
+            size,
+            readable: flags & PF_READ != 0,
+        })
     }
+}
+
+/// One `WRITE` of `data` at `offset` through a handle whose file is `*size` long.
+fn write<F: Fs>(
+    fs: &mut F,
+    path: &str,
+    size: &mut u64,
+    offset: u64,
+    data: &[u8],
+) -> Result<(), Status> {
+    if data.is_empty() {
+        return Ok(());
+    }
+    let end = offset
+        .checked_add(data.len() as u64)
+        .ok_or((FX_FAILURE, "write range overflows"))?;
+    if offset > *size {
+        let gap = offset - *size;
+        if gap > GAP_MAX {
+            return Err((FX_OP_UNSUPPORTED, "write leaves too large a hole"));
+        }
+        let zeros = vec![0u8; gap as usize];
+        fs.append(path, &zeros).map_err(fs_status)?;
+        *size = offset;
+    }
+    if offset == *size {
+        fs.append(path, data).map_err(fs_status)?;
+    } else {
+        fs.write_at(path, offset, data).map_err(fs_status)?;
+    }
+    *size = (*size).max(end);
+    Ok(())
 }
 
 fn encode(id: u32, reply: Reply) -> Vec<u8> {

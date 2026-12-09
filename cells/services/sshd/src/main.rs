@@ -40,6 +40,7 @@ mod ssh_packet;
 // VfsMutate: creating /srv/sshd and the host key seed on first start.
 // The rest is what `terminal_sdk::FrontendHost` needs to host the shell (frontend
 // register/bind/query/submit/drain, governed launch through SpawnFromPath, timing).
+#[cfg(not(feature = "dev-sshd-sftp"))]
 abi::declare_syscalls![
     Send,
     SendGather,
@@ -55,6 +56,29 @@ abi::declare_syscalls![
     GetRandom,
     VfsMutate,
     SpawnFromPath
+];
+// Dev only: SFTP writes inside a file (`WriteHandleGrant`) move the bytes through a
+// Grant shared read-only with the VFS for one request (`VfsClient::write_handle`).
+#[cfg(feature = "dev-sshd-sftp")]
+abi::declare_syscalls![
+    Send,
+    SendGather,
+    Recv,
+    TryRecv,
+    RecvTimeout,
+    Log,
+    Yield,
+    Heartbeat,
+    LookupServiceBound,
+    GetTime,
+    SetTimer,
+    GetRandom,
+    VfsMutate,
+    SpawnFromPath,
+    GrantAlloc,
+    GrantShare,
+    GrantSlice,
+    GrantFree
 ];
 
 #[cfg(target_os = "none")]
@@ -115,3 +139,6 @@ mod sftp_vfs;
 
 #[cfg(not(target_os = "none"))]
 fn main() {}
+
+#[cfg(test)]
+mod syscall_pin;

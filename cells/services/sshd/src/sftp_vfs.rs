@@ -4,7 +4,9 @@
 //!
 //! Reads go through one cached handle (the directory and file handles of the file
 //! last read, closed when the client closes its handle or reads another file).
-//! Writes are `Write` (create/truncate) then `Append` in IPC-sized pieces.
+//! Writes are `Write` (create/truncate) then `Append` in IPC-sized pieces; a write
+//! inside the file goes through the same cached handle with `WriteHandleGrant`
+//! (the reason this build declares the Grant syscalls).
 
 extern crate alloc;
 use alloc::string::String;
@@ -123,6 +125,11 @@ impl Fs for VfsFs {
             self.vfs.append_file(path, chunk).map_err(error)?;
         }
         Ok(())
+    }
+
+    fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError> {
+        let file = self.file_for(path)?;
+        self.vfs.write_handle(file, offset, bytes).map_err(error)
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError> {

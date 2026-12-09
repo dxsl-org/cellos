@@ -636,7 +636,13 @@ Bước 4: Kernel unsafe blocks
    `/srv/sshd/**` (host key seed, `authorized_keys`), is refused by the server itself
    before the VFS is asked, after path normalisation and without case, and hidden from
    `/srv` listings (`sftp::protected`, `sftp::tests::sshds_own_store_is_never_served_whatever_the_spelling`).
-   Writes are sequential only; `SETSTAT`, links and extensions are refused. Without the
+   A `WRITE` may land anywhere in the file (overwrite in place, extend, or open a
+   zero-filled hole of at most 1 MiB) and a handle may be read-write; a write inside the
+   file goes through `WriteHandleGrant`, so this build alone declares `GrantAlloc`,
+   `GrantShare`, `GrantSlice` and `GrantFree` (one Grant per request, shared read-only
+   with the VFS, freed on return; the VFS re-checks path policy and quota for each).
+   `syscall_pin::the_syscall_list_is_pinned_and_grants_are_dev_sftp_only` pins both
+   lists. `SETSTAT`, links and extensions are refused. Without the
    feature a `subsystem` request is answered `CHANNEL_FAILURE`
    (`connection::tests::the_sftp_subsystem_is_a_dev_feature_with_raw_bytes`).
 

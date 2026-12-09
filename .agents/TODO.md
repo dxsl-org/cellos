@@ -75,7 +75,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [x] **B3 chép file vào/ra (2026-12-09, sshd feature dev `dev-sshd-sftp`):** subsystem SFTP v3
   (`sftp.rs` pure protocol + `sftp_vfs.rs`), OpenSSH `sftp`/`scp` chạy được: open/read/write tuần tự/close,
   stat, ls, mkdir, rm, rmdir, rename. Danh tính sshd + luật VFS; `/srv/sshd` bị chặn trước VFS. Docs: KL5.
-  Còn mở: ghi random-offset (chờ B7 write_at), setstat/symlink, rename thư mục (VFS chỉ đổi tên file),
+  Còn mở: setstat/symlink, rename thư mục (VFS chỉ đổi tên file),
   chưa smoke QEMU; httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.
@@ -98,8 +98,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `write_at`, ghi theo offset có sẵn qua handle (`WriteHandleGrant`, ≤64 KiB/lần, có quota).
   Xong (2026-12-09): `cmd_fs::vfs_write_chunked` (cp, redirect `>`/`>>`, tee, pkg) dùng chunk ≤3 KiB vừa khung
   4 KiB thay vì 400 byte (ít IPC hơn ~8 lần), có test encode. Còn mở: `ostd::fs::File` vẫn 400 byte (buffer 512);
-  SFTP ghi random-offset cần sshd thêm `GrantAlloc/GrantShare` (nới trần syscall sshd, cần duyệt);
-  chmod/symlink/setstat cần thêm request vào wire (ABI, owner duyệt).
+  chmod/symlink/setstat cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau).
+  Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
+  `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
+  có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Chưa smoke QEMU.
 - [ ] **B8 toolchain:** chỉ có Lua và Python (Monty, Tier 2). Chốt hướng dev: build chéo trên host + đẩy vào,
   hay hộp dev Linux qua Tier 3 (`hv`).
 

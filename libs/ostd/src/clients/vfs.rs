@@ -99,6 +99,58 @@ impl VfsClient {
         stream::file_state(&mut self.svc, file)
     }
 
+    /// Write `data` at `offset` of the open `file` through a Grant
+    /// (`WriteHandleGrant`), at most [`wire::ipc::VFS_GRANT_CHUNK`] bytes per
+    /// request. The VFS re-checks the handle's path policy and the caller's quota
+    /// on every request. A failure can leave a prefix written.
+    ///
+    /// Needs the `GrantAlloc`, `GrantShare`, `GrantSlice` and `GrantFree`
+    /// syscalls. The Grant lives only for this call and the VFS reads it only
+    /// while serving the request this task is blocked on.
+    ///
+    /// # Errors
+    /// `OutOfMemory` when no Grant can be allocated (or the quota refuses),
+    /// `IO` when the VFS is unreachable or answers a short write, otherwise the
+    /// VFS refusal.
+    pub fn write_handle(
+        &mut self,
+        file: ViVfsFileHandle,
+        offset: u64,
+        data: &[u8],
+    ) -> ViResult<()> {
+        // Read-only for the VFS: it only reads what this task wrote.
+        const GRANT_VFS_READS: u8 = 0;
+        let tid = self.svc.resolve().ok_or(ViError::IO)?;
+        let mut done = 0;
+        while done < data.len() {
+            let chunk = (data.len() - done).min(wire::ipc::VFS_GRANT_CHUNK);
+            let piece = &data[done..done + chunk];
+            let grant = crate::grant::GrantHandle::<u8>::alloc_copy_from_slice(piece)
+                .ok_or(ViError::OutOfMemory)?;
+            if !crate::syscall::sys_grant_share(grant.id(), tid, GRANT_VFS_READS) {
+                return Err(ViError::IO);
+            }
+            let request = VfsRequest::WriteHandleGrant {
+                file,
+                offset: offset + done as u64,
+                grant: grant.id(),
+                bytes: chunk,
+            };
+            let mut resp_buf = [0u8; IPC_BUF_SIZE];
+            match self
+                .svc
+                .call::<VfsRequest, VfsResponse>(&request, &mut resp_buf)
+                .into_result()?
+            {
+                VfsResponse::GrantDone { bytes } if bytes == chunk => {}
+                VfsResponse::Err(code) => return Err(vfs_err_from_code(code)),
+                _ => return Err(ViError::IO),
+            }
+            done += chunk;
+        }
+        Ok(())
+    }
+
     /// Give up `file`.
     pub fn close_file(&mut self, file: ViVfsFileHandle) -> ViResult<()> {
         stream::close_file(&mut self.svc, file)
