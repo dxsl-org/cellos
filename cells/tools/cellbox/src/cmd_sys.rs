@@ -90,7 +90,9 @@ pub fn cmd_free(_args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()>
 
 /// `env` — list all environment key=value pairs from the Config Cell.
 pub fn cmd_env(_args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    crate::executor::shell_println("PATH=/bin");
+    let path_var = crate::shell_state::get_var("PATH");
+    crate::executor::shell_print("PATH=");
+    crate::executor::shell_println(&crate::pkg::effective_path(path_var.as_deref()));
     crate::executor::shell_println("SHELL=/bin/cellbox");
     crate::executor::shell_println("OS=Cellos");
     Ok(())

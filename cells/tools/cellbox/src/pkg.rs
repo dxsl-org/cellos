@@ -8,8 +8,10 @@
 //! stays the only enforcement point; the checks here only refuse early what could never
 //! run there and say why.
 //!
-//! Command lookup (`external_path`) tries `/bin/NAME` first and `/data/bin/NAME` only
-//! when the system has no such program, and builtins are dispatched before either.
+//! Command lookup (`external_path`) tries `/bin/NAME` first, then the directories of the
+//! shell variable `PATH` (default `/data/bin`), and builtins are dispatched before
+//! either. `PATH` only orders lookup: the kernel launch profile alone decides what a
+//! path may run and with which rights.
 //!
 //! Exit status: 0 success, 1 failure, 2 usage.
 
@@ -186,10 +188,32 @@ pub fn inspect(elf: &[u8]) -> Result<Inspected, Reject> {
     })
 }
 
+/// Search directories used when the shell has no `PATH` variable (after `/bin`).
+pub const DEFAULT_SEARCH: &str = PKG_DIR;
+/// Most `PATH` entries consulted; later ones are ignored.
+pub const SEARCH_MAX: usize = 16;
+
+/// The directories a `PATH` value names, in order, after the fixed `/bin`: absolute
+/// entries only (`""`, `.` and relative entries never make the cwd a search
+/// directory), trailing `/` removed, `/bin` and repeats dropped, at most [`SEARCH_MAX`].
+pub fn search_dirs(path_var: &str) -> Vec<&str> {
+    let mut dirs: Vec<&str> = Vec::new();
+    for entry in path_var.split(':').take(SEARCH_MAX) {
+        let dir = entry.trim_end_matches('/');
+        if !entry.starts_with('/') || dir.is_empty() || dir == "/bin" || dirs.contains(&dir) {
+            continue;
+        }
+        dirs.push(dir);
+    }
+    dirs
+}
+
 /// Program path of an external command word: an absolute path as given; a name the
 /// system has (`/bin/NAME`) or one that is not a valid package name resolves to `/bin`;
-/// otherwise `/data/bin/NAME` when that package exists.
-pub fn resolve_with(prog: &str, exists: impl Fn(&str) -> bool) -> String {
+/// otherwise the first `DIR/NAME` that exists for `DIR` in `path_var` ([`search_dirs`],
+/// `None` = [`DEFAULT_SEARCH`]); otherwise `/bin/NAME`, so the launch reports the usual
+/// unknown command. `/bin` always comes first: no `PATH` shadows a system program.
+pub fn resolve_in(prog: &str, path_var: Option<&str>, exists: impl Fn(&str) -> bool) -> String {
     if prog.starts_with('/') {
         return String::from(prog);
     }
@@ -197,12 +221,21 @@ pub fn resolve_with(prog: &str, exists: impl Fn(&str) -> bool) -> String {
     if !valid_name(prog) || exists(&system) {
         return system;
     }
-    let package = package_path(prog);
-    if exists(&package) {
-        package
-    } else {
-        system
+    search_dirs(path_var.unwrap_or(DEFAULT_SEARCH))
+        .into_iter()
+        .map(|dir| format!("{dir}/{prog}"))
+        .find(|candidate| exists(candidate))
+        .unwrap_or(system)
+}
+
+/// The search order `env` shows: `/bin` and the effective directories.
+pub fn effective_path(path_var: Option<&str>) -> String {
+    let mut shown = String::from("/bin");
+    for dir in search_dirs(path_var.unwrap_or(DEFAULT_SEARCH)) {
+        shown.push(':');
+        shown.push_str(dir);
     }
+    shown
 }
 
 #[derive(Debug, PartialEq, Eq)]

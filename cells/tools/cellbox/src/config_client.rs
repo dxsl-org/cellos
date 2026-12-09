@@ -123,6 +123,13 @@ fn set_reply(raw: &[u8]) -> ViResult<()> {
 pub fn export_outcome(key: &str, result: ViResult<()>) -> (i32, Option<String>) {
     match result {
         Ok(()) => (0, None),
+        // PATH is a system key (Config D-Q2); the shell's own `PATH` orders lookup.
+        Err(ViError::PermissionDenied) if key == "PATH" => (
+            1,
+            Some(String::from(
+                "export: PATH: permission denied (system key); set the shell variable instead: PATH=/bin:/data/bin:DIR",
+            )),
+        ),
         Err(ViError::PermissionDenied) => {
             (1, Some(alloc::format!("export: {key}: permission denied")))
         }
@@ -162,8 +169,14 @@ mod tests {
     fn export_outcome_reports_status_and_message() {
         assert_eq!(export_outcome("P01Q_OK", Ok(())), (0, None));
         assert_eq!(
-            export_outcome("PATH", Err(ViError::PermissionDenied)),
-            (1, Some(String::from("export: PATH: permission denied")))
+            export_outcome("OS", Err(ViError::PermissionDenied)),
+            (1, Some(String::from("export: OS: permission denied")))
+        );
+        let (status, message) = export_outcome("PATH", Err(ViError::PermissionDenied));
+        assert_eq!(status, 1);
+        assert!(
+            message.is_some_and(|m| m.starts_with("export: PATH: permission denied")
+                && m.contains("PATH=/bin:/data/bin:DIR"))
         );
         assert_eq!(
             export_outcome("K", Err(ViError::IO)),

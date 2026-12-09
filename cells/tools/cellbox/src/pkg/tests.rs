@@ -129,26 +129,72 @@ fn system_programs_always_win_the_lookup() {
     let installed = |names: &'static [&'static str]| move |path: &str| names.contains(&path);
     // Only a package: it runs.
     assert_eq!(
-        resolve_with("hello", installed(&["/data/bin/hello"])),
+        resolve_in("hello", None, installed(&["/data/bin/hello"])),
         "/data/bin/hello"
     );
     // Both: the system program, never the package.
     assert_eq!(
-        resolve_with("cat", installed(&["/bin/cat", "/data/bin/cat"])),
+        resolve_in("cat", None, installed(&["/bin/cat", "/data/bin/cat"])),
         "/bin/cat"
     );
     // Neither: the /bin path, so the launch reports the usual unknown command.
-    assert_eq!(resolve_with("nope", installed(&[])), "/bin/nope");
+    assert_eq!(resolve_in("nope", None, installed(&[])), "/bin/nope");
     // Absolute paths and names that are not package names never consult /data/bin.
-    assert_eq!(resolve_with("/bin/x", installed(&[])), "/bin/x");
+    assert_eq!(resolve_in("/bin/x", None, installed(&[])), "/bin/x");
     assert_eq!(
-        resolve_with("Hello", installed(&["/data/bin/Hello"])),
+        resolve_in("Hello", None, installed(&["/data/bin/Hello"])),
         "/bin/Hello"
     );
     assert_eq!(
-        resolve_with("x.prev", installed(&["/data/bin/x.prev"])),
+        resolve_in("x.prev", None, installed(&["/data/bin/x.prev"])),
         "/bin/x.prev"
     );
+}
+
+#[test]
+fn path_entries_are_absolute_deduplicated_and_never_bin() {
+    assert_eq!(search_dirs("/data/bin"), ["/data/bin"]);
+    assert_eq!(
+        search_dirs("/bin:/data/bin/:/home/u/bin::.:rel:/data/bin:/"),
+        ["/data/bin", "/home/u/bin"]
+    );
+    assert!(search_dirs("").is_empty());
+    let many: String = (0..40).map(|i| format!("/d{i}:")).collect();
+    assert_eq!(search_dirs(&many).len(), SEARCH_MAX);
+}
+
+#[test]
+fn path_orders_lookup_after_bin() {
+    let installed = |names: &'static [&'static str]| move |path: &str| names.contains(&path);
+    let have = installed(&[
+        "/bin/cat",
+        "/home/u/bin/cat",
+        "/home/u/bin/tool",
+        "/data/bin/tool",
+    ]);
+    // `/bin` first whatever PATH says.
+    assert_eq!(resolve_in("cat", Some("/home/u/bin"), have), "/bin/cat");
+    // PATH order decides between the other directories.
+    assert_eq!(
+        resolve_in("tool", Some("/home/u/bin:/data/bin"), have),
+        "/home/u/bin/tool"
+    );
+    assert_eq!(
+        resolve_in("tool", Some("/data/bin:/home/u/bin"), have),
+        "/data/bin/tool"
+    );
+    // No PATH: the default sandbox only; an emptied PATH: only `/bin`.
+    assert_eq!(resolve_in("tool", None, have), "/data/bin/tool");
+    assert_eq!(resolve_in("tool", Some(""), have), "/bin/tool");
+    // The cwd is never searched.
+    assert_eq!(resolve_in("tool", Some(".:home/u/bin"), have), "/bin/tool");
+}
+
+#[test]
+fn env_shows_the_effective_search_order() {
+    assert_eq!(effective_path(None), "/bin:/data/bin");
+    assert_eq!(effective_path(Some("/bin:/opt/x:.")), "/bin:/opt/x");
+    assert_eq!(effective_path(Some("")), "/bin");
 }
 
 #[test]

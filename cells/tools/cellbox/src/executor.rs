@@ -3655,8 +3655,11 @@ mod tests {
 
     #[test]
     fn external_commands_resolve_to_bin_or_keep_an_absolute_path() {
-        assert_eq!(crate::pkg::resolve_with("cat", |_| false), "/bin/cat");
-        assert_eq!(crate::pkg::resolve_with("/apps/x/x", |_| true), "/apps/x/x");
+        assert_eq!(crate::pkg::resolve_in("cat", None, |_| false), "/bin/cat");
+        assert_eq!(
+            crate::pkg::resolve_in("/apps/x/x", None, |_| true),
+            "/apps/x/x"
+        );
     }
 
     #[test]
@@ -4529,11 +4532,12 @@ pub(crate) fn cmd_completion(args: &[String]) -> i32 {
 // ─── External byte stages (terminal session only) ────────────────────────────
 
 /// Program path of an external command: an absolute path is used as given; a name
-/// resolves to `/bin/NAME`, or to an installed package `/data/bin/NAME` when the system
-/// has no such program (`pkg::resolve_with`). Every external launch of a serial
-/// session (foreground or pipeline stage) resolves through here.
-fn external_path(prog: &str) -> String {
-    crate::pkg::resolve_with(prog, |path| {
+/// resolves to `/bin/NAME`, or, when the system has no such program, to the first match
+/// in the shell's `PATH` directories (default `/data/bin`, see `pkg::resolve_in`).
+/// Every external launch (foreground, background or pipeline stage) resolves here.
+pub(crate) fn external_path(prog: &str) -> String {
+    let path_var = get_var("PATH");
+    crate::pkg::resolve_in(prog, path_var.as_deref(), |path| {
         crate::cmd_fs::stat_file_vfs(path).is_some_and(|(_, is_dir)| !is_dir)
     })
 }

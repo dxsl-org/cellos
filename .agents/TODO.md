@@ -89,8 +89,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   chỉ relay khi đứng ở prompt (lúc chạy lệnh foreground job bị nghẽn stream 4 KiB), chưa smoke QEMU; các chú
   thích "refuses `&`" trong `tests/integration/tests/aarch64-boot.rs` và `scripts/qemu-phase03-pipeline-test.sh`
   có thể chuyển sang `&` sau khi smoke.
-- [ ] **B6 `PATH`:** `export PATH` bị config service từ chối (PermissionDenied) — xác nhận chủ ý và ghi vào
-  `docs/cellbox-cli.md`, hoặc mở có kiểm soát.
+- [x] **B6 `PATH`:** giữ `PATH`/`OS` là key hệ thống bất biến của Config (D-Q2). Shell có biến `PATH` riêng
+  (`pkg::resolve_in`): `/bin` luôn trước, rồi các thư mục tuyệt đối trong `PATH` (mặc định `/data/bin`, ≤16, bỏ `.`/tương
+  đối); `env`, `which` và mọi launch ngoài dùng chung. `export PATH` vẫn 1 nhưng gợi ý cách gán. Ghi ở
+  `docs/cellbox-cli.md` (Command lookup and `PATH`).
 - [ ] **B7 ghi file:** VFS `OP_WRITE` tối đa 65535 byte/lần (u16), `/data` là FAT16, chưa có chmod/symlink.
 - [ ] **B8 toolchain:** chỉ có Lua và Python (Monty, Tier 2). Chốt hướng dev: build chéo trên host + đẩy vào,
   hay hộp dev Linux qua Tier 3 (`hv`).

@@ -872,7 +872,7 @@ pub fn cmd_diff(args: &[String]) -> i32 {
 }
 
 /// `which NAME...`: `NAME: shell builtin` for a catalog name, else the program the
-/// shell would launch (`/bin/NAME`, then an installed `/data/bin/NAME`).
+/// shell would launch (`/bin/NAME`, then the shell's `PATH` directories).
 pub fn cmd_which(args: &[String]) -> i32 {
     if args.is_empty() {
         return fail("Usage: which NAME...", USAGE);
@@ -884,7 +884,8 @@ pub fn cmd_which(args: &[String]) -> i32 {
             continue;
         }
         let is_file = |p: &str| matches!(crate::cmd_fs::stat_file_vfs(p), Some((_, false)));
-        let path = crate::pkg::resolve_with(name, is_file);
+        let path_var = crate::shell_state::get_var("PATH");
+        let path = crate::pkg::resolve_in(name, path_var.as_deref(), is_file);
         if is_file(&path) {
             out(path.as_bytes());
             out(b"\n");
