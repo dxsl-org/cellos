@@ -10,8 +10,9 @@
 //! redirects, background, stateful built-ins) before any stage runs or any file
 //! is opened, and `typed::run_rows` pulls rows through a bounded chain.
 //!
-//! While a terminal session owns the shell, spawned cells join typed and byte
-//! pipelines as external stages: `ExtRun` (end of file) starts them inside one
+//! Spawned cells join typed and byte pipelines as external stages under a terminal
+//! session, and also in the legacy shell (no session), whose pipelines hang from a root
+//! Operation it owns (`pipeline_parent`): `ExtRun` (end of file) starts them inside one
 //! pipeline Operation, joins neighbouring stages with kernel streams, pumps the
 //! bytes that enter or leave the external segment, drains every child's stderr to
 //! the shell's own stderr sink, keeps servicing the session event queue (Ctrl-C
@@ -578,6 +579,43 @@ pub fn shell_stderrln(text: &str) {
 /// True while a serial terminal session owns the console (legacy fd 0 is then never read).
 pub fn serial_active() -> bool {
     SERIAL_SESSION.lock().is_some()
+}
+
+/// Root Operation of the external pipelines of a shell without a terminal session (the
+/// compositor-present legacy shell): created on first use, owned by this shell and kept
+/// for its lifetime. Each pipeline still gets its own child Operation (`Pipeline`).
+#[cfg(not(any(test, feature = "shell_test")))]
+static DETACHED_OPERATION: ostd::sync::Mutex<Option<terminal_sdk::stream::OperationRef>> =
+    ostd::sync::Mutex::new(None);
+
+/// True when external commands can join byte pipelines and redirects: under a terminal
+/// session, or in the legacy shell, which runs them under its own root Operation
+/// ([`pipeline_parent`]). Never in a one-shot (no external stage) or the test harness.
+pub fn externals_available() -> bool {
+    serial_active() || (cfg!(not(any(test, feature = "shell_test"))) && !state::oneshot_active())
+}
+
+/// Parent Operation of an external pipeline: the session Operation, else (legacy shell)
+/// the shell's own root Operation, created once.
+fn pipeline_parent() -> Result<terminal_sdk::stream::OperationRef, Status> {
+    if let Some(operation) = SERIAL_SESSION.lock().as_ref().map(|s| s.operation()) {
+        return Ok(operation);
+    }
+    #[cfg(not(any(test, feature = "shell_test")))]
+    {
+        if state::oneshot_active() {
+            return Err(Status::WrongSession);
+        }
+        let mut slot = DETACHED_OPERATION.lock();
+        if let Some(operation) = *slot {
+            return Ok(operation);
+        }
+        let operation = terminal_sdk::stream::Operation::create(None)?.reference();
+        *slot = Some(operation);
+        Ok(operation)
+    }
+    #[cfg(any(test, feature = "shell_test"))]
+    Err(Status::WrongSession)
 }
 
 /// Interactive terminal output that must appear *now* and is never part of a command's data:
@@ -1661,7 +1699,7 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
                 Ok(stage) => stage,
                 Err(code) => return code,
             };
-            match typed::admit(core::slice::from_ref(&stage), serial_active()) {
+            match typed::admit(core::slice::from_ref(&stage), externals_available()) {
                 Admission::Legacy => {}
                 Admission::Reject(reason) => return reject_line(&reason),
                 Admission::Typed(plan) => {
@@ -1707,7 +1745,7 @@ fn exec_pipeline(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
             Err(code) => return code,
         }
     }
-    match typed::admit(&stages, serial_active()) {
+    match typed::admit(&stages, externals_available()) {
         Admission::Reject(reason) => reject_line(&reason),
         Admission::Legacy => {
             let mut statuses = Vec::new();
@@ -4630,16 +4668,18 @@ impl ExtRun {
         with_input: bool,
         latch: &Rc<InterruptLatch>,
     ) -> Result<ExtRun, StartFailure> {
-        let operation = SERIAL_SESSION
-            .lock()
-            .as_ref()
-            .map(|session| session.operation());
-        let Some(operation) = operation else {
-            shell_stderrln("shell: external commands need a terminal session");
-            return Err(StartFailure {
-                stage: 0,
-                status: 125,
-            });
+        let operation = match pipeline_parent() {
+            Ok(operation) => operation,
+            Err(status) => {
+                shell_stderrln(&alloc::format!(
+                    "shell: external pipeline unavailable: {:?}",
+                    status
+                ));
+                return Err(StartFailure {
+                    stage: 0,
+                    status: 125,
+                });
+            }
         };
         let cwd = match crate::cmd_cwd::get_shell_cwd() {
             Ok(cwd) => cwd,
@@ -4979,6 +5019,17 @@ impl ExtRun {
     fn forward_terminal(&mut self, bytes: &[u8], diagnostic: bool) -> Result<(), StreamStop> {
         if self.interrupted {
             return Err(StreamStop::Interrupted);
+        }
+        if !serial_active() {
+            // Legacy shell: no terminal session to relay to; the console prints text and
+            // has no tracked screen modes.
+            let text = String::from_utf8_lossy(bytes);
+            if diagnostic {
+                shell_stderr(&text);
+            } else {
+                state::write_out(&text);
+            }
+            return Ok(());
         }
         self.screen.feed(diagnostic, bytes);
         terminal_write_while(bytes, diagnostic, || {

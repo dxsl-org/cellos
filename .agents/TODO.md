@@ -114,8 +114,11 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Smoke cũng bắt được lỗi có từ trước: trên shell legacy (image headless, không có terminal session), lệnh ngoài ghi thẳng
   console. Vì vậy `/bin/echo zz > /data/e.txt` tạo file rỗng và `ext | tr` bỏ qua builtin mà không báo gì. Đã sửa
   theo hướng từ chối rõ ràng: `typed::admit` (`externals=false`) từ chối `>`/`>>` của lệnh ngoài và mọi pipeline có
-  stage ngoài, status 2, trước khi chạy. Còn mở: cho shell legacy tự tạo terminal session (để nối được stream)
-  thay vì từ chối. `push` chưa smoke (chưa có script dựng image có `/bin/sshd`);
+  stage ngoài, status 2, trước khi chạy. Sau đó (cùng ngày, anh duyệt) mở hẳn: shell legacy tự tạo một root
+  Operation riêng (`executor::pipeline_parent`) và chạy pipeline ngoài qua `ExtRun` như khi có session; smoke QEMU
+  `/bin/echo zz > /data/e.txt`, `>>`, `a | b | hello-pkg w > FILE`, `echo xyz | hello-pkg` đều đúng. Còn mở: Ctrl-C
+  chưa dừng được pipeline ngoài trên shell legacy (không có event queue của session); lệnh không tồn tại trả 126
+  `Denied` thay vì 127; builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi). `push` chưa smoke (chưa có script dựng image có `/bin/sshd`);
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
   trên Cellos, hộp dev Linux Tier 3.
 

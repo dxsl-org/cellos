@@ -370,12 +370,13 @@ fn session_message(name: &str) -> String {
 /// Whole-pipeline static admission. `stages` is the complete, expanded pipeline
 /// (one element for a simple command). Nothing is executed or opened.
 ///
-/// `externals` is true only while a terminal session owns the shell: spawned
-/// cells can then join a pipeline through shell-owned byte streams. Without a
-/// session a spawned cell writes straight to the console, so an external stage in
-/// any pipeline, or an external whose stdout is redirected, is refused before
-/// anything runs (it would otherwise print to the console and leave the file or the
-/// next stage empty).
+/// `externals` is true when the shell can give spawned cells shell-owned byte
+/// streams (`executor::externals_available`: a terminal session, or the legacy
+/// shell's own root Operation); they can then join a pipeline or have their stdout
+/// redirected. Without it (one-shot, test harness) an external stage in any
+/// pipeline, or an external whose stdout is redirected, is refused before anything
+/// runs (it would otherwise print to the console and leave the file or the next
+/// stage empty).
 pub fn admit(stages: &[StageIn], externals: bool) -> Admission {
     match admit_inner(stages, externals, false) {
         Ok(admission) => admission,
