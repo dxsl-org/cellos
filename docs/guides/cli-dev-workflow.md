@@ -85,8 +85,9 @@ into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packa
 `-netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22`. The kernel lands on the production
 path, so run `bash scripts/gen-disk-ci.sh` (or `gen_disk.ps1`) again before other lanes.
 
-`scp` prints `remote fsetstat: Operation unsupported` (no setstat yet) but the copy itself
-succeeds. A CellosFS volume (`/srv`) holds 2048 inodes in total; one directory may hold all of
+`scp` and `scp -p` copy without warnings: `SETSTAT`/`FSETSTAT` apply a size (truncate,
+keep, grow) and accept modes and times without keeping them; files always list as
+`0644`, directories as `0755`. A CellosFS volume (`/srv`) holds 2048 inodes in total; one directory may hold all of
 them. A volume that has grown past inode 256 no longer opens on a kernel built before that
 limit (it reports the volume as corrupted).
 

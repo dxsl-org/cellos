@@ -87,7 +87,11 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Đã sửa (2026-12-09): bảng inode 32 → 256 slot = 2048 inode/volume; slot 32..255 nằm ở byte 344..2136 của
   superblock (trước là `reserved` = 0), không tăng `FORMAT_VERSION`. Engine cũ từ chối volume đã vượt inode 256.
   Còn mở: file bị phân mảnh (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent.
-  Còn mở: setstat/symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
+  Đã sửa (2026-12-09): SFTP `SETSTAT`/`FSETSTAT` áp size (cắt ngắn, giữ, nới thêm số 0 ≤ 1 MiB), nhận mode/time
+  nhưng không lưu → `scp`/`scp -p` hết cảnh báo `fsetstat`. VFS chưa có truncate nên cắt về size khác 0 = chép
+  phần đầu sang `<name>.~t`, làm rỗng file rồi chép ngược lại (VFS không rename ngoài `/srv` và đĩa FAT; tốn O(size),
+  mất điện giữa chừng thì phần đầu còn trong `.~t`).
+  Còn mở: symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.
   Còn mở: `xargs` (cần chạy lệnh con từ builtin), `less`/`more` (cần terminal raw), `du`, `df` (cần syscall/VFS

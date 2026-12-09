@@ -501,7 +501,7 @@ fn the_vfs_verdict_and_unsupported_operations_become_status_codes() {
         ),
         R::Status(FX_FAILURE)
     );
-    // Reading through a write handle, a stale handle, SETSTAT and SYMLINK.
+    // Reading through a write handle, a stale handle, SETSTAT without changes, SYMLINK.
     let read_w = handle_req(FXP_READ, 8, &h, |w| {
         w.u64(0);
         w.u32(10);
@@ -520,7 +520,7 @@ fn the_vfs_verdict_and_unsupported_operations_become_status_codes() {
         w.string(b"/data/f");
         w.u32(0);
     });
-    assert_eq!(call(&mut s, &mut fs, setstat), R::Status(FX_OP_UNSUPPORTED));
+    assert_eq!(call(&mut s, &mut fs, setstat), R::Status(FX_OK));
     assert_eq!(
         call(&mut s, &mut fs, path_req(20, 13, "/data/l")),
         R::Status(FX_OP_UNSUPPORTED)
@@ -664,4 +664,213 @@ fn writes_at_any_offset_and_read_write_handles() {
         R::Status(FX_PERMISSION_DENIED)
     );
     assert_eq!(fs.files["/data/u"], b"12345678");
+}
+
+/// ATTRS with a size and the attributes `scp -p` / `sftp put` send.
+fn set_attrs(w: &mut Out, size: Option<u64>, extended: bool) {
+    let mut flags = ATTR_PERMISSIONS | ATTR_ACMODTIME;
+    if size.is_some() {
+        flags |= ATTR_SIZE;
+    }
+    if extended {
+        flags |= ATTR_EXTENDED;
+    }
+    w.u32(flags);
+    if let Some(size) = size {
+        w.u64(size);
+    }
+    w.u32(0o100_600);
+    w.u32(1_700_000_000);
+    w.u32(1_700_000_000);
+    if extended {
+        w.u32(1);
+        w.string(b"user.x");
+        w.string(b"y");
+    }
+}
+
+#[test]
+fn setstat_applies_the_size_and_accepts_modes_and_times() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    let setstat = |id, path: &str, size, extended| {
+        frame(FXP_SETSTAT, id, |w| {
+            w.string(path.as_bytes());
+            set_attrs(w, size, extended);
+        })
+    };
+    // What scp sends after an upload: mode and times, nothing to change.
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(1, "/data/hello.txt", None, false)),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"hello world");
+    // Same size, growth with zeros, truncate to zero.
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            setstat(2, "/data/hello.txt", Some(11), false)
+        ),
+        R::Status(FX_OK)
+    );
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            setstat(3, "/data/hello.txt", Some(13), false)
+        ),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"hello world\0\0");
+    // A too large hole and extended pairs are refused.
+    for (id, size, extended) in [(5, Some(GAP_MAX + 14), false), (6, None, true)] {
+        assert_eq!(
+            call(
+                &mut s,
+                &mut fs,
+                setstat(id, "/data/hello.txt", size, extended)
+            ),
+            R::Status(FX_OP_UNSUPPORTED)
+        );
+    }
+    assert_eq!(fs.files["/data/hello.txt"], b"hello world\0\0");
+    // A shrink to a nonzero size keeps the prefix and leaves no temporary file.
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            setstat(4, "/data/hello.txt", Some(5), false)
+        ),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"hello");
+    assert!(!fs.files.contains_key("/data/hello.txt.~t"));
+    // A leftover temporary blocks the shrink and is left alone.
+    fs.files
+        .insert("/data/hello.txt.~t".into(), b"old".to_vec());
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            setstat(13, "/data/hello.txt", Some(2), false)
+        ),
+        R::Status(FX_FAILURE)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"hello");
+    fs.files.remove("/data/hello.txt.~t");
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            setstat(7, "/data/hello.txt", Some(0), false)
+        ),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"");
+    // A directory takes modes but no size; a missing file and sshd's store fail.
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(8, "/data", None, false)),
+        R::Status(FX_OK)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(9, "/data", Some(0), false)),
+        R::Status(FX_FAILURE)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(10, "/data/none", None, false)),
+        R::Status(FX_NO_SUCH_FILE)
+    );
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            setstat(11, "/srv/sshd/authorized_keys", Some(0), false)
+        ),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+    // The VFS verdict applies to a size change.
+    fs.denied.push("/data/hello.txt");
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            setstat(12, "/data/hello.txt", Some(3), false)
+        ),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+}
+
+#[test]
+fn fsetstat_moves_the_write_handle_end() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    let fsetstat =
+        |id, h: &[u8], size| handle_req(FXP_FSETSTAT, id, h, |w| set_attrs(w, size, false));
+    let R::Handle(h) = call(&mut s, &mut fs, open_req(1, "/data/hello.txt", PF_WRITE)) else {
+        panic!("no handle");
+    };
+    // scp's fsetstat after the last write: modes and times only.
+    assert_eq!(
+        call(&mut s, &mut fs, fsetstat(2, &h, None)),
+        R::Status(FX_OK)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, fsetstat(3, &h, Some(0))),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"");
+    // The handle now appends at offset 0, not at the old end.
+    let write = handle_req(FXP_WRITE, 4, &h, |w| {
+        w.u64(0);
+        w.string(b"new");
+    });
+    assert_eq!(call(&mut s, &mut fs, write), R::Status(FX_OK));
+    assert_eq!(fs.files["/data/hello.txt"], b"new");
+    assert_eq!(
+        call(&mut s, &mut fs, fsetstat(5, &h, Some(5))),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"new\0\0");
+    // scp overwriting a longer file: open without TRUNC, write, then FSETSTAT
+    // the new length.
+    assert_eq!(
+        call(&mut s, &mut fs, fsetstat(51, &h, Some(2))),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"ne");
+    let write = handle_req(FXP_WRITE, 52, &h, |w| {
+        w.u64(2);
+        w.string(b"xt");
+    });
+    assert_eq!(call(&mut s, &mut fs, write), R::Status(FX_OK));
+    assert_eq!(fs.files["/data/hello.txt"], b"next");
+    // A read handle takes attributes it cannot keep, but no size.
+    let R::Handle(r) = call(&mut s, &mut fs, open_req(6, "/data/hello.txt", PF_READ)) else {
+        panic!("no handle");
+    };
+    assert_eq!(
+        call(&mut s, &mut fs, fsetstat(7, &r, None)),
+        R::Status(FX_OK)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, fsetstat(8, &r, Some(0))),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, fsetstat(9, b"zz", None)),
+        R::Status(FX_FAILURE)
+    );
+    // SETSTAT on a path with an open write handle moves that handle's end too.
+    let setstat = frame(FXP_SETSTAT, 10, |w| {
+        w.string(b"/data/hello.txt");
+        set_attrs(w, Some(0), false);
+    });
+    assert_eq!(call(&mut s, &mut fs, setstat), R::Status(FX_OK));
+    let write = handle_req(FXP_WRITE, 11, &h, |w| {
+        w.u64(0);
+        w.string(b"z");
+    });
+    assert_eq!(call(&mut s, &mut fs, write), R::Status(FX_OK));
+    assert_eq!(fs.files["/data/hello.txt"], b"z");
 }
