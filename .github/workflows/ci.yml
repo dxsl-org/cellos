@@ -2424,6 +2424,15 @@ jobs:
           # `.vi` → builder codegen; its snapshots are compiled by viui's tests above.
           cargo test --manifest-path gui/tools/vi-compiler/Cargo.toml --target-dir target \
             --target x86_64-unknown-linux-gnu
+          # viUI's desktop adapter (std, its own workspace): headless tests, then a
+          # type check for the other desktop targets (no window, no SDK needed).
+          cargo test --locked --manifest-path gui/libs/viui-winit/Cargo.toml --target-dir target \
+            --target x86_64-unknown-linux-gnu
+          rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin
+          for t in x86_64-pc-windows-gnu aarch64-apple-darwin; do
+            cargo check --locked --manifest-path gui/libs/viui-winit/Cargo.toml --target-dir target \
+              --all-targets --target "$t"
+          done
           # Phase 10 S10-3c: the NVMe driver's time budgets and init's block-driver wait.
           # Plan 261103-2218 phase 08: the e1000e cell's register/PHY/ring/IVAR tests;
           # phase 09: vmxnet3 layout/ring/command and PVSCSI layout/LUN/completion tests.
@@ -3109,6 +3118,7 @@ jobs:
         run: |
           cargo deny --all-features check
           cargo deny --manifest-path gui/Cargo.toml --config deny.toml --all-features check
+          cargo deny --manifest-path gui/libs/viui-winit/Cargo.toml --config deny.toml --all-features check
 
       - name: cargo-deny advisories (silo-guest workspace)
         # Separate workspace holding long-term P-256 signing keys; its own

@@ -68,10 +68,10 @@ sequenceDiagram
 4. CI steps.
 
 ## Todo List
-- [ ] A1 check
-- [ ] target, events (+tests)
-- [ ] app loop, example, Linux run
-- [ ] CI
+- [x] A1 check
+- [x] target, events (+tests)
+- [x] app loop, example, Linux run
+- [x] CI
 
 ## Success Criteria
 - Crate tests pass; the example renders the same bytes as the Cellos renderer for the same tree and size.
@@ -91,3 +91,49 @@ sequenceDiagram
 
 ## Next Steps
 Phase 05 proves the viUI crates build on their own, outside the Cellos tree.
+
+## Results (2026-12-09)
+- `gui/libs/viui-winit` is an MIT, std crate with its own `[workspace]` and `Cargo.lock` (winit 0.30, softbuffer
+  0.4). It is excluded from the gui workspace.
+  - `run(title, size, root)` opens one window and runs one `ViApp` until the window closes. Errors come back as
+    `Err(String)`.
+  - `app.rs` (`ApplicationHandler`):
+    - input is buffered as viUI events, and `about_to_wait` requests a redraw;
+    - `RedrawRequested` ticks with `dt` from `Instant`, and a rendered frame requests one more redraw, so animations
+      continue;
+    - resize gives viUI a fresh back buffer and calls `mark_dirty`;
+    - `Theme` and `ThemeChanged` go to `theme::set_system`;
+    - the default font is Inter at `16 × scale_factor`.
+  - `present.rs`: viUI draws into its own `BufferTarget`, because it repaints only dirty regions and softbuffer
+    buffers may have `age() == 0`. Only the damaged rect is copied out, as BGRA → `0RGB` (alpha zeroed), plus a
+    full copy when the buffer age is 0, then `present_with_damage`. Big-endian targets are a `compile_error!`.
+  - `events.rs`: named keys map to `KeyPress`/`KeyRelease`, typed text to `Char` (not under Ctrl or Alt), and
+    buttons and wheel carry the last cursor position. Wheel pixel deltas are converted at 20 px per line. The
+    conventions are the same as `viui_cellos::input`.
+- The example `examples/counter.rs` runs `counter.vi` (a copy of the Cellos demo's, compiled by `viui-build` in
+  `build.rs`) above a Markdown pane.
+- Checks:
+  - `cargo test`: 7 unit tests plus 1 doc-test. Five are the event table; two are the `copy_rect` conversion and
+    clipping, including a rect partly off the left edge.
+  - `cargo clippy --all-targets -D warnings`: clean.
+  - A1 holds: `cargo check --all-targets` for `x86_64-pc-windows-gnu` and `aarch64-apple-darwin` passes on the
+    Linux host. Only the rust-std targets are needed (no SDK, no linker).
+  - `cargo deny` (repo `deny.toml`) on the crate's lock file: advisories, bans, licenses and sources all OK.
+  - Linux run under Xvfb (X11): the first frame shows `Count: 0`. Two clicks on Increment show `Count: 2` with
+    the button focus ring and the Markdown pane rendered. Screenshots:
+    `reports/phase04-winit-counter-start.png` and `reports/phase04-winit-counter.png`.
+- CI:
+  - the host-test job runs `cargo test --locked` for the crate, then `rustup target add` and `cargo check --locked`
+    for Windows and macOS;
+  - the cargo-deny job also checks the crate's lock file.
+- gui README and LICENSE list the crate.
+
+### Deviations
+- There is no "example tree renders byte-for-byte like the Cellos path" test. Both paths are the same
+  `TargetRenderer` + `BufferTarget` code in `viui`, so such a test would compare the code with itself. The
+  adapter-specific pixel step (`copy_rect`) is tested instead.
+- `PixelFormat::Xrgb8888` is not added. The conversion pass copies only damaged rows, and it is needed anyway
+  because softbuffer requires the top byte to be 0.
+- The example stacks the panes vertically. `row![counter, scroll(markdown)]` gave the scroll area zero width,
+  and `FlexBox::child` does not take a `Box<dyn ViNode>` (the type a `.vi` component's `into_node` returns). Both
+  are core layout/API gaps, recorded for later.
