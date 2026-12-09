@@ -18,4 +18,4 @@ unsafe_code = "forbid"
 [dependencies]
 # Same p256 line as service-kms and embedded-tls, so the workspace graph holds a
 # single copy. silo-guest is a separate workspace and may differ (it is on 0.14).
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "ecdh"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "ecdh"] }
