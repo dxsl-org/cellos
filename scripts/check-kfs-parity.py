@@ -15,10 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DESTINATION = re.compile(r'"(/[^"]*)"')
 # Built only by gen-disk-ci.sh: the recovery-demo packaging feature (gen_disk.ps1
-# deletes these artifacts) and the capacity lane's heavy cell.
+# deletes these artifacts), the capacity lane's heavy cell and the dev sshd image
+# (CELLOS_DEV_SSHD=1, scripts/build-dev-sshd-image.sh; never a Windows/canonical image).
 LINUX_ONLY = {
     "/bin/recovery-authority", "/bin/recovery-worker", "/bin/recovery-client",
-    "/bin/heavy-probe",
+    "/bin/heavy-probe", "/bin/sshd",
 }
 
 
