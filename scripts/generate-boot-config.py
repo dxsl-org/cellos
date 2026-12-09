@@ -71,6 +71,9 @@ def selected(path, features):
         return "development-silo-provider" in features
     if path == "/bin/hypervisor":
         return bool(features & {"tier3-autostart", "hv-autostart"})
+    # Inbound sshd: dev images only (scripts/build-dev-sshd-image.sh).
+    if path == "/bin/sshd":
+        return "dev-sshd" in features
     return True
 
 

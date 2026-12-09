@@ -185,6 +185,12 @@ if [[ $BUILD_CELLS -eq 1 ]]; then
     build_gui "compositor" "${GUI_CARGO[@]}" -p service-compositor
     build_cells "ai inference service + oracle" -p service-ai -p ai-test
     build_cells "httpd" -p service-httpd
+    # Dev sshd image only (scripts/build-dev-sshd-image.sh): the SFTP flavour. Any other
+    # image drops the artifact so the presence guards below cannot ship it.
+    rm -f "$REL/service-sshd"
+    if [[ "${CELLOS_DEV_SSHD:-0}" == "1" ]]; then
+        build_cells "sshd (dev, sftp)" -p service-sshd --features dev-sshd-sftp
+    fi
     build_cells "app-bench" -p app-bench
     build_cells "app-net-tools" -p app-net-tools
     build_cells "app-sys-tools" -p app-sys-tools
@@ -356,6 +362,7 @@ for cell in app-init cellbox platform service-vfs service-config service-net ser
 done
 [[ "${CELLOS_NO_OCEL_QUICKJS:-0}" == "1" ]] || add_signable "$REL/ocel-quickjs"
 [[ "${CELLOS_NO_OCEL_PDF:-0}" == "1" ]] || add_signable "$REL/ocel-pdf"
+[[ "${CELLOS_DEV_SSHD:-0}" != "1" ]] || add_signable "$REL/service-sshd"
 
 sign_cells "${SIGNABLE[@]}"
 
@@ -448,6 +455,11 @@ add_kfs "$REL/curl"                 "/bin/curl"
 add_kfs "$REL/wget"                 "/bin/wget"
 add_kfs "$REL/mqtt"                 "/bin/mqtt"
 add_kfs "$REL/service-httpd"        "/bin/httpd"
+# Dev sshd image only: its edge carries NET_LISTENER, so like httpd VIFS1 is its only
+# source. Never present otherwise (removed in step 1 unless CELLOS_DEV_SSHD=1).
+if [[ "${CELLOS_DEV_SSHD:-0}" == "1" ]]; then
+    add_kfs "$REL/service-sshd"     "/bin/sshd"
+fi
 # Tier-2 witnesses (tests/integration/tests/tier2_fault_isolation.rs), launched
 # from the shell as session domain children (ADR-0019 §2.1 amendment).
 add_kfs "$REL/tier2-smoke"          "/bin/tier2-smoke"

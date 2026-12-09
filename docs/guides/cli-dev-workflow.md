@@ -78,6 +78,18 @@ python3 scripts/cellos-pkg-build.py push target/riscv64gc-unknown-none-elf/relea
 `pkg install /data/NAME.pkg NAME; rm /data/NAME.pkg` through `ssh` exec. The key must be in
 `/srv/sshd/authorized_keys`.
 
+Such an image is built by `scripts/build-dev-sshd-image.sh --pubkey ~/.ssh/id_ed25519.pub`
+(default `disk_dev_sshd.img`; it refuses `disk_v3.img`). It builds sshd with `dev-sshd-sftp`
+into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packaging feature
+`dev-sshd`) and seeds `/srv/sshd/authorized_keys` with the key. Boot it with
+`-netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22`. The kernel lands on the production
+path, so run `bash scripts/gen-disk-ci.sh` (or `gen_disk.ps1`) again before other lanes.
+
+A file written over SFTP stops at 104 448 bytes today (`write remote …: Failure`): CellosFS
+keeps at most 26 extents per inode, and the VFS sync between two SFTP writes allocates an inode
+block right after the file's last data block, so every new 4 KiB block starts a new extent.
+A package (`hello-pkg` is 30 KiB) fits; a larger file does not yet.
+
 ## 4. Iterate
 
 `pkg install` over an existing name keeps the old image as `NAME.prev`; `pkg list`, `pkg info

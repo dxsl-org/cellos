@@ -95,6 +95,15 @@ service_id = 2
 required = true
 restart = "always"
 
+# Inbound SSH (port 22): dev images only. The generator selects this row only with the
+# packaging feature `dev-sshd` and a packaged /bin/sshd (scripts/build-dev-sshd-image.sh);
+# canonical and release images never carry either (docs/security-model.md, KL5).
+[[cells]]
+name = "sshd"
+path = "/bin/sshd"
+after = ["net"]
+restart = "on-failure"
+
 [[cells]]
 name = "virtio-gpu"
 path = "/bin/virtio-gpu"

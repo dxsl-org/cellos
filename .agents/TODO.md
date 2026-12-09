@@ -65,8 +65,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   prompt); `FrontendHost::open_ssh`; `cellbox sh -c LINE` dưới frontend trả `$?` thật; sshd `remote.rs` +
   `connection.rs`: `pty-req`/`window-change` (kẹp kích thước), `shell`/`exec` (≤480 B), stderr = extended
   data, flow control hai chiều, `exit-status`/`exit-signal`, `onlcr` khi có pty. Docs: security-model KL5.
-  Còn mở: chưa chạy smoke QEMU end-to-end (cần image dev có `/bin/sshd`, assembler x86 vẫn cấm);
-  `env`/`subsystem` bị từ chối; vẫn một kết nối một lúc.
+  Smoke QEMU RV64 (2026-12-09, `scripts/build-dev-sshd-image.sh`): `ssh exec` (echo, `false`→1, pipe builtin,
+  stderr + mã lỗi, redirect lệnh ngoài), `ssh -tt` shell có pty, key lạ bị từ chối (255) đều PASS.
+  Còn mở: `env` bị từ chối; vẫn một kết nối một lúc; assembler x86 vẫn cấm `/bin/sshd`.
 - [x] **B2 cài chương trình — pkg v0 (2026-12-09, thiết kế anh duyệt:
   `260712-1000-cell-package-distribution/pkg-v0-sandbox.md`):** `pkg install FILE [NAME] | remove | list | info`
   cài vào sandbox `/data/bin/` (ceiling rỗng: không mạng/thiết bị/ghi file), kiểm cấu trúc ELF/manifest/arch
@@ -75,8 +76,13 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [x] **B3 chép file vào/ra (2026-12-09, sshd feature dev `dev-sshd-sftp`):** subsystem SFTP v3
   (`sftp.rs` pure protocol + `sftp_vfs.rs`), OpenSSH `sftp`/`scp` chạy được: open/read/write tuần tự/close,
   stat, ls, mkdir, rm, rmdir, rename. Danh tính sshd + luật VFS; `/srv/sshd` bị chặn trước VFS. Docs: KL5.
-  Còn mở: setstat/symlink, rename thư mục (VFS chỉ đổi tên file),
-  chưa smoke QEMU; httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
+  Smoke QEMU RV64: `get /srv/sshd/authorized_keys` bị từ chối, put/get đến 98 KiB, `scp` upload PASS.
+  **Lỗi mới thấy:** file ghi qua SFTP dừng ở 104 448 B (`write remote: Failure`) — CellosFS tối đa 26 extent/inode
+  và mỗi `sync` của VFS giữa hai lần ghi cấp block inode ngay sau block data cuối, nên mỗi block 4 KiB mới là một
+  extent (`libs/cellos-fs/src/engine.rs` `write_content`/`sync`, allocator first-fit). Hướng sửa: cấp trước
+  vùng liền khi nối, hoặc cấp block inode từ cuối volume; đụng format/allocator CellosFS → cần anh duyệt.
+  `mkdir` lần thứ hai (`/data/sub`) cũng `Failure`: dir payload chỉ chứa 7 entry (`/data` đã 7 mục).
+  Còn mở: setstat/symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.
   Còn mở: `xargs` (cần chạy lệnh con từ builtin), `less`/`more` (cần terminal raw), `du`, `df` (cần syscall/VFS
@@ -101,7 +107,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   chmod/symlink/setstat cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau).
   Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
   `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
-  có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Chưa smoke QEMU.
+  có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Smoke QEMU: `sftp reput`
+  (nối theo offset) PASS; giới hạn 104 448 B của CellosFS xem B3.
 - [x] **B8 toolchain (2026-12-09, anh chọn build chéo trên host):** `scripts/cellos-pkg-build.py`
   `build` (cargo với cờ codegen của lane image, riscv64/aarch64/x86_64, `--sign` qua `cellos-sign`), `check` (lặp lại đúng
   luật từ chối của `pkg install`, test `scripts/test_cellos_pkg_build.py` ghim vào `pkg.rs`/`libs/abi`), `stage` (mcopy vào
@@ -118,7 +125,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Operation riêng (`executor::pipeline_parent`) và chạy pipeline ngoài qua `ExtRun` như khi có session; smoke QEMU
   `/bin/echo zz > /data/e.txt`, `>>`, `a | b | hello-pkg w > FILE`, `echo xyz | hello-pkg` đều đúng. Còn mở: Ctrl-C
   chưa dừng được pipeline ngoài trên shell legacy (không có event queue của session); lệnh không tồn tại trả 126
-  `Denied` thay vì 127; builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi). `push` chưa smoke (chưa có script dựng image có `/bin/sshd`);
+  `Denied` thay vì 127; builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi).
+  `push` đã smoke trên image dev (`scripts/build-dev-sshd-image.sh`): push hello-pkg rồi `ssh … hello-pkg` PASS;
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
   trên Cellos, hộp dev Linux Tier 3.
 
