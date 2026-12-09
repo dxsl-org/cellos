@@ -117,7 +117,7 @@ Phase 02 defines the core platform contract on top of these crates.
   - CI host tests now run the three crates; the `ostd` test step uses `--features display`;
   - `deny.toml` has an OFL-1.1 exception for `viui-fonts`;
   - tier-1 closure regenerated (+3 packages);
-  - spec 23 row, ABI record §16, `LICENSING.md`, `LICENSE`, `gui/LICENSE`, `gui/NOTICE` (fonts moved from the
+  - ABI record §16, `LICENSING.md`, `LICENSE`, `gui/LICENSE`, `gui/NOTICE` (fonts moved from the
     root `NOTICE`), `gui/README.md`, the ocel guide and the phase04 glyph helper (template and script comments) all
     updated.
 - Review (independent `haily-reviewer`): BLOCKED on two High findings, both fixed:
@@ -156,3 +156,7 @@ Phase 02 defines the core platform contract on top of these crates.
   values. `viui_raster::icons` now pins every discriminant in a test.
 - `icon_for_mime` is now in `viui` (MIT). The 12-line mapping came from an MPL file whose only author is the
   copyright holder; the commit records that it is relicensed under MIT.
+- Spec 23 (`docs/specs/23-native-sdk-contract.md`) still lists `font` and `font_atlas` in its STABLE `ostd` core
+  helpers row. It is the bound source of the app-tier acceptance ledger: editing it causes "source import or
+  digest drift", and a fix needs a `source_amendment` event signed by the steward and the reviewer (like event 19).
+  The row is left untouched and is now stale until the owner records that amendment.
