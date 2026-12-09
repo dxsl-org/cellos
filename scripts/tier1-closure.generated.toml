@@ -315,6 +315,10 @@ name = "viui"
 path = "gui/libs/viui"
 
 [[package]]
+name = "viui-cellos"
+path = "gui/libs/viui-cellos"
+
+[[package]]
 name = "viui-fonts"
 path = "gui/libs/viui-fonts"
 

@@ -30,7 +30,7 @@ Reactive node tree (`ViNode` + signal-driven widgets)
 App runner + dirty-region renderer
         │
         ▼
-App-owned `ViSurface` → DamageNotify → compositor
+App-owned `PixelTarget` (Cellos: `viui_cellos::Surface` → DamageNotify → compositor)
 ```
 
 Normative properties:

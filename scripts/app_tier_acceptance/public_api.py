@@ -18,8 +18,10 @@ ROOTS = (
     *(GUI_ROOTS := (
         "gui/libs/viui/src/lib.rs",
         "gui/libs/viui-macros/src/lib.rs",
+        "gui/libs/viui-cellos/src/lib.rs",
         "gui/libs/viui/Cargo.toml",
         "gui/libs/viui-macros/Cargo.toml",
+        "gui/libs/viui-cellos/Cargo.toml",
     )),
 )
 # ViUI lives in the `gui/` git submodule. Its blobs are in the submodule's own

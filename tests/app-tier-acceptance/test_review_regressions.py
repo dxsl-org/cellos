@@ -30,7 +30,9 @@ class ReviewRegressionTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         if not public_api.gui_present(root):
             self.skipTest("gui/ submodule not checked out")
-        self.assertIn("gui/libs/viui/src/window_lifecycle_tests.rs", public_api.paths(root))
+        self.assertIn(
+            "gui/libs/viui-cellos/src/window_lifecycle_tests.rs", public_api.paths(root)
+        )
 
     def test_public_api_without_the_gui_submodule_is_the_core_surface(self) -> None:
         root = Path(tempfile.mkdtemp())

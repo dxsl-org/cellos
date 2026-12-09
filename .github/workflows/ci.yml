@@ -2411,9 +2411,16 @@ jobs:
             -p service-hypervisor --target x86_64-unknown-linux-gnu
           # The graphical stack's own workspace (gui/Cargo.toml).
           cargo test --manifest-path gui/Cargo.toml --target-dir target \
-            -p viui -p viui-raster -p viui-text -p viui-fonts \
+            -p viui -p viui-raster -p viui-text -p viui-fonts -p viui-cellos \
             -p service-compositor -p service-activator \
             --target x86_64-unknown-linux-gnu
+          # viUI is platform-neutral: no Cellos crate may enter its build graph
+          # (Cellos glue lives in viui-cellos).
+          viui_tree="$(cargo tree --manifest-path gui/Cargo.toml -p viui -e normal --prefix none)"
+          if grep -E '^(ostd|wire|display-proto|abi) ' <<<"$viui_tree"; then
+            echo "viui depends on a Cellos crate" >&2
+            exit 1
+          fi
           # `.vi` → builder codegen; its snapshots are compiled by viui's tests above.
           cargo test --manifest-path gui/tools/vi-compiler/Cargo.toml --target-dir target \
             --target x86_64-unknown-linux-gnu

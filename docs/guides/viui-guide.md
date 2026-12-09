@@ -80,7 +80,16 @@ After layout, reactive widgets subscribe to their signals. Paint-only updates ma
 
 ### Explicit input and frame driving
 
-A Cell collects its own input and decides when to render. A typical loop buffers events until its frame deadline, then advances animations and renders:
+A Cell collects its own input and decides when to render. A typical loop buffers events until its frame deadline, then advances animations and renders.
+
+`viui` itself has no Cellos dependency. The Cellos glue is in the `viui-cellos` crate:
+- `Surface` wraps a `ViSurface` as a `PixelTarget`;
+- `window_lifecycle` handles resize, minimize and close;
+- `managed_surface::ManagedSurfaceApp` runs one `ViApp` on one surface;
+- `input` collects input events;
+- `appearance::sync` feeds the compositor's palette into `viui::theme`.
+
+`viui-cellos` calls `appearance::sync` on its own receive paths. A loop that polls ostd directly calls it before reading `viui::theme::system_serial`.
 
 ```rust
 extern crate alloc;
@@ -90,7 +99,7 @@ use viui::{app_runner::ViApp, event::Event};
 
 fn tick_frame(app: &mut ViApp, elapsed_ms: u32) {
     let mut pending_events: Vec<Event> = Vec::new();
-    pending_events.extend(viui::input_bridge::collect_input_events(32));
+    pending_events.extend(viui_cellos::input::collect_input_events(32));
     app.tick_with_dt(&pending_events, elapsed_ms);
 }
 ```
