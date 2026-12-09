@@ -2382,8 +2382,8 @@ jobs:
           # tests had drifted from the session — they predate the stat that
           # reserves the buffer — and nothing noticed while they were unreachable.
           cargo test -p ostd --target x86_64-unknown-linux-gnu
-          # And with the graphical client side (`ostd::display`, fonts).
-          cargo test -p ostd --features display,fonts --target x86_64-unknown-linux-gnu
+          # And with the graphical client side (`ostd::display`).
+          cargo test -p ostd --features display --target x86_64-unknown-linux-gnu
           # The vendored virtio-drivers fork (a patched dependency, not a workspace
           # member, so scripts/host-test-crates.txt cannot list it): its fake
           # transport pins the non-blocking flush the virtio-blk cell bounds.
@@ -2411,7 +2411,8 @@ jobs:
             -p service-hypervisor --target x86_64-unknown-linux-gnu
           # The graphical stack's own workspace (gui/Cargo.toml).
           cargo test --manifest-path gui/Cargo.toml --target-dir target \
-            -p viui -p service-compositor -p service-activator \
+            -p viui -p viui-raster -p viui-text -p viui-fonts \
+            -p service-compositor -p service-activator \
             --target x86_64-unknown-linux-gnu
           # `.vi` → builder codegen; its snapshots are compiled by viui's tests above.
           cargo test --manifest-path gui/tools/vi-compiler/Cargo.toml --target-dir target \

@@ -4,6 +4,11 @@
 
 ## [Unreleased] Intel x86-64 C2C-only direction
 
+- **2026-12-09 — Raster and text drawing leave `ostd` for the gui crates `viui-raster`, `viui-text`, `viui-fonts` (plan `.agents/261209-2003-viui-standalone`, phase 01).**
+  - The linear canvas, line icons, shadow and 8×8 bitmap font (`viui-raster`, MPL-2.0), the glyph atlas and typography (`viui-text`, MPL-2.0) and the Inter / JetBrains Mono fonts (`viui-fonts`, OFL-1.1) moved unchanged; `ostd` loses `display::linear`, `font`, `font_atlas`, `typography` and the `fonts` feature, and the core no longer links `ab_glyph`.
+  - `ViSurface::set_icon` takes the icon's wire value (`LineIcon::Folder as u8`); the values are pinned by a test. `LineIcon::for_mime` is now `viui::surface::icon_for_mime`.
+  - Pixels unchanged: the phase04 GUI glyph lane (268 checks) and Tier 3 Chrome pass.
+
 - **2026-12-09 — viUI: one API, three ways to build UI (plan `.agents/261208-2111-viui-unified-api`, phases 01-04).**
   - Elm and the v1 widget stack are gone; `ViNode` is the only widget model. Value changes repaint without a relayout (5000 rows: progress change 3262 → 4 µs, same-size text change 8545 → 5 µs, hover 8846 → 51 µs).
   - Rust builder `viui::build` (`text`, `button`, `slider`, `column![..]`, …) takes constants, shared `Signal`s or `Computed`s; `canvas(|cx, bounds| ..)` draws directly inside the tree.

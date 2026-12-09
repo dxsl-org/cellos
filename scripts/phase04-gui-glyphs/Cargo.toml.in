@@ -9,7 +9,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
-ostd = { path = "@ROOT@/libs/ostd", features = ["display", "fonts"] }
 viui = { path = "@ROOT@/gui/libs/viui" }
+viui-raster = { path = "@ROOT@/gui/libs/viui-raster" }
+viui-text = { path = "@ROOT@/gui/libs/viui-text" }
 
 [workspace]

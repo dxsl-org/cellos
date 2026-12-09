@@ -272,7 +272,7 @@ stubs. OpenType shaping and positioned/float/table HTML layout remain unsupporte
 Ocel uses the bundled static Inter 4.1 faces for UI and document text:
 Regular, Semibold, Italic and Semibold Italic. Code and monospace runs use
 JetBrains Mono 2.304 Regular/Bold. These unmodified TTFs retain their SIL OFL
-1.1 licenses under `libs/ostd/assets/fonts/`.
+1.1 licenses under `gui/libs/viui-fonts/fonts/`.
 
 HTML uses CSS pixel sizes, while Markdown/plain text/tables use measured
 pixel-width wrapping. Layout and paint share one lazy `TextFonts` context,

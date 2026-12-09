@@ -10,7 +10,7 @@ Oracle (see the runner README for the full statement):
     compositor composited the Terminal window;
   * the Terminal window (720x480, opaque) is located by exact colour, then compared pixel
     for pixel against `phase04-gui-glyphs`, a host renderer that reuses the Terminal's own
-    `ostd::typography::TextFonts` (JetBrains Mono Regular 14 px) and geometry. Expected
+    `viui_text::typography::TextFonts` (JetBrains Mono Regular 14 px) and geometry. Expected
     frames are built from a transcript model of what `cellbox sh` is specified to print, so
     a match proves the exact text, not "something changed";
   * the cursor block is located independently by its colour and must sit at the model's

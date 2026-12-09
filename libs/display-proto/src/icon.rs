@@ -8,7 +8,7 @@ pub const SET_ICON_WIRE_SIZE: usize = 8;
 /// Fixed 8-byte owner request that sets the Cell Tab icon of a surface.
 ///
 /// LE layout: `opcode:u8, icon:u8, reserved:[u8;2], cap:u32`. `icon` is a
-/// `ostd::display::linear::icons::LineIcon` wire value; the compositor refuses
+/// `viui_raster::icons::LineIcon` wire value (gui); the compositor refuses
 /// a value it does not know and a `cap` the sender does not own. A surface that
 /// never sends one shows the generic application icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

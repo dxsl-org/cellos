@@ -315,9 +315,21 @@ name = "viui"
 path = "gui/libs/viui"
 
 [[package]]
+name = "viui-fonts"
+path = "gui/libs/viui-fonts"
+
+[[package]]
 name = "viui-macros"
 path = "gui/libs/viui-macros"
 kind = "proc-macro"
+
+[[package]]
+name = "viui-raster"
+path = "gui/libs/viui-raster"
+
+[[package]]
+name = "viui-text"
+path = "gui/libs/viui-text"
 
 [[package]]
 name = "wire"

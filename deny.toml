@@ -82,6 +82,11 @@ allow = ["AGPL-3.0-or-later"]
 name = "ocel-pdf"
 
 [[licenses.exceptions]]
+# Inter and JetBrains Mono (font data, not code) bundled by viUI (gui/libs/viui-fonts).
+allow = ["OFL-1.1"]
+name = "viui-fonts"
+
+[[licenses.exceptions]]
 # Mozilla CA root list (data, not code), pulled in by service-net TLS.
 allow = ["CDLA-Permissive-2.0"]
 name = "webpki-roots"

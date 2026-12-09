@@ -104,21 +104,6 @@ pub const MTIME_TICKS_PER_MS: u64 = 10_000;
 #[cfg(feature = "display")]
 pub mod display;
 
-/// Bitmap font renderer — `draw_text` for ASCII output on any pixel buffer.
-/// Feature `display`.
-#[cfg(feature = "display")]
-pub mod font;
-
-/// On-demand outline rasterization and cached grayscale glyph bitmaps.
-/// Feature `fonts`.
-#[cfg(feature = "fonts")]
-pub mod font_atlas;
-
-/// Bundled GUI/terminal fonts and measured, Unicode-normalized text drawing.
-/// Feature `fonts`.
-#[cfg(feature = "fonts")]
-pub mod typography;
-
 /// Typed outcome of one request/reply exchange: reply, refused, or uncertain.
 pub mod call_outcome;
 

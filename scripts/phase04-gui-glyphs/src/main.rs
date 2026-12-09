@@ -1,6 +1,6 @@
 //! Host renderer of guest pixels, for scripts/qemu-phase04-gui-test.sh.
 //!
-//! Three render modes, all drawing with the very same `ostd::typography::TextFonts` the guest
+//! Three render modes, all drawing with the very same `viui_text::typography::TextFonts` the guest
 //! cells call (`GlyphAtlas`, BGRA source-over), so expected pixels are the guest's
 //! rasterization and not an approximation of it:
 //!
@@ -31,7 +31,7 @@
 //!   `fill_round_rect`, `stroke_round_rect`, `draw_icon_centered`, `draw_label_aligned` and
 //!   `draw_button` (the primitives every Desktop/Files component is built from) on a
 //!   `width x height` BGRA surface, at the same surface coordinates the guest uses. Shapes
-//!   and icons go through the same `ostd::display::linear` canvas and `viui::surface::paint_icon`
+//!   and icons go through the same `viui_raster` canvas and `viui::surface::paint_icon`
 //!   as the guest, and float glyph placement is bit-identical.
 //!     usage: phase04-gui-glyphs ops <width> <height> <ops.txt>
 //!     ops.txt: one op per line, tab-separated, colours as RRGGBBAA hex:
@@ -50,8 +50,8 @@
 //!
 //! stdout (render modes): width*height*3 bytes, RGB, row-major.
 
-use ostd::display::linear::{Canvas, Radii, RoundRect};
-use ostd::typography::{FontFace, TextFonts};
+use viui_raster::{Canvas, Radii, RoundRect};
+use viui_text::typography::{FontFace, TextFonts};
 use std::io::Write;
 use viui::surface::{paint_icon, LineIcon, CONTROL_RADIUS, ICON_SIZE};
 

@@ -34,13 +34,14 @@ impl ViSurface {
         ipc::send_lifecycle_request(self.comp_tid, &frame)
     }
 
-    /// Show `icon` on this surface's Cell Tab.
+    /// Show icon `icon` on this surface's Cell Tab: a `viui_raster::icons::LineIcon`
+    /// wire value (`LineIcon::Folder as u8`); the compositor refuses unknown ones.
     ///
     /// # Errors
     /// Returns `IO` when the request cannot be sent.
-    pub fn set_icon(&self, icon: crate::display::linear::icons::LineIcon) -> ViResult<()> {
+    pub fn set_icon(&self, icon: u8) -> ViResult<()> {
         let frame = SetIcon {
-            icon: icon as u8,
+            icon,
             cap: self.cap,
         }
         .encode();

@@ -54,7 +54,7 @@
 # addressing/erase/alternate-screen sample, and `clear` returns to a plain screen.
 #
 # Oracle: scripts/phase04_gui_drive.py. Expected pixels are rendered by the host helper
-# scripts/phase04-gui-glyphs (links libs/ostd and calls the very TextFonts/GlyphAtlas the
+# scripts/phase04-gui-glyphs (links gui/libs/viui-text and calls the very TextFonts/GlyphAtlas the
 # cells call: the Terminal grid in JetBrains Mono Regular 14 px, 9x18 cells, same
 # clip/rounding, 79x26 cells at 720x480 = the whole cells inside the 8/6 px padding as
 # `terminal::grid_dims` reports, so every expected screen is authored at 79 columns;
