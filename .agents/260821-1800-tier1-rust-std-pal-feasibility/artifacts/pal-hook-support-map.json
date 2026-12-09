@@ -1379,7 +1379,7 @@
     "closure": "exact-set",
     "digest_algorithm": "sha256(canonical-json(entries))",
     "entry_count": 11,
-    "inventory_digest": "de09c9c5ab26af1711c8bd0b7f95c8ec58d013e15812b8a8853096f3aa3f35ad",
+    "inventory_digest": "0bbe97239b9b5dc42f0fffa325acbbd852b0e71ec00da6cba57c52dd577a39e3",
     "entries": [
       {
         "path": "kernel/Cargo.toml",
@@ -1387,7 +1387,7 @@
           "kernel feature defaults",
           "production dev-weak-rng exclusion"
         ],
-        "sha256": "ed9c7e38d4c6dec73c179940361a3f674d724b07c608d7925fd35e95777ca750"
+        "sha256": "5b5737884e1d7fa70b614a7671794e72049f9f0fe1ff3058f61d263d70433415"
       },
       {
         "path": "kernel/src/dev.rs",
