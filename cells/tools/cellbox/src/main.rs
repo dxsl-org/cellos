@@ -150,7 +150,12 @@ fn cellbox_main() {
                 oneshot::Launch::Ssh => {
                     ostd::syscall::sys_exit(ssh::run_child(&context) as u32 as usize)
                 }
-                oneshot::Launch::Shell => run_frontend_shell(&context),
+                oneshot::Launch::Shell => run_frontend_shell(&context, None),
+                // `sh -c LINE` under a frontend (an SSH `exec` request).
+                oneshot::Launch::ShellCommand => {
+                    let line = argv[2].clone();
+                    run_frontend_shell(&context, Some(line))
+                }
                 launch => {
                     let status = oneshot::run(&context, launch, &argv);
                     ostd::syscall::sys_exit(status as u32 as usize)
@@ -175,9 +180,13 @@ fn cellbox_main() {
 /// that frontend and run the serial controller path, relaying output to the holder's
 /// writers: it never calls `create_serial`, never touches the physical UART and never
 /// reads legacy fd 0. A context that cannot be bound is refused, not downgraded to the
-/// serial path.
+/// serial path. With `command` the shell runs that one line instead of the prompt loop and
+/// exits with its status (`$?`, or the `exit` code it asked for).
 #[cfg(all(not(test), not(feature = "shell_test")))]
-fn run_frontend_shell(context: &ostd::child_context::ChildContext) {
+fn run_frontend_shell(
+    context: &ostd::child_context::ChildContext,
+    command: Option<alloc::string::String>,
+) {
     let _ = ostd::syscall::sys_log("shell: starting\n");
     match context_session::open(context) {
         Ok(launch) => {
@@ -188,7 +197,11 @@ fn run_frontend_shell(context: &ostd::child_context::ChildContext) {
                     status
                 ));
             }
-            if let Err(status) = run_session_loop() {
+            let result = match command {
+                Some(line) => run_command_line(line),
+                None => run_session_loop(),
+            };
+            if let Err(status) = result {
                 let _ = ostd::syscall::sys_log(&alloc::format!(
                     "shell: frontend session failed: {:?}\n",
                     status
@@ -231,6 +244,32 @@ fn run_legacy_shell() {
 fn run_serial_session() -> Result<(), abi::cell_session::Status> {
     executor::start_serial_session()?;
     run_session_loop()
+}
+
+/// One command line through the same dispatcher as the prompt loop, then close the
+/// session and exit with the line's status.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+fn run_command_line(mut line: alloc::string::String) -> Result<(), abi::cell_session::Status> {
+    let mut shell = ViShell::new();
+    let capture = shell_state::CaptureGuard::new();
+    let dispatched = ostd::executor::block_on(shell.dispatch(&line));
+    let mut output = capture.finish();
+    let written = executor::terminal_stdout(&output);
+    ostd::session::zeroize_string(&mut line);
+    ostd::session::zeroize_vec(&mut output);
+    written?;
+    let mut code = shell_state::get_var("?")
+        .and_then(|s| s.parse::<i32>().ok())
+        .unwrap_or(0);
+    if dispatched.is_err() {
+        executor::terminal_stderr(b"shell: command failed\n")?;
+        code = code.max(1);
+    }
+    if let Some(exit) = executor::take_exit_request() {
+        code = exit;
+    }
+    executor::close_session()?;
+    ostd::syscall::sys_exit(code as u32 as usize)
 }
 
 /// The line editor and dispatcher over the installed terminal session (serial or

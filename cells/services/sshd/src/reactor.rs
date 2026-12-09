@@ -1,4 +1,8 @@
-//! The TCP side: listen on :22, serve one connection at a time.
+//! The TCP side: listen on :22, serve one connection at a time, and pump the hosted
+//! shell (`remote`) between the socket and the session channel.
+
+extern crate alloc;
+use alloc::vec::Vec;
 
 use abi::syscall::service;
 use ed25519_compact::KeyPair;
@@ -6,11 +10,15 @@ use ostd::service::provider_tid;
 use ostd::syscall::{sys_get_time_ms, sys_yield};
 use wire::ipc::{NetRequest, NetResponse, IPC_BUF_SIZE};
 
+use crate::connection::ShellAction;
+use crate::remote::Remote;
 use crate::session::{SessionPhase, SshSession};
-use crate::{authorized_keys, kex, log, LOGIN_GRACE_MS};
+use crate::{authorized_keys, kex, log, log2, LOGIN_GRACE_MS};
 
 const SSH_PORT: u16 = 22;
 const RECV_CHUNK: u32 = 2048;
+/// Output drained from the shell per reactor turn and stream.
+const DRAIN_TURN: usize = 4096;
 
 struct Net {
     tid: usize,
@@ -48,6 +56,131 @@ struct Client {
     cap: u32,
     session: SshSession,
     accepted_ms: u64,
+    remote: Option<Remote>,
+}
+
+impl Client {
+    /// Carry out the channel's shell actions; returns the bytes to send.
+    fn apply_actions(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for action in self.session.take_actions() {
+            match action {
+                ShellAction::Start {
+                    command,
+                    rows,
+                    cols,
+                } => match Remote::start(command.as_deref(), rows, cols) {
+                    Ok(remote) => {
+                        log(if command.is_some() {
+                            "[sshd] exec: cellbox sh -c started"
+                        } else {
+                            "[sshd] shell: cellbox sh started"
+                        });
+                        self.remote = Some(remote);
+                        out.extend(self.session.start_result(true));
+                    }
+                    Err(status) => {
+                        log2("[sshd] cannot start /bin/cellbox: ", status_name(status));
+                        out.extend(self.session.start_result(false));
+                    }
+                },
+                ShellAction::Input(bytes) => {
+                    if let Some(remote) = self.remote.as_mut() {
+                        remote.input(&bytes);
+                    }
+                }
+                ShellAction::Resize { rows, cols } => {
+                    if let Some(remote) = self.remote.as_mut() {
+                        remote.resize(rows, cols);
+                    }
+                }
+                ShellAction::EndInput => {
+                    if let Some(remote) = self.remote.as_mut() {
+                        remote.end_input();
+                    }
+                }
+                ShellAction::Close => {
+                    if let Some(remote) = self.remote.take() {
+                        remote.close();
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Move input into the shell and its output into the channel; report the exit.
+    /// Returns the bytes to send and whether anything moved.
+    fn pump_shell(&mut self) -> (Vec<u8>, bool) {
+        let mut out = Vec::new();
+        let Some(remote) = self.remote.as_mut() else {
+            return (out, false);
+        };
+        let mut moved = remote.pump_input();
+        let mut buf = [0u8; terminal_sdk::host::DRAIN_MAX];
+        for stderr in [false, true] {
+            let mut turn = 0;
+            while turn < DRAIN_TURN {
+                let room = self.session.output_room().min(buf.len());
+                if room == 0 {
+                    break;
+                }
+                let n = remote.drain(stderr, &mut buf[..room]);
+                if n == 0 {
+                    break;
+                }
+                out.extend(self.session.queue_output(stderr, &buf[..n]));
+                turn += n;
+                moved = true;
+            }
+        }
+        // Report the exit only after the rings were drained once more: output written
+        // before the exit stays drainable.
+        if !moved {
+            if let Some(code) = remote.poll_exit() {
+                let mut tail = [0u8; terminal_sdk::host::DRAIN_MAX];
+                for stderr in [false, true] {
+                    loop {
+                        let n = remote.drain(stderr, &mut tail);
+                        if n == 0 {
+                            break;
+                        }
+                        out.extend(self.session.queue_output(stderr, &tail[..n]));
+                    }
+                }
+                out.extend(self.session.finish(code));
+                if let Some(remote) = self.remote.take() {
+                    remote.close();
+                }
+                moved = true;
+            }
+        }
+        (out, moved)
+    }
+
+    fn accepts_input(&self) -> bool {
+        self.remote.as_ref().is_none_or(Remote::accepts_input)
+    }
+
+    fn shutdown(&mut self) {
+        if let Some(remote) = self.remote.take() {
+            remote.close();
+        }
+    }
+}
+
+fn status_name(status: terminal_sdk::Status) -> &'static str {
+    use terminal_sdk::Status;
+    match status {
+        Status::Denied => {
+            "denied (no sshd -> /bin/cellbox launch edge: kernel without dev-sshd-shell?)"
+        }
+        Status::Unsupported => "unsupported (input owner refuses Ssh frontends)",
+        Status::NotFound => "not found",
+        Status::TimedOut => "timed out waiting for the shell to attach",
+        Status::Eof => "the shell ended before attaching",
+        _ => "failed",
+    }
 }
 
 pub fn run(host_key: KeyPair) -> ! {
@@ -91,6 +224,7 @@ pub fn run(host_key: KeyPair) -> ! {
                     cap,
                     session,
                     accepted_ms: now_ms(),
+                    remote: None,
                 });
                 work_done = true;
             }
@@ -102,21 +236,31 @@ pub fn run(host_key: KeyPair) -> ! {
         };
         let cap = client.cap;
         let mut done = false;
-        match net.call(&NetRequest::TcpRecv {
-            cap_id: cap,
-            buf_len: RECV_CHUNK,
-        }) {
-            Ok(NetResponse::Data(chunk)) if !chunk.is_empty() => {
-                work_done = true;
-                let outbound = client.session.process_incoming(chunk);
+        if client.accepts_input() {
+            match net.call(&NetRequest::TcpRecv {
+                cap_id: cap,
+                buf_len: RECV_CHUNK,
+            }) {
+                Ok(NetResponse::Data(chunk)) if !chunk.is_empty() => {
+                    work_done = true;
+                    let mut outbound = client.session.process_incoming(chunk);
+                    outbound.extend(client.apply_actions());
+                    net.send(cap, &outbound);
+                }
+                Ok(NetResponse::Eof) | Ok(NetResponse::Err(_)) | Err(_) => {
+                    log("[sshd] client disconnected");
+                    done = true;
+                }
+                _ => {}
+            }
+        }
+        if !done {
+            let (outbound, moved) = client.pump_shell();
+            if !outbound.is_empty() {
                 net.send(cap, &outbound);
-                done = client.session.phase == SessionPhase::Closed;
             }
-            Ok(NetResponse::Eof) | Ok(NetResponse::Err(_)) | Err(_) => {
-                log("[sshd] client disconnected");
-                done = true;
-            }
-            _ => {}
+            work_done |= moved;
+            done = client.session.phase == SessionPhase::Closed;
         }
         if !done
             && !client.session.is_authenticated()
@@ -126,6 +270,7 @@ pub fn run(host_key: KeyPair) -> ! {
             done = true;
         }
         if done {
+            client.shutdown();
             net.close(cap);
             active = None;
             work_done = true;

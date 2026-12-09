@@ -1768,8 +1768,9 @@ impl Sessions {
                 if request.kind > fe::FRONTEND_KIND_SSH {
                     return Err(Status::Malformed);
                 }
-                // Serial needs no registration; Ssh stays Unsupported until its frontend is admitted.
-                if request.kind != fe::FRONTEND_KIND_GUI {
+                // Serial needs no registration. An Ssh frontend (dev sshd) carries a remote
+                // byte stream: admitted like Gui, but it never answers a trust prompt.
+                if request.kind == fe::FRONTEND_KIND_SERIAL {
                     return Err(Status::Unsupported);
                 }
                 dimensions(request.rows, request.cols)?;

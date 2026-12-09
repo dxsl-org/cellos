@@ -60,9 +60,13 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `generate-boot-config.py` chỉ chọn cell có artifact thật nên image CLI-only không có các dòng đó.
 
 **B. Thiếu để dev làm việc (thứ tự ưu tiên)**
-- [ ] **B1 sshd chưa có shell thật:** `cells/services/sshd/src/shell.rs` là lệnh in sẵn (`ls` in `/bin` cố định có
-  `compositor`, `free` in cứng 4096 KB); `exec` luôn trả `exit-status 0`; không `pty-req`/`window-change`/`env`;
-  một kết nối một lúc. Cần nối kênh SSH vào phiên `cellbox` thật qua `libs/terminal`.
+- [x] **B1 sshd chạy `cellbox sh` thật (2026-12-09, chỉ khi kernel bật `dev-sshd-shell`):** kernel edge
+  `sshd → /bin/cellbox` (Path, `SHELL_EDGE`); input nhận frontend kind Ssh (không bao giờ trả lời trust
+  prompt); `FrontendHost::open_ssh`; `cellbox sh -c LINE` dưới frontend trả `$?` thật; sshd `remote.rs` +
+  `connection.rs`: `pty-req`/`window-change` (kẹp kích thước), `shell`/`exec` (≤480 B), stderr = extended
+  data, flow control hai chiều, `exit-status`/`exit-signal`, `onlcr` khi có pty. Docs: security-model KL5.
+  Còn mở: chưa chạy smoke QEMU end-to-end (cần image dev có `/bin/sshd`, assembler x86 vẫn cấm);
+  `env`/`subsystem` bị từ chối; vẫn một kết nối một lúc.
 - [ ] **B2 cài chương trình:** cellbox chỉ chạy `/bin/<prog>`; launch edge do kernel review
   (`kernel/src/loader/launch_profile/profiles.rs`, H-2). Plan `260712-1000-cell-package-distribution` đang
   `pending/blocked` (writable cell store, `pkg install`, upgrade/rollback ký, nguồn HTTP).

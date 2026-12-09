@@ -888,6 +888,23 @@ fn serial_sessions_have_no_trusted_answer_path() {
     );
 }
 
+#[test]
+fn ssh_sessions_have_no_trusted_answer_path() {
+    // An Ssh frontend relays a remote peer's byte stream: same refusal as serial.
+    let mut h = Harness::new();
+    fake::SERVICES.with(|s| s.borrow_mut().push((abi::syscall::service::KMS, KMS_TID)));
+    let a = h.attach_kind(fe::FRONTEND_KIND_SSH);
+    let mut t = Trust::foreground(h, a);
+    let confirmation = t.confirmation(1);
+    assert_eq!(t.begin(confirmation), Status::Unsupported);
+    let s = t.h.session(t.a.session);
+    assert!(s.capture.is_none() && s.notices.is_empty());
+    assert_eq!(
+        t.collect(confirmation).1.unwrap().decision,
+        tr::DECISION_PENDING
+    );
+}
+
 /// Every envelope input sends for one request (deferred answers included), as
 /// `(selector, request id, status)`.
 fn send(

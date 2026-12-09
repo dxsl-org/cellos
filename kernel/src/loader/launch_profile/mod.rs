@@ -190,6 +190,9 @@ fn named_edge(
         // links the Terminal's SDK host. Never compiled into an ordinary image.
         #[cfg(feature = "phase04-driver-profile")]
         "phase04-terminal-driver" => profiles::phase04_driver_profile(route, target),
+        // Dev image only: the SSH server hosts the interactive shell.
+        #[cfg(feature = "dev-sshd-shell")]
+        "sshd" => profiles::sshd_shell_profile(route, target),
         "pipe-test" => profiles::pipe_test_profile(route, target),
         "c-spawn" => profiles::c_spawn_profile(route, target),
         // Hypha binaries are signed as `hypha-core` / `hypha-tool-spawn` (the signer

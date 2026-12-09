@@ -5,8 +5,9 @@
 //! once, in `main`, through [`classify`]:
 //!
 //! - `ssh …` is the ssh client child (checked first, unchanged);
-//! - a context with a terminal frontend runs `cellbox sh` for `[]`/`["sh"]` and refuses
-//!   every other argv (2);
+//! - a context with a terminal frontend runs `cellbox sh` for `[]`/`["sh"]`, one command
+//!   line for `["sh", "-c", LINE]` (an SSH `exec` request), and refuses every other
+//!   argv (2);
 //! - without a frontend, `sh` still needs a terminal (125), an empty or option-like argv
 //!   is a usage error (2, `-h`/`--help` print the usage with 0), a name in the closed
 //!   [`TABLE`] runs or is refused by its class (2), and anything else, including an
@@ -180,6 +181,9 @@ pub enum Launch {
     Ssh,
     /// A terminal frontend with `[]` or `["sh"]`: the frontend shell (unchanged).
     Shell,
+    /// A terminal frontend with `["sh", "-c", LINE]`: the frontend shell runs LINE once
+    /// and exits with its status.
+    ShellCommand,
     /// A terminal frontend with any other argv: 2 on the holder's stderr writer.
     FrontendArgv,
     /// `["sh", …]` without a frontend: 125, the shell needs a terminal.
@@ -205,6 +209,7 @@ pub fn classify<S: AsRef<str>>(frontend: bool, argv: &[S]) -> Launch {
     if frontend {
         return match (first, argv.len()) {
             (None, _) | (Some("sh"), 1) => Launch::Shell,
+            (Some("sh"), 3) if argv[1].as_ref() == "-c" => Launch::ShellCommand,
             _ => Launch::FrontendArgv,
         };
     }
@@ -293,7 +298,7 @@ pub fn prefixed<S: AsRef<str>>(argv: &[S]) -> Prefixed {
             text: unknown_message(name),
         },
         // `classify(false, …)` never answers with a frontend decision.
-        Launch::Shell | Launch::FrontendArgv => refuse(String::from(USAGE)),
+        Launch::Shell | Launch::ShellCommand | Launch::FrontendArgv => refuse(String::from(USAGE)),
     }
 }
 
@@ -403,7 +408,7 @@ mod runtime {
             }
             Launch::Run => run_command(context, argv),
             // `main` handles these before a one-shot exists.
-            Launch::Ssh | Launch::Shell => REFUSED_STATUS,
+            Launch::Ssh | Launch::Shell | Launch::ShellCommand => REFUSED_STATUS,
         };
         let (status, report) = final_status(status, state::oneshot_stdout_failure());
         if report {
@@ -566,6 +571,16 @@ mod tests {
         assert_eq!(classify(true, &empty), Launch::Shell);
         assert_eq!(classify(true, &["sh"]), Launch::Shell);
         assert_eq!(classify(true, &["sh", "-c"]), Launch::FrontendArgv);
+        assert_eq!(classify(true, &["sh", "-c", "ls /"]), Launch::ShellCommand);
+        assert_eq!(classify(true, &["sh", "-x", "ls /"]), Launch::FrontendArgv);
+        assert_eq!(
+            classify(true, &["sh", "-c", "ls", "x"]),
+            Launch::FrontendArgv
+        );
+        assert_eq!(
+            classify(false, &["sh", "-c", "ls /"]),
+            Launch::NeedsTerminal
+        );
         assert_eq!(classify(true, &["ls"]), Launch::FrontendArgv);
         assert_eq!(classify(true, &["--help"]), Launch::FrontendArgv);
         // No frontend.

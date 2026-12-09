@@ -6,6 +6,10 @@
 //! (`ssh-ed25519`) login against `/srv/sshd/authorized_keys` (`auth`).
 //! A connection that has not logged in within [`LOGIN_GRACE_MS`] is dropped so
 //! one idle peer cannot hold the single slot.
+//!
+//! A logged-in session channel hosts the real shell (`remote`): `/bin/cellbox sh` for
+//! `shell`, `sh -c LINE` for `exec`, attached as an Ssh-kind terminal frontend. The
+//! launch edge exists only in a kernel built with `dev-sshd-shell`.
 
 #![cfg_attr(target_os = "none", no_std)]
 #![cfg_attr(target_os = "none", no_main)]
@@ -22,20 +26,27 @@ mod handshake;
 mod host_key;
 mod kex;
 mod session;
-mod shell;
 mod ssh_packet;
 
 // GetRandom: per-connection KEX secrets and the first host key.
 // VfsMutate: creating /srv/sshd and the host key seed on first start.
+// The rest is what `terminal_sdk::FrontendHost` needs to host the shell (frontend
+// register/bind/query/submit/drain, governed launch through SpawnFromPath, timing).
 abi::declare_syscalls![
     Send,
+    SendGather,
     Recv,
+    TryRecv,
+    RecvTimeout,
     Log,
+    Yield,
+    Heartbeat,
     LookupServiceBound,
     GetTime,
-    GetProcs,
+    SetTimer,
     GetRandom,
-    VfsMutate
+    VfsMutate,
+    SpawnFromPath
 ];
 
 #[cfg(target_os = "none")]
@@ -89,6 +100,8 @@ fn cell_main() {
 
 #[cfg(target_os = "none")]
 mod reactor;
+#[cfg(target_os = "none")]
+mod remote;
 
 #[cfg(not(target_os = "none"))]
 fn main() {}

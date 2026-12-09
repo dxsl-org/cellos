@@ -28,8 +28,8 @@ use crate::stream::{call, ok, Endpoint, EndpointRights, Operation, ReceiptRef};
 use crate::Status;
 use abi::cell_session::frontend::{
     BindFrontendChildV1, FrontendStatusV1, ReattachFrontendV1, ReattachResultV1,
-    RegisterFrontendV1, FRONTEND_KIND_GUI, FRONTEND_STATE_ATTACHED, FRONTEND_STATE_BOUND,
-    FRONTEND_STATE_CLOSED, FRONTEND_STATE_LOST, FRONTEND_STATE_PENDING,
+    RegisterFrontendV1, FRONTEND_KIND_GUI, FRONTEND_KIND_SSH, FRONTEND_STATE_ATTACHED,
+    FRONTEND_STATE_BOUND, FRONTEND_STATE_CLOSED, FRONTEND_STATE_LOST, FRONTEND_STATE_PENDING,
 };
 use abi::cell_session::{
     ChildRefV1, InputOp, KernelOp, ObjectRefV1, Reader, Writer, GRANT_KIND_INPUT_FRONTEND,
@@ -254,6 +254,8 @@ struct Shell {
 pub struct FrontendHost {
     operation: Operation,
     owner: ServiceBinding,
+    /// `FRONTEND_KIND_GUI` or `FRONTEND_KIND_SSH`, registered with every frontend.
+    kind: u8,
     rows: u16,
     cols: u16,
     output: Endpoint,
@@ -271,6 +273,14 @@ impl FrontendHost {
     /// Create the holder operation and the output rings for a `rows`×`cols` terminal.
     /// Nothing is registered or launched yet.
     pub fn open(rows: u16, cols: u16) -> Result<Self, Status> {
+        Self::open_kind(FRONTEND_KIND_GUI, rows, cols)
+    }
+    /// [`Self::open`] for a remote (SSH) terminal: the input owner records the Ssh kind,
+    /// which never answers a trust prompt.
+    pub fn open_ssh(rows: u16, cols: u16) -> Result<Self, Status> {
+        Self::open_kind(FRONTEND_KIND_SSH, rows, cols)
+    }
+    fn open_kind(kind: u8, rows: u16, cols: u16) -> Result<Self, Status> {
         wire::session::validate_dimensions(rows, cols)?;
         let operation = Operation::create(None)?;
         let result = (|| {
@@ -280,6 +290,7 @@ impl FrontendHost {
             Ok(Self {
                 operation,
                 owner,
+                kind,
                 rows,
                 cols,
                 output,
@@ -324,7 +335,7 @@ impl FrontendHost {
         let mut body = [0u8; RegisterFrontendV1::LEN];
         RegisterFrontendV1 {
             operation: shell.operation.reference().raw(),
-            kind: FRONTEND_KIND_GUI,
+            kind: self.kind,
             rows,
             cols,
         }

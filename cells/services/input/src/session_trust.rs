@@ -323,9 +323,11 @@ impl Sessions {
         // A trusted answer needs a frontend whose input carries key/text/paste provenance
         // (SubmitEvents). Serial sessions (the physical UART or the controller's own
         // self-attachment) are byte streams where an unframed paste is indistinguishable from
-        // typing; headless or detached input has no frontend at all.
+        // typing; headless or detached input has no frontend at all. An Ssh frontend relays
+        // a remote peer's byte stream, so it carries no local key provenance either.
         if s.attachment.is_none()
             || s.kind == fe::FRONTEND_KIND_SERIAL
+            || s.kind == fe::FRONTEND_KIND_SSH
             || self.serial == Some(request.session)
         {
             return Err(Status::Unsupported);

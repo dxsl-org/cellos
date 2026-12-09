@@ -609,10 +609,13 @@ impl Harness {
         self.call(p, lane, selector, body).0
     }
     fn register(&mut self, p: Principal, lane: Ref) -> Ref {
+        self.register_kind(p, lane, fe::FRONTEND_KIND_GUI)
+    }
+    fn register_kind(&mut self, p: Principal, lane: Ref, kind: u8) -> Ref {
         let mut body = [0; 24];
         fe::RegisterFrontendV1 {
             operation: lane,
-            kind: fe::FRONTEND_KIND_GUI,
+            kind,
             rows: 30,
             cols: 100,
         }
@@ -645,7 +648,11 @@ impl Harness {
     }
     /// Register → prepare (model) → bind → commit (model) → CreateForFrontend → QueryFrontend.
     fn attach(&mut self) -> Attached {
-        let frontend = self.register(HOLDER, H_OP);
+        self.attach_kind(fe::FRONTEND_KIND_GUI)
+    }
+    /// [`Self::attach`] for a frontend of `kind` (Gui or Ssh).
+    fn attach_kind(&mut self, kind: u8) -> Attached {
+        let frontend = self.register_kind(HOLDER, H_OP, kind);
         assert_eq!(self.query(frontend).state, fe::FRONTEND_STATE_PENDING);
         model(|m| m.prepared[0].frontend = frontend);
         let (status, receipt) = self.bind(frontend, CHILD);
@@ -753,6 +760,19 @@ impl Harness {
             .unwrap();
         self.call(p, lane, 28, &body)
     }
+}
+
+#[test]
+fn an_ssh_frontend_attaches_like_gui_and_keeps_its_kind() {
+    let mut h = Harness::new();
+    let a = h.attach_kind(fe::FRONTEND_KIND_SSH);
+    let s = h.session(a.session);
+    assert_eq!(
+        (s.controller, s.reader, s.kind, s.rows, s.cols),
+        (SHELL, SHELL, fe::FRONTEND_KIND_SSH, 30, 100)
+    );
+    let caps = h.ok(SHELL, S_OP, 12, &a.session.to_bytes());
+    assert_eq!(caps[0], fe::FRONTEND_KIND_SSH);
 }
 
 #[test]
@@ -885,10 +905,9 @@ fn second_bind_and_second_create_are_refused() {
 }
 
 #[test]
-fn ssh_kind_stays_unsupported_and_create_admits_no_gui_kind() {
+fn serial_kind_needs_no_registration_and_create_admits_no_gui_kind() {
     let mut h = Harness::new();
     for (kind, expected) in [
-        (fe::FRONTEND_KIND_SSH, Status::Unsupported),
         (fe::FRONTEND_KIND_SERIAL, Status::Unsupported),
         (3, Status::Malformed),
     ] {

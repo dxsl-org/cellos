@@ -209,8 +209,12 @@ pub(super) fn hypervisor_edge() -> Option<CapSet> {
 /// `/bin/cellbox`: `LEGACY` plus `config_write`, which service-config bounds to
 /// the shell key namespace (Phase 01 CP1, D-Q5). Must equal the init boot row
 /// `boot_ceiling("/bin/cellbox")`. Its hosts are a shell host
-/// (`gui::role_profile`) and the private Phase04 driver.
-#[cfg(any(feature = "gui-apps", feature = "phase04-driver-profile"))]
+/// (`gui::role_profile`), the private Phase04 driver and, in a dev image, sshd.
+#[cfg(any(
+    feature = "gui-apps",
+    feature = "phase04-driver-profile",
+    feature = "dev-sshd-shell"
+))]
 pub(super) const SHELL_EDGE: CapSet = CapSet {
     config_write: true,
     ..LEGACY
@@ -238,6 +242,16 @@ pub(super) const KMS_SSH_ADMIN_EDGE: CapSet = CapSet {
     kms_ssh_admin: true,
     ..LEGACY
 };
+
+/// Dev image only: sshd hosts one `cellbox sh` per logged-in session channel, on the
+/// kernel-resolved path route, with the shell ceiling and nothing else.
+#[cfg(feature = "dev-sshd-shell")]
+pub(super) fn sshd_shell_profile(route: LaunchRoute, target: &str) -> Option<LaunchProfile> {
+    if route != LaunchRoute::Path || target != "/bin/cellbox" {
+        return None;
+    }
+    Some(LaunchProfile::new(SHELL_EDGE, "sshd-shell-edge", false))
+}
 
 /// Private Phase04 fixture driver: shell hosting (the same ceiling as the GUI
 /// Terminal's shell edge, so the lane proves the production Q grant) plus the

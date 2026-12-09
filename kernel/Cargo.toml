@@ -213,6 +213,12 @@ phase03-filter-profile = []
 # default, never in a canonical image; signing needs the private key path that
 # `phase02-terminal-profile` provides, so enable both.
 phase04-driver-profile = []
+# Dev image only: `/bin/sshd` hosts a real `cellbox sh` session for a logged-in
+# SSH client. Adds exactly one `sshd -> /bin/cellbox` edge (path route, the shell
+# ceiling LEGACY + config_write). Under the dev anchor the signing seed is public,
+# so anyone can sign an image named `sshd`: never default, never in a canonical
+# or release image (docs/security-model.md, sshd key files under the dev posture).
+dev-sshd-shell = []
 # Diagnostic image: name the reason a `TrySend` admission was refused, with the
 # target's task state. A refused admission is how a bounded caller learns its
 # request never reached the service, and the state is what separates a healthy

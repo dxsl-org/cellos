@@ -26,10 +26,12 @@ pub const SSH_MSG_CHANNEL_OPEN_CONFIRMATION: u8 = 91;
 pub const SSH_MSG_CHANNEL_OPEN_FAILURE: u8 = 92;
 pub const SSH_MSG_CHANNEL_WINDOW_ADJUST: u8 = 93;
 pub const SSH_MSG_CHANNEL_DATA: u8 = 94;
+pub const SSH_MSG_CHANNEL_EXTENDED_DATA: u8 = 95;
 pub const SSH_MSG_CHANNEL_EOF: u8 = 96;
 pub const SSH_MSG_CHANNEL_CLOSE: u8 = 97;
 pub const SSH_MSG_CHANNEL_REQUEST: u8 = 98;
 pub const SSH_MSG_CHANNEL_SUCCESS: u8 = 99;
+pub const SSH_MSG_CHANNEL_FAILURE: u8 = 100;
 
 pub struct PacketWriter {
     buf: Vec<u8>,

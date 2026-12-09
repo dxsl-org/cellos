@@ -24,5 +24,9 @@ chacha20 = { version = "0.9", default-features = false }
 poly1305 = { version = "0.8", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 
+[target.'cfg(target_os = "none")'.dependencies]
+# The shell host (`remote`), used only by the Cell build.
+terminal-sdk = { path = "../../../libs/terminal", version = "0.1.0" }
+
 [build-dependencies]
 cell-build = { path = "../../../libs/cell-build", version = "0.2.0" }

@@ -1315,6 +1315,56 @@ fn phase04_driver_rows_are_feature_gated_and_exact() {
     }
 }
 
+/// `dev-sshd-shell`: sshd reaches exactly `/bin/cellbox` on the path route with the
+/// shell ceiling; without the feature it reaches nothing.
+#[test]
+fn sshd_shell_edge_is_feature_gated_and_exact() {
+    let sshd = caller("sshd", false, false);
+    let sshd_spawn = caller("sshd", true, true);
+    #[cfg(feature = "dev-sshd-shell")]
+    for who in [sshd, sshd_spawn] {
+        let edge = fixed_edge(who, LaunchRoute::Path, "/bin/cellbox")
+            .expect("sshd -> /bin/cellbox edge under dev-sshd-shell");
+        assert_eq!(edge.child_ceiling, SHELL_EDGE_Q);
+        assert!(!edge.requires_lifecycle_authority);
+        assert!(!edge.child_ceiling.kms_ssh_sign && !edge.child_ceiling.kms_ssh_admin);
+        for route in [LaunchRoute::Elf, LaunchRoute::Mem, LaunchRoute::Pinned] {
+            assert!(
+                fixed_edge(who, route, "/bin/cellbox").is_none(),
+                "{route:?}"
+            );
+        }
+    }
+    #[cfg(not(feature = "dev-sshd-shell"))]
+    for who in [sshd, sshd_spawn] {
+        assert!(fixed_edge(who, LaunchRoute::Path, "/bin/cellbox").is_none());
+    }
+    for who in [sshd, sshd_spawn] {
+        for target in [
+            "/bin/cellbox-ssh",
+            "/bin/kms-ssh-admin",
+            "/bin/sshd",
+            "/bin/echo",
+            "/bin/lua",
+            "/bin/terminal",
+            "/data/bin/cellbox",
+            "/apps/cellbox",
+        ] {
+            for route in [
+                LaunchRoute::Path,
+                LaunchRoute::Elf,
+                LaunchRoute::Mem,
+                LaunchRoute::Pinned,
+            ] {
+                assert!(
+                    fixed_edge(who, route, target).is_none(),
+                    "{route:?} {target}"
+                );
+            }
+        }
+    }
+}
+
 /// `pre` with the three S2-T/S2-W rights ORed in.
 fn with_legacy(pre: CapSet) -> CapSet {
     CapSet {

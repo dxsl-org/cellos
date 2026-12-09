@@ -3625,6 +3625,7 @@ dependencies = [
  "poly1305 0.8.0",
  "serde",
  "sha2 0.10.9",
+ "terminal-sdk",
  "types",
  "vissh",
  "wire",
