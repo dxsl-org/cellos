@@ -108,5 +108,7 @@ virtio-pci-transport untested no ci.yml step runs it as of 2026-11-10; host buil
 vissh untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vitui untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 viui ci
+viui-raster ci
+viui-text ci
 vm-runner untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 wire ci
