@@ -93,7 +93,13 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   (`pkg::resolve_in`): `/bin` luôn trước, rồi các thư mục tuyệt đối trong `PATH` (mặc định `/data/bin`, ≤16, bỏ `.`/tương
   đối); `env`, `which` và mọi launch ngoài dùng chung. `export PATH` vẫn 1 nhưng gợi ý cách gán. Ghi ở
   `docs/cellbox-cli.md` (Command lookup and `PATH`).
-- [ ] **B7 ghi file:** VFS `OP_WRITE` tối đa 65535 byte/lần (u16), `/data` là FAT16, chưa có chmod/symlink.
+- [ ] **B7 ghi file:** mô tả cũ sai. Đúng là: wire không có giới hạn u16, giới hạn thật là khung IPC 4 KiB;
+  `/data` là CellosFs (littlefs, `manager/disks.rs`), FAT16 chỉ là VIFS1 boot, `/mnt/sd` FAT32; backend đã có
+  `write_at`, ghi theo offset có sẵn qua handle (`WriteHandleGrant`, ≤64 KiB/lần, có quota).
+  Xong (2026-12-09): `cmd_fs::vfs_write_chunked` (cp, redirect `>`/`>>`, tee, pkg) dùng chunk ≤3 KiB vừa khung
+  4 KiB thay vì 400 byte (ít IPC hơn ~8 lần), có test encode. Còn mở: `ostd::fs::File` vẫn 400 byte (buffer 512);
+  SFTP ghi random-offset cần sshd thêm `GrantAlloc/GrantShare` (nới trần syscall sshd, cần duyệt);
+  chmod/symlink/setstat cần thêm request vào wire (ABI, owner duyệt).
 - [ ] **B8 toolchain:** chỉ có Lua và Python (Monty, Tier 2). Chốt hướng dev: build chéo trên host + đẩy vào,
   hay hộp dev Linux qua Tier 3 (`hv`).
 

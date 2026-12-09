@@ -733,26 +733,40 @@ pub fn append_file(path: &str, content: &[u8]) -> bool {
     vfs_req_ok(&wire::ipc::VfsRequest::Append { path, content })
 }
 
-/// Write `data` to `path`, splitting into ≤400-byte chunks to stay within the
-/// 512-byte IPC frame limit.  First chunk uses `Write` (create/overwrite);
-/// subsequent chunks use `Append` to extend.  When `append` is true, every
-/// chunk uses `Append`.
+/// Largest content of one `Write`/`Append` request.
+const WRITE_CHUNK_MAX: usize = 3 * 1024;
+/// Request framing besides path and content: variant tag and two length varints.
+const WRITE_FRAMING: usize = 16;
+
+/// Content bytes one `Write`/`Append` for a `path_len`-byte path carries so the
+/// encoded request fits the 4 KiB IPC buffer ([`wire::ipc::IPC_BUF_SIZE`]); 0 when
+/// the path alone leaves no room.
+fn write_chunk_len(path_len: usize) -> usize {
+    wire::ipc::IPC_BUF_SIZE
+        .saturating_sub(WRITE_FRAMING + path_len)
+        .min(WRITE_CHUNK_MAX)
+}
+
+/// Write `data` to `path` in chunks as large as the 4 KiB IPC buffer allows
+/// ([`write_chunk_len`]). The first chunk is `Write` (create/truncate), the rest
+/// `Append`; with `append` every chunk is `Append`. Stops at the first refused
+/// chunk, so a failure can leave a prefix written.
 pub fn vfs_write_chunked(path: &str, data: &[u8], append: bool) -> bool {
-    const CHUNK: usize = 400;
+    let chunk = write_chunk_len(path.len());
+    if chunk == 0 {
+        return false;
+    }
+    let mut vfs = ostd::clients::VfsClient::new();
     if data.is_empty() {
-        return if append { true } else { write_file(path, &[]) };
+        return append || vfs.write_file(path, &[]).is_ok();
     }
-    let mut first = !append;
-    let mut ok = true;
-    for chunk in data.chunks(CHUNK) {
-        ok &= if first {
-            first = false;
-            write_file(path, chunk)
+    data.chunks(chunk).enumerate().all(|(i, piece)| {
+        if i == 0 && !append {
+            vfs.write_file(path, piece).is_ok()
         } else {
-            append_file(path, chunk)
-        };
-    }
-    ok
+            vfs.append_file(path, piece).is_ok()
+        }
+    })
 }
 
 /// `vwrite <path> <text>` — write text to a VFS path via OP_WRITE (test helper).
@@ -1233,4 +1247,37 @@ pub fn cmd_awk<'a>(mut args: core::str::SplitWhitespace<'a>) -> ViResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod write_chunk_tests {
+    use super::*;
+    use wire::ipc::{encode, VfsRequest, IPC_BUF_SIZE};
+
+    #[test]
+    fn a_full_chunk_and_its_path_fit_one_ipc_buffer() {
+        let mut buf = [0u8; IPC_BUF_SIZE];
+        for path_len in [1, 9, 127, 128, 900, 1000, 2000, 4000] {
+            let path = "p".repeat(path_len);
+            let chunk = write_chunk_len(path_len);
+            let content = vec![0xA5u8; chunk];
+            for req in [
+                VfsRequest::Write {
+                    path: &path,
+                    content: &content,
+                },
+                VfsRequest::Append {
+                    path: &path,
+                    content: &content,
+                },
+            ] {
+                assert!(
+                    encode(&req, &mut buf).is_ok(),
+                    "path {path_len}, chunk {chunk}"
+                );
+            }
+        }
+        assert_eq!(write_chunk_len(10), WRITE_CHUNK_MAX);
+        assert_eq!(write_chunk_len(IPC_BUF_SIZE), 0);
+    }
 }
