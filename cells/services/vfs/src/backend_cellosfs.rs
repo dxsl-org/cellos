@@ -824,7 +824,9 @@ mod tests {
         for i in 0..7 {
             assert!(backend.write(&format!("/srv/d/{i}"), b"x").is_ok());
         }
-        assert!(backend.write("/srv/d/eighth", b"x").is_err());
+        // Past the inline payload the directory moves to blocks.
+        assert!(backend.write("/srv/d/eighth", b"x").is_ok());
+        assert!(backend.write("/srv/d/0/under-a-file", b"x").is_err());
         assert_eq!(
             backend.write("/srv/big", &alloc::vec![1; 127 * BLOCK_SIZE]),
             Err(VfsFsError::NoSpace)

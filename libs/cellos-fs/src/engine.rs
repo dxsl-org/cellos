@@ -6,13 +6,13 @@ use crate::disk::{BlockDevice, FsError};
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 use crate::format::{
     DirEntryRecord, Extent, InodeRecord, Superblock, BLOCK_SIZE, FIRST_USABLE_BLOCK,
-    INODES_PER_BLOCK, INODE_FLAG_INLINE, INODE_MODE_DIR, INODE_MODE_FILE, INODE_PAYLOAD_SIZE,
-    INODE_SIZE, SUPERBLOCK_A_BLOCK, SUPERBLOCK_B_BLOCK,
+    INODES_PER_BLOCK, INODE_FLAG_DIR_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR, INODE_MODE_FILE,
+    INODE_PAYLOAD_SIZE, INODE_SIZE, SUPERBLOCK_A_BLOCK, SUPERBLOCK_B_BLOCK,
 };
 #[cfg(all(feature = "g2-cow-experiment", not(target_os = "none")))]
 use crate::format::{InodeRecord, Superblock, BLOCK_SIZE, INODE_MODE_DIR, INODE_MODE_FILE};
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
-use crate::inode::{read_inode, write_inode, DirPayload};
+use crate::inode::{read_inode, write_inode};
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 use alloc::collections::BTreeMap;
 #[cfg(all(feature = "g2-cow-experiment", not(target_os = "none")))]
@@ -21,6 +21,8 @@ use alloc::string::String;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+#[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
+mod dirs;
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 mod inodes;
 
@@ -161,7 +163,7 @@ impl<D: BlockDevice> CellosFs<D> {
                 return Err(FsError::Corrupted);
             }
             if inode.is_dir() {
-                for entry in DirPayload::list(&inode.payload, inode.extent_count as usize) {
+                for entry in self.dir_entries(&inode)? {
                     let child = referenced
                         .get_mut(usize::try_from(entry.inode_num).map_err(|_| FsError::Corrupted)?)
                         .ok_or(FsError::Corrupted)?;
@@ -171,7 +173,8 @@ impl<D: BlockDevice> CellosFs<D> {
                     *child = true;
                     pending.push((entry.inode_num, entry.file_type == 2));
                 }
-            } else if !inode.is_inline() {
+            }
+            if !inode.is_inline() {
                 for ext in self.read_extents(&inode)? {
                     claimed.push((
                         ext.physical_block,
@@ -244,38 +247,30 @@ impl<D: BlockDevice> CellosFs<D> {
 
     fn validate_inode(&self, inode: &InodeRecord) -> Result<(), FsError> {
         if inode.is_dir() {
-            if !inode.is_inline()
-                || inode.extent_count as usize > INODE_PAYLOAD_SIZE / DirEntryRecord::SIZE
+            if inode.flags & INODE_FLAG_DIR_BLOCKS != 0 {
+                // Entries are read and checked by `dir_entries` on use.
+                return self.validate_dir_blocks_header(inode);
+            }
+            if inode.flags != INODE_FLAG_INLINE
+                || inode.extent_count as usize > DirEntryRecord::INLINE_MAX
             {
                 return Err(FsError::Corrupted);
             }
-            for i in 0..inode.extent_count as usize {
-                let off = i * DirEntryRecord::SIZE;
-                let bytes = inode.payload[off..off + DirEntryRecord::SIZE]
-                    .try_into()
-                    .map_err(|_| FsError::Corrupted)?;
-                let entry = DirEntryRecord::from_bytes(bytes).ok_or(FsError::Corrupted)?;
-                if entry.inode_num == 0
-                    || entry.inode_num >= self.active_sb.next_inode_num
-                    || !matches!(entry.file_type, 1 | 2)
-                    || entry.name_len == 0
-                    || core::str::from_utf8(&entry.name[..entry.name_len as usize]).is_err()
-                    || entry.name_as_str().contains('/')
-                {
-                    return Err(FsError::Corrupted);
-                }
-                for previous in 0..i {
-                    let off = previous * DirEntryRecord::SIZE;
-                    let bytes = inode.payload[off..off + DirEntryRecord::SIZE]
-                        .try_into()
-                        .map_err(|_| FsError::Corrupted)?;
-                    let other = DirEntryRecord::from_bytes(bytes).ok_or(FsError::Corrupted)?;
-                    if other.name_as_str() == entry.name_as_str() {
-                        return Err(FsError::Corrupted);
-                    }
-                }
+            let mut entries = Vec::with_capacity(inode.extent_count as usize);
+            for raw in inode
+                .payload
+                .as_chunks::<{ DirEntryRecord::SIZE }>()
+                .0
+                .iter()
+                .take(inode.extent_count as usize)
+            {
+                entries.push(DirEntryRecord::from_bytes(raw).ok_or(FsError::Corrupted)?);
             }
+            self.check_entries(&entries)?;
         } else if inode.is_file() {
+            if inode.flags & INODE_FLAG_DIR_BLOCKS != 0 {
+                return Err(FsError::Corrupted);
+            }
             if inode.is_inline() {
                 if inode.size > INODE_PAYLOAD_SIZE as u64
                     || inode.inline_size as u64 != inode.size
@@ -321,12 +316,9 @@ impl<D: BlockDevice> CellosFs<D> {
                 return Err(FsError::NotADirectory);
             }
 
-            let entry = DirPayload::find(
-                &current_inode.payload,
-                current_inode.extent_count as usize,
-                component,
-            )
-            .ok_or(FsError::NotFound)?;
+            let entry = self
+                .dir_find(&current_inode, component)?
+                .ok_or(FsError::NotFound)?;
             current_inode = self.get_inode(entry.inode_num)?;
             if (entry.file_type == 2) != current_inode.is_dir() {
                 return Err(FsError::Corrupted);
@@ -363,13 +355,7 @@ impl<D: BlockDevice> CellosFs<D> {
             return Err(FsError::NotADirectory);
         }
 
-        if DirPayload::find(
-            &parent_inode.payload,
-            parent_inode.extent_count as usize,
-            leaf_name,
-        )
-        .is_some()
-        {
+        if self.dir_find(&parent_inode, leaf_name)?.is_some() {
             return Err(FsError::AlreadyExists);
         }
 
@@ -390,9 +376,7 @@ impl<D: BlockDevice> CellosFs<D> {
         let dir_entry =
             DirEntryRecord::new(new_inode_num, file_type, leaf_name).ok_or(FsError::InvalidName)?;
 
-        let mut count = parent_inode.extent_count as usize;
-        DirPayload::insert(&mut parent_inode.payload, &mut count, &dir_entry)?;
-        parent_inode.extent_count = count as u32;
+        self.dir_insert(&mut parent_inode, dir_entry)?;
         self.active_sb.next_inode_num = next_inode_num;
         self.free_inodes.remove(&new_inode_num);
 
@@ -684,7 +668,7 @@ impl<D: BlockDevice> CellosFs<D> {
             return Err(FsError::NotADirectory);
         }
 
-        let entries = DirPayload::list(&inode.payload, inode.extent_count as usize);
+        let entries = self.dir_entries(&inode)?;
         let mut res = Vec::new();
 
         for e in entries {
@@ -718,9 +702,7 @@ impl<D: BlockDevice> CellosFs<D> {
             return Err(FsError::NotADirectory);
         }
 
-        let mut count = parent_inode.extent_count as usize;
-        DirPayload::remove(&mut parent_inode.payload, &mut count, leaf_name)?;
-        parent_inode.extent_count = count as u32;
+        self.dir_remove(&mut parent_inode, leaf_name)?;
 
         if !child_inode.is_inline() {
             let extents = self.read_extents(&child_inode)?;
@@ -750,7 +732,7 @@ impl<D: BlockDevice> CellosFs<D> {
             return Err(FsError::NotADirectory);
         }
 
-        if child_inode.extent_count > 0 {
+        if Self::dir_len(&child_inode) > 0 {
             return Err(FsError::AlreadyExists); // Directory not empty
         }
 
@@ -759,9 +741,7 @@ impl<D: BlockDevice> CellosFs<D> {
             return Err(FsError::NotADirectory);
         }
 
-        let mut count = parent_inode.extent_count as usize;
-        DirPayload::remove(&mut parent_inode.payload, &mut count, leaf_name)?;
-        parent_inode.extent_count = count as u32;
+        self.dir_remove(&mut parent_inode, leaf_name)?;
 
         self.put_inode(parent_inode);
         self.retire_inode(child_inode);
@@ -808,29 +788,17 @@ impl<D: BlockDevice> CellosFs<D> {
             return Err(FsError::NotADirectory);
         }
         // Insertion independently refuses duplicates, including equivalent path spellings.
-        if DirPayload::find(
-            &new_parent.payload,
-            new_parent.extent_count as usize,
-            new_leaf,
-        )
-        .is_some()
-        {
+        if self.dir_find(&new_parent, new_leaf)?.is_some() {
             return Err(FsError::AlreadyExists);
         }
         let new_entry =
             DirEntryRecord::new(old_inode.inode_num, 1, new_leaf).ok_or(FsError::InvalidName)?;
-        let mut old_count = old_parent.extent_count as usize;
-        DirPayload::remove(&mut old_parent.payload, &mut old_count, old_leaf)?;
-        old_parent.extent_count = old_count as u32;
+        self.dir_remove(&mut old_parent, old_leaf)?;
         if old_parent.inode_num == new_parent.inode_num {
-            let mut count = old_parent.extent_count as usize;
-            DirPayload::insert(&mut old_parent.payload, &mut count, &new_entry)?;
-            old_parent.extent_count = count as u32;
+            self.dir_insert(&mut old_parent, new_entry)?;
             self.put_inode(old_parent);
         } else {
-            let mut new_count = new_parent.extent_count as usize;
-            DirPayload::insert(&mut new_parent.payload, &mut new_count, &new_entry)?;
-            new_parent.extent_count = new_count as u32;
+            self.dir_insert(&mut new_parent, new_entry)?;
             self.put_inode(old_parent);
             self.put_inode(new_parent);
         }
@@ -897,18 +865,14 @@ impl<D: BlockDevice> CellosFs<D> {
         let mut dst_parent = self.lookup(dst_parent_path)?;
         let same = src_parent.inode_num == dst_parent.inode_num;
         // Edit payload copies first; nothing is staged until every step succeeded.
-        let mut count = src_parent.extent_count as usize;
-        DirPayload::remove(&mut src_parent.payload, &mut count, src_leaf)?;
-        src_parent.extent_count = count as u32;
-        let target = if same {
-            &mut src_parent
+        self.dir_remove(&mut src_parent, src_leaf)?;
+        if same {
+            self.dir_remove(&mut src_parent, dst_leaf)?;
+            self.dir_insert(&mut src_parent, new_entry)?;
         } else {
-            &mut dst_parent
-        };
-        let mut count = target.extent_count as usize;
-        DirPayload::remove(&mut target.payload, &mut count, dst_leaf)?;
-        DirPayload::insert(&mut target.payload, &mut count, &new_entry)?;
-        target.extent_count = count as u32;
+            self.dir_remove(&mut dst_parent, dst_leaf)?;
+            self.dir_insert(&mut dst_parent, new_entry)?;
+        }
         for ext in old_extents {
             for b in 0..ext.block_count {
                 self.allocator.free_block(ext.physical_block + b as u64)?;
@@ -927,6 +891,7 @@ impl<D: BlockDevice> CellosFs<D> {
         self.ensure_mutable()?;
         let mut new_sb = self.active_sb;
         new_sb.sequence = new_sb.sequence.checked_add(1).ok_or(FsError::NoSpace)?;
+        let released = self.released_dir_blocks()?;
 
         if !self.dirty_inodes.is_empty() {
             // Group dirty inodes by table block slot (each slot covers 8 inodes)
@@ -989,6 +954,11 @@ impl<D: BlockDevice> CellosFs<D> {
 
         self.active_sb = new_sb;
         self.active_slot = target_slot;
+        // The new superblock no longer reaches replaced directory blocks; the
+        // bitmap records their release at the next sync.
+        for block in released {
+            self.allocator.free_block(block)?;
+        }
         Ok(())
     }
 

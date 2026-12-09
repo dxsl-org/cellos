@@ -37,6 +37,10 @@ pub const INODE_MODE_DIR: u16 = 2;
 
 /// Inode Flags.
 pub const INODE_FLAG_INLINE: u16 = 1 << 0;
+/// Directory whose entries live in whole blocks mapped by extents (instead of
+/// inline in the payload): `inline_size` is the entry count, `size` the mapped
+/// bytes. Engines without this flag refuse such a volume as `Corrupted`.
+pub const INODE_FLAG_DIR_BLOCKS: u16 = 1 << 1;
 
 /// Maximum length of a filename in a compact DirEntry (56 bytes total).
 pub const MAX_NAME_LEN: usize = 46;
@@ -360,6 +364,12 @@ pub struct DirEntryRecord {
 
 impl DirEntryRecord {
     pub const SIZE: usize = 8 + 1 + 1 + MAX_NAME_LEN; // 56 bytes
+    /// Entries kept inline in a directory inode's payload.
+    pub const INLINE_MAX: usize = INODE_PAYLOAD_SIZE / Self::SIZE;
+    /// Entries per directory block (`INODE_FLAG_DIR_BLOCKS`); the block tail is zero.
+    pub const PER_BLOCK: usize = BLOCK_SIZE / Self::SIZE;
+    /// Entries in one directory: every inode number except the root's.
+    pub const DIR_MAX: usize = 32 * INODES_PER_BLOCK - 1;
 
     pub fn new(inode_num: u64, file_type: u8, name_str: &str) -> Option<Self> {
         let bytes = name_str.as_bytes();

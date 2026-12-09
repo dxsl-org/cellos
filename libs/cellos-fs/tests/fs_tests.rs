@@ -56,7 +56,8 @@ fn test_create_and_read_large_extent_file() {
 /// SFTP/`>>` shape: small appends, each followed by a sync. Every sync rewrites an
 /// inode-table block; that block must not land right after the file's last data
 /// block, or every 4 KiB block becomes its own extent and the file stops at 26
-/// blocks (104 448 bytes).
+/// blocks (104 448 bytes). The host CoW experiment has its own allocator.
+#[cfg(not(feature = "g2-cow-experiment"))]
 #[test]
 fn appends_with_sync_between_keep_extending_one_extent() {
     let mut fs = CellosFs::format(MemDisk::new(1024), 1024).expect("format");
@@ -281,7 +282,14 @@ fn creation_and_mapping_limits_refuse_without_counter_or_disk_changes() {
         let observer = disk.clone();
         let mut fs = CellosFs::format(disk, 128).unwrap();
         if scenario != 0 {
-            for i in 0..7 {
+            // Directories hold every inode number (the table, 256, is the limit);
+            // the host CoW experiment keeps inline-only directories (7).
+            let fill = if cfg!(feature = "g2-cow-experiment") {
+                7
+            } else {
+                255
+            };
+            for i in 0..fill {
                 fs.create_file(&format!("/f{i}")).unwrap();
             }
         }

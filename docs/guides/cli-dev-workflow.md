@@ -85,9 +85,9 @@ into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packa
 `-netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22`. The kernel lands on the production
 path, so run `bash scripts/gen-disk-ci.sh` (or `gen_disk.ps1`) again before other lanes.
 
-A directory holds at most 7 entries (the inline directory payload), so `mkdir`/`put` into a
-full directory fails with `Failure`; use a subdirectory. `scp` prints
-`remote fsetstat: Operation unsupported` (no setstat yet) but the copy itself succeeds.
+`scp` prints `remote fsetstat: Operation unsupported` (no setstat yet) but the copy itself
+succeeds. A CellosFS volume (`/srv`) holds 256 inodes in total; one directory may hold all of
+them.
 
 ## 4. Iterate
 

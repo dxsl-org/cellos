@@ -81,8 +81,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   data cuối (first-fit) → mỗi block 4 KiB là một extent, tối đa 26. Nay block inode-table cấp từ cuối volume và data
   ưu tiên block liền sau extent cuối (`allocator.rs`); format trên đĩa không đổi. Smoke: put/get 200 KiB, 1 MiB,
   scp 300 000 B khớp từng byte.
-  Còn mở: thư mục tối đa 7 entry (payload inline; nới ra cần đổi format CellosFS → anh duyệt); file bị phân mảnh
-  (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent.
+  Đã sửa (2026-12-09, anh duyệt đổi format): thư mục quá 7 entry chuyển sang block (`INODE_FLAG_DIR_BLOCKS`, 73
+  entry/block, ghi COW, block cũ trả sau khi lật superblock; `engine/dirs.rs`), trần mới = bảng inode 256.
+  Volume cũ mở bình thường; engine cũ từ chối volume có thư mục block (`Corrupted`).
+  Còn mở: file bị phân mảnh (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent; tổng 256 inode/volume.
   Còn mở: setstat/symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.

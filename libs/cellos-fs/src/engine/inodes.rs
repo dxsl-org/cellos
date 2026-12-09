@@ -16,7 +16,6 @@ use crate::disk::{BlockDevice, FsError};
 use crate::format::{
     InodeRecord, Superblock, BLOCK_SIZE, INODES_PER_BLOCK, INODE_MODE_UNUSED, INODE_SIZE,
 };
-use crate::inode::DirPayload;
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -106,7 +105,7 @@ impl<D: BlockDevice> CellosFs<D> {
                 return Err(FsError::Corrupted);
             }
             self.validate_inode(&dir)?;
-            for entry in DirPayload::list(&dir.payload, dir.extent_count as usize) {
+            for entry in self.dir_entries(&dir)? {
                 let child = usize::try_from(entry.inode_num).map_err(|_| FsError::Corrupted)?;
                 if child >= limit {
                     return Err(FsError::Corrupted);

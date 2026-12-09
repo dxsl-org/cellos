@@ -80,9 +80,9 @@ fn refused_request_inside_atomically_stages_nothing() {
     let refused = fs.atomically(|fs| {
         fs.create_file("/staged")?;
         fs.write_file("/staged", 0, &[7; 3 * 4096])?;
-        fs.create_file("/full/eighth").map(|_| ())
+        fs.create_file("/full/0").map(|_| ())
     });
-    assert_eq!(refused, Err(FsError::NoSpace));
+    assert_eq!(refused, Err(FsError::AlreadyExists));
     assert_eq!(fs.lookup("/staged").err(), Some(FsError::NotFound));
     assert_eq!(fs.free_blocks(), free);
     assert_eq!(fs.superblock().next_inode_num, next);
