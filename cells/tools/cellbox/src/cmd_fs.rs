@@ -43,8 +43,18 @@ pub(crate) fn bootfs_fallback_allowed(path: &str) -> bool {
     matches!(vfs.stat(&resolved), Ok(_) | Err(ViError::IO))
 }
 
-/// Read the entire contents of `path` into a Vec<u8>.
+/// Largest file the whole-file readers (`wc`, `head`, `tail`, `sort`, `uniq`, `awk`, `cp`)
+/// load through the VFS.
+const READ_MAX: usize = 1024 * 1024;
+
+/// Read the entire contents of `path` into a Vec<u8>: through the VFS first (it serves
+/// `/data`, `/srv` and the mounts), else the kernel BootFS (`/bin`, `/etc`) where the VFS
+/// permits that fallback.
 fn read_file_bytes(path: &str) -> ViResult<Vec<u8>> {
+    let resolved = resolve_shell_path(path);
+    if let Ok(bytes) = read_file_vfs_owned(&resolved, READ_MAX) {
+        return Ok(bytes);
+    }
     if !bootfs_fallback_allowed(path) {
         return Err(ViError::PermissionDenied);
     }
@@ -511,12 +521,8 @@ fn is_directory_target(resolved: &str) -> bool {
 }
 
 fn copy_single_file(src: &str, dst: &str) -> bool {
-    let data = match read_file_vfs_owned(src, 1024 * 1024) {
-        Ok(d) => d,
-        Err(_) => match read_file_bytes(src) {
-            Ok(d) => d,
-            Err(_) => return false,
-        },
+    let Ok(data) = read_file_bytes(src) else {
+        return false;
     };
     vfs_write_chunked(dst, &data, false)
 }
