@@ -79,6 +79,7 @@ pub const HEAP_ARENA_BYTES: usize = 6 * 1024 * 1024;
 #[cfg(target_os = "none")]
 ostd::declare_custom_heap!(HEAP_ARENA_BYTES);
 
+mod bgjobs;
 mod cmd_cwd;
 mod cmd_fs;
 mod cmd_machine;
@@ -284,6 +285,8 @@ fn run_session_loop() -> Result<(), abi::cell_session::Status> {
         "\n=== Cellos shell ready — type 'help' for commands ===\n".as_bytes(),
     )?;
     loop {
+        // Background output and completion notices come before the prompt they precede.
+        bgjobs::relay(false)?;
         executor::terminal_stdout(b"Cellos > ")?;
         let Some(mut line) = executor::terminal_read_line(&mut lines)? else {
             return executor::close_session();

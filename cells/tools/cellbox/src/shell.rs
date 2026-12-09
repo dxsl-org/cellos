@@ -171,6 +171,8 @@ impl<'a> ViShell<'a> {
 
         // ── Parse + execute ───────────────────────────────────────────────
         let ast = parser::parse(effective);
+        // Finished background jobs show as Done in `jobs` once, then are dropped below.
+        crate::bgjobs::report(&mut self.jobs);
         executor::execute(&ast, &mut self.jobs);
         self.hist.push(effective);
         self.jobs.reap_done();

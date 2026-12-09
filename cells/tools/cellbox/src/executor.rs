@@ -122,6 +122,8 @@ pub fn start_frontend_session(session: TerminalSession, output: FrontendOutput, 
 
 /// End the terminal session this shell controls (serial or frontend).
 pub fn close_session() -> Result<(), Status> {
+    // Background jobs live under the session Operation: stop and reap them first.
+    crate::bgjobs::shutdown();
     let mut slot = SERIAL_SESSION.lock();
     let session = slot.as_mut().ok_or(Status::WrongSession)?;
     session.close()?;
@@ -686,12 +688,25 @@ pub fn terminal_read_line(history: &mut Vec<String>) -> Result<Option<String>, S
     let mut history_index = history.len();
     let mut paste = false;
     loop {
-        let event = ScrubbedEvent({
+        // With background jobs the wait wakes periodically to relay what they wrote.
+        let deadline = crate::bgjobs::prompt_deadline();
+        let next = {
             let mut slot = SERIAL_SESSION.lock();
             slot.as_mut()
                 .ok_or(Status::WrongSession)?
-                .next_event(u64::MAX)?
-        });
+                .next_event(deadline)
+        };
+        let event = match next {
+            Ok(event) => ScrubbedEvent(event),
+            Err(Status::WouldBlock | Status::TimedOut) if deadline != u64::MAX => {
+                if crate::bgjobs::relay(true)? {
+                    terminal_stdout(b"Cellos > ")?;
+                    terminal_stdout(line.0.as_bytes())?;
+                }
+                continue;
+            }
+            Err(status) => return Err(status),
+        };
         match &event.0.kind {
             EventKind::Text(text) if push_line_text(&mut line, &mut overflow, text) => {
                 terminal_stdout(text.as_bytes())?;
@@ -1296,6 +1311,14 @@ fn expand_token(s: &str) -> Result<String, SubstFailed> {
                 i += 2;
                 continue;
             }
+            if next == b'!' {
+                // $! — root TID of the newest background job.
+                if let Some(v) = get_var("!") {
+                    result.push_str(&v);
+                }
+                i += 2;
+                continue;
+            }
             if next == b'#' {
                 // $# — positional argument count.
                 if let Some(v) = get_var("#") {
@@ -1393,6 +1416,7 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
         Ast::Background(cmd) => {
             // Refuse typed, stateful and session commands BEFORE any effect: `&` is
             // never silently ignored and never mutates the parent context.
+            let mut external = None;
             if let Ok(stage) = stage_input(cmd) {
                 let stage = match explicit_stage(stage) {
                     Ok(stage) => stage,
@@ -1401,18 +1425,42 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
                 if let Some(reason) = typed::background_refusal(&stage) {
                     return reject_line(&reason);
                 }
+                if serial_active()
+                    && typed::classify_command(&stage.argv) == typed::CmdClass::External
+                {
+                    if !stage.redirects.is_empty() {
+                        return reject_line(
+                            "background `&` with redirects is not supported; the command was not started",
+                        );
+                    }
+                    external = Some(stage);
+                }
             }
-            // Cooperative background: the shell is a single-task executor with no
-            // async spawn capability for built-ins. `cmd &` runs synchronously and
-            // is marked Done before control returns. True async background would
-            // require spawning the command as a separate Cell via SpawnCap — not
-            // in scope for G1. `fg`/`bg` built-ins report this limitation.
             let name = cmd
                 .argv
                 .first()
                 .map(|word| word.text.as_str())
                 .unwrap_or("?");
             let jid = jobs.add(name);
+            // A session shell runs an external command as a real background job (B5):
+            // its own Cell with nonterminal streams the prompt relays (`bgjobs`).
+            if let Some(stage) = external {
+                let code = match spawn_background(&stage.argv, jid) {
+                    Ok(tid) => {
+                        set_var("!", &alloc::format!("{}", tid));
+                        shell_stderrln(&alloc::format!("[{}] {}", jid, tid));
+                        0
+                    }
+                    Err(code) => {
+                        jobs.complete(jid, code, Vec::new());
+                        code
+                    }
+                };
+                state::set_status(code);
+                return code;
+            }
+            // Built-ins (and every command of a shell without a terminal session) run
+            // synchronously and are marked Done before control returns.
             // Background job notification always goes to console, not the sink.
             shell_stderrln(&alloc::format!("[{}] running", jid));
             // Signal spawn_external to skip sys_wait so a long-running external
@@ -2526,7 +2574,7 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "grep" => Status(cmd_grep_args),
         "sed" => Status(cmd_sed_args),
         "awk" => Status(cmd_awk_args),
-        "kill" => Status(|_| crate::commands::cmd_kill()),
+        "kill" => Status(crate::bgjobs::cmd_kill),
         "snapshot" => Status(|_| crate::commands::cmd_snapshot()),
         "shutdown" => Status(|_| crate::cmd_sys::cmd_shutdown()),
         "machine" => Status(crate::cmd_machine::cmd_machine),
@@ -2669,9 +2717,12 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
             0
         }
         "fg" | "bg" => {
-            shell_println(
-                "fg/bg: no job control — background jobs run synchronously in this shell",
-            );
+            // CBX-09: background jobs own no resumable session and the runtime has no
+            // suspend/resume, so neither transfers or resumes anything.
+            shell_stderrln(&alloc::format!(
+                "{}: background jobs have no resumable session; stop one with `kill %N`",
+                prog
+            ));
             2
         }
         "source" | "." => cmd_source(args, jobs).map(|_| 0).unwrap_or(1),
@@ -4277,6 +4328,21 @@ mod tests {
             other => panic!("{other:?}"),
         }
     }
+}
+
+/// Start the expanded external command `argv` as background job `jid` of the session
+/// shell (`bgjobs::start`). `Ok(tid)` of its root task, or the shell status after one
+/// diagnostic.
+fn spawn_background(argv: &[String], jid: usize) -> Result<usize, i32> {
+    let Some(operation) = SERIAL_SESSION.lock().as_ref().map(|s| s.operation()) else {
+        shell_stderrln("shell: external commands need a terminal session");
+        return Err(125);
+    };
+    let Ok(cwd) = crate::cmd_cwd::get_shell_cwd() else {
+        shell_stderrln("shell: cannot obtain current directory");
+        return Err(1);
+    };
+    crate::bgjobs::start(jid, &external_path(&argv[0]), argv, &cwd, operation)
 }
 
 /// One governed preparation/publication and one reap. Pump output while the

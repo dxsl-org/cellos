@@ -81,8 +81,14 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.
   Còn mở: `xargs` (cần chạy lệnh con từ builtin), `less`/`more` (cần terminal raw), `du`, `df` (cần syscall/VFS
   stat dung lượng), `tar`/`gzip`, `chmod`/`ln` (cần ABI, owner duyệt), `man`.
-- [ ] **B5 chạy nền `&` lệnh ngoài:** `executor.rs` `run_foreground` từ chối
-  ("SDK background launch requires explicit nonterminal streams"); cần cấp stream không phải terminal cho job nền.
+- [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
+  session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
+  không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay
+  output, báo `[N] Done/Exit S`; `$!`, `jobs`, `kill %N` (huỷ Operation của job), tối đa 8 job; hết session thì
+  huỷ + reap. `fg`/`bg` trả 2 (không có session để chuyển). Còn mở: `&` kèm redirect, pipeline `&`, output job
+  chỉ relay khi đứng ở prompt (lúc chạy lệnh foreground job bị nghẽn stream 4 KiB), chưa smoke QEMU; các chú
+  thích "refuses `&`" trong `tests/integration/tests/aarch64-boot.rs` và `scripts/qemu-phase03-pipeline-test.sh`
+  có thể chuyển sang `&` sau khi smoke.
 - [ ] **B6 `PATH`:** `export PATH` bị config service từ chối (PermissionDenied) — xác nhận chủ ý và ghi vào
   `docs/cellbox-cli.md`, hoặc mở có kiểm soát.
 - [ ] **B7 ghi file:** VFS `OP_WRITE` tối đa 65535 byte/lần (u16), `/data` là FAT16, chưa có chmod/symlink.
