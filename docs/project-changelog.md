@@ -9,6 +9,7 @@
   - Rust builder `viui::build` (`text`, `button`, `slider`, `column![..]`, …) takes constants, shared `Signal`s or `Computed`s; `canvas(|cx, bounds| ..)` draws directly inside the tree.
   - `.vi` compiles to that builder code: a component is a struct with `new()`, `pub` signals for its public properties and `impl IntoNode` (was `build() -> (Self, Root)`). `vi-compiler --emit rust <file.vi> [-o out.rs]` ejects it; `.vi` gains `Canvas { paint: <fn>; }`. `Dialog`, `DropDown`, charts, non-literal property defaults and callbacks other than `Button.clicked` now fail the build with a `compile_error!` instead of compiling to placeholders or wrong values.
   - A label's or text field's measure probe no longer keeps its text signal alive (leaked once per dropped widget); dropped subscriptions are pruned on subscribe, not only on change.
+  - Rich text and Markdown on the v2 widget model (phase 05): `rich_text(spans)` and `markdown(source)` (also `.vi` `RichText`/`Markdown`) wrap and cache per width; a Markdown edit lays out only the changed blocks (5 000-block document: 1 block per edit, scroll reuses every block); links are reported to `.on_link` on click and never opened; the parser is linear, without recursion.
   - `gui/tools/vi-build` and `vi-build-test` are removed (`viui-build` is the build helper); CI runs the vi-compiler tests, whose snapshots viui compiles and renders against hand-written builder code.
 
 - **2026-12-05 — x86 guest: IA32_TSC_AUX per vCPU.**

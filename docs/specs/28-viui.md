@@ -68,6 +68,7 @@ The source tree currently provides:
 
 - flex layout, wrapping, gap, grow, and shrink behavior;
 - labels, buttons, checkbox, slider, progress, text editing, dropdown, and image nodes;
+- rich text (styled, wrapped spans with links) and Markdown documents;
 - list and virtual-list nodes with signal-backed data;
 - stack and tab navigation;
 - overlay/menu support;

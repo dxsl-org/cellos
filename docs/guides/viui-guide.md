@@ -150,7 +150,9 @@ fn build_counter() -> alloc::boxed::Box<dyn viui::node::ViNode> {
 
 For standalone `.vi` files, use `viui-build` from `build.rs`. Both paths emit the same builder code a person would write with `viui::build` (`ui::text(..)`, `ui::column![..]`, `.on_click(..)`); `vi-compiler --emit rust <file.vi>` prints it, so a crate can commit that Rust and drop the `.vi` file. They add no runtime or compositor protocol.
 
-What `.vi` covers: text interpolating one property, value widgets bound to a property (`@=` writes edits back on `TextEdit`, `Slider`, `CheckBox`), `Canvas { paint: <fn>; }`, and `Button { clicked => .. }`. `if`/`for` are evaluated once when the component is built. `Dialog`, `DropDown` and charts need the app's overlay queue or richer data and are built in Rust; using them in `.vi` fails the build with a `compile_error!`.
+What `.vi` covers: text interpolating one property, value widgets bound to a property (`@=` writes edits back on `TextEdit`, `Slider`, `CheckBox`), `Canvas { paint: <fn>; }`, `RichText { spans: <fn>; }`, `Markdown { text: self.doc; }`, and `Button { clicked => .. }`. `if`/`for` are evaluated once when the component is built. `Dialog`, `DropDown` and charts need the app's overlay queue or richer data and are built in Rust; using them in `.vi` fails the build with a `compile_error!`.
+
+Rich text and Markdown: `rich_text(spans)` wraps `TextSpan`s (`plain`, `bold`, `italic`, `code`, `link`; `.color`, `.background`, `.size`) and `markdown(source)` renders headings, paragraphs, lists, code blocks, quotes and rules. Both take a constant, a shared `Signal` or a `Computed`. `.on_link(|url| ..)` receives the URL of a clicked link (left release over the link it was pressed on); the widget never opens it, and the handler may replace the text. An edit re-wraps only the changed Markdown blocks and is a repaint when the document keeps its size. Parsing and layout are linear in the source, but memory grows with it, so cap untrusted documents before showing them.
 
 ## Linear theming, semantic tokens, and palettes
 
