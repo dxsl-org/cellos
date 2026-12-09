@@ -286,9 +286,10 @@ fn test_awk(jobs: &mut Jobs) {
 }
 
 fn test_fg_bg(jobs: &mut Jobs) {
-    // Phase 3: fg/bg print limitation message, not "command not found".
-    assert_contains(jobs, "fg prints limitation message", "fg", "no job control");
-    assert_contains(jobs, "bg prints limitation message", "bg", "no job control");
+    // B5: fg/bg are builtins that refuse (status 2, diagnostic on stderr), not
+    // "command not found" (127): background jobs have no resumable session.
+    assert_status(jobs, "fg refuses: no resumable session", "fg", 2);
+    assert_status(jobs, "bg refuses: no resumable session", "bg", 2);
 }
 
 fn test_top_batch(jobs: &mut Jobs) {
