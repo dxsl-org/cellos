@@ -252,7 +252,9 @@ fn refused_requests_and_bounds() {
     let mut s = active();
     open(&mut s, 1 << 20, 32768);
     for refused in [
+        #[cfg(not(feature = "dev-sshd-sftp"))]
         request(b"subsystem", true, |w| w.write_string(b"sftp")),
+        request(b"subsystem", true, |w| w.write_string(b"netconf")),
         request(b"env", true, |w| {
             w.write_string(b"LANG");
             w.write_string(b"C");
@@ -344,4 +346,32 @@ fn a_cancelled_shell_ends_with_exit_signal_and_inbound_data_tops_up_the_window()
     assert_eq!(r.read_string(), Some(&b"exit-signal"[..]));
     r.read_bool();
     assert_eq!(r.read_string(), Some(&b"KILL"[..]));
+}
+
+/// `subsystem sftp` exists only with the dev feature; it starts the server and keeps
+/// its bytes untranslated even after a `pty-req`.
+#[test]
+fn the_sftp_subsystem_is_a_dev_feature_with_raw_bytes() {
+    let mut s = active();
+    open(&mut s, 1 << 20, 32768);
+    s.dispatch(&pty_req(80, 24));
+    let replies = s.dispatch(&request(b"subsystem", true, |w| w.write_string(b"sftp")));
+    if cfg!(feature = "dev-sshd-sftp") {
+        assert!(replies.is_empty(), "reply waits for the start");
+        assert_eq!(s.take_actions(), [ShellAction::StartSftp]);
+        assert_eq!(
+            payloads(&s.start_result(true))[0][0],
+            SSH_MSG_CHANNEL_SUCCESS
+        );
+        s.dispatch(&data(SSH_MSG_CHANNEL_DATA, b"\0\0\0\x05\x01"));
+        assert_eq!(
+            s.take_actions(),
+            [ShellAction::Input(b"\0\0\0\x05\x01".to_vec())]
+        );
+        let (data, _) = split(&payloads(&s.queue_output(false, b"a\nb")));
+        assert_eq!(data[0].1, b"a\nb", "no onlcr on the sftp stream");
+    } else {
+        assert_eq!(replies, [vec![SSH_MSG_CHANNEL_FAILURE, 0, 0, 0, 9]]);
+        assert!(s.take_actions().is_empty());
+    }
 }

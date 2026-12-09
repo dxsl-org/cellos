@@ -627,6 +627,19 @@ Bước 4: Kernel unsafe blocks
    exit status 127; `launch_profile::tests::sshd_shell_edge_is_feature_gated_and_exact`
    checks both builds, and the image assemblers still refuse `/bin/sshd`.
 
+   **File copy over SSH (`dev-sshd-sftp`, sshd dev builds only):** an sshd built with
+   this feature runs the `sftp` subsystem (SFTP v3; OpenSSH `sftp` and `scp`). It acts
+   with sshd's own VFS identity, which holds `VfsMutate`: any authenticated key reads
+   and writes whatever the VFS path policy admits to an ordinary mutating Cell (`/data`,
+   `/tmp`, `/mnt/sd`, `/mnt/disk`, `/srv` outside the owner stores; never `/bin` or the
+   KMS/machine-pin stores). The one store the VFS admits *only* to sshd,
+   `/srv/sshd/**` (host key seed, `authorized_keys`), is refused by the server itself
+   before the VFS is asked, after path normalisation and without case, and hidden from
+   `/srv` listings (`sftp::protected`, `sftp::tests::sshds_own_store_is_never_served_whatever_the_spelling`).
+   Writes are sequential only; `SETSTAT`, links and extensions are refused. Without the
+   feature a `subsystem` request is answered `CHANNEL_FAILURE`
+   (`connection::tests::the_sftp_subsystem_is_a_dev_feature_with_raw_bytes`).
+
 6. **Hypha agent output is untrusted input:** the LLM reply (network or on-device) proposes
    tool calls. `spawn_cell`, `kill_cell` and `write_file` run only after the operator types `y`
    on the hypha console, shown the exact call with control/bidi characters escaped; `tool-fs`

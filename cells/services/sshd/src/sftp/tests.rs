@@ -1,0 +1,597 @@
+//! The SFTP v3 server against an in-memory file system, as OpenSSH `sftp`/`scp` drive it.
+
+use super::*;
+use alloc::collections::BTreeMap;
+
+/// Files and directories by normalised path.
+#[derive(Default)]
+struct MemFs {
+    files: BTreeMap<String, Vec<u8>>,
+    dirs: Vec<String>,
+    /// Paths the "VFS policy" refuses.
+    denied: Vec<&'static str>,
+    released: Vec<String>,
+}
+
+impl MemFs {
+    fn new() -> Self {
+        let mut fs = Self {
+            dirs: vec![
+                "/".into(),
+                "/data".into(),
+                "/srv".into(),
+                "/srv/sshd".into(),
+            ],
+            ..Self::default()
+        };
+        fs.files.insert(
+            "/srv/sshd/authorized_keys".into(),
+            b"ssh-ed25519 AAAA".to_vec(),
+        );
+        fs.files
+            .insert("/data/hello.txt".into(), b"hello world".to_vec());
+        fs
+    }
+    fn check(&self, path: &str) -> Result<(), FsError> {
+        if self.denied.iter().any(|d| path.starts_with(d)) {
+            Err(FsError::Denied)
+        } else {
+            Ok(())
+        }
+    }
+    fn parent_exists(&self, path: &str) -> bool {
+        let parent = match path.rfind('/') {
+            Some(0) => "/",
+            Some(i) => &path[..i],
+            None => return false,
+        };
+        self.dirs.iter().any(|d| d == parent)
+    }
+}
+
+impl Fs for MemFs {
+    fn stat(&mut self, path: &str) -> Result<Stat, FsError> {
+        if self.dirs.iter().any(|d| d == path) {
+            return Ok(Stat { size: 0, dir: true });
+        }
+        self.files
+            .get(path)
+            .map(|f| Stat {
+                size: f.len() as u64,
+                dir: false,
+            })
+            .ok_or(FsError::NotFound)
+    }
+    fn read(&mut self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
+        let file = self.files.get(path).ok_or(FsError::NotFound)?;
+        let start = (offset as usize).min(file.len());
+        let n = buf.len().min(file.len() - start);
+        buf[..n].copy_from_slice(&file[start..start + n]);
+        Ok(n)
+    }
+    fn create(&mut self, path: &str) -> Result<(), FsError> {
+        self.check(path)?;
+        if !self.parent_exists(path) {
+            return Err(FsError::NotFound);
+        }
+        self.files.insert(path.into(), Vec::new());
+        Ok(())
+    }
+    fn append(&mut self, path: &str, bytes: &[u8]) -> Result<(), FsError> {
+        self.check(path)?;
+        self.files
+            .get_mut(path)
+            .ok_or(FsError::NotFound)?
+            .extend_from_slice(bytes);
+        Ok(())
+    }
+    fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError> {
+        if !self.dirs.iter().any(|d| d == path) {
+            return Err(FsError::NotFound);
+        }
+        let prefix = if path == "/" {
+            String::from("/")
+        } else {
+            format!("{path}/")
+        };
+        let children: Vec<String> = self
+            .dirs
+            .iter()
+            .chain(self.files.keys())
+            .filter_map(|p| p.strip_prefix(&prefix))
+            .filter(|rest| !rest.is_empty() && !rest.contains('/'))
+            .map(String::from)
+            .collect();
+        children
+            .into_iter()
+            .map(|name| {
+                let stat = self.stat(&format!("{prefix}{name}"))?;
+                Ok((name, stat))
+            })
+            .collect()
+    }
+    fn mkdir(&mut self, path: &str) -> Result<(), FsError> {
+        self.check(path)?;
+        if self.stat(path).is_ok() {
+            return Err(FsError::Failure);
+        }
+        self.dirs.push(path.into());
+        Ok(())
+    }
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        self.check(path)?;
+        self.files.remove(path).map(drop).ok_or(FsError::NotFound)
+    }
+    fn rmdir(&mut self, path: &str) -> Result<(), FsError> {
+        self.check(path)?;
+        if !self.list(path)?.is_empty() {
+            return Err(FsError::Failure);
+        }
+        self.dirs.retain(|d| d != path);
+        Ok(())
+    }
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.check(to)?;
+        if self.stat(to).is_ok() {
+            return Err(FsError::Failure);
+        }
+        // The VFS renames regular files only.
+        if self.dirs.iter().any(|d| d == from) {
+            return Err(FsError::Unsupported);
+        }
+        let bytes = self.files.remove(from).ok_or(FsError::NotFound)?;
+        self.files.insert(to.into(), bytes);
+        Ok(())
+    }
+    fn release(&mut self, path: &str) {
+        self.released.push(path.into());
+    }
+}
+
+/// One framed request.
+fn frame(kind: u8, id: u32, body: impl FnOnce(&mut Out)) -> Vec<u8> {
+    let mut w = Out(Vec::new());
+    w.u8(kind);
+    w.u32(id);
+    body(&mut w);
+    let mut out = (w.0.len() as u32).to_be_bytes().to_vec();
+    out.extend(w.0);
+    out
+}
+
+fn init() -> Vec<u8> {
+    let mut out = 5u32.to_be_bytes().to_vec();
+    out.push(FXP_INIT);
+    out.extend(3u32.to_be_bytes());
+    out
+}
+
+/// A started server.
+fn started(fs: &mut MemFs) -> Server {
+    let mut s = Server::new();
+    s.feed(&init());
+    let reply = s.step(fs, usize::MAX).unwrap();
+    assert_eq!(reply, [0, 0, 0, 5, FXP_VERSION, 0, 0, 0, 3]);
+    s
+}
+
+#[derive(Debug, PartialEq)]
+enum R {
+    Status(u32),
+    Handle(Vec<u8>),
+    Data(Vec<u8>),
+    Names(Vec<(String, u64, bool)>),
+    Attrs(u64, bool),
+}
+
+fn attrs(c: &mut Cursor) -> (u64, bool) {
+    let flags = c.u32().unwrap();
+    assert_eq!(flags, ATTR_SIZE | ATTR_PERMISSIONS);
+    let size = c.u64().unwrap();
+    let mode = c.u32().unwrap();
+    (size, mode & 0o170_000 == 0o040_000)
+}
+
+/// Send one request, decode its one reply (checking the id).
+fn call(s: &mut Server, fs: &mut MemFs, request: Vec<u8>) -> R {
+    let id = u32::from_be_bytes(request[5..9].try_into().unwrap());
+    s.feed(&request);
+    let reply = s.step(fs, usize::MAX).unwrap();
+    let mut c = Cursor { rest: &reply };
+    let len = c.u32().unwrap() as usize;
+    assert_eq!(len + 4, reply.len(), "exactly one reply");
+    let kind = c.u8().unwrap();
+    assert_eq!(c.u32(), Some(id));
+    match kind {
+        FXP_STATUS => R::Status(c.u32().unwrap()),
+        FXP_HANDLE => R::Handle(c.string().unwrap().to_vec()),
+        FXP_DATA => R::Data(c.string().unwrap().to_vec()),
+        FXP_NAME => {
+            let n = c.u32().unwrap();
+            let mut names = Vec::new();
+            for _ in 0..n {
+                let name = String::from_utf8(c.string().unwrap().to_vec()).unwrap();
+                c.string().unwrap();
+                let flags = c.u32().unwrap();
+                let (size, dir) = if flags == 0 {
+                    (0, false)
+                } else {
+                    let size = c.u64().unwrap();
+                    let mode = c.u32().unwrap();
+                    (size, mode & 0o170_000 == 0o040_000)
+                };
+                names.push((name, size, dir));
+            }
+            R::Names(names)
+        }
+        FXP_ATTRS => {
+            let (size, dir) = attrs(&mut c);
+            R::Attrs(size, dir)
+        }
+        other => panic!("unexpected reply {other}"),
+    }
+}
+
+fn path_req(kind: u8, id: u32, path: &str) -> Vec<u8> {
+    frame(kind, id, |w| w.string(path.as_bytes()))
+}
+
+fn open_req(id: u32, path: &str, flags: u32) -> Vec<u8> {
+    frame(FXP_OPEN, id, |w| {
+        w.string(path.as_bytes());
+        w.u32(flags);
+        w.u32(ATTR_PERMISSIONS);
+        w.u32(0o644);
+    })
+}
+
+fn handle_req(kind: u8, id: u32, handle: &[u8], body: impl FnOnce(&mut Out)) -> Vec<u8> {
+    frame(kind, id, |w| {
+        w.string(handle);
+        body(w);
+    })
+}
+
+#[test]
+fn paths_normalise_against_home_and_never_climb_above_root() {
+    assert_eq!(normalize("."), "/");
+    assert_eq!(normalize(""), "/");
+    assert_eq!(normalize("data//x/./y/.."), "/data/x");
+    assert_eq!(normalize("/../../etc"), "/etc");
+    assert_eq!(normalize("/data/"), "/data");
+    assert!(protected("/srv/sshd"));
+    assert!(protected("/SRV/SshD/authorized_keys"));
+    assert!(!protected("/srv/sshdx"));
+    assert!(!protected("/srv"));
+}
+
+#[test]
+fn scp_upload_then_download_round_trips_the_bytes() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(FXP_REALPATH, 1, ".")),
+        R::Names(vec![("/".into(), 0, false)])
+    );
+    // Upload: OPEN write|creat|trunc, sequential WRITEs, CLOSE.
+    let R::Handle(h) = call(
+        &mut s,
+        &mut fs,
+        open_req(2, "data/up.bin", PF_WRITE | PF_CREAT | PF_TRUNC),
+    ) else {
+        panic!("no handle");
+    };
+    let payload: Vec<u8> = (0..70_000u32).map(|i| i as u8).collect();
+    let mut offset = 0u64;
+    for (i, chunk) in payload.chunks(32 * 1024).enumerate() {
+        let req = handle_req(FXP_WRITE, 10 + i as u32, &h, |w| {
+            w.u64(offset);
+            w.string(chunk);
+        });
+        assert_eq!(call(&mut s, &mut fs, req), R::Status(FX_OK));
+        offset += chunk.len() as u64;
+    }
+    assert_eq!(
+        call(&mut s, &mut fs, handle_req(FXP_FSTAT, 20, &h, |_| {})),
+        R::Attrs(70_000, false)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, handle_req(FXP_CLOSE, 21, &h, |_| {})),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.files["/data/up.bin"], payload);
+    // Download: OPEN read, READ until EOF; a large READ is answered short.
+    let R::Handle(h) = call(&mut s, &mut fs, open_req(30, "/data/up.bin", PF_READ)) else {
+        panic!("no handle");
+    };
+    let mut back = Vec::new();
+    for id in 31.. {
+        let req = handle_req(FXP_READ, id, &h, |w| {
+            w.u64(back.len() as u64);
+            w.u32(1 << 20);
+        });
+        match call(&mut s, &mut fs, req) {
+            R::Data(d) => {
+                assert!(d.len() <= READ_MAX as usize);
+                back.extend(d);
+            }
+            R::Status(code) => {
+                assert_eq!(code, FX_EOF);
+                break;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(back, payload);
+    call(&mut s, &mut fs, handle_req(FXP_CLOSE, 99, &h, |_| {}));
+    assert_eq!(fs.released, ["/data/up.bin"]);
+}
+
+#[test]
+fn directory_listing_mkdir_rename_remove_rmdir() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            frame(FXP_MKDIR, 1, |w| {
+                w.string(b"/data/d");
+                w.u32(0);
+            })
+        ),
+        R::Status(FX_OK)
+    );
+    let R::Handle(h) = call(&mut s, &mut fs, path_req(FXP_OPENDIR, 2, "/data")) else {
+        panic!("no handle");
+    };
+    let R::Names(mut names) = call(&mut s, &mut fs, handle_req(FXP_READDIR, 3, &h, |_| {})) else {
+        panic!("no names");
+    };
+    names.sort();
+    assert_eq!(
+        names,
+        [("d".into(), 0, true), ("hello.txt".into(), 11, false)]
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, handle_req(FXP_READDIR, 4, &h, |_| {})),
+        R::Status(FX_EOF)
+    );
+    let rename = frame(FXP_RENAME, 5, |w| {
+        w.string(b"/data/hello.txt");
+        w.string(b"/data/d/hi.txt");
+    });
+    assert_eq!(call(&mut s, &mut fs, rename), R::Status(FX_OK));
+    let rename_dir = frame(FXP_RENAME, 50, |w| {
+        w.string(b"/data/d");
+        w.string(b"/data/e");
+    });
+    assert_eq!(
+        call(&mut s, &mut fs, rename_dir),
+        R::Status(FX_OP_UNSUPPORTED)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(FXP_RMDIR, 6, "/data/d")),
+        R::Status(FX_FAILURE),
+        "not empty"
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(FXP_REMOVE, 7, "/data/d/hi.txt")),
+        R::Status(FX_OK)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(FXP_RMDIR, 8, "/data/d")),
+        R::Status(FX_OK)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(FXP_STAT, 9, "/data/d")),
+        R::Status(FX_NO_SUCH_FILE)
+    );
+}
+
+#[test]
+fn sshds_own_store_is_never_served_whatever_the_spelling() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    for (id, path) in [
+        "/srv/sshd/authorized_keys",
+        "/srv/sshd",
+        "/SRV/SSHD/authorized_keys",
+        "/data/../srv/sshd/authorized_keys",
+        "../srv/./sshd",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = id as u32 * 10;
+        assert_eq!(
+            call(&mut s, &mut fs, open_req(id, path, PF_READ)),
+            R::Status(FX_PERMISSION_DENIED),
+            "{path}"
+        );
+        assert_eq!(
+            call(
+                &mut s,
+                &mut fs,
+                open_req(id + 1, path, PF_WRITE | PF_CREAT | PF_TRUNC)
+            ),
+            R::Status(FX_PERMISSION_DENIED)
+        );
+        for kind in [FXP_STAT, FXP_REMOVE, FXP_RMDIR, FXP_OPENDIR, FXP_REALPATH] {
+            assert_eq!(
+                call(&mut s, &mut fs, path_req(kind, id + 2, path)),
+                R::Status(FX_PERMISSION_DENIED)
+            );
+        }
+        let rename_in = frame(FXP_RENAME, id + 3, |w| {
+            w.string(b"/data/hello.txt");
+            w.string(path.as_bytes());
+        });
+        assert_eq!(
+            call(&mut s, &mut fs, rename_in),
+            R::Status(FX_PERMISSION_DENIED)
+        );
+    }
+    // Listing /srv hides it.
+    let R::Handle(h) = call(&mut s, &mut fs, path_req(FXP_OPENDIR, 100, "/srv")) else {
+        panic!("no handle");
+    };
+    assert_eq!(
+        call(&mut s, &mut fs, handle_req(FXP_READDIR, 101, &h, |_| {})),
+        R::Status(FX_EOF)
+    );
+    assert_eq!(fs.files["/srv/sshd/authorized_keys"], b"ssh-ed25519 AAAA");
+}
+
+#[test]
+fn the_vfs_verdict_and_unsupported_operations_become_status_codes() {
+    let mut fs = MemFs::new();
+    fs.denied.push("/bin");
+    fs.dirs.push("/bin".into());
+    let mut s = started(&mut fs);
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            open_req(1, "/bin/evil", PF_WRITE | PF_CREAT | PF_TRUNC)
+        ),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+    // Random-offset writes and read-write handles are refused, not faked.
+    let R::Handle(h) = call(&mut s, &mut fs, open_req(2, "/data/f", PF_WRITE | PF_CREAT)) else {
+        panic!("no handle");
+    };
+    let gap = handle_req(FXP_WRITE, 3, &h, |w| {
+        w.u64(10);
+        w.string(b"x");
+    });
+    assert_eq!(call(&mut s, &mut fs, gap), R::Status(FX_OP_UNSUPPORTED));
+    assert_eq!(
+        call(&mut s, &mut fs, open_req(4, "/data/f", PF_READ | PF_WRITE)),
+        R::Status(FX_OP_UNSUPPORTED)
+    );
+    // Append continues at the end; EXCL refuses an existing file.
+    let R::Handle(a) = call(
+        &mut s,
+        &mut fs,
+        open_req(5, "/data/hello.txt", PF_WRITE | PF_APPEND),
+    ) else {
+        panic!("no handle");
+    };
+    let more = handle_req(FXP_WRITE, 6, &a, |w| {
+        w.u64(11);
+        w.string(b"!");
+    });
+    assert_eq!(call(&mut s, &mut fs, more), R::Status(FX_OK));
+    assert_eq!(fs.files["/data/hello.txt"], b"hello world!");
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            open_req(7, "/data/hello.txt", PF_WRITE | PF_CREAT | PF_EXCL)
+        ),
+        R::Status(FX_FAILURE)
+    );
+    // Reading through a write handle, a stale handle, SETSTAT and SYMLINK.
+    let read_w = handle_req(FXP_READ, 8, &h, |w| {
+        w.u64(0);
+        w.u32(10);
+    });
+    assert_eq!(call(&mut s, &mut fs, read_w), R::Status(FX_FAILURE));
+    call(&mut s, &mut fs, handle_req(FXP_CLOSE, 9, &h, |_| {}));
+    assert_eq!(
+        call(&mut s, &mut fs, handle_req(FXP_CLOSE, 10, &h, |_| {})),
+        R::Status(FX_FAILURE)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, handle_req(FXP_FSTAT, 11, b"xx", |_| {})),
+        R::Status(FX_FAILURE)
+    );
+    let setstat = frame(9, 12, |w| {
+        w.string(b"/data/f");
+        w.u32(0);
+    });
+    assert_eq!(call(&mut s, &mut fs, setstat), R::Status(FX_OP_UNSUPPORTED));
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(20, 13, "/data/l")),
+        R::Status(FX_OP_UNSUPPORTED)
+    );
+    // A truncated request is a bad message, the session goes on.
+    let short = {
+        let mut w = Out(Vec::new());
+        w.u8(FXP_OPEN);
+        w.u32(14);
+        w.u32(100);
+        let mut out = (w.0.len() as u32).to_be_bytes().to_vec();
+        out.extend(w.0);
+        out
+    };
+    assert_eq!(call(&mut s, &mut fs, short), R::Status(FX_BAD_MESSAGE));
+}
+
+#[test]
+fn handles_are_bounded_and_reused() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    let mut handles = Vec::new();
+    for id in 0..MAX_HANDLES as u32 {
+        let R::Handle(h) = call(&mut s, &mut fs, open_req(id, "/data/hello.txt", PF_READ)) else {
+            panic!("no handle");
+        };
+        handles.push(h);
+    }
+    assert_eq!(
+        call(&mut s, &mut fs, open_req(100, "/data/hello.txt", PF_READ)),
+        R::Status(FX_FAILURE)
+    );
+    call(
+        &mut s,
+        &mut fs,
+        handle_req(FXP_CLOSE, 101, &handles[3], |_| {}),
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, open_req(102, "/data/hello.txt", PF_READ)),
+        R::Handle(handles[3].clone())
+    );
+    s.close(&mut fs);
+    assert_eq!(fs.released.len(), 1 + MAX_HANDLES);
+}
+
+#[test]
+fn framing_violations_end_the_subsystem_and_partial_input_waits() {
+    let mut fs = MemFs::new();
+    // A request before INIT.
+    let mut s = Server::new();
+    s.feed(&path_req(FXP_STAT, 1, "/"));
+    assert!(s.step(&mut fs, usize::MAX).is_err());
+    // A second INIT.
+    let mut s = started(&mut fs);
+    s.feed(&init());
+    assert!(s.step(&mut fs, usize::MAX).is_err());
+    // Oversized and zero lengths.
+    let mut s = started(&mut fs);
+    s.feed(&((MAX_MESSAGE as u32 + 1).to_be_bytes()));
+    assert!(s.step(&mut fs, usize::MAX).is_err());
+    let mut s = started(&mut fs);
+    s.feed(&[0, 0, 0, 0]);
+    assert!(s.step(&mut fs, usize::MAX).is_err());
+    // Split delivery: nothing until the message is whole; then two at once.
+    let mut s = started(&mut fs);
+    let a = path_req(FXP_STAT, 1, "/data");
+    let b = path_req(FXP_STAT, 2, "/data/hello.txt");
+    s.feed(&a[..3]);
+    assert!(s.idle());
+    assert!(s.accepts_input());
+    assert!(s.step(&mut fs, usize::MAX).unwrap().is_empty());
+    s.feed(&a[3..]);
+    s.feed(&b);
+    assert!(!s.idle());
+    // Too little output room: the requests wait.
+    assert!(s.step(&mut fs, REPLY_MAX - 1).unwrap().is_empty());
+    let out = s.step(&mut fs, usize::MAX).unwrap();
+    assert_eq!(out.iter().filter(|&&b| b == FXP_ATTRS).count(), 2);
+    assert!(s.idle());
+    // Undecoded input above the bound stops the socket reads.
+    s.feed(&vec![0u8; INBOX_LIMIT]);
+    assert!(!s.accepts_input());
+}

@@ -1,0 +1,615 @@
+//! SFTP version 3 (draft-ietf-secsh-filexfer-02), the `sftp` subsystem behind the
+//! dev feature `dev-sshd-sftp`: what OpenSSH `sftp` and `scp` (SFTP mode, the default
+//! since OpenSSH 9) need to copy files in and out of Cellos.
+//!
+//! This module is pure protocol over an [`Fs`]; the reactor feeds it the channel's
+//! bytes and drains its replies, `sftp_vfs` is the VFS backend.
+//!
+//! Scope and limits, all reported to the client as SFTP status codes:
+//! - Paths are absolute after normalisation; relative ones start at [`HOME`] (`/`,
+//!   the shell's default directory). The VFS policy decides what is readable or
+//!   writable, as for any Cell.
+//! - The server acts with sshd's identity, which the VFS admits to sshd's own store.
+//!   [`protected`] refuses `/srv/sshd` (host key seed, `authorized_keys`) here, before
+//!   the VFS is asked.
+//! - Writes are sequential: a file opened for writing is created or truncated (or
+//!   appended to) and each `WRITE` must continue at the current end. Random-offset
+//!   writes, `SETSTAT`/`FSETSTAT`, links and extensions are `OP_UNSUPPORTED`.
+//! - One message is at most [`MAX_MESSAGE`] bytes; a larger length, a message before
+//!   `INIT` or a second `INIT` ends the subsystem ([`Fatal`]).
+
+extern crate alloc;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+/// Protocol version we speak.
+pub const VERSION: u32 = 3;
+/// Largest message accepted (OpenSSH sends 32 KiB data plus a header).
+pub const MAX_MESSAGE: usize = 128 * 1024;
+/// Undecoded input held; the reactor stops reading the socket above it.
+pub const INBOX_LIMIT: usize = 256 * 1024;
+/// Largest `READ` answered at once; a client asking for more gets a short read.
+pub const READ_MAX: u32 = 32 * 1024;
+/// Output room one request needs before it is processed.
+pub const REPLY_MAX: usize = READ_MAX as usize + 1024;
+/// Directory entries per `READDIR` reply stop once the reply passes this size.
+const DIR_REPLY_BYTES: usize = 16 * 1024;
+const MAX_HANDLES: usize = 16;
+const MAX_PATH: usize = 1024;
+/// Where relative paths start.
+pub const HOME: &str = "/";
+
+const FXP_INIT: u8 = 1;
+const FXP_VERSION: u8 = 2;
+const FXP_OPEN: u8 = 3;
+const FXP_CLOSE: u8 = 4;
+const FXP_READ: u8 = 5;
+const FXP_WRITE: u8 = 6;
+const FXP_LSTAT: u8 = 7;
+const FXP_FSTAT: u8 = 8;
+const FXP_OPENDIR: u8 = 11;
+const FXP_READDIR: u8 = 12;
+const FXP_REMOVE: u8 = 13;
+const FXP_MKDIR: u8 = 14;
+const FXP_RMDIR: u8 = 15;
+const FXP_REALPATH: u8 = 16;
+const FXP_STAT: u8 = 17;
+const FXP_RENAME: u8 = 18;
+const FXP_STATUS: u8 = 101;
+const FXP_HANDLE: u8 = 102;
+const FXP_DATA: u8 = 103;
+const FXP_NAME: u8 = 104;
+const FXP_ATTRS: u8 = 105;
+
+pub const FX_OK: u32 = 0;
+pub const FX_EOF: u32 = 1;
+pub const FX_NO_SUCH_FILE: u32 = 2;
+pub const FX_PERMISSION_DENIED: u32 = 3;
+pub const FX_FAILURE: u32 = 4;
+pub const FX_BAD_MESSAGE: u32 = 5;
+pub const FX_OP_UNSUPPORTED: u32 = 8;
+
+pub const PF_READ: u32 = 0x01;
+pub const PF_WRITE: u32 = 0x02;
+pub const PF_APPEND: u32 = 0x04;
+pub const PF_CREAT: u32 = 0x08;
+pub const PF_TRUNC: u32 = 0x10;
+pub const PF_EXCL: u32 = 0x20;
+
+const ATTR_SIZE: u32 = 0x01;
+const ATTR_UIDGID: u32 = 0x02;
+const ATTR_PERMISSIONS: u32 = 0x04;
+const ATTR_ACMODTIME: u32 = 0x08;
+const ATTR_EXTENDED: u32 = 0x8000_0000;
+
+/// What a file operation can fail with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FsError {
+    NotFound,
+    Denied,
+    Unsupported,
+    Failure,
+}
+
+/// Size and kind of a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stat {
+    pub size: u64,
+    pub dir: bool,
+}
+
+/// The file system the server works on.
+pub trait Fs {
+    fn stat(&mut self, path: &str) -> Result<Stat, FsError>;
+    /// Up to `buf.len()` bytes at `offset`; 0 at the end of the file.
+    fn read(&mut self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError>;
+    /// Create `path` empty, or truncate it.
+    fn create(&mut self, path: &str) -> Result<(), FsError>;
+    fn append(&mut self, path: &str, bytes: &[u8]) -> Result<(), FsError>;
+    /// Entry names of a directory with their stat.
+    fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError>;
+    fn mkdir(&mut self, path: &str) -> Result<(), FsError>;
+    fn remove(&mut self, path: &str) -> Result<(), FsError>;
+    fn rmdir(&mut self, path: &str) -> Result<(), FsError>;
+    /// Fails when `to` exists (SFTP v3 rename semantics).
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
+    /// A read handle on `path` closed: any state kept for it may go.
+    fn release(&mut self, path: &str);
+}
+
+/// The subsystem cannot go on; the channel ends with status 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fatal(pub &'static str);
+
+/// `path` against [`HOME`], with `.`, `..` and repeated `/` resolved. `..` above the
+/// root stays at the root.
+pub fn normalize(path: &str) -> String {
+    let base = if path.starts_with('/') { "" } else { HOME };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in base.split('/').chain(path.split('/')) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            name => parts.push(name),
+        }
+    }
+    let mut out = String::from("/");
+    out.push_str(&parts.join("/"));
+    out
+}
+
+/// sshd's own store (host key seed, `authorized_keys`). The VFS admits sshd there
+/// because it owns it, and this server acts as sshd: it must never reach it for a
+/// client. Compared without case, like the FAT-backed volumes.
+pub fn protected(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower == "/srv/sshd" || lower.starts_with("/srv/sshd/")
+}
+
+enum Handle {
+    /// Read-only file.
+    Reader { path: String },
+    /// Write-only file; the next `WRITE` must start at `size`.
+    Writer { path: String, size: u64 },
+    Dir {
+        entries: Vec<(String, Stat)>,
+        next: usize,
+    },
+}
+
+type Status = (u32, &'static str);
+
+enum Reply {
+    Status(Status),
+    Handle(usize),
+    Data(Vec<u8>),
+    /// `(name, longname, attributes)`.
+    Name(Vec<(String, String, Option<Stat>)>),
+    Attrs(Stat),
+}
+
+const BAD: Status = (FX_BAD_MESSAGE, "malformed request");
+
+fn fs_status(error: FsError) -> Status {
+    match error {
+        FsError::NotFound => (FX_NO_SUCH_FILE, "no such file"),
+        FsError::Denied => (FX_PERMISSION_DENIED, "permission denied"),
+        FsError::Unsupported => (FX_OP_UNSUPPORTED, "not supported here"),
+        FsError::Failure => (FX_FAILURE, "failure"),
+    }
+}
+
+/// Big-endian fields of one message body.
+struct Cursor<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        if self.rest.len() < n {
+            return None;
+        }
+        let (head, tail) = self.rest.split_at(n);
+        self.rest = tail;
+        Some(head)
+    }
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_be_bytes(self.take(4)?.try_into().ok()?))
+    }
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_be_bytes(self.take(8)?.try_into().ok()?))
+    }
+    fn string(&mut self) -> Option<&'a [u8]> {
+        let n = self.u32()? as usize;
+        self.take(n)
+    }
+    /// Skip an ATTRS block; its values are not applied.
+    fn attrs(&mut self) -> Option<()> {
+        let flags = self.u32()?;
+        if flags & ATTR_SIZE != 0 {
+            self.u64()?;
+        }
+        if flags & ATTR_UIDGID != 0 {
+            self.take(8)?;
+        }
+        if flags & ATTR_PERMISSIONS != 0 {
+            self.u32()?;
+        }
+        if flags & ATTR_ACMODTIME != 0 {
+            self.take(8)?;
+        }
+        if flags & ATTR_EXTENDED != 0 {
+            for _ in 0..self.u32()? {
+                self.string()?;
+                self.string()?;
+            }
+        }
+        Some(())
+    }
+}
+
+struct Out(Vec<u8>);
+
+impl Out {
+    fn u8(&mut self, v: u8) {
+        self.0.push(v);
+    }
+    fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_be_bytes());
+    }
+    fn u64(&mut self, v: u64) {
+        self.0.extend_from_slice(&v.to_be_bytes());
+    }
+    fn string(&mut self, s: &[u8]) {
+        self.u32(s.len() as u32);
+        self.0.extend_from_slice(s);
+    }
+    fn attrs(&mut self, stat: Option<Stat>) {
+        match stat {
+            Some(stat) => {
+                self.u32(ATTR_SIZE | ATTR_PERMISSIONS);
+                self.u64(stat.size);
+                self.u32(if stat.dir { 0o040_755 } else { 0o100_644 });
+            }
+            None => self.u32(0),
+        }
+    }
+}
+
+/// `ls -l` style line OpenSSH `sftp` prints for `ls -l`.
+fn long_name(name: &str, stat: Stat) -> String {
+    let mode = if stat.dir { "drwxr-xr-x" } else { "-rw-r--r--" };
+    format!(
+        "{mode}    1 cellos   cellos   {:>10} Jan  1  1970 {name}",
+        stat.size
+    )
+}
+
+/// One SFTP server per subsystem channel.
+pub struct Server {
+    inbox: Vec<u8>,
+    started: bool,
+    handles: Vec<Option<Handle>>,
+}
+
+impl Default for Server {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Server {
+    pub fn new() -> Self {
+        Self {
+            inbox: Vec::new(),
+            started: false,
+            handles: Vec::new(),
+        }
+    }
+
+    /// Channel bytes from the client.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.inbox.extend_from_slice(bytes);
+    }
+
+    /// Whether the reactor may read more client data.
+    pub fn accepts_input(&self) -> bool {
+        self.inbox.len() < INBOX_LIMIT
+    }
+
+    /// No complete message is waiting.
+    pub fn idle(&self) -> bool {
+        match self.inbox.get(..4) {
+            Some(len) => {
+                let len = u32::from_be_bytes([len[0], len[1], len[2], len[3]]) as usize;
+                self.inbox.len() < 4 + len
+            }
+            None => true,
+        }
+    }
+
+    /// Answer the buffered requests while the replies fit in `room` output bytes.
+    pub fn step<F: Fs>(&mut self, fs: &mut F, room: usize) -> Result<Vec<u8>, Fatal> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        let result = loop {
+            if out.len() + REPLY_MAX > room {
+                break Ok(());
+            }
+            let Some(len) = self.inbox.get(at..at + 4) else {
+                break Ok(());
+            };
+            let len = u32::from_be_bytes([len[0], len[1], len[2], len[3]]) as usize;
+            if len == 0 || len > MAX_MESSAGE {
+                break Err(Fatal("sftp message length out of bounds"));
+            }
+            if self.inbox.len() < at + 4 + len {
+                break Ok(());
+            }
+            let message = self.inbox[at + 4..at + 4 + len].to_vec();
+            at += 4 + len;
+            match self.message(fs, &message) {
+                Ok(reply) => {
+                    out.extend_from_slice(&(reply.len() as u32).to_be_bytes());
+                    out.extend_from_slice(&reply);
+                }
+                Err(fatal) => break Err(fatal),
+            }
+        };
+        self.inbox.drain(..at);
+        result.map(|()| out)
+    }
+
+    /// The subsystem ends: give up every handle.
+    pub fn close<F: Fs>(&mut self, fs: &mut F) {
+        for handle in self.handles.drain(..).flatten() {
+            if let Handle::Reader { path } = handle {
+                fs.release(&path);
+            }
+        }
+    }
+
+    fn message<F: Fs>(&mut self, fs: &mut F, message: &[u8]) -> Result<Vec<u8>, Fatal> {
+        let mut r = Cursor { rest: message };
+        let kind = r.u8().ok_or(Fatal("empty sftp message"))?;
+        if !self.started {
+            if kind != FXP_INIT || r.u32().is_none() {
+                return Err(Fatal("sftp session must start with INIT"));
+            }
+            self.started = true;
+            let mut w = Out(Vec::new());
+            w.u8(FXP_VERSION);
+            w.u32(VERSION);
+            return Ok(w.0);
+        }
+        if kind == FXP_INIT {
+            return Err(Fatal("second sftp INIT"));
+        }
+        let id = r.u32().ok_or(Fatal("sftp request without id"))?;
+        let reply = self.request(fs, kind, &mut r).unwrap_or_else(Reply::Status);
+        Ok(encode(id, reply))
+    }
+
+    fn path(r: &mut Cursor) -> Result<String, Status> {
+        let raw = r.string().ok_or(BAD)?;
+        let text = core::str::from_utf8(raw).map_err(|_| (FX_NO_SUCH_FILE, "path is not UTF-8"))?;
+        if text.len() > MAX_PATH || text.contains('\0') {
+            return Err((FX_FAILURE, "path too long or invalid"));
+        }
+        let path = normalize(text);
+        if protected(&path) {
+            return Err((FX_PERMISSION_DENIED, "sshd's own store is not served"));
+        }
+        Ok(path)
+    }
+
+    fn slot(&self, r: &mut Cursor) -> Result<usize, Status> {
+        const INVALID: Status = (FX_FAILURE, "invalid handle");
+        let raw = r.string().ok_or(BAD)?;
+        let index = u32::from_be_bytes(raw.try_into().map_err(|_| INVALID)?) as usize;
+        match self.handles.get(index) {
+            Some(Some(_)) => Ok(index),
+            _ => Err(INVALID),
+        }
+    }
+
+    fn insert(&mut self, handle: Handle) -> Result<Reply, Status> {
+        let free = self.handles.iter().position(Option::is_none);
+        let index = match free {
+            Some(index) => index,
+            None if self.handles.len() < MAX_HANDLES => {
+                self.handles.push(None);
+                self.handles.len() - 1
+            }
+            None => return Err((FX_FAILURE, "too many open handles")),
+        };
+        self.handles[index] = Some(handle);
+        Ok(Reply::Handle(index))
+    }
+
+    fn request<F: Fs>(&mut self, fs: &mut F, kind: u8, r: &mut Cursor) -> Result<Reply, Status> {
+        const OK: Reply = Reply::Status((FX_OK, "ok"));
+        match kind {
+            FXP_REALPATH => {
+                let path = Self::path(r)?;
+                Ok(Reply::Name(vec![(path.clone(), path, None)]))
+            }
+            FXP_STAT | FXP_LSTAT => {
+                let path = Self::path(r)?;
+                fs.stat(&path).map(Reply::Attrs).map_err(fs_status)
+            }
+            FXP_FSTAT => {
+                let index = self.slot(r)?;
+                match &self.handles[index] {
+                    Some(Handle::Reader { path }) | Some(Handle::Writer { path, .. }) => {
+                        fs.stat(path).map(Reply::Attrs).map_err(fs_status)
+                    }
+                    _ => Err((FX_FAILURE, "not a file handle")),
+                }
+            }
+            FXP_OPEN => {
+                let path = Self::path(r)?;
+                let flags = r.u32().ok_or(BAD)?;
+                r.attrs().ok_or(BAD)?;
+                self.open(fs, path, flags)
+            }
+            FXP_CLOSE => {
+                let index = self.slot(r)?;
+                if let Some(Handle::Reader { path }) = self.handles[index].take() {
+                    fs.release(&path);
+                }
+                Ok(OK)
+            }
+            FXP_READ => {
+                let index = self.slot(r)?;
+                let offset = r.u64().ok_or(BAD)?;
+                let len = r.u32().ok_or(BAD)?.min(READ_MAX) as usize;
+                let Some(Handle::Reader { path }) = &self.handles[index] else {
+                    return Err((FX_FAILURE, "handle not open for reading"));
+                };
+                let mut buf = vec![0u8; len];
+                match fs.read(path, offset, &mut buf).map_err(fs_status)? {
+                    0 => Err((FX_EOF, "end of file")),
+                    n => {
+                        buf.truncate(n);
+                        Ok(Reply::Data(buf))
+                    }
+                }
+            }
+            FXP_WRITE => {
+                let index = self.slot(r)?;
+                let offset = r.u64().ok_or(BAD)?;
+                let data = r.string().ok_or(BAD)?;
+                let Some(Handle::Writer { path, size }) = &mut self.handles[index] else {
+                    return Err((FX_FAILURE, "handle not open for writing"));
+                };
+                if offset != *size {
+                    return Err((FX_OP_UNSUPPORTED, "only sequential writes are supported"));
+                }
+                if !data.is_empty() {
+                    fs.append(path, data).map_err(fs_status)?;
+                    *size += data.len() as u64;
+                }
+                Ok(OK)
+            }
+            FXP_OPENDIR => {
+                let path = Self::path(r)?;
+                let mut entries = fs.list(&path).map_err(fs_status)?;
+                // sshd's own store never shows up as something to open.
+                if path == "/srv" {
+                    entries.retain(|(name, _)| !name.eq_ignore_ascii_case("sshd"));
+                }
+                self.insert(Handle::Dir { entries, next: 0 })
+            }
+            FXP_READDIR => {
+                let index = self.slot(r)?;
+                let Some(Handle::Dir { entries, next }) = &mut self.handles[index] else {
+                    return Err((FX_FAILURE, "not a directory handle"));
+                };
+                if *next >= entries.len() {
+                    return Err((FX_EOF, "end of directory"));
+                }
+                let mut names = Vec::new();
+                let mut bytes = 0;
+                while *next < entries.len() && bytes < DIR_REPLY_BYTES {
+                    let (name, stat) = &entries[*next];
+                    let long = long_name(name, *stat);
+                    bytes += name.len() + long.len() + 32;
+                    names.push((name.clone(), long, Some(*stat)));
+                    *next += 1;
+                }
+                Ok(Reply::Name(names))
+            }
+            FXP_REMOVE => {
+                let path = Self::path(r)?;
+                fs.remove(&path).map(|()| OK).map_err(fs_status)
+            }
+            FXP_MKDIR => {
+                let path = Self::path(r)?;
+                r.attrs().ok_or(BAD)?;
+                fs.mkdir(&path).map(|()| OK).map_err(fs_status)
+            }
+            FXP_RMDIR => {
+                let path = Self::path(r)?;
+                fs.rmdir(&path).map(|()| OK).map_err(fs_status)
+            }
+            FXP_RENAME => {
+                let from = Self::path(r)?;
+                let to = Self::path(r)?;
+                fs.rename(&from, &to).map(|()| OK).map_err(fs_status)
+            }
+            // SETSTAT/FSETSTAT (no modes or times to keep), READLINK/SYMLINK (no links),
+            // EXTENDED (none advertised) and anything else.
+            _ => Err((FX_OP_UNSUPPORTED, "operation not supported")),
+        }
+    }
+
+    fn open<F: Fs>(&mut self, fs: &mut F, path: String, flags: u32) -> Result<Reply, Status> {
+        let writing = flags & (PF_WRITE | PF_APPEND | PF_CREAT | PF_TRUNC) != 0;
+        if !writing {
+            if flags & PF_READ == 0 {
+                return Err(BAD);
+            }
+            let stat = fs.stat(&path).map_err(fs_status)?;
+            if stat.dir {
+                return Err((FX_FAILURE, "is a directory"));
+            }
+            return self.insert(Handle::Reader { path });
+        }
+        if flags & PF_READ != 0 {
+            return Err((FX_OP_UNSUPPORTED, "read-write handles are not supported"));
+        }
+        if flags & (PF_WRITE | PF_APPEND) == 0 {
+            return Err(BAD);
+        }
+        let existing = match fs.stat(&path) {
+            Ok(stat) => Some(stat),
+            Err(FsError::NotFound) => None,
+            Err(error) => return Err(fs_status(error)),
+        };
+        if existing.is_some_and(|stat| stat.dir) {
+            return Err((FX_FAILURE, "is a directory"));
+        }
+        if existing.is_some() && flags & PF_EXCL != 0 {
+            return Err((FX_FAILURE, "file exists"));
+        }
+        let size = match existing {
+            Some(stat) if flags & PF_TRUNC == 0 => stat.size,
+            None if flags & PF_CREAT == 0 => return Err((FX_NO_SUCH_FILE, "no such file")),
+            _ => {
+                fs.create(&path).map_err(fs_status)?;
+                0
+            }
+        };
+        self.insert(Handle::Writer { path, size })
+    }
+}
+
+fn encode(id: u32, reply: Reply) -> Vec<u8> {
+    let mut w = Out(Vec::new());
+    match reply {
+        Reply::Status((code, message)) => {
+            w.u8(FXP_STATUS);
+            w.u32(id);
+            w.u32(code);
+            w.string(message.as_bytes());
+            w.string(b"en");
+        }
+        Reply::Handle(index) => {
+            w.u8(FXP_HANDLE);
+            w.u32(id);
+            w.string(&(index as u32).to_be_bytes());
+        }
+        Reply::Data(bytes) => {
+            w.u8(FXP_DATA);
+            w.u32(id);
+            w.string(&bytes);
+        }
+        Reply::Name(names) => {
+            w.u8(FXP_NAME);
+            w.u32(id);
+            w.u32(names.len() as u32);
+            for (name, long, stat) in names {
+                w.string(name.as_bytes());
+                w.string(long.as_bytes());
+                w.attrs(stat);
+            }
+        }
+        Reply::Attrs(stat) => {
+            w.u8(FXP_ATTRS);
+            w.u32(id);
+            w.attrs(Some(stat));
+        }
+    }
+    w.0
+}
+
+#[cfg(test)]
+mod tests;

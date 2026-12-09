@@ -1,5 +1,6 @@
 //! Connection protocol (RFC 4254), reachable only in `ActiveSession`: one `session`
-//! channel that hosts a real `cellbox sh` (`shell`) or one command line (`exec`).
+//! channel that hosts a real `cellbox sh` (`shell`), one command line (`exec`) or, in a
+//! build with the dev feature `dev-sshd-sftp`, the `sftp` subsystem.
 //!
 //! This module is pure protocol: it never talks to the shell. Requests that need the
 //! shell become [`ShellAction`]s the reactor drains with [`SshSession::take_actions`];
@@ -61,7 +62,10 @@ pub enum ShellAction {
         rows: u16,
         cols: u16,
     },
-    /// Terminal bytes typed by the client.
+    /// Start the `sftp` subsystem, then answer with [`SshSession::start_result`]. The
+    /// channel carries raw protocol bytes both ways, never translated.
+    StartSftp,
+    /// Terminal bytes typed by the client (subsystem bytes for `sftp`).
     Input(Vec<u8>),
     Resize {
         rows: u16,
@@ -324,7 +328,18 @@ impl SshSession {
                     return Ok(());
                 }
             }
-            // env, x11-req, subsystem (sftp), signal, auth-agent-req…: refused.
+            b"subsystem" if idle && cfg!(feature = "dev-sshd-sftp") => {
+                if r.read_string().ok_or(MALFORMED)? == b"sftp" {
+                    // Binary protocol: no pty translation even after a `pty-req`.
+                    self.channel.pty = None;
+                    self.channel.stage = Stage::Starting { want_reply };
+                    self.channel.actions.push(ShellAction::StartSftp);
+                    return Ok(());
+                }
+                false
+            }
+            // env, x11-req, other subsystems (sftp without the dev feature), signal,
+            // auth-agent-req…: refused.
             _ => false,
         };
         if want_reply {

@@ -72,7 +72,11 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   cài vào sandbox `/data/bin/` (ceiling rỗng: không mạng/thiết bị/ghi file), kiểm cấu trúc ELF/manifest/arch
   trước khi ghi, giữ `.prev`; tìm lệnh `/bin/NAME` trước rồi mới `/data/bin/NAME`. Không đổi kernel/ABI/VFS.
   Còn mở (vẫn lock 0024): ghi `/bin`, gói có quyền, upgrade service, nguồn HTTP; chưa smoke QEMU.
-- [ ] **B3 chép file vào/ra:** chưa có SFTP/scp; httpd `/api/files` còn lỗi liệt kê theo path dưới cwd handle.
+- [x] **B3 chép file vào/ra (2026-12-09, sshd feature dev `dev-sshd-sftp`):** subsystem SFTP v3
+  (`sftp.rs` pure protocol + `sftp_vfs.rs`), OpenSSH `sftp`/`scp` chạy được: open/read/write tuần tự/close,
+  stat, ls, mkdir, rm, rmdir, rename. Danh tính sshd + luật VFS; `/srv/sshd` bị chặn trước VFS. Docs: KL5.
+  Còn mở: ghi random-offset (chờ B7 write_at), setstat/symlink, rename thư mục (VFS chỉ đổi tên file),
+  chưa smoke QEMU; httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** `diff`, `less`/`more`, `xargs`, `cut`, `tr`, `stat`, `du`, `df`,
   `printf`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump`, `tar`/`gzip`, `chmod`/`ln` (cần ABI), `man`.
 - [ ] **B5 chạy nền `&` lệnh ngoài:** `executor.rs` `run_foreground` từ chối

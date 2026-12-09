@@ -1,5 +1,6 @@
 //! The TCP side: listen on :22, serve one connection at a time, and pump the hosted
-//! shell (`remote`) between the socket and the session channel.
+//! shell (`remote`) or, with `dev-sshd-sftp`, the SFTP server between the socket and
+//! the session channel.
 
 extern crate alloc;
 use alloc::vec::Vec;
@@ -52,11 +53,21 @@ fn now_ms() -> u64 {
     sys_get_time_ms().unwrap_or(0)
 }
 
+/// The SFTP server of a `subsystem sftp` channel and the VFS it works on.
+#[cfg(feature = "dev-sshd-sftp")]
+struct Sftp {
+    server: crate::sftp::Server,
+    fs: crate::sftp_vfs::VfsFs,
+}
+#[cfg(not(feature = "dev-sshd-sftp"))]
+type Sftp = core::convert::Infallible;
+
 struct Client {
     cap: u32,
     session: SshSession,
     accepted_ms: u64,
     remote: Option<Remote>,
+    sftp: Option<Sftp>,
 }
 
 impl Client {
@@ -84,9 +95,26 @@ impl Client {
                         out.extend(self.session.start_result(false));
                     }
                 },
+                ShellAction::StartSftp => {
+                    #[cfg(feature = "dev-sshd-sftp")]
+                    {
+                        log("[sshd] subsystem: sftp started");
+                        self.sftp = Some(Sftp {
+                            server: crate::sftp::Server::new(),
+                            fs: crate::sftp_vfs::VfsFs::new(),
+                        });
+                        out.extend(self.session.start_result(true));
+                    }
+                    #[cfg(not(feature = "dev-sshd-sftp"))]
+                    out.extend(self.session.start_result(false));
+                }
                 ShellAction::Input(bytes) => {
                     if let Some(remote) = self.remote.as_mut() {
                         remote.input(&bytes);
+                    }
+                    #[cfg(feature = "dev-sshd-sftp")]
+                    if let Some(sftp) = self.sftp.as_mut() {
+                        sftp.server.feed(&bytes);
                     }
                 }
                 ShellAction::Resize { rows, cols } => {
@@ -98,20 +126,68 @@ impl Client {
                     if let Some(remote) = self.remote.as_mut() {
                         remote.end_input();
                     }
+                    // The sftp client is done once its input ends; answer what is
+                    // buffered, then close the channel with status 0.
+                    #[cfg(feature = "dev-sshd-sftp")]
+                    if let Some(mut sftp) = self.sftp.take() {
+                        let room = self.session.output_room();
+                        if let Ok(reply) = sftp.server.step(&mut sftp.fs, room) {
+                            out.extend(self.session.queue_output(false, &reply));
+                        }
+                        sftp.server.close(&mut sftp.fs);
+                        out.extend(self.session.finish(Some(0)));
+                    }
                 }
                 ShellAction::Close => {
                     if let Some(remote) = self.remote.take() {
                         remote.close();
                     }
+                    self.close_sftp();
                 }
             }
         }
         out
     }
 
+    /// Answer the buffered SFTP requests the channel has room for; a protocol violation
+    /// ends the channel with status 1.
+    #[cfg(feature = "dev-sshd-sftp")]
+    fn pump_sftp(&mut self) -> (Vec<u8>, bool) {
+        let mut out = Vec::new();
+        let Some(sftp) = self.sftp.as_mut() else {
+            return (out, false);
+        };
+        if sftp.server.idle() {
+            return (out, false);
+        }
+        match sftp.server.step(&mut sftp.fs, self.session.output_room()) {
+            Ok(reply) if reply.is_empty() => return (out, false),
+            Ok(reply) => out.extend(self.session.queue_output(false, &reply)),
+            Err(crate::sftp::Fatal(why)) => {
+                log2("[sshd] sftp: ", why);
+                self.close_sftp();
+                out.extend(self.session.finish(Some(1)));
+            }
+        }
+        (out, true)
+    }
+
+    fn close_sftp(&mut self) {
+        #[cfg(feature = "dev-sshd-sftp")]
+        if let Some(mut sftp) = self.sftp.take() {
+            sftp.server.close(&mut sftp.fs);
+        }
+        #[cfg(not(feature = "dev-sshd-sftp"))]
+        self.sftp.take();
+    }
+
     /// Move input into the shell and its output into the channel; report the exit.
     /// Returns the bytes to send and whether anything moved.
     fn pump_shell(&mut self) -> (Vec<u8>, bool) {
+        #[cfg(feature = "dev-sshd-sftp")]
+        if self.sftp.is_some() {
+            return self.pump_sftp();
+        }
         let mut out = Vec::new();
         let Some(remote) = self.remote.as_mut() else {
             return (out, false);
@@ -159,6 +235,10 @@ impl Client {
     }
 
     fn accepts_input(&self) -> bool {
+        #[cfg(feature = "dev-sshd-sftp")]
+        if let Some(sftp) = self.sftp.as_ref() {
+            return sftp.server.accepts_input();
+        }
         self.remote.as_ref().is_none_or(Remote::accepts_input)
     }
 
@@ -166,6 +246,7 @@ impl Client {
         if let Some(remote) = self.remote.take() {
             remote.close();
         }
+        self.close_sftp();
     }
 }
 
@@ -225,6 +306,7 @@ pub fn run(host_key: KeyPair) -> ! {
                     session,
                     accepted_ms: now_ms(),
                     remote: None,
+                    sftp: None,
                 });
                 work_done = true;
             }

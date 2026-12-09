@@ -10,6 +10,11 @@
 //! A logged-in session channel hosts the real shell (`remote`): `/bin/cellbox sh` for
 //! `shell`, `sh -c LINE` for `exec`, attached as an Ssh-kind terminal frontend. The
 //! launch edge exists only in a kernel built with `dev-sshd-shell`.
+//!
+//! With the dev feature `dev-sshd-sftp` (never in a canonical or release image) the
+//! channel can instead run the `sftp` subsystem (`sftp`), so OpenSSH `sftp`/`scp` copy
+//! files in and out through the VFS with sshd's identity; sshd's own store is never
+//! served.
 
 #![cfg_attr(target_os = "none", no_std)]
 #![cfg_attr(target_os = "none", no_main)]
@@ -26,6 +31,9 @@ mod handshake;
 mod host_key;
 mod kex;
 mod session;
+// The SFTP v3 server: host-tested always, linked only with the dev feature.
+#[cfg(any(test, feature = "dev-sshd-sftp"))]
+mod sftp;
 mod ssh_packet;
 
 // GetRandom: per-connection KEX secrets and the first host key.
@@ -102,6 +110,8 @@ fn cell_main() {
 mod reactor;
 #[cfg(target_os = "none")]
 mod remote;
+#[cfg(all(target_os = "none", feature = "dev-sshd-sftp"))]
+mod sftp_vfs;
 
 #[cfg(not(target_os = "none"))]
 fn main() {}
