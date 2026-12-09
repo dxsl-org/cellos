@@ -102,8 +102,21 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
   `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
   có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Chưa smoke QEMU.
-- [ ] **B8 toolchain:** chỉ có Lua và Python (Monty, Tier 2). Chốt hướng dev: build chéo trên host + đẩy vào,
-  hay hộp dev Linux qua Tier 3 (`hv`).
+- [x] **B8 toolchain (2026-12-09, anh chọn build chéo trên host):** `scripts/cellos-pkg-build.py`
+  `build` (cargo với cờ codegen của lane image, riscv64/aarch64/x86_64, `--sign` qua `cellos-sign`), `check` (lặp lại đúng
+  luật từ chối của `pkg install`, test `scripts/test_cellos_pkg_build.py` ghim vào `pkg.rs`/`libs/abi`), `stage` (mcopy vào
+  P1 FAT32 = `/mnt/sd` của disk đang tắt, không cần mạng) và `push` (scp/SFTP + `ssh` exec `pkg install`, chỉ build
+  dev). Mẫu `cells/demos/hello-pkg` (manifest rỗng, 5 syscall). Hướng dẫn `docs/guides/cli-dev-workflow.md`.
+  Smoke QEMU RV64 (disk dựng lại từ HEAD): stage → `pkg install /mnt/sd/hello-pkg` → chạy từ `/data/bin` (Tier 2,
+  sandbox), `&`, `which`, `export PATH` gợi ý, `pkg remove`, `pkg install` từ chối file không phải ELF.
+  Smoke bắt được lỗi có từ trước và đã sửa: `wc`/`head`/`tail`/`sort`/`uniq`/`awk` đọc file qua BootFS nên không mở
+  được file trong `/data`; nay đọc qua VFS trước (≤1 MiB), BootFS chỉ là fallback.
+  Còn mở (smoke 2026-12-09, có từ trước, không do pkg): trên serial shell của image headless, stdout của lệnh ngoài đi
+  thẳng UART (đường legacy, `typed::admit_legacy`). Vì vậy `/bin/echo zz > /data/e.txt` tạo file rỗng và in ra màn hình;
+  `ext | tr` chạy lệnh ngoài nhưng bỏ qua builtin mà không báo lỗi. Cần: nối stream của lệnh ngoài khi không có
+  session, hoặc ít nhất từ chối rõ ràng. `push` chưa smoke (chưa có script dựng image có `/bin/sshd`);
+  `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
+  trên Cellos, hộp dev Linux Tier 3.
 
 ## Desktop Ecosystem & GUI Roadmap
 

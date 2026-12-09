@@ -1,0 +1,96 @@
+# CLI developer workflow: build on the host, install on Cellos
+
+Cellos has no compiler of its own (B8, 2026-12-09). A program is written and cross-built on a
+Linux/WSL host, then installed into the running system with the shell builtin `pkg`. This page
+is that loop end to end. The design limits come from `pkg` v0
+(`.agents/260712-1000-cell-package-distribution/pkg-v0-sandbox.md`) and the kernel launch profile.
+
+## What a package can do
+
+`pkg install` writes to `/data/bin/NAME`. `/data/bin/` is a kernel sandbox prefix
+(`catalog::SANDBOX_PREFIXES`): a Cell started from there has an **empty ceiling**: no network,
+no device, no VFS mutation, no spawn. It reads its arguments and writes the caller's stdout and
+stderr. A program that needs any of those rights belongs in `/bin`, which is built into the image and is never written at runtime
+(CELL-CONTRACT-0024).
+
+`pkg` refuses, before writing anything: a file that is not an ELF64 LE image for this kernel's
+architecture, an image without a valid `__ViCell_manifest`, a manifest that requests any
+capability, an image above 2 MiB, and a name outside `[a-z0-9._-]{1,32}` or ending in `.prev`.
+These checks only fail early; the kernel spawn gate decides when the program runs. A dev-posture
+kernel runs an unsigned image; a release kernel runs signed images only.
+
+Lookup: a command name resolves to `/bin/NAME` first, then to the directories of the shell
+variable `PATH` (default `/data/bin`), so a package never shadows a system program
+([cellbox-cli.md](../cellbox-cli.md), "Command lookup and `PATH`").
+
+## 1. Start from the template
+
+`cells/demos/hello-pkg` is the smallest installable program: an empty manifest
+(`tier = PROTECTION_CLASS_UNTRUSTED`), a five-entry syscall list (`Log, Yield, GetTime,
+StateRestore, CellSessionV1`) and session output through `ostd::io::ProcessOutput`. Copy it to a
+new directory under `cells/`, rename the package, and add the path to `members` in the root
+`Cargo.toml`.
+
+Keep the syscall list minimal: a Cell that declares `__ViCell_syscalls` is denied every syscall
+it did not list (except the always-permitted ones such as `Exit` and `Yield`). `ostd::args()` needs `StateRestore`; `ProcessOutput` and session writes need
+`CellSessionV1`; `ostd::session::monotonic_ns` needs `GetTime`.
+
+## 2. Build and check
+
+```bash
+python3 scripts/cellos-pkg-build.py build -p hello-pkg            # riscv64, unsigned
+python3 scripts/cellos-pkg-build.py build -p hello-pkg --sign     # dev key (scripts/cellos-sign)
+python3 scripts/cellos-pkg-build.py build -p hello-pkg --arch aarch64
+```
+
+`build` runs cargo with the image lanes' codegen flags (`relocation-model=pic`; on aarch64 also
+`+bti,+paca,+pacg`; x86_64 adds `-Z build-std=core,alloc`), then `check`, which applies the same
+refusals as `pkg install` on the host (`scripts/test_cellos_pkg_build.py` pins them to
+`cells/tools/cellbox/src/pkg.rs` and `libs/abi`). The ELF is
+`target/<target>/release/<package>`; `check FILE` re-checks any file.
+
+## 3. Get it onto Cellos
+
+**Disk image, no network (any kernel).** With QEMU stopped:
+
+```bash
+python3 scripts/cellos-pkg-build.py stage target/riscv64gc-unknown-none-elf/release/hello-pkg
+```
+
+copies the image to the FAT32 interop partition P1 of `disk_v3.img` (`--disk` for another
+image), which Cellos mounts as `/mnt/sd`. Boot (`./run.ps1`), then in the shell:
+
+```text
+pkg install /mnt/sd/hello-pkg
+hello-pkg a b
+```
+
+**Over SSH (dev builds only).** A kernel built with `dev-sshd-shell` and an sshd built with
+`dev-sshd-sftp` (both refused in canonical and release images; `docs/security-model.md`, known
+limitation 5) accept:
+
+```bash
+python3 scripts/cellos-pkg-build.py push target/riscv64gc-unknown-none-elf/release/hello-pkg \
+    --port 2222 -i ~/.ssh/id_ed25519
+```
+
+`push` copies the file to `/data/NAME.pkg` with `scp` (SFTP), then runs
+`pkg install /data/NAME.pkg NAME; rm /data/NAME.pkg` through `ssh` exec. The key must be in
+`/srv/sshd/authorized_keys`.
+
+## 4. Iterate
+
+`pkg install` over an existing name keeps the old image as `NAME.prev`; `pkg list`, `pkg info
+NAME` and `pkg remove NAME` manage the rest. `which NAME` shows which file a name runs.
+
+On the serial shell of a headless image an external program's stdout goes straight to the
+console: `mytool > FILE` leaves FILE empty and `mytool | tr …` skips the built-in (open in
+`.agents/TODO.md`, B8). Under a terminal session (GUI Terminal, `dev-sshd-shell`) external
+stages join byte pipelines and redirects.
+
+## Not covered yet
+
+A compiler on Cellos itself, packages with rights (network, file writes: needs path
+capabilities, ADR-0024), C/Zig packages through this script (the Tier 1b lanes have their own
+builders, [tier1b-c-zig.md](tier1b-c-zig.md)), and a Linux dev box under the Tier 3 hypervisor
+([tier3b-linux-vm.md](tier3b-linux-vm.md)).

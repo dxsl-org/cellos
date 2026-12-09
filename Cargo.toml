@@ -166,6 +166,7 @@ members = [
     # Cells - Demos (hardware/feature demos + games)
     "cells/demos/hello",
     "cells/demos/hello-cell",
+    "cells/demos/hello-pkg",
     "cells/demos/periph-demo",
     "cells/demos/sensor-demo",
     "cells/demos/spi-demo",

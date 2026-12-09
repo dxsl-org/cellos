@@ -133,6 +133,9 @@ cargo build --release --target riscv64gc-unknown-none-elf
 
 For multi-arch builds (ARM64, x86), see [getting-started.md](getting-started.md) § Build.
 
+To build a program on the host and install it into a running system with `pkg` (no image
+rebuild), see [guides/cli-dev-workflow.md](guides/cli-dev-workflow.md).
+
 ---
 
 ## Examples
