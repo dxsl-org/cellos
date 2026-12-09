@@ -27,8 +27,9 @@ use viui::{
     event::Event,
     node::ViNode,
     node_widgets::{button::Button, column::Column, label::Label},
+    renderer::TargetRenderer,
     signal::{Signal, SubscriptionHandle},
-    surface_renderer::ViSurfaceRenderer,
+    target::BufferTarget,
 };
 
 fn build_headless_ui() {
@@ -45,7 +46,7 @@ children.push(Box::new(Button::new("Increment", move || {
 })));
 
 let root = Column::new(children).with_spacing(8.0);
-let mut app = ViApp::new(Box::new(root), Box::new(ViSurfaceRenderer::new(320, 120)));
+let mut app = ViApp::new(Box::new(root), Box::new(TargetRenderer::new(BufferTarget::new(320, 120))));
 
 // Keep this handle alive for as long as the derived signal must update.
 let _subscriptions = [count_text_subscription];
@@ -54,7 +55,7 @@ app.tick(&events); // First tick lays out and renders the complete frame.
 }
 ```
 
-`ViSurfaceRenderer` owns an in-process BGRA pixel buffer and is the headless/test renderer. A displayed App Cell instead creates its own `ostd::display::ViSurface` and passes it to `renderer::FramebufferRenderer::new`. ViUI paints into that app-owned surface; the compositor does not own the widget tree or application state.
+`TargetRenderer` draws into any `target::PixelTarget`: the platform's pixel buffer plus damage reporting. With `BufferTarget` (an in-process BGRA buffer) it is the headless/test renderer. A displayed App Cell instead creates its own `ostd::display::ViSurface`, which is a `PixelTarget`, and passes it to `TargetRenderer::new`. ViUI paints into that app-owned surface; the compositor does not own the widget tree or application state.
 
 ### Signals, derived values, and subscriptions
 

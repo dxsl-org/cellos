@@ -32,7 +32,7 @@ Scout: [scout-report.md](scout-report.md).
 | # | Phase | Deliverable | Checkpoint | Status |
 |---|---|---|---|---|
 | 01 | [Raster and text leave ostd](phase-01-raster-text-crates.md) | `viui-raster` (MPL), `viui-text` (MPL), `viui-fonts` (OFL); every gui caller migrated; `ostd` loses `linear`/`font*`/`typography`; `LineIcon` as a `u8` wire value | **true** (slice A) | done: lanes green 2026-12-09 |
-| 02 | [Core platform contract](phase-02-core-platform-contract.md) | `PixelTarget`, core `PixelFormat`/`KeyState`/palette input; `surface::*`, renderer and executor draw on `&mut dyn PixelTarget` | — | pending |
+| 02 | [Core platform contract](phase-02-core-platform-contract.md) | `PixelTarget`, core `PixelFormat`/`KeyState`/palette input; `surface::*`, renderer and executor draw on `&mut dyn PixelTarget` | — | done: lanes green 2026-12-09 |
 | 03 | [viui-cellos adapter](phase-03-viui-cellos.md) | `window_lifecycle`, `managed_surface`, `input_bridge`, `ViSurface` target and appearance live in `viui-cellos`; apps migrated; `cargo tree -p viui` has no `ostd`/`wire`/`display-proto` | **true** (slice B) | pending |
 | 04 | [viui-winit desktop adapter](phase-04-viui-winit.md) | winit 0.30 + softbuffer adapter, desktop example, Linux run plus Windows/macOS `cargo check` in CI | — | pending |
 | 05 | [Standalone gate and docs](phase-05-standalone-gate.md) | CI job building and testing the viUI crates copied out of the tree; README, license files | **true** (slice C) | pending |
