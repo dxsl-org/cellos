@@ -141,12 +141,16 @@ component Counter {
 }
 "#);
 
-fn build_counter() {
-let (_state, _ui) = Counter::build();
+fn build_counter() -> alloc::boxed::Box<dyn viui::node::ViNode> {
+    use viui::build::IntoNode;
+    let counter = Counter::new(); // `counter.count` is the shared `Signal<i32>`
+    counter.into_node()
 }
 ```
 
-For standalone `.vi` files, use `viui-build` from `build.rs`. Both authoring paths generate ordinary Rust/node structures; they do not add another runtime or compositor protocol.
+For standalone `.vi` files, use `viui-build` from `build.rs`. Both paths emit the same builder code a person would write with `viui::build` (`ui::text(..)`, `ui::column![..]`, `.on_click(..)`); `vi-compiler --emit rust <file.vi>` prints it, so a crate can commit that Rust and drop the `.vi` file. They add no runtime or compositor protocol.
+
+What `.vi` covers: text interpolating one property, value widgets bound to a property (`@=` writes edits back on `TextEdit`, `Slider`, `CheckBox`), `Canvas { paint: <fn>; }`, and `Button { clicked => .. }`. `if`/`for` are evaluated once when the component is built. `Dialog`, `DropDown` and charts need the app's overlay queue or richer data and are built in Rust; using them in `.vi` fails the build with a `compile_error!`.
 
 ## Linear theming, semantic tokens, and palettes
 

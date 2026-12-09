@@ -4,6 +4,13 @@
 
 ## [Unreleased] Intel x86-64 C2C-only direction
 
+- **2026-12-09 — viUI: one API, three ways to build UI (plan `.agents/261208-2111-viui-unified-api`, phases 01-04).**
+  - Elm and the v1 widget stack are gone; `ViNode` is the only widget model. Value changes repaint without a relayout (5000 rows: progress change 3262 → 4 µs, same-size text change 8545 → 5 µs, hover 8846 → 51 µs).
+  - Rust builder `viui::build` (`text`, `button`, `slider`, `column![..]`, …) takes constants, shared `Signal`s or `Computed`s; `canvas(|cx, bounds| ..)` draws directly inside the tree.
+  - `.vi` compiles to that builder code: a component is a struct with `new()`, `pub` signals for its public properties and `impl IntoNode` (was `build() -> (Self, Root)`). `vi-compiler --emit rust <file.vi> [-o out.rs]` ejects it; `.vi` gains `Canvas { paint: <fn>; }`. `Dialog`, `DropDown`, charts, non-literal property defaults and callbacks other than `Button.clicked` now fail the build with a `compile_error!` instead of compiling to placeholders or wrong values.
+  - A label's or text field's measure probe no longer keeps its text signal alive (leaked once per dropped widget); dropped subscriptions are pruned on subscribe, not only on change.
+  - `gui/tools/vi-build` and `vi-build-test` are removed (`viui-build` is the build helper); CI runs the vi-compiler tests, whose snapshots viui compiles and renders against hand-written builder code.
+
 - **2026-12-05 — x86 guest: IA32_TSC_AUX per vCPU.**
   - Guest `WRMSR IA32_TSC_AUX` was dropped (`msr_access.rs` `_ => true`, SVM's stub) while `RDTSCP`/`RDPID` run without an exit, so every guest CPU read the host's value. VMX switches it with KERNEL_GS_BASE and the SYSCALL MSRs once per run (`HostSwitched` caches the host's per CPU); SVM swaps it around each `VMRUN` when the values differ. `RDMSR` returns the guest's value; a write with bits 63:32 set, or on a CPU without the MSR (`msr::has_tsc_aux`), takes #GP on VMX and is dropped on SVM.
 

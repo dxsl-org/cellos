@@ -49,10 +49,12 @@ Source anchors: `gui/libs/viui/src/signal.rs`, `node.rs`, `app_runner.rs`, and
 
 "Dual layer" means two ways to create the same reactive node graph:
 
-1. **Rust node API** — construct `ViNode` implementations and bind `Signal<T>` values
-   directly. This is the escape hatch and the canonical generated-code target.
+1. **Rust builder** — `viui::build` functions (`text`, `button`, `column![..]`, …) taking
+   constants or `Signal<T>` values. This is the escape hatch and the generated-code target.
 2. **`.vi` declarative DSL** — compile an inline document with `vi_design!`, or compile
-   standalone `.vi` files at build time with `viui-build`.
+   standalone `.vi` files at build time with `viui-build`. A component becomes a struct with
+   `new()`, `pub` signals for its public properties and `impl IntoNode`;
+   `vi-compiler --emit rust` ejects the generated builder code.
 
 Both paths must produce ordinary Rust/node structures. The DSL does not introduce a
 second runtime, hidden interpreter, or compositor protocol.

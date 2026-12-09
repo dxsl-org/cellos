@@ -2413,6 +2413,9 @@ jobs:
           cargo test --manifest-path gui/Cargo.toml --target-dir target \
             -p viui -p service-compositor -p service-activator \
             --target x86_64-unknown-linux-gnu
+          # `.vi` → builder codegen; its snapshots are compiled by viui's tests above.
+          cargo test --manifest-path gui/tools/vi-compiler/Cargo.toml --target-dir target \
+            --target x86_64-unknown-linux-gnu
           # Phase 10 S10-3c: the NVMe driver's time budgets and init's block-driver wait.
           # Plan 261103-2218 phase 08: the e1000e cell's register/PHY/ring/IVAR tests;
           # phase 09: vmxnet3 layout/ring/command and PVSCSI layout/LUN/completion tests.

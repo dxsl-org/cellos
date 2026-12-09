@@ -26,7 +26,7 @@ Scout: [scout-report.md](scout-report.md). Research: `.agents/reports/research-2
 | 01 | [Remove Elm and v1](phase-01-remove-elm-v1.md) | v2 is the only widget system | — | done |
 | 02 | [Retained hot paths](phase-02-retained-hot-paths.md) | value changes skip relayout; host bench numbers | **true** (slice A) | done: lanes green 2026-12-08 |
 | 03 | [Rust builder + canvas node](phase-03-rust-builder-canvas.md) | way 1 and way 3a on `viui::prelude` | — | done |
-| 04 | [`.vi` compiles to builder](phase-04-vi-to-builder.md) | way 2 emits readable builder code; `--emit rust`; vi-compiler tests in CI | **true** (slice B) | pending |
+| 04 | [`.vi` compiles to builder](phase-04-vi-to-builder.md) | way 2 emits readable builder code; `--emit rust`; vi-compiler tests in CI | **true** (slice B) | done: lanes green 2026-12-09 |
 | 05 | [`rich_text` + `markdown` on v2](phase-05-rich-text-markdown-v2.md) | `rich_text()`/`markdown()` builder widgets, `.vi` `RichText`/`Markdown` | **true** (slice C) | pending |
 
 Dependencies: 01 → 02 → 03 → 04 → 05. Phase 02 touches `app_runner` and `node_widgets`; 03 builds on the widget
