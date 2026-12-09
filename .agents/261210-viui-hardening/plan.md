@@ -23,10 +23,10 @@ A crates.io version cannot be deleted, so phases 01–05 must be done before the
 ## Phases
 | # | Phase | Size | Depends | Status |
 |---|---|---|---|---|
-| 01 | [Correctness quick fixes](phase-01-correctness-quick-fixes.md): panics, animations, overlay, signals, clipping | S×10 | — | pending |
+| 01 | [Correctness quick fixes](phase-01-correctness-quick-fixes.md): panics, animations, overlay, signals, clipping | S×10 | — | done 2026-12-10 |
 | 02 | [Focus and tree traversal](phase-02-focus-and-traversal.md): `children()` on `ViNode`, one focus owner | L | 01 | pending |
 | 03 | [Layout contract](phase-03-layout-contract.md): `INFINITY` = unbounded, measure/layout, scroll at paint | M | 02 | pending |
-| 04 | [API surface](phase-04-api-surface.md): narrow and settle the 0.x public API, unify both adapters | L | 02, 03 | pending |
+| 04 | [API surface](phase-04-api-surface.md): narrow and settle the 0.x public API, unify both adapters, rename to Lipos (`.lps`) | L | 02, 03 | pending |
 | 05 | [`.vi` DSL](phase-05-vi-dsl.md): spec, typed AST + diagnostics, `::viui::__vi` ABI, widget table | L | 04 | pending |
 | 06 | [Packaging and split](phase-06-packaging-and-split.md): one workspace, metadata, stable/MSRV CI, docs, licenses, then the split | M | 04, 05 | pending |
 
@@ -44,8 +44,15 @@ what 02 and 03 add, so it follows them. 05 needs 04's widget names. 06 needs a s
 - **D5 `#=` binding.** Remove it before 1.0 (recommended, S) or implement it (M).
 - **D6 Licenses.** The MIT crates could become `MIT OR Apache-2.0`, like the compiler, or stay MIT.
   `viui-raster`/`viui-text` stay MPL-2.0 (D1 of plan 261209). Also confirm the copyright line "DXSL".
-- **D7 Names and versions.** Rename `vi-compiler` → `viui-compiler`. All crates share one version, starting at
-  0.3.0. Claim the names on crates.io early; all were free on 2026-12-10.
+- **D7 Names and versions — DECIDED 2026-12-10.**
+  - The library is renamed **Lipos** (from *liposome*, the lipid vesicle a cell sends out; it pairs with Cellos).
+  - Crates: `lipos`, `lipos-raster`, `lipos-text`, `lipos-fonts`, `lipos-macros`, `lipos-compiler`, `lipos-build`,
+    `lipos-winit`, `lipos-cellos`. All were free on crates.io on 2026-12-10. GitHub user `lipos` is taken, so the
+    repo will be `dxsl-org/lipos` or `lipos-rs`.
+  - The DSL file extension changes from `.vi` to **`.lps`**.
+  - The rename is done once, in phase 04, together with D1.
+  - All crates share one version, starting at 0.3.0.
+  - The names are claimed on crates.io only after phases 01–05.
 
 ## Gates for every phase
 - gui clippy for rv64 with `-D warnings`, plus gles2 while it still exists;

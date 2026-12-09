@@ -45,6 +45,7 @@ Narrow viUI's public API to what a 0.x library should promise, make it consisten
 - `Color` field private.
 
 **Naming**
+- Rename viUI to **Lipos** (D7): crate names `lipos*` and DSL extension `.lps`. This goes in the same mechanical pass as D1, together with docs, CI, the standalone script and Cellos consumers.
 - D1 rename in one mechanical pass.
 - Prelude split into `prelude` and `prelude::widget`.
 - `Computed::map` and `Clone`.
