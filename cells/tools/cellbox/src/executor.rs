@@ -1090,6 +1090,7 @@ pub const BUILTINS: &[&str] = &[
     "machine",
     "mkdir",
     "mv",
+    "pkg",
     "ps",
     "pwd",
     "read",
@@ -2517,6 +2518,7 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "snapshot" => Status(|_| crate::commands::cmd_snapshot()),
         "shutdown" => Status(|_| crate::cmd_sys::cmd_shutdown()),
         "machine" => Status(crate::cmd_machine::cmd_machine),
+        "pkg" => Status(crate::pkg::cmd_pkg),
         "help" => Status(|_| crate::commands::cmd_help().map(|_| 0).unwrap_or(1)),
         "test" => Status(|args| {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -2908,13 +2910,7 @@ fn spawn_external(prog: &str, args: &[String]) -> i32 {
         return 1;
     }
 
-    let path = if prog.starts_with('/') {
-        alloc::string::String::from(prog)
-    } else {
-        let mut p = alloc::string::String::from("/bin/");
-        p.push_str(prog);
-        p
-    };
+    let path = external_path(prog);
     // Try the kernel's own path route first: it is the only route that reaches a
     // cell whose reviewed launch edge carries authority (the VFS-loaded route
     // refuses a non-empty child ceiling), and for VIFS1-resident cells it is also
@@ -3584,8 +3580,8 @@ mod tests {
 
     #[test]
     fn external_commands_resolve_to_bin_or_keep_an_absolute_path() {
-        assert_eq!(super::external_path("cat"), "/bin/cat");
-        assert_eq!(super::external_path("/apps/x/x"), "/apps/x/x");
+        assert_eq!(crate::pkg::resolve_with("cat", |_| false), "/bin/cat");
+        assert_eq!(crate::pkg::resolve_with("/apps/x/x", |_| true), "/apps/x/x");
     }
 
     #[test]
@@ -4442,15 +4438,14 @@ pub(crate) fn cmd_completion(args: &[String]) -> i32 {
 
 // ─── External byte stages (terminal session only) ────────────────────────────
 
-/// Program path of an external command: an absolute path is used as given,
-/// anything else resolves to `/bin/NAME`. Every external launch of a serial
+/// Program path of an external command: an absolute path is used as given; a name
+/// resolves to `/bin/NAME`, or to an installed package `/data/bin/NAME` when the system
+/// has no such program (`pkg::resolve_with`). Every external launch of a serial
 /// session (foreground or pipeline stage) resolves through here.
 fn external_path(prog: &str) -> String {
-    if prog.starts_with('/') {
-        String::from(prog)
-    } else {
-        alloc::format!("/bin/{}", prog)
-    }
+    crate::pkg::resolve_with(prog, |path| {
+        crate::cmd_fs::stat_file_vfs(path).is_some_and(|(_, is_dir)| !is_dir)
+    })
 }
 
 /// Cancellation reason for an interrupt, a consumer close and a failed pump.

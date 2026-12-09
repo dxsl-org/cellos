@@ -97,6 +97,7 @@ pub const LEDGER: &[Entry] = &[
     e(Builtin, "machine", InSuite),
     e(Builtin, "mkdir", InSuite),
     e(Builtin, "mv", InSuite),
+    e(Builtin, "pkg", InSuite),
     e(Builtin, "ps", InSuite),
     e(Builtin, "pwd", InSuite),
     e(Builtin, "read", InSuite),
@@ -227,8 +228,9 @@ mod tests {
     fn counts_match_the_s2_gate() {
         // 57 at the S2 gate, plus `edit` (Phase 08 S8-4), `ssh` (Phase 09 S9-2),
         // `completion` (Phase 09 S9-6, the `cellbox.ssh.completion` record) and `machine`
-        // (ADR-0029 §3, the init machine-pin client).
-        assert_eq!(names_of(Builtin).len(), 61);
+        // (ADR-0029 §3, the init machine-pin client) and `pkg` (B2, the /data/bin sandbox
+        // installer).
+        assert_eq!(names_of(Builtin).len(), 62);
         assert_eq!(names_of(SysTool).len(), 11);
         assert_eq!(names_of(NetTool).len(), 6);
     }

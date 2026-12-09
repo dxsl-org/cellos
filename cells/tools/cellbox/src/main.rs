@@ -95,6 +95,7 @@ mod ledger;
 mod native_rows;
 mod oneshot;
 mod parser;
+mod pkg;
 mod rg;
 mod screen_reset;
 mod shell_state;

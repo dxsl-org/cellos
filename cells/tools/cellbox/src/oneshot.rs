@@ -52,7 +52,7 @@ pub enum Class {
 }
 
 /// The closed one-shot table: every `BUILTINS` name, `[`, `.` and the six stage words,
-/// each exactly once (63 + 6).
+/// each exactly once (64 + 6).
 pub const TABLE: &[(&str, Class)] = &[
     ("awk", Class::Run),
     ("blktest", Class::Run),
@@ -74,6 +74,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("machine", Class::Run),
     ("mkdir", Class::Run),
     ("mv", Class::Run),
+    ("pkg", Class::Run),
     ("ps", Class::Run),
     ("pwd", Class::Run),
     ("rg", Class::Run),
@@ -490,7 +491,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 69);
+        assert_eq!(TABLE.len(), 70);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -501,7 +502,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [43, 16, 1, 2, 1, 6]
+            [44, 16, 1, 2, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));

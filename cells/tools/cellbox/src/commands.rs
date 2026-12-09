@@ -12,6 +12,9 @@ pub fn cmd_help() -> ViResult<()> {
         "  System:  ps  top  pwd  uname  free  env  uptime  sleep  clear  exec  (power off: /bin/shutdown)",
     );
     crate::executor::shell_println(
+        "  Install: pkg install FILE [NAME] | remove NAME | list | info   (user programs in /data/bin)",
+    );
+    crate::executor::shell_println(
         "  Shell:   help  history  echo  export  alias  unalias  jobs  source  .",
     );
     crate::executor::shell_println(

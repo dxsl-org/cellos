@@ -711,6 +711,16 @@ pub fn rm_recursive(path: &str) -> bool {
     vfs_req_ok(&wire::ipc::VfsRequest::RmdirRecursive(path))
 }
 
+/// Create one directory (`path` already resolved) via VFS IPC.
+pub(crate) fn make_dir(path: &str) -> bool {
+    vfs_req_ok(&wire::ipc::VfsRequest::Mkdir(path))
+}
+
+/// Remove one file (`path` already resolved) via VFS IPC.
+pub(crate) fn unlink(path: &str) -> bool {
+    vfs_req_ok(&wire::ipc::VfsRequest::Unlink(path))
+}
+
 /// Write `content` to `path` via typed VFS IPC.
 /// The VFS server enforces `/data/`/`/tmp/` path authorization.
 pub fn write_file(path: &str, content: &[u8]) -> bool {

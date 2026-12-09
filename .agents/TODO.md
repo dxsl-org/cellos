@@ -67,9 +67,11 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   data, flow control hai chiều, `exit-status`/`exit-signal`, `onlcr` khi có pty. Docs: security-model KL5.
   Còn mở: chưa chạy smoke QEMU end-to-end (cần image dev có `/bin/sshd`, assembler x86 vẫn cấm);
   `env`/`subsystem` bị từ chối; vẫn một kết nối một lúc.
-- [ ] **B2 cài chương trình:** cellbox chỉ chạy `/bin/<prog>`; launch edge do kernel review
-  (`kernel/src/loader/launch_profile/profiles.rs`, H-2). Plan `260712-1000-cell-package-distribution` đang
-  `pending/blocked` (writable cell store, `pkg install`, upgrade/rollback ký, nguồn HTTP).
+- [x] **B2 cài chương trình — pkg v0 (2026-12-09, thiết kế anh duyệt:
+  `260712-1000-cell-package-distribution/pkg-v0-sandbox.md`):** `pkg install FILE [NAME] | remove | list | info`
+  cài vào sandbox `/data/bin/` (ceiling rỗng: không mạng/thiết bị/ghi file), kiểm cấu trúc ELF/manifest/arch
+  trước khi ghi, giữ `.prev`; tìm lệnh `/bin/NAME` trước rồi mới `/data/bin/NAME`. Không đổi kernel/ABI/VFS.
+  Còn mở (vẫn lock 0024): ghi `/bin`, gói có quyền, upgrade service, nguồn HTTP; chưa smoke QEMU.
 - [ ] **B3 chép file vào/ra:** chưa có SFTP/scp; httpd `/api/files` còn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** `diff`, `less`/`more`, `xargs`, `cut`, `tr`, `stat`, `du`, `df`,
   `printf`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump`, `tar`/`gzip`, `chmod`/`ln` (cần ABI), `man`.

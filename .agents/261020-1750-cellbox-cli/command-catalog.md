@@ -193,6 +193,7 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `machine` | InSuite |
 | builtin | `mkdir` | InSuite |
 | builtin | `mv` | InSuite |
+| builtin | `pkg` | InSuite |
 | builtin | `ps` | InSuite |
 | builtin | `pwd` | InSuite |
 | builtin | `read` | InSuite |
@@ -282,6 +283,7 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `machine` | Run |
 | `mkdir` | Run |
 | `mv` | Run |
+| `pkg` | Run |
 | `ps` | Run |
 | `pwd` | Run |
 | `rg` | Run (reads stdin) |
@@ -431,3 +433,5 @@ The cross product is explicit: e.g. `wget` requires N+D+W for each caller above;
 2026-10-26 — Catalog revision for Phase 10 S10-0 (DS0-6, CP1 approved 2026-10-26): added §3.2, the one-shot `/bin/cellbox COMMAND` table between the `oneshot:begin`/`oneshot:end` markers (host-tested against `cells/tools/cellbox/src/oneshot.rs`), with its entry, stream, stdin, status and in-shell rules; revised the §1 as-built paragraph and the §3.1 entry sentence. The ledger block is unchanged. The new digest is recorded in the S10-0 results of [phase-10-s0-proposal.md](phase-10-s0-proposal.md). It needs user acknowledgement at the S10-0 CP2; this revision is not an approval.
 
 2026-10-29 — Catalog revision for Phase 10 S10-5 (user CP1 approved 2026-10-29): §6 "As built" and "Source changes since preparation" updated to the promoted state. No ledger block, §3 table or command contract changed. The catalog digest changed (the new value is recorded in the S10-5.13 results of [phase-10-s0-proposal.md](phase-10-s0-proposal.md)); it needs user acknowledgement at the S10-5 CP2; this revision is not an approval.
+
+2026-12-09 — B2 (pkg v0, user-approved design `../260712-1000-cell-package-distribution/pkg-v0-sandbox.md`): `pkg` added to the ledger and one-shot blocks (Run; installs into the `/data/bin/` sandbox, external lookup `/bin/NAME` then `/data/bin/NAME`). No other row changed.
