@@ -348,10 +348,10 @@ Plans linked from `.agents/plan-portfolio.md`, `README.md`, `docs/README.md` wit
 - `docs/specs/28-viui.md:21` — 2. Runtime architecture
 - `docs/specs/28-viui.md:48` — 3. Dual authoring layer
 - `docs/specs/28-viui.md:65` — 4. Shipped component surface
-- `docs/specs/28-viui.md:82` — 5. Rendering and text
-- `docs/specs/28-viui.md:92` — 6. Non-goals
-- `docs/specs/28-viui.md:103` — 7. Verification gates
-- `docs/specs/28-viui.md:113` — See also
+- `docs/specs/28-viui.md:83` — 5. Rendering and text
+- `docs/specs/28-viui.md:93` — 6. Non-goals
+- `docs/specs/28-viui.md:104` — 7. Verification gates
+- `docs/specs/28-viui.md:114` — See also
 
 ### Status prose in specs (Spec 21 §2 Layer 3)
 
