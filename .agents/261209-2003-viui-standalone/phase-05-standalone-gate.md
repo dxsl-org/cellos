@@ -129,3 +129,19 @@ A later plan covers a separate repository and crates.io publishing (D2), and web
   - the Xvfb run shows `Count: 0` then `2`, with the Markdown pane and 0 CPU ticks while idle;
   - `cellos-sign --check --strict` and `check-gui-boundary.py`: OK.
   - checkpoint lanes after the fixes: `viui-managed-surface` passed; Tier 3 Chrome x86 39/39.
+
+## Follow-up fixes (2026-12-10)
+- Core layout: `Column` is now as wide as its widest child, and `Row` as tall as its tallest child. They used to
+  claim the whole cross axis, so in `row![column, x]` the `x` got zero width, and a widget below a `row!` in a
+  column got zero height. A child that fills, such as a progress bar or a scroll area, still fills its parent.
+  - New tests: `a_flex_row_gives_a_growing_pane_room_beside_a_boxed_column` and
+    `a_row_in_a_column_is_as_tall_as_its_content`. Both fail on the old layout.
+- `FlexBox::{child, flex_child, min_child}` and `FlexItem::{fixed, grow}` take `impl IntoNode`, so a `.vi`
+  component's `into_node()` box fits.
+- The desktop example is back to the planned side-by-side layout: `row![Counter::new(), scroll(markdown(..))]`.
+- New core `ViApp::set_font`. `viui_winit::run` resizes the default font on `ScaleFactorChanged`; `run_app` leaves
+  font choice to the app.
+- Not fixed here: the phase04 lane's GUI-4 Ctrl-C flake. The Terminal sends Ctrl-C to the session (only
+  Ctrl+Shift+C is copy). cellbox reads the session `Interrupt` through the job latch. In the failing runs the
+  shell printed no `^C` and returned status 0, i.e. the pipeline ended without the shell seeing the interrupt.
+  Ownership: cellbox/terminal session.

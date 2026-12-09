@@ -229,8 +229,8 @@ Keys, text, mouse and wheel arrive as the same `Event`s the Cellos adapter produ
 treated as a shortcut; AltGr and macOS Option still type characters.
 
 On Windows and macOS, a dark window theme selects the Dark palette. Linux reports no theme (X11), or only one the
-app chose (Wayland), so it stays Light. Layout is in physical pixels, and `run` sets the default font size from the
-DPI scale when the window opens.
+app chose (Wayland), so it stays Light. Layout is in physical pixels; `run` sizes the default font from the DPI
+scale, and again when the scale changes.
 
 `viui_winit::run_app(title, size, |renderer, scale| ViApp::new(..))` builds the `ViApp` itself, for an app that
 needs:
