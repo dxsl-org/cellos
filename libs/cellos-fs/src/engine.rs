@@ -519,7 +519,12 @@ impl<D: BlockDevice> CellosFs<D> {
             return Err(FsError::NoSpace);
         }
         for logical in current..needed {
-            let physical = self.allocator.allocate_block()?;
+            let physical = match extents.last() {
+                Some(last) => self
+                    .allocator
+                    .allocate_block_at_or_first(last.physical_block + last.block_count as u64)?,
+                None => self.allocator.allocate_block()?,
+            };
             if let Some(last) = extents.last_mut() {
                 if last.physical_block + last.block_count as u64 == physical {
                     last.block_count = last
@@ -938,7 +943,7 @@ impl<D: BlockDevice> CellosFs<D> {
                     return Err(FsError::NoSpace);
                 }
                 let old_block = new_sb.inode_blocks[slot];
-                let new_block = self.allocator.allocate_block()?;
+                let new_block = self.allocator.allocate_block_from_end()?;
 
                 let mut block_buf = [0u8; BLOCK_SIZE];
                 if old_block != 0 {

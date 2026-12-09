@@ -76,12 +76,13 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [x] **B3 chép file vào/ra (2026-12-09, sshd feature dev `dev-sshd-sftp`):** subsystem SFTP v3
   (`sftp.rs` pure protocol + `sftp_vfs.rs`), OpenSSH `sftp`/`scp` chạy được: open/read/write tuần tự/close,
   stat, ls, mkdir, rm, rmdir, rename. Danh tính sshd + luật VFS; `/srv/sshd` bị chặn trước VFS. Docs: KL5.
-  Smoke QEMU RV64: `get /srv/sshd/authorized_keys` bị từ chối, put/get đến 98 KiB, `scp` upload PASS.
-  **Lỗi mới thấy:** file ghi qua SFTP dừng ở 104 448 B (`write remote: Failure`) — CellosFS tối đa 26 extent/inode
-  và mỗi `sync` của VFS giữa hai lần ghi cấp block inode ngay sau block data cuối, nên mỗi block 4 KiB mới là một
-  extent (`libs/cellos-fs/src/engine.rs` `write_content`/`sync`, allocator first-fit). Hướng sửa: cấp trước
-  vùng liền khi nối, hoặc cấp block inode từ cuối volume; đụng format/allocator CellosFS → cần anh duyệt.
-  `mkdir` lần thứ hai (`/data/sub`) cũng `Failure`: dir payload chỉ chứa 7 entry (`/data` đã 7 mục).
+  Smoke QEMU RV64: `get /srv/sshd/authorized_keys` bị từ chối, `scp` upload PASS.
+  Đã sửa (2026-12-09): file ghi qua SFTP từng dừng ở 104 448 B vì mỗi `sync` cấp block inode-table ngay sau block
+  data cuối (first-fit) → mỗi block 4 KiB là một extent, tối đa 26. Nay block inode-table cấp từ cuối volume và data
+  ưu tiên block liền sau extent cuối (`allocator.rs`); format trên đĩa không đổi. Smoke: put/get 200 KiB, 1 MiB,
+  scp 300 000 B khớp từng byte.
+  Còn mở: thư mục tối đa 7 entry (payload inline; nới ra cần đổi format CellosFS → anh duyệt); file bị phân mảnh
+  (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent.
   Còn mở: setstat/symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.
@@ -108,7 +109,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
   `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
   có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Smoke QEMU: `sftp reput`
-  (nối theo offset) PASS; giới hạn 104 448 B của CellosFS xem B3.
+  (nối theo offset) PASS.
 - [x] **B8 toolchain (2026-12-09, anh chọn build chéo trên host):** `scripts/cellos-pkg-build.py`
   `build` (cargo với cờ codegen của lane image, riscv64/aarch64/x86_64, `--sign` qua `cellos-sign`), `check` (lặp lại đúng
   luật từ chối của `pkg install`, test `scripts/test_cellos_pkg_build.py` ghim vào `pkg.rs`/`libs/abi`), `stage` (mcopy vào

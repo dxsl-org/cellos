@@ -130,6 +130,7 @@ impl BitmapAllocator {
         Ok(())
     }
 
+    /// First free block from the start of the volume (data blocks of a new file).
     pub fn allocate_block(&mut self) -> Result<u64, FsError> {
         if self.free_blocks == 0 {
             return Err(FsError::NoSpace);
@@ -153,6 +154,42 @@ impl BitmapAllocator {
             }
         }
         Err(FsError::NoSpace)
+    }
+
+    /// `hint` when it is free, else the first free block: a file that grows keeps
+    /// extending its last extent instead of starting a new one (an inode holds at
+    /// most 26 extents).
+    pub fn allocate_block_at_or_first(&mut self, hint: u64) -> Result<u64, FsError> {
+        if hint >= self.total_blocks || self.is_allocated(hint)? {
+            return self.allocate_block();
+        }
+        self.take(hint)?;
+        Ok(hint)
+    }
+
+    /// Last free block of the volume (inode-table blocks). Metadata rewritten by
+    /// every sync stays at the end, away from the data blocks growing from the start.
+    pub fn allocate_block_from_end(&mut self) -> Result<u64, FsError> {
+        if self.free_blocks == 0 {
+            return Err(FsError::NoSpace);
+        }
+        for block in (0..self.total_blocks).rev() {
+            if !self.is_allocated(block)? {
+                self.take(block)?;
+                return Ok(block);
+            }
+        }
+        Err(FsError::NoSpace)
+    }
+
+    /// Mark a block known to be free as allocated.
+    fn take(&mut self, block: u64) -> Result<(), FsError> {
+        let byte_idx = usize::try_from(block / 8).map_err(|_| FsError::Corrupted)?;
+        let byte = self.data.get_mut(byte_idx).ok_or(FsError::Corrupted)?;
+        *byte |= 1 << (block % 8);
+        self.free_blocks = self.free_blocks.checked_sub(1).ok_or(FsError::Corrupted)?;
+        self.dirty = true;
+        Ok(())
     }
 
     pub fn free_block(&mut self, block: u64) -> Result<(), FsError> {

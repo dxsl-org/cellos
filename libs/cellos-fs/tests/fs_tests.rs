@@ -53,6 +53,30 @@ fn test_create_and_read_large_extent_file() {
     assert_eq!(read_buf, payload);
 }
 
+/// SFTP/`>>` shape: small appends, each followed by a sync. Every sync rewrites an
+/// inode-table block; that block must not land right after the file's last data
+/// block, or every 4 KiB block becomes its own extent and the file stops at 26
+/// blocks (104 448 bytes).
+#[test]
+fn appends_with_sync_between_keep_extending_one_extent() {
+    let mut fs = CellosFs::format(MemDisk::new(1024), 1024).expect("format");
+    fs.create_file("/up.bin").expect("create");
+    fs.sync().expect("sync");
+    let total = 512 * 1024;
+    let payload: Vec<u8> = (0..total).map(|i| (i % 253) as u8).collect();
+    for chunk in payload.chunks(3 * 1024) {
+        let at = fs.lookup("/up.bin").expect("lookup").size;
+        fs.write_file("/up.bin", at, chunk)
+            .expect("append past 104 448 bytes");
+        fs.sync().expect("sync");
+    }
+    let mut fs = CellosFs::open(fs.into_disk()).expect("reopen");
+    let mut back = vec![0u8; total];
+    assert_eq!(fs.read_file("/up.bin", 0, &mut back).expect("read"), total);
+    assert_eq!(back, payload);
+    assert_eq!(fs.lookup("/up.bin").expect("lookup").extent_count, 1);
+}
+
 #[test]
 fn test_directory_hierarchy_and_listing() {
     let disk = MemDisk::new(1024);

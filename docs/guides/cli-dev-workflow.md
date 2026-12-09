@@ -85,10 +85,9 @@ into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packa
 `-netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22`. The kernel lands on the production
 path, so run `bash scripts/gen-disk-ci.sh` (or `gen_disk.ps1`) again before other lanes.
 
-A file written over SFTP stops at 104 448 bytes today (`write remote …: Failure`): CellosFS
-keeps at most 26 extents per inode, and the VFS sync between two SFTP writes allocates an inode
-block right after the file's last data block, so every new 4 KiB block starts a new extent.
-A package (`hello-pkg` is 30 KiB) fits; a larger file does not yet.
+A directory holds at most 7 entries (the inline directory payload), so `mkdir`/`put` into a
+full directory fails with `Failure`; use a subdirectory. `scp` prints
+`remote fsetstat: Operation unsupported` (no setstat yet) but the copy itself succeeds.
 
 ## 4. Iterate
 
