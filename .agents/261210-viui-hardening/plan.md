@@ -25,7 +25,7 @@ A crates.io version cannot be deleted, so phases 01–05 must be done before the
 |---|---|---|---|---|
 | 01 | [Correctness quick fixes](phase-01-correctness-quick-fixes.md): panics, animations, overlay, signals, clipping | S×10 | — | done 2026-12-10 |
 | 02 | [Focus and tree traversal](phase-02-focus-and-traversal.md): `children()` on `ViNode`, one focus owner | L | 01 | done 2026-12-10 |
-| 03 | [Layout contract](phase-03-layout-contract.md): `INFINITY` = unbounded, measure/layout, scroll at paint | M | 02 | pending |
+| 03 | [Layout contract](phase-03-layout-contract.md): `INFINITY` = unbounded, measure/layout, in-place scroll layout | M | 02 | done 2026-12-10 |
 | 04 | [API surface](phase-04-api-surface.md): narrow and settle the 0.x public API, unify both adapters, rename to Lipos (`.lps`) | L | 02, 03 | pending |
 | 05 | [`.vi` DSL](phase-05-vi-dsl.md): spec, typed AST + diagnostics, `::viui::__vi` ABI, widget table | L | 04 | pending |
 | 06 | [Packaging and split](phase-06-packaging-and-split.md): one workspace, metadata, stable/MSRV CI, docs, licenses, then the split | M | 04, 05 | pending |
