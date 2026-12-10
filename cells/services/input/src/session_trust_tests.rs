@@ -736,6 +736,38 @@ fn foreground_restoration_or_frontend_loss_cancels_the_capture() {
 }
 
 #[test]
+fn a_child_launched_after_end_of_input_reads_eof_and_the_shell_stays_at_eof() {
+    // `ssh host cmd < /dev/null`: the frontend ends input before the shell launches.
+    let mut h = Harness::new();
+    let a = h.attach();
+    let mut body = Vec::new();
+    body.extend_from_slice(&a.session.to_bytes());
+    body.extend_from_slice(&a.attachment.to_bytes());
+    body.extend_from_slice(&0u64.to_le_bytes());
+    assert_eq!(h.status(HOLDER, H_OP, 21, &body), Status::Ok);
+    h.sessions.maintain();
+    assert!(h.session(a.session).baseline_eof);
+    // The launch is no longer refused (it was BrokenPipe).
+    let mut t = Trust::foreground(h, a);
+    assert!(t.h.session(t.a.session).draining);
+    t.h.sessions.maintain();
+    let s = t.h.session(t.a.session);
+    assert!(s.eof);
+    assert!(model(|m| m.closed.contains(&child_stdin_writer())));
+    // The child exits; the shell gets its foreground back still at end of input.
+    model(|m| m.exit(SSH_CHILD));
+    let mut body = Vec::new();
+    body.extend_from_slice(&t.a.session.to_bytes());
+    body.extend_from_slice(&t.lease.to_bytes());
+    body.extend_from_slice(&t.epoch.to_le_bytes());
+    body.extend_from_slice(&SSH_CHILD.to_bytes());
+    t.h.ok(SHELL, S_OP, 5, &body);
+    let s = t.h.session(t.a.session);
+    assert_eq!(s.reader, SHELL);
+    assert!(s.draining && s.eof && s.baseline_eof);
+}
+
+#[test]
 fn end_of_input_or_session_close_cancels_and_releases_the_quarantine() {
     // EndInput while still arming.
     let mut t = Trust::new();

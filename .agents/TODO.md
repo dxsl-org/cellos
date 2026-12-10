@@ -68,6 +68,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Smoke QEMU RV64 (2026-12-09, `scripts/build-dev-sshd-image.sh`): `ssh exec` (echo, `false`→1, pipe builtin,
   stderr + mã lỗi, redirect lệnh ngoài), `ssh -tt` shell có pty, key lạ bị từ chối (255) đều PASS.
   Còn mở: `env` bị từ chối; vẫn một kết nối một lúc; assembler x86 vẫn cấm `/bin/sshd`.
+  Đã sửa (2026-12-10): `ssh host cmd < /dev/null` với lệnh ngoài không còn `BrokenPipe` (input cho launch sau
+  EndInput, stdin của con đọc EOF ngay, shell giữ EOF khi lấy lại foreground); `exec` ngắn không còn thỉnh thoảng
+  `exec request failed` (sshd coi frontend `Closed` trong lúc chờ attach là shell đã chạy xong, lấy output + status).
+  Smoke 90 lượt exec liên tiếp PASS; `ssh … 'httpd 8080' < /dev/null` phục vụ được.
 - [x] **B2 cài chương trình — pkg v0 (2026-12-09, thiết kế anh duyệt:
   `260712-1000-cell-package-distribution/pkg-v0-sandbox.md`):** `pkg install FILE [NAME] | remove | list | info`
   cài vào sandbox `/data/bin/` (ceiling rỗng: không mạng/thiết bị/ghi file), kiểm cấu trúc ELF/manifest/arch

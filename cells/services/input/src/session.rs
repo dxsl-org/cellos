@@ -2131,9 +2131,8 @@ impl Sessions {
         writers: [Ref; 2],
         w: &mut Writer<'_>,
     ) -> Result<(), Status> {
-        if self.sessions[i].baseline_eof {
-            return Err(Status::BrokenPipe);
-        }
+        // After the frontend ended input (`ssh host cmd < /dev/null`) a child still
+        // launches: its stdin reads EOF at once (`draining` at commit).
         if self.sessions[i].frozen
             || self.sessions[i]
                 .foreground
@@ -2333,7 +2332,8 @@ impl Sessions {
                 core::mem::swap(&mut s.modes, &mut s.baseline_modes);
                 s.modes.clear();
                 s.mode = 2;
-                s.draining = false;
+                // Input already ended on the frontend: the child's stdin ends too.
+                s.draining = s.baseline_eof;
                 s.eof = false;
                 s.input_failure = None;
                 s.reader = f.child.principal;
@@ -2431,8 +2431,9 @@ impl Sessions {
         s.delivered_cursor = 0;
         s.modes.clear();
         s.mode = 2;
-        s.draining = false;
-        s.eof = false;
+        // The baseline stdin stays at the EOF it reached before the child.
+        s.draining = s.baseline_eof;
+        s.eof = s.baseline_eof;
         s.epoch = epoch;
         s.reader = s.controller;
         s.lease = s.baseline_lease;

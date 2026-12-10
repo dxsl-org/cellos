@@ -10,7 +10,7 @@ extern crate alloc;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use terminal_sdk::{ChildPoll, Decoder, FrontendHost, KeyAction, Status};
+use terminal_sdk::{ChildPoll, Decoder, FrontendHost, FrontendState, KeyAction, Status};
 
 const SHELL: &str = "/bin/cellbox";
 /// Time the shell has to create its session for this frontend.
@@ -42,7 +42,14 @@ impl Remote {
             Some(line) => host.launch(SHELL, &["sh", "-c", line], &[]),
             None => host.launch(SHELL, &["sh"], &[]),
         };
-        launched.and_then(|()| host.wait_attached(ATTACH_MS))?;
+        launched?;
+        match host.wait_attached(ATTACH_MS) {
+            Ok(()) => {}
+            // A short `exec` can run and close its session between two polls: the shell
+            // did start, its output is in the rings and `poll_exit` reports its status.
+            Err(Status::Revoked) if host.state() == FrontendState::Closed => {}
+            Err(status) => return Err(status),
+        }
         Ok(Self {
             host,
             decoder: Decoder::new(),
