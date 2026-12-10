@@ -220,7 +220,8 @@ Reviewers check these before approving:
 
 ## UI Subsystem (Lipos)
 
-Lipos v2 is Cellos's native UI toolkit — `no_std`, Reactive Signal Tree, MIT-licensed.
+Lipos is Cellos's native UI toolkit — `no_std`, Reactive Signal Tree, MIT OR Apache-2.0
+(`lipos-raster`/`lipos-text` MPL-2.0, `lipos-fonts` OFL-1.1).
 
 **DSL syntax note**: The `.lps` file format intentionally mirrors [Slint](https://slint.dev)'s
 `.slint` syntax for developer familiarity (migration cost ≈ zero). The Lipos *runtime engine*

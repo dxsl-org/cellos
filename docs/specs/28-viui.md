@@ -68,9 +68,10 @@ The Cellos adapter, `lipos-cellos`, provides:
 - `input`, the input-service frames as `Event`s;
 - `appearance::sync`, which moves the compositor palette into the theme after each receive path.
 
-`scripts/check-lipos-standalone.sh` (CI job `lipos-standalone`) copies every crate in the table except `lipos-cellos`
-into a fresh workspace, then tests it on the host and builds the `no_std` core for `riscv64gc-unknown-none-elf`.
-A path outside the copy fails the check.
+`scripts/check-lipos-standalone.sh` (CI job `lipos-standalone`) copies every crate in the table except `lipos-cellos`,
+plus the unpublished `lipos-eject-tests`, into a fresh workspace. A path outside the copy fails the check. On stable it
+runs rustfmt, clippy `-D warnings` (host and `riscv64gc-unknown-none-elf`), the tests and doctests, rustdoc
+`-D warnings` and `cargo publish --dry-run --workspace`; on the MSRV (1.88) it runs the tests and the `no_std` build.
 
 Source anchors: `gui/libs/lipos/src/target.rs`, `gui/libs/lipos-cellos/src/lib.rs`, `gui/libs/lipos-winit/src/lib.rs`.
 

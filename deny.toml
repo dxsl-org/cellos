@@ -119,3 +119,7 @@ name = "ruff_unicode_names2"
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# A path dependency without a version is not a wildcard in a publish = false
+# crate or as a dev-dependency (cargo strips those on publish): lipos-macros
+# tests against `lipos`, which itself depends on lipos-macros.
+allow-wildcard-paths = true

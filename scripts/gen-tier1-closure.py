@@ -113,6 +113,15 @@ REVIEWED_GENERATED_INCLUDES: dict[str, tuple[str, str]] = {
         "a [u8; 32]; build.rs spells no counted token. The hits are the host-side SIMD code of "
         "its build-dependency sha2, which computes the digest and emits nothing.",
     ),
+    "viui-demo@0.1.0": (
+        "17f1558826f37ed512f78c02602f58ca752394198b42195e0fe44f938a2d2ed0",
+        "Lipos phase 06 review 2026-12-10: build.rs runs lipos_build::compile(\"*.lps\") on "
+        "counter.lps, which has no `rust { }` block, so the generated counter.rs names only "
+        "::lipos::__lps items; build.rs spells no counted token. The hit is the Rust keyword "
+        "table in lipos-compiler's lower/names.rs (a string literal that rejects keywords as "
+        ".lps names), which emits nothing. src/main.rs is #![forbid(unsafe_code)], so any "
+        "unsafe, no_mangle, export_name or link_section in generated code fails to compile.",
+    ),
 }
 
 

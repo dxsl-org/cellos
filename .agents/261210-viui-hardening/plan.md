@@ -28,7 +28,7 @@ A crates.io version cannot be deleted, so phases 01–05 must be done before the
 | 03 | [Layout contract](phase-03-layout-contract.md): `INFINITY` = unbounded, measure/layout, in-place scroll layout | M | 02 | done 2026-12-10 |
 | 04 | [API surface](phase-04-api-surface.md): narrow and settle the 0.x public API, unify both adapters, rename to Lipos (`.lps`) | L | 02, 03 | done 2026-12-10 |
 | 05 | [`.lps` DSL](phase-05-vi-dsl.md): spec, typed AST + diagnostics, `::lipos::__lps` ABI, widget table | L | 04 | done 2026-12-10 |
-| 06 | [Packaging and split](phase-06-packaging-and-split.md): one workspace, metadata, stable/MSRV CI, docs, licenses, then the split | M | 04, 05 | pending |
+| 06 | [Packaging and split](phase-06-packaging-and-split.md): one workspace, metadata, stable/MSRV CI, docs, licenses, then the split | M | 04, 05 | steps 1–6 done 2026-12-10; split awaits owner |
 
 Order: 01 is independent and can start now. 02 and 03 touch the same containers, so they run in order. 04 renames
 what 02 and 03 add, so it follows them. 05 needs 04's widget names. 06 needs a settled surface.

@@ -6,7 +6,7 @@ Layer 3 of [Spec 21](specs/21-documentation-architecture.md). `Anchor:` lines in
 
 | Metric | Value |
 |---|---:|
-| Sections scanned | 440 |
+| Sections scanned | 454 |
 | Sections with an anchor | 20 |
 | Ratified/Accepted sections | 299 |
 | …of those, anchored | 20 |
@@ -347,12 +347,12 @@ Plans linked from `.agents/plan-portfolio.md`, `README.md`, `docs/README.md` wit
 - `docs/specs/28-viui.md:10` — 1. Decision
 - `docs/specs/28-viui.md:21` — 2. Runtime architecture
 - `docs/specs/28-viui.md:48` — 2.1 Crate layout and platform adapters
-- `docs/specs/28-viui.md:77` — 3. Dual authoring layer
-- `docs/specs/28-viui.md:94` — 4. Shipped component surface
-- `docs/specs/28-viui.md:112` — 5. Rendering and text
-- `docs/specs/28-viui.md:122` — 6. Non-goals
-- `docs/specs/28-viui.md:133` — 7. Verification gates
-- `docs/specs/28-viui.md:143` — See also
+- `docs/specs/28-viui.md:78` — 3. Dual authoring layer
+- `docs/specs/28-viui.md:96` — 4. Shipped component surface
+- `docs/specs/28-viui.md:114` — 5. Rendering and text
+- `docs/specs/28-viui.md:124` — 6. Non-goals
+- `docs/specs/28-viui.md:135` — 7. Verification gates
+- `docs/specs/28-viui.md:145` — See also
 
 ### Status prose in specs (Spec 21 §2 Layer 3)
 
