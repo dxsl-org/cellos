@@ -57,13 +57,13 @@ Pipeline: lex, parse (typed AST + spans), check (names, types, widget table), lo
 8. Update the eject snapshots and the example.
 
 ## Todo List
-- [ ] spec
-- [ ] passthrough slicing
-- [ ] typed AST + diagnostics
-- [ ] checks + widget table
-- [ ] __vi ABI
-- [ ] viui-build/macro + trybuild
-- [ ] rename
+- [x] spec
+- [x] passthrough slicing
+- [x] typed AST + diagnostics
+- [x] checks + widget table
+- [x] __vi ABI
+- [x] viui-build/macro + trybuild
+- [x] rename
 
 ## Success Criteria
 - Every probe in the review either gives the right output or a spanned error.
@@ -80,3 +80,41 @@ Pipeline: lex, parse (typed AST + spans), check (names, types, widget table), lo
 
 ## Next Steps
 Phase 06 publishes the compiler with the rest of the set.
+
+## Results (2026-12-10)
+
+### What changed
+- **Spec.** [Spec 29](../../docs/specs/29-lps-language.md) defines the language: lexical rules, EBNF, semantics, the widget table and ABI v1.
+  - The DSL is a closed expression grammar. Rust is available only through an explicit `rust { .. }` escape (D4).
+  - `#=` is removed (D5).
+- **Compiler rewrite.** Pipeline: lexer (byte spans) → parser (typed AST + spans) → `lower`, a single pass that checks and emits.
+  - `Expr::Raw`, `TypedExpr` and the string-replacement desugaring are gone.
+  - `rust { }` text and strings are sliced from the source verbatim.
+  - Public API: `compile(src, &Options) -> Result<Output, Vec<Diagnostic>>`, and `Diagnostic` with file, span, line, column and source line. Everything else is private.
+- **Semantics**, deliberate changes from the review:
+  - Every value binding follows the properties it reads, through `Signal::zip` + `map`. The old version silently evaluated expressions once.
+  - Fixed slots that read properties are errors.
+  - `if`/`else` is reactive (`ui::when`, new widget `When`); a false `if` takes no slot (`Node::is_collapsed`).
+  - `else` is implemented, not reserved.
+  - Properties: `pub property` / `property` replace `in`/`out`/`in-out`/`private`. Canonical widget names: `Column`/`Row`/`FlexRow`/`FlexColumn`/`Checkbox`/`Drawing`…, and `gap` (not `spacing`). Old names give "did you mean" errors.
+- **Widget table.** One declarative table (`lower/widget_table.rs`) drives both checks and emission.
+  - Every builder property and callback is reachable, including `Dropdown`, which overlays through `EventCx` made possible.
+  - Flex child properties, all handlers with parameters, and `Image` via a Rust value are covered.
+  - A unit test checks that `tests/fixtures/widgets.lps` uses every entry. Lipos compiles and renders that fixture (`lps_eject_tests`).
+- **ABI.** Generated code names only `::lipos::__lps::…` and checks `const _: () = ::lipos::__lps::ABI_V1;`.
+  - Field `__lps_root`.
+  - Lint allow-list: non_snake_case, unused_*, dead_code, clippy::all.
+  - `alloc` is not named; the `lps!` example no longer needs `extern crate alloc`.
+- **`lps!`.** Decodes its literal with `syn::LitStr::value()` and emits spanned `compile_error!`s (no panics). Trybuild: 2 pass cases, 4 compile-fail cases.
+- **`lipos-build`.**
+  - `try_compile` returns `Error::{Pattern, Io, Lps}`; `compile` prints the diagnostics and exits 1.
+  - It now reruns when the source directory changes, so new files are picked up.
+  - The x86_64-msvc `.cargo/config.toml` is deleted.
+- **Lipos additions.** `Signal::zip`/`Computed::zip`, `build::when`/`When`, `Node::is_collapsed` (flex containers skip collapsed children), `FlexBox::item(FlexItem)`, and the `__lps` facade.
+- **`missing_docs`** is warned in lipos-compiler, lipos-build and lipos-macros, and clippy `-D warnings` is clean.
+
+### Deviations from the plan
+- `else` is implemented instead of being reserved.
+- `@=` stays the two-way operator; a bare `@` is an error.
+- Byte-exact output is not promised across compiler versions; only the ABI is (Spec 29 §7).
+

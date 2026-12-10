@@ -127,33 +127,40 @@ The rasterizer does not perform OpenType GPOS/GSUB shaping or bidi layout.
 
 ## Declarative `.lps` components
 
-The `lps!` macro takes one raw string containing current `.lps` syntax and emits Rust types; it is not JSX-like Rust markup. A raw string is required for interpolation:
+The `lps!` macro takes one string literal of `.lps` source and expands to Rust types. Use a raw string, since `\{..}` interpolation is not a Rust escape:
 
 ```rust
-extern crate alloc;
-
 use lipos::lps;
+use lipos::prelude::*;
 
 lps!(r#"
 component Counter {
-    in-out property <int> count: 0;
-    VerticalLayout {
-        Text { text: "Count: \{count}"; color: #ffffff; }
+    pub property <int> count: 0;
+    Column {
+        gap: 8px;
+        Text { text: "Count: \{count}"; }
         Button { text: "Increment"; clicked => { count += 1; } }
+        if count > 3 { Text { text: "That is a lot"; } }
     }
 }
 "#);
 
-fn build_counter() -> alloc::boxed::Box<dyn lipos::node::Node> {
-    use lipos::build::IntoNode;
+fn build_counter() -> Box<dyn lipos::Node> {
     let counter = Counter::new(); // `counter.count` is the shared `Signal<i32>`
     counter.into_node()
 }
 ```
 
-For standalone `.lps` files, use `lipos-build` from `build.rs`. Both paths emit the same builder code a person would write with `lipos::build` (`ui::text(..)`, `ui::column![..]`, `.on_click(..)`); `lipos-compiler --emit rust <file.lps>` prints it, so a crate can commit that Rust and drop the `.lps` file. They add no runtime or compositor protocol.
+For standalone `.lps` files, use `lipos-build` from `build.rs`. Both paths emit the same builder code a person would write with `lipos::build` (`ui::text(..)`, `ui::column![..]`, `.on_click(..)`). `lipos-compiler --emit rust <file.lps>` prints it, so a crate can commit that Rust and drop the `.lps` file. Neither path adds a runtime or a compositor protocol.
 
-What `.lps` covers: text interpolating one property, value widgets bound to a property (`@=` writes edits back on `TextEdit`, `Slider`, `Checkbox`), `Canvas { paint: <fn>; }`, `RichText { spans: <fn>; }`, `Markdown { text: self.doc; }`, and `Button { clicked => .. }`. `if`/`for` are evaluated once when the component is built. `Dialog`, `Dropdown` and charts need the app's overlay queue or richer data and are built in Rust; using them in `.lps` fails the build with a `compile_error!`.
+What to know when writing `.lps` ([Spec 29](../specs/29-lps-language.md) has the details):
+- **Bindings follow the properties they read.** `text: "\{a}/\{b}"` and `value: level * 2` update when `a`, `b` or `level` change. So does an `if` condition: `if`/`else` shows the matching branch, and a false `if` without `else` takes no space.
+- **Fixed properties are computed once.** Reading a property in `padding`, `color` or `width` is an error, because the value would not follow it.
+- **`@=` shares a property with a widget that edits it:** `TextEdit`, `Slider`, `Checkbox` and `Dropdown`. With `:`, the widget gets its own copy.
+- **Handlers.** `changed(v)`, `toggled(on)`, `submitted(text)`, `selected(index)`, `tapped`, `dragged(dx, dy)`, `link(url)` and `clicked` assign properties (`=`, `+=`, `-=`) or run `rust { .. }`.
+- **Rust functions.** `Drawing { paint: draw; }`, `RichText { spans: intro; }` and `Image { pixels: frame; }` name Rust functions in the including module.
+- **Mistakes are errors, never wrong output.** Unsupported values, units and names are compile errors at the `.lps` line, with a suggestion where one exists (`VBox` → `Column`, `spacing` → `gap`).
+- **Rust-only widgets.** `Dialog` and the charts are built in Rust.
 
 Rich text and Markdown: `rich_text(spans)` wraps `TextSpan`s (`plain`, `bold`, `italic`, `code`, `link`; `.color`, `.background`, `.size`) and `markdown(source)` renders headings, paragraphs, lists, code blocks, quotes and rules. Both take a constant, a shared `Signal` or a `Computed`. `.on_link(|url| ..)` receives the URL of a clicked link (left release over the link it was pressed on); the widget never opens it, and the handler may replace the text. An edit re-wraps only the changed Markdown blocks and is a repaint when the document keeps its size. Parsing and layout are linear in the source, but memory grows with it, so cap untrusted documents before showing them.
 

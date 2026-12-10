@@ -86,7 +86,8 @@ Source anchors: `gui/libs/lipos/src/target.rs`, `gui/libs/lipos-cellos/src/lib.r
    `lipos-compiler --emit rust` ejects the generated builder code.
 
 Both paths must produce ordinary Rust/node structures. The DSL does not introduce a
-second runtime, hidden interpreter, or compositor protocol.
+second runtime, hidden interpreter, or compositor protocol. The language, its widget table
+and the generated-code ABI are specified in [Spec 29](29-lps-language.md).
 
 Source anchors: `gui/libs/lipos-macros/src/lib.rs`, `gui/tools/lipos-build/src/lib.rs`, and the
 shared compiler/code generator used by them.
