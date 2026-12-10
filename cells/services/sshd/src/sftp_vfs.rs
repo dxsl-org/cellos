@@ -132,6 +132,11 @@ impl Fs for VfsFs {
         self.vfs.write_handle(file, offset, bytes).map_err(error)
     }
 
+    fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        self.release(path);
+        self.vfs.truncate(path, len).map_err(error)
+    }
+
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError> {
         let dir = self.vfs.open_root_dir(path).map_err(error)?;
         let mut names: Vec<(String, bool)> = Vec::new();

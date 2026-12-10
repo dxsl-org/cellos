@@ -85,6 +85,14 @@ impl Fs for MemFs {
             .extend_from_slice(bytes);
         Ok(())
     }
+    fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        self.check(path)?;
+        self.files
+            .get_mut(path)
+            .ok_or(FsError::NotFound)?
+            .resize(len as usize, 0);
+        Ok(())
+    }
     fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError> {
         self.check(path)?;
         let file = self.files.get_mut(path).ok_or(FsError::NotFound)?;
@@ -723,19 +731,13 @@ fn setstat_applies_the_size_and_accepts_modes_and_times() {
         R::Status(FX_OK)
     );
     assert_eq!(fs.files["/data/hello.txt"], b"hello world\0\0");
-    // A too large hole and extended pairs are refused.
-    for (id, size, extended) in [(5, Some(GAP_MAX + 14), false), (6, None, true)] {
-        assert_eq!(
-            call(
-                &mut s,
-                &mut fs,
-                setstat(id, "/data/hello.txt", size, extended)
-            ),
-            R::Status(FX_OP_UNSUPPORTED)
-        );
-    }
+    // Extended pairs are refused.
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(6, "/data/hello.txt", None, true)),
+        R::Status(FX_OP_UNSUPPORTED)
+    );
     assert_eq!(fs.files["/data/hello.txt"], b"hello world\0\0");
-    // A shrink to a nonzero size keeps the prefix and leaves no temporary file.
+    // A shrink to a nonzero size keeps the prefix in one truncate, no temporary.
     assert_eq!(
         call(
             &mut s,
@@ -745,20 +747,18 @@ fn setstat_applies_the_size_and_accepts_modes_and_times() {
         R::Status(FX_OK)
     );
     assert_eq!(fs.files["/data/hello.txt"], b"hello");
-    assert!(!fs.files.contains_key("/data/hello.txt.~t"));
-    // A leftover temporary blocks the shrink and is left alone.
-    fs.files
-        .insert("/data/hello.txt.~t".into(), b"old".to_vec());
+    assert!(!fs.files.keys().any(|k| k.ends_with(".~t")));
+    // Growth past the write-hole bound is one truncate too, not refused.
     assert_eq!(
         call(
             &mut s,
             &mut fs,
-            setstat(13, "/data/hello.txt", Some(2), false)
+            setstat(5, "/data/hello.txt", Some(GAP_MAX + 14), false)
         ),
-        R::Status(FX_FAILURE)
+        R::Status(FX_OK)
     );
-    assert_eq!(fs.files["/data/hello.txt"], b"hello");
-    fs.files.remove("/data/hello.txt.~t");
+    assert_eq!(fs.files["/data/hello.txt"].len() as u64, GAP_MAX + 14);
+    assert_eq!(&fs.files["/data/hello.txt"][..6], b"hello\0");
     assert_eq!(
         call(
             &mut s,

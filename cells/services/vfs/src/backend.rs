@@ -134,6 +134,13 @@ pub trait FsBackend: Send {
 
     fn append(&mut self, path: &str, content: &[u8]) -> Result<(), FsError>;
 
+    /// Set the length of the existing regular file `path` (POSIX `truncate`):
+    /// bytes past `len` go, growth reads back as zeros. Default `Unsupported`.
+    fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        let _ = (path, len);
+        Err(FsError::Unsupported)
+    }
+
     /// Capacity of the volume holding `path`: `(block_size, total_blocks,
     /// free_blocks)`, counted in the backend's own allocation unit. The default
     /// is `Unsupported` (a mount with no fixed capacity, such as `/bin`).

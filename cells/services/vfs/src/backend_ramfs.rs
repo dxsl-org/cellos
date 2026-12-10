@@ -406,6 +406,24 @@ impl FsBackend for RamFsBackend {
         )
     }
 
+    /// Resize an existing `/tmp` file; growth reads back as zeros.
+    fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        if !path.starts_with("/tmp/") {
+            return Err(FsError::Unsupported);
+        }
+        let len = usize::try_from(len).map_err(|_| FsError::InvalidPath)?;
+        self.put_file(
+            path,
+            false,
+            |_| Some(len),
+            |data| {
+                data.truncate(len);
+                data.resize(len, 0);
+                data.shrink_to_fit();
+            },
+        )
+    }
+
     fn mkdir(&mut self, path: &str) -> Result<(), FsError> {
         let usage = self.usage;
         let (parent, name) = self.parent_mut(path)?;

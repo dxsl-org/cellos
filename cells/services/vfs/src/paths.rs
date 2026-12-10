@@ -95,6 +95,49 @@ pub(crate) fn write_file<'a>(
     }
 }
 
+/// Authorize, charge and perform a resize of an existing file. Accounted like
+/// a whole-file replacement by `len` bytes ([`write_file`]): the cell charged
+/// for the old contents gets them back, the caller pays the new length.
+pub(crate) fn truncate_file<'a>(
+    vfs: &mut VfsManager,
+    caller: Caller,
+    path: &str,
+    len: u64,
+) -> wire::ipc::VfsResponse<'a> {
+    if crate::access::is_guest_disk_path(path) || !vfs.access.can_write(caller, path) {
+        return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+    }
+    let _lease = if path == "/srv" || path.starts_with("/srv/") {
+        let Ok(k) = crate::namespace::NamespaceKey::parse(path) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        let Ok(l) = vfs.ledger.acquire_transient(&k) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        Some(l)
+    } else {
+        None
+    };
+    if !vfs.healthy(path) {
+        return wire::ipc::VfsResponse::Err(VfsError::Io as u8);
+    }
+    // Only an existing regular file is resized; truncate never creates.
+    let old_size = match vfs.stat(path) {
+        Ok(Some((size, false))) => size,
+        _ => return wire::ipc::VfsResponse::Err(VfsError::Io as u8),
+    };
+    if !vfs.quota.can_replace(caller.cell, path, old_size, len) {
+        return wire::ipc::VfsResponse::Err(VfsError::Quota as u8);
+    }
+    match vfs.truncate(path, len) {
+        Ok(()) => {
+            vfs.quota.commit_replace(caller.cell, path, old_size, len);
+            wire::ipc::VfsResponse::Ok
+        }
+        Err(error) => wire::ipc::VfsResponse::Err(error.wire()),
+    }
+}
+
 /// Authorize and perform a delete of an absolute path, refunding its bytes.
 ///
 /// Authorizes BEFORE `file_size`: an unauthorized caller must learn nothing, not

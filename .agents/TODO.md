@@ -88,9 +88,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   superblock (trước là `reserved` = 0), không tăng `FORMAT_VERSION`. Engine cũ từ chối volume đã vượt inode 256.
   Còn mở: file bị phân mảnh (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent.
   Đã sửa (2026-12-09): SFTP `SETSTAT`/`FSETSTAT` áp size (cắt ngắn, giữ, nới thêm số 0 ≤ 1 MiB), nhận mode/time
-  nhưng không lưu → `scp`/`scp -p` hết cảnh báo `fsetstat`. VFS chưa có truncate nên cắt về size khác 0 = chép
-  phần đầu sang `<name>.~t`, làm rỗng file rồi chép ngược lại (VFS không rename ngoài `/srv` và đĩa FAT; tốn O(size),
-  mất điện giữa chừng thì phần đầu còn trong `.~t`).
+  nhưng không lưu → `scp`/`scp -p` hết cảnh báo `fsetstat`.
+  Đã sửa (2026-12-10, anh duyệt đổi ABI): VFS có request `Truncate { path, len }` (`0x2f`, cần quyền mutate, quota
+  tính như ghi thay cả file); CellosFS `set_len` giải phóng block đuôi/về inline, FAT `File::truncate`, RamFS `/tmp`.
+  SFTP `SETSTAT`/`FSETSTAT` size = một lần truncate, bỏ đường vòng `<name>.~t` và trần 1 MiB khi nới.
   Còn mở: symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`. Đợt 2 xong: `df`/`du`
@@ -114,7 +115,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `write_at`, ghi theo offset có sẵn qua handle (`WriteHandleGrant`, ≤64 KiB/lần, có quota).
   Xong (2026-12-09): `cmd_fs::vfs_write_chunked` (cp, redirect `>`/`>>`, tee, pkg) dùng chunk ≤3 KiB vừa khung
   4 KiB thay vì 400 byte (ít IPC hơn ~8 lần), có test encode. Còn mở: `ostd::fs::File` vẫn 400 byte (buffer 512);
-  chmod/symlink/setstat cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau).
+  chmod/symlink cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau). setstat size đã có (`Truncate`).
   Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
   `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
   có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Smoke QEMU: `sftp reput`

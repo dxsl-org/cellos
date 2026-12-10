@@ -316,6 +316,16 @@ impl VfsManager {
         result
     }
 
+    /// Resize an existing file (see [`FsBackend::truncate`]).
+    pub fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        let result = self
+            .mounts
+            .backend_mut(path)
+            .map_or(Err(FsError::Unavailable), |b| b.truncate(path, len));
+        self.mark_content(path, false);
+        result
+    }
+
     pub fn mkdir(&mut self, path: &str) -> Result<(), FsError> {
         let created = self.first_created_dir(path);
         let result = self

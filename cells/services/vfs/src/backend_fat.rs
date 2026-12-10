@@ -688,6 +688,39 @@ impl FsBackend for FatBackend {
         file.write_all(content).map_err(fat_error)
     }
 
+    /// Resize an existing file: `fatfs::File::truncate` cuts at the position
+    /// (freeing clusters past it); growth writes zeros from the old end.
+    fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        use fatfs::{Seek as _, Write as _};
+        let fs = self.fs.as_ref().ok_or(FsError::Unavailable)?;
+        let rel = self.rel_nonempty(path)?;
+        let (parent, name) = split_last(rel);
+        if name.is_empty() {
+            return Err(FsError::InvalidPath);
+        }
+        // FAT32 file sizes are 32-bit.
+        if len > u64::from(u32::MAX) {
+            return Err(FsError::InvalidPath);
+        }
+        let dir = ensure_dir_chain(fs.root_dir(), parent)?;
+        let mut file = dir.open_file(name).map_err(file_error)?;
+        // Cluster chains change either way: drop the cached map.
+        self.extents.get_mut().clear();
+        let size = file.seek(fatfs::SeekFrom::End(0)).map_err(fat_error)?;
+        if len <= size {
+            file.seek(fatfs::SeekFrom::Start(len)).map_err(fat_error)?;
+            return file.truncate().map_err(fat_error);
+        }
+        const ZEROS: [u8; 4096] = [0; 4096];
+        let mut left = len - size;
+        while left > 0 {
+            let n = left.min(ZEROS.len() as u64) as usize;
+            file.write_all(&ZEROS[..n]).map_err(fat_error)?;
+            left -= n as u64;
+        }
+        Ok(())
+    }
+
     /// Append; creates the file (and parents) if absent — first append behaves
     /// like a write. `fatfs::File::seek(End(0))` translates to
     /// `disk.seek(Start(abs_end))` internally, so the `End` arm of

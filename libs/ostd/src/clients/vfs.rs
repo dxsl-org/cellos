@@ -227,6 +227,20 @@ impl VfsClient {
         }
     }
 
+    /// Set the length of the existing file `path` (truncate or zero-grow).
+    pub fn truncate(&mut self, path: &str, len: u64) -> ViResult<()> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(&VfsRequest::Truncate { path, len }, &mut resp_buf)
+            .into_result()?
+        {
+            VfsResponse::Ok => Ok(()),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
     /// List directory entries at `path`.
     ///
     /// Returns a newline-separated UTF-8 byte string of entry names.

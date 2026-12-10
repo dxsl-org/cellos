@@ -449,6 +449,68 @@ impl<D: BlockDevice> CellosFs<D> {
         self.write_content(inode, 0, end, data, true)
     }
 
+    /// Set the length of the file at `path` to `len` (POSIX `truncate`): bytes
+    /// past `len` are dropped and their blocks freed; growing appends zeros,
+    /// allocated like any write. Run it inside [`Self::atomically`] for
+    /// all-or-nothing behaviour.
+    pub fn set_len(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        self.ensure_mutable()?;
+        Self::validate_write_range(len, 0)?;
+        let mut inode = self.lookup(path)?;
+        if !inode.is_file() {
+            return Err(FsError::IsADirectory);
+        }
+        if len > inode.size {
+            // `write_content` zero-fills the gap between the old size and the
+            // write, so one trailing zero byte grows the file.
+            return self
+                .write_content(inode, len - 1, len, &[0], false)
+                .map(|_| ());
+        }
+        if len == inode.size {
+            return Ok(());
+        }
+        if inode.is_inline() {
+            inode.payload[len as usize..].fill(0);
+            inode.size = len;
+            inode.inline_size = len as u32;
+            self.put_inode(inode);
+            return Ok(());
+        }
+        if len <= INODE_PAYLOAD_SIZE as u64 {
+            // Back to an inline file: the replacement frees every block.
+            let mut head = [0u8; INODE_PAYLOAD_SIZE];
+            let head = &mut head[..len as usize];
+            if self.read_file(path, 0, head)? != head.len() {
+                return Err(FsError::Corrupted);
+            }
+            return self.write_content(inode, 0, len, head, true).map(|_| ());
+        }
+        let needed = len.div_ceil(BLOCK_SIZE as u64) as u32;
+        let mut extents = self.read_extents(&inode)?;
+        for ext in &mut extents {
+            let keep = needed
+                .saturating_sub(ext.logical_block)
+                .min(ext.block_count);
+            for b in keep..ext.block_count {
+                self.allocator.free_block(ext.physical_block + b as u64)?;
+            }
+            ext.block_count = keep;
+        }
+        extents.retain(|e| e.block_count != 0);
+        // Bytes past `len` in the last kept block stay on disk; a later growth
+        // zero-fills from the old size (`write_content`), so they never reappear.
+        inode.size = len;
+        inode.extent_count = extents.len() as u32;
+        inode.payload.fill(0);
+        for (i, ext) in extents.iter().enumerate() {
+            let off = i * Extent::SIZE;
+            inode.payload[off..off + Extent::SIZE].copy_from_slice(&ext.to_bytes());
+        }
+        self.put_inode(inode);
+        Ok(())
+    }
+
     fn write_content(
         &mut self,
         mut inode: InodeRecord,
@@ -1042,6 +1104,30 @@ impl<D: BlockDevice> CellosFs<D> {
     }
     pub fn replace_file(&mut self, path: &str, data: &[u8]) -> Result<usize, FsError> {
         self.inner.write_file(path, 0, data, true)
+    }
+    /// The experiment rewrites the whole candidate on every write, so a cut
+    /// re-writes the kept prefix and a growth appends zeros.
+    pub fn set_len(&mut self, path: &str, len: u64) -> Result<(), FsError> {
+        Self::validate_write_range(len, 0)?;
+        let inode = self.inner.lookup(path)?;
+        if !inode.is_file() {
+            return Err(FsError::IsADirectory);
+        }
+        let size = inode.size;
+        if len == size {
+            return Ok(());
+        }
+        if len > size {
+            let gap = usize::try_from(len - size).map_err(|_| FsError::InvalidOffset)?;
+            return self
+                .write_file(path, size, &alloc::vec![0; gap])
+                .map(|_| ());
+        }
+        let mut head = alloc::vec![0u8; len as usize];
+        if self.inner.read_file(path, 0, &mut head)? != head.len() {
+            return Err(FsError::Corrupted);
+        }
+        self.replace_file(path, &head).map(|_| ())
     }
     pub fn list_dir(&mut self, path: &str) -> Result<Vec<(String, bool, u64)>, FsError> {
         self.inner.list_dir(path)

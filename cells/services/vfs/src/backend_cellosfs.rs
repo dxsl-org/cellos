@@ -18,6 +18,7 @@ enum Operation {
     Write,
     WriteAt,
     Append,
+    Truncate,
     Mkdir,
     Rmdir,
     Unlink,
@@ -400,6 +401,11 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
             Self::ensure_file(fs, rel)?;
             Self::exact(fs.write_file(rel, offset, content)?, content.len())
         })
+    }
+    fn truncate(&mut self, path: &str, len: u64) -> Result<(), VfsFsError> {
+        let rel = self.rel_path(path)?;
+        Self::check_range(len, 0)?;
+        self.mutate(Operation::Truncate, path, |fs| fs.set_len(rel, len))
     }
     fn mkdir(&mut self, path: &str) -> Result<(), VfsFsError> {
         let rel = self.rel_path(path)?;

@@ -121,6 +121,8 @@ pub trait Fs {
     /// Overwrite `bytes` at `offset` of the existing file `path`, extending it when the
     /// range runs past the end; `offset` is never past the end.
     fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError>;
+    /// Set the length of the existing file `path`: cut, or grow with zeros.
+    fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError>;
     /// Entry names of a directory with their stat.
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError>;
     fn mkdir(&mut self, path: &str) -> Result<(), FsError>;
@@ -645,7 +647,7 @@ impl Server {
 }
 
 /// Apply `attrs` to `path`, which `stat` describes; the file's size afterwards.
-/// Only the size is stored: truncate, keep, or grow with zeros.
+/// Only the size is stored: one VFS `Truncate` cuts or grows with zeros.
 fn set_size<F: Fs>(fs: &mut F, path: &str, stat: Stat, attrs: &Attrs) -> Result<u64, Status> {
     if attrs.extended {
         return Err((FX_OP_UNSUPPORTED, "no extended attributes"));
@@ -659,61 +661,8 @@ fn set_size<F: Fs>(fs: &mut F, path: &str, stat: Stat, attrs: &Attrs) -> Result<
     if want == stat.size {
         return Ok(want);
     }
-    if want == 0 {
-        fs.create(path).map_err(fs_status)?;
-        return Ok(0);
-    }
-    if want < stat.size {
-        shrink(fs, path, want)?;
-        return Ok(want);
-    }
-    let gap = want - stat.size;
-    if gap > GAP_MAX {
-        return Err((FX_OP_UNSUPPORTED, "growth leaves too large a hole"));
-    }
-    fs.append(path, &vec![0u8; gap as usize])
-        .map_err(fs_status)?;
+    fs.truncate(path, want).map_err(fs_status)?;
     Ok(want)
-}
-
-/// Cut `path` to its first `keep` bytes (nonzero, below its size). The VFS has no
-/// truncate and renames only inside some volumes, so the prefix is copied to a
-/// sibling `<name>.~t`, `path` emptied, the prefix copied back and the sibling
-/// removed, all under the same path policy. The original is emptied only once the
-/// sibling holds the whole prefix: a cut or a failure after that leaves the prefix
-/// in `<name>.~t`, never only a partial file.
-fn shrink<F: Fs>(fs: &mut F, path: &str, keep: u64) -> Result<(), Status> {
-    let temp = format!("{path}.~t");
-    match fs.stat(&temp) {
-        Err(FsError::NotFound) => {}
-        Ok(_) => return Err((FX_FAILURE, "a leftover .~t file blocks the truncate")),
-        Err(error) => return Err(fs_status(error)),
-    }
-    fs.create(&temp).map_err(fs_status)?;
-    if let Err(status) = copy_prefix(fs, path, &temp, keep) {
-        let _ = fs.remove(&temp);
-        return Err(status);
-    }
-    fs.create(path).map_err(fs_status)?;
-    copy_prefix(fs, &temp, path, keep)?;
-    fs.remove(&temp).map_err(fs_status)
-}
-
-/// Append the first `keep` bytes of `from` to `to`.
-fn copy_prefix<F: Fs>(fs: &mut F, from: &str, to: &str, keep: u64) -> Result<(), Status> {
-    let mut buf = vec![0u8; READ_MAX as usize];
-    let mut at = 0u64;
-    while at < keep {
-        let want = (keep - at).min(READ_MAX as u64) as usize;
-        let n = fs.read(from, at, &mut buf[..want]).map_err(fs_status)?;
-        if n == 0 {
-            return Err((FX_FAILURE, "file shorter than its size"));
-        }
-        fs.append(to, &buf[..n]).map_err(fs_status)?;
-        at += n as u64;
-    }
-    fs.release(from);
-    Ok(())
 }
 
 /// One `WRITE` of `data` at `offset` through a handle whose file is `*size` long.

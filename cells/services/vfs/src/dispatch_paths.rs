@@ -5,7 +5,7 @@ use wire::proto::vfs::VfsError;
 
 use crate::caller::Caller;
 use crate::manager::VfsManager;
-use crate::paths::{unlink_file, write_file};
+use crate::paths::{truncate_file, unlink_file, write_file};
 
 pub(crate) fn handle_path_request(
     vfs: &mut VfsManager,
@@ -24,6 +24,8 @@ pub(crate) fn handle_path_request(
         }
 
         VfsRequest::Write { path, content } => write_file(vfs, caller, path, content),
+
+        VfsRequest::Truncate { path, len } => truncate_file(vfs, caller, path, len),
 
         // Reveals only volume totals, but still names a path the caller must
         // be able to read: no probing of mounts it cannot see.

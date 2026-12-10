@@ -297,6 +297,11 @@ pub enum VfsRequest<'a> {
     /// `FsStat`, or `Err(Unsupported)` for a mount that has no fixed capacity
     /// to report (the `/bin` overlay).
     StatFs(&'a str),
+
+    // ── Truncate (sftp SETSTAT size, `truncate`). Appended; never reorder. ──
+    /// Set the length of the existing regular file `path` to `len`: bytes past
+    /// `len` are dropped, growth reads back as zeros. `Ok`, or `Err`.
+    Truncate { path: &'a str, len: u64 },
 }
 
 /// Largest `SaveChunk` payload.
@@ -430,7 +435,8 @@ impl VfsRequest<'_> {
             | Self::ReadFileGrant { .. }
             | Self::OpenRootDir { .. }
             | Self::Rename { .. }
-            | Self::StatFs(_) => true,
+            | Self::StatFs(_)
+            | Self::Truncate { .. } => true,
             // `Poll`, `ReadGrant` and `WriteGrant` carry a handle the service
             // issued, not a path. They stay reachable so a sealed cell can drain
             // work it started before sealing; the path recorded against the
@@ -498,7 +504,8 @@ impl VfsRequest<'_> {
             | Self::SaveAbort { .. }
             | Self::MkdirAt { .. }
             | Self::RmdirAt { .. }
-            | Self::RenameAt { .. } => true,
+            | Self::RenameAt { .. }
+            | Self::Truncate { .. } => true,
 
             Self::ListDir(_)
             | Self::Stat(_)
@@ -1341,6 +1348,17 @@ mod session_wire_tests {
             encode(&reply, &mut out).unwrap(),
             b"\x10\x80\x20\xac\x02\x02"
         );
+    }
+
+    #[test]
+    fn truncate_appends_after_statfs() {
+        let mut out = [0; 32];
+        let req = VfsRequest::Truncate {
+            path: "/data/f",
+            len: 300,
+        };
+        assert_eq!(encode(&req, &mut out).unwrap(), b"\x2f\x07/data/f\xac\x02");
+        assert!(req.is_path_addressed() && req.requires_mutation_authority());
     }
 
     #[test]
