@@ -73,7 +73,7 @@ REPO = Path(__file__).resolve().parent.parent
 # The AArch64 cells build for the soft-float target (scripts/build-aarch64-*.sh).
 TARGETS = ("x86_64-unknown-none", "riscv64gc-unknown-none-elf", "aarch64-unknown-none-softfloat")
 # The Cargo workspaces whose members ship as cells: the core, and the graphical
-# stack (compositor, ViUI, GUI apps), which is its own workspace in the `gui/`
+# stack (compositor, Lipos, GUI apps), which is its own workspace in the `gui/`
 # git submodule. A CLI-only checkout lacks it (`policy.absent_trees`).
 WORKSPACES = ("Cargo.toml", "gui/Cargo.toml")
 

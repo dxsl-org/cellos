@@ -39,7 +39,7 @@ The SDK is one family, not a numbered set of tiers:
 | Foundation | manifest, syscall ABI, lifecycle entrypoint | Tier 1 and future Tier 2 native Cells | Shipped for current native Cells |
 | Runtime profiles | `rust-no-std`, `rust-std`, `ffi-posix`, `lua`, `cpp-freestanding` (planned) | Profile-specific setup | `rust-no-std`, in-tree `rust-std` (pure-Rust PAL), trusted `ffi-posix`, and Lua exist; `cpp-freestanding` is planned (ADR-0018 §2.3) |
 | Service clients | VFS, net, IPC, service discovery | Tier 1 and future Tier 2 native Cells | Available in the native SDK; coverage remains service-specific |
-| UI/graphics | ViUI, signal API, surfaces, desktop environment | Native UI Cells | ViUI and Desktop environment (`desktop`) exist |
+| UI/graphics | Lipos, signal API, surfaces, desktop environment | Native UI Cells | Lipos and Desktop environment (`desktop`) exist |
 | Middleware/helpers | AppContext, wrappers, RAII handles | Native app ergonomics | Available incrementally; not a separate SDK tier |
 | Tooling | signing, manifest checks, image/build helpers | Build and release | Development tooling exists; fleet production key/admission provisioning is not complete |
 | Guest integration | VirtIO/proxy contracts | Tier 3 VM guests | ARM64 path exists; strict guest verification is KVM/hardware-gated |
@@ -70,7 +70,7 @@ this paragraph.
 │  ├─ "Need VFS, network, or IPC?"
 │  │  └─ Use Tier 1 + service-client SDK modules
 │  ├─ "Building a UI or dashboard?"
-│  │  └─ Use Tier 1 + ViUI
+│  │  └─ Use Tier 1 + Lipos
 │  ├─ "Handling cryptographic keys?"
 │  │  └─ Use a purpose-specific KMS client; the Silo backend is not a public API.
 │  └─ "Just syscalls and linked libraries?"
@@ -99,7 +99,7 @@ this paragraph.
 
 - **[Tier 1 Rust (Bare)](guides/tier1-rust-bare.md)** — Minimal entry point, syscall allowlists, manifest declaration.
 - **[Tier 1 Rust + SDK modules](guides/tier1-rust-sdk.md)** — AppContext, VFS/network clients, service discovery.
-- **[Tier 1 Rust + ViUI](guides/viui-guide.md)** — Signal API, .vi DSL, compositor surfaces (see `system-architecture.md` §6).
+- **[Tier 1 Rust + Lipos](guides/lipos-guide.md)** — Signal API, .lps DSL, compositor surfaces (see `system-architecture.md` §6).
 - **[Development Silo provider](guides/tier1-silo.md)** — KMS-mediated `DEV_REFERENCE` AArch64 QEMU evidence only; no public Silo API or production/hardware custody claim.
 - **[Tier 1 FFI/POSIX profile](guides/tier1b-c-zig.md)** — legacy `Tier 1b` guide: POSIX shim vs mlibc.
 - **[Tier 1 Lua profile](guides/tier1b-lua.md)** — legacy `Tier 1b` guide: interpreter cell, VFS bindings, restricted stdlib.
@@ -142,7 +142,7 @@ rebuild), see [guides/cli-dev-workflow.md](guides/cli-dev-workflow.md).
 
 - **Tier 1 bare**: `cells/demos/hello-cell/src/main.rs`
 - **Tier 1 + SDK service clients**: `cells/demos/sdk-demo/src/main.rs`
-- **Tier 1 + ViUI**: `gui/cells/apps/robot-dashboard/src/main.rs`
+- **Tier 1 + Lipos**: `gui/cells/apps/robot-dashboard/src/main.rs`
 - **Development Silo evidence**: `cells/tests/silo-test/src/main.rs` (KMS-mediated, `DEV_REFERENCE`, AArch64 QEMU only)
 - **Tier 1 ffi-posix profile (mlibc)**: `cells/tests/mlibc-smoke/src/main.rs`
 - **Tier 1 ffi-posix profile (POSIX shim)**: `cells/tests/posix-shim-test/src/main.rs`

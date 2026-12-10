@@ -1,4 +1,4 @@
-//! RV64 QEMU oracle for generated ViUI content on a managed surface.
+//! RV64 QEMU oracle for generated Lipos content on a managed surface.
 
 use std::path::PathBuf;
 use std::time::Duration;

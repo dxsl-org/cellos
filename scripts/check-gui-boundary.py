@@ -2,7 +2,7 @@
 """The core workspace must not reach into the graphical stack (gui/).
 
 Cellos core is the kernel, the terminal and the CLI cells; the compositor,
-ViUI and the GUI apps live in their own Cargo workspace (gui/Cargo.toml), in
+Lipos and the GUI apps live in their own Cargo workspace (gui/Cargo.toml), in
 the git submodule gui/ (dxsl-org/cellos-gui). This gate keeps the dependency
 edge one-way (gui → core, never core → gui):
 

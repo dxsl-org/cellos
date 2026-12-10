@@ -3,7 +3,7 @@
 //!
 //! Provides public headless session/I/O facilities, generational stream endpoints,
 //! VT escape controls, mode guards, and the `cellos-vt1` input/output codec.
-//! Independent of viUI and Ratatui.
+//! Independent of Lipos and Ratatui.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]

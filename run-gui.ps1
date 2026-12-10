@@ -1,4 +1,4 @@
-# Run ViCell in QEMU with graphical display (VirtIO GPU → compositor → ViUI).
+# Run ViCell in QEMU with graphical display (VirtIO GPU → compositor → Lipos).
 $qemu = "qemu-system-riscv64"
 if (Get-Command $qemu -ErrorAction SilentlyContinue) {
     # QEMU in PATH
@@ -20,7 +20,7 @@ if (-not (Test-Path $kernel)) { Write-Host "Kernel build failed."; exit 1 }
 
 Write-Host "Starting ViCell in Graphical Mode (compositor → VirtIO GPU)..."
 Write-Host ""
-Write-Host "  QEMU window  →  compositor / ViUI graphical output (GPU framebuffer)"
+Write-Host "  QEMU window  →  compositor / Lipos graphical output (GPU framebuffer)"
 Write-Host "  THIS terminal →  shell (ViCell>) + kernel logs  (UART serial)"
 Write-Host ""
 Write-Host "Shell is HERE in this terminal, not in the QEMU window."

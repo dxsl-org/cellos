@@ -187,7 +187,7 @@ AppEvent::Input(input_event) => {
 }
 ```
 
-Alternatively, use **[Tier 1 + ViUI](viui-guide.md)** for a higher-level UI framework.
+Alternatively, use **[Tier 1 + Lipos](lipos-guide.md)** for a higher-level UI framework.
 
 ---
 
@@ -225,7 +225,7 @@ See [cells/demos/sdk-demo/src/main.rs](../../cells/demos/sdk-demo/src/main.rs) �
 ✅ Talking to other Cells (IPC)
 ✅ Most user applications
 
-❌ Complex UIs → use Tier 1 + ViUI
+❌ Complex UIs → use Tier 1 + Lipos
 ❌ Protected relay keys → use the purpose-specific KMS client; Silo is not a public API
 ❌ C/C++ interop → use Tier 1 `ffi-posix` profile
 
@@ -329,7 +329,7 @@ Working example: `cells/tests/backend` (supervisor + worker) driven by
 
 ## Next Steps
 
-- Building a UI? → [Tier 1 + ViUI](viui-guide.md)
+- Building a UI? → [Tier 1 + Lipos](lipos-guide.md)
 - Need the development custody boundary? → [KMS-mediated Silo `DEV_REFERENCE`](tier1-silo.md)
 - Have existing C code? → [Tier 1 `ffi-posix` profile](tier1b-c-zig.md)
 - See [api-reference.md](../api-reference.md) for syscall details.

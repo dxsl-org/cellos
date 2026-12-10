@@ -148,7 +148,7 @@ That's it. No IPC, no service clients, no async — just init and exit.
 
 ❌ Reading files → use Tier 1 + SDK service clients (VFS client)
 ❌ Talking to other Cells → use Tier 1 + SDK service clients (IPC wrappers)
-❌ Building UIs → use Tier 1 + ViUI
+❌ Building UIs → use Tier 1 + Lipos
 
 ---
 
@@ -184,5 +184,5 @@ consecutive full runs — see the comment on `boot-suite`).
 ## Next Steps
 
 - Need services (VFS, network)? → [Tier 1 + SDK service clients](tier1-rust-sdk.md)
-- Need a UI? → [Tier 1 + ViUI](viui-guide.md)
+- Need a UI? → [Tier 1 + Lipos](lipos-guide.md)
 - Need C interop? → [Tier 1 `ffi-posix` profile](tier1b-c-zig.md)

@@ -2209,7 +2209,7 @@ fn input_keyboard_e2e() {
     qemu.send_qemu_key("tab");
 
     // End-to-end: VirtIO keyboard → input service virtqueue drain → dispatch to
-    // the focused viui app. robot-dashboard logs a one-shot marker when the event
+    // the focused lipos app. robot-dashboard logs a one-shot marker when the event
     // reaches its input queue. (The input service no longer logs per-event — it
     // would bury the shell prompt; see the dispatcher's no-spam note.)
     // Allow up to 15 s — the guest's 10 ms timer tick polls the VirtIO input
@@ -2223,7 +2223,7 @@ fn input_keyboard_e2e() {
         });
 }
 
-/// P05: bare-cell input delivery — a cell with NO viui dependency claims focus
+/// P05: bare-cell input delivery — a cell with NO lipos dependency claims focus
 /// and receives a key event through `ostd::input` + `AppContext::Input`.
 ///
 /// Flow:
@@ -2264,7 +2264,7 @@ fn input_bare_cell() {
     // Type "a" on the serial console (no newline, so the shell runs nothing).
     qemu.send_bytes(b"a");
 
-    // Verify the bare cell received the key with no viui dependency.
+    // Verify the bare cell received the key with no lipos dependency.
     qemu.wait_for("[input-test] key received", 15)
         .unwrap_or_else(|e| {
             panic!(

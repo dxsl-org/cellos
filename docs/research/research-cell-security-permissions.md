@@ -235,7 +235,7 @@ L5 Remote     : EAT → fleet Verifier (Veraison) → cấp credential     ← T
 | **P3** | Per-Cell measurement (SHA256 + log) | G1 | Hoàn thiện cùng Cell-signing đã planned |
 | **P4** | DICE layer (sw) + sealed storage qua Silo | G1/G2 | syscall 220+; mở khóa TLS key persistence + device identity |
 | **P5** | Operator policy model (signed policy) | G1 | Kernel intersect manifest ∩ policy; SROS2-style |
-| **P6** | Consent-broker Cell + auto-revoke | G2 HMI | Chỉ cap nhạy cảm; sau khi ViUI HMI ổn |
+| **P6** | Consent-broker Cell + auto-revoke | G2 HMI | Chỉ cap nhạy cảm; sau khi Lipos HMI ổn |
 | **P7** | Remote attestation (EAT + Veraison) | G2 | Pure userspace trên P3-P4 |
 | **HW** | OpenTitan backing cho Silo; secure boot eFuse | G2 | Không test được trên QEMU → đừng block G1 |
 

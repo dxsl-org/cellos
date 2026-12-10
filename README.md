@@ -109,7 +109,7 @@ hal/        Architecture mechanisms, SoC contracts, core and hardware traits
 boards/     Board identities, firmware/device contracts and board instructions
 libs/       ABI/types, ostd SDK, runtime adapters and shared libraries
 cells/      Core Cells: CLI apps, services, drivers, runtimes, guests, demos, tools and tests
-gui/        Git submodule dxsl-org/cellos-gui: compositor, ViUI, GUI apps and demos
+gui/        Git submodule dxsl-org/cellos-gui: compositor, Lipos, GUI apps and demos
             (own Cargo workspace; clone with --recurse-submodules, or omit for CLI-only)
 scripts/    Build, image, integration and evidence runners
 tools/      Host-side image, SDK and development tooling

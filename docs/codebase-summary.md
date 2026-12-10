@@ -22,10 +22,10 @@ Counts are entries of the root `Cargo.toml` `members` list. Kernel size is track
 | Kernel | 1 | `kernel/`; every file listed with its Spec 15 category in `kernel/residents.toml` |
 | HAL | 20 | `hal/core`, 4 `hal/soc/*`, 12 listed `hal/traits/*` (+ `paging` as a path dependency), 3 `hal/arch/*`; HAL↔kernel Rust ABI signatures are single-sourced in `hal/traits/arch/src/kernel_abi.rs` |
 | Boards | 1 | `cellos-boards` no_std descriptor crate (`boards/`) |
-| Libraries | 40 | `libs/abi`, `libs/types`, `libs/wire`, `libs/ostd`, `libs/nic-driver`, `libs/posix-shim`, plus AI, HTTP, text, ViUI, SSH, terminal, storage and authority crates |
+| Libraries | 40 | `libs/abi`, `libs/types`, `libs/wire`, `libs/ostd`, `libs/nic-driver`, `libs/posix-shim`, plus AI, HTTP, text, Lipos, SSH, terminal, storage and authority crates |
 | Tools (cells) | 6 | `init`, `cellbox`, `kms-ssh-admin`, `sys-tools`, `net-tools`, `wasm` |
 | Apps | 15 | desktop, files, terminal, ocel, chrome, Hypha cells and other user-facing apps |
-| Demos | 23 | hello, ViUI, hotswap, HTTP(S), DOOM/Tetris, audio, robot and peripheral demos |
+| Demos | 23 | hello, Lipos, hotswap, HTTP(S), DOOM/Tetris, audio, robot and peripheral demos |
 | Drivers | 38 | block (AHCI, NVMe, virtio-blk, SCSI), nine NIC cells over `libs/nic-driver`, xHCI, GPU, serial, GPIO/I2C/SPI and board variants |
 | Services | 20 | vfs, net, net-broker, compositor, input, config, power, platform, supervisor, activator, kms, machine-pin, sshd, silo, hypervisor, httpd, ai and the ocel script services |
 | Tests | 45 | disposable guest-side test and benchmark cells |
@@ -89,7 +89,7 @@ Cellos/
 │   ├── ostd/               Cell runtime: service::serve loop, IPC, grants, heap, startup
 │   ├── nic-driver/         Shared skeleton of the Ethernet Driver Cells
 │   ├── posix-shim/         Optional libc/POSIX adapter
-│   └── …                   AI, HTTP, text, ViUI, SSH, terminal, storage, authority crates
+│   └── …                   AI, HTTP, text, Lipos, SSH, terminal, storage, authority crates
 ├── cells/
 │   ├── tools/              init, cellbox, kms-ssh-admin, sys-tools, net-tools, wasm
 │   ├── apps/               User-facing apps and Hypha cells
@@ -99,7 +99,7 @@ Cellos/
 │   ├── tests/              Disposable guest-side test and benchmark cells
 │   ├── runtimes/           Lua runtime
 │   └── guests/             Hypervisor guest images and guest-side support assets
-├── tools/                  Host tools (mutable-globals, vi-compiler, viui-build, …)
+├── tools/                  Host tools (mutable-globals, lipos-compiler, lipos-build, …)
 ├── tests/integration/      Host-driven QEMU and image-level integration suites
 ├── scripts/                Guards, signer (cellos-sign), image builders, CI helpers, generators
 └── docs/                   Living docs, specs, generated tables, research and bring-up notes

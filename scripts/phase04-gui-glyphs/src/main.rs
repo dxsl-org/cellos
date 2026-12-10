@@ -1,6 +1,6 @@
 //! Host renderer of guest pixels, for scripts/qemu-phase04-gui-test.sh.
 //!
-//! Three render modes, all drawing with the very same `viui_text::typography::TextFonts` the guest
+//! Three render modes, all drawing with the very same `lipos_text::typography::TextFonts` the guest
 //! cells call (`GlyphAtlas`, BGRA source-over), so expected pixels are the guest's
 //! rasterization and not an approximation of it:
 //!
@@ -27,11 +27,11 @@
 //!     flags: `-`, or any of `b` (bold), `i` (inverse), `w` (wide).
 //!     Cells no span covers are blank with default colours.
 //!
-//! * ViUI surface ops: replays `gui/libs/viui/src/surface.rs` `fill_rect`, `stroke_rect`,
+//! * Lipos surface ops: replays `gui/libs/lipos/src/surface.rs` `fill_rect`, `stroke_rect`,
 //!   `fill_round_rect`, `stroke_round_rect`, `draw_icon_centered`, `draw_label_aligned` and
 //!   `draw_button` (the primitives every Desktop/Files component is built from) on a
 //!   `width x height` BGRA surface, at the same surface coordinates the guest uses. Shapes
-//!   and icons go through the same `viui_raster` canvas and `viui::surface::paint_icon`
+//!   and icons go through the same `lipos_raster` canvas and `lipos::surface::paint_icon`
 //!   as the guest, and float glyph placement is bit-identical.
 //!     usage: phase04-gui-glyphs ops <width> <height> <ops.txt>
 //!     ops.txt: one op per line, tab-separated, colours as RRGGBBAA hex:
@@ -43,17 +43,17 @@
 //!       label   x y w h face size colour center(0|1) text
 //!       button  x y w h bg border fg text
 //!     face: UiRegular | UiSemibold | MonoRegular.
-//!     name: a `viui::surface::LineIcon` variant, e.g. Folder, Document, Appearance.
+//!     name: a `lipos::surface::LineIcon` variant, e.g. Folder, Document, Appearance.
 //!
 //! * Font metrics: `phase04-gui-glyphs lineheight <face> <size>` prints
 //!   `TextFonts::line_height` and `(line_height + 1.0) as u32` (Desktop's row geometry).
 //!
 //! stdout (render modes): width*height*3 bytes, RGB, row-major.
 
-use viui_raster::{Canvas, Radii, RoundRect};
-use viui_text::typography::{FontFace, TextFonts};
+use lipos_raster::{Canvas, Radii, RoundRect};
+use lipos_text::typography::{FontFace, TextFonts};
 use std::io::Write;
-use viui::surface::{paint_icon, LineIcon, CONTROL_RADIUS, ICON_SIZE};
+use lipos::surface::{paint_icon, LineIcon, CONTROL_RADIUS, ICON_SIZE};
 
 const CELL_W: f32 = 9.0;
 const CELL_H: f32 = 18.0;
@@ -288,7 +288,7 @@ fn face(name: &str) -> FontFace {
     }
 }
 
-/// `RRGGBBAA` -> the BGRA byte order `viui::canvas::Color` hands to the painters.
+/// `RRGGBBAA` -> the BGRA byte order `lipos::render::Color` hands to the painters.
 fn colour(hex: &str) -> [u8; 4] {
     assert_eq!(hex.len(), 8, "colour {hex} must be RRGGBBAA");
     let v = u32::from_str_radix(hex, 16).expect("colour hex");
@@ -307,24 +307,24 @@ impl Surface {
         Canvas::new(&mut self.px, self.w, self.h, self.w as usize * 4)
     }
 
-    /// `viui::surface::fill_round_rect` (`fill_rect` is radius 0).
+    /// `lipos::surface::fill_round_rect` (`fill_rect` is radius 0).
     fn fill(&mut self, x: i32, y: i32, w: u32, h: u32, r: u32, c: [u8; 4]) {
         self.canvas().fill_round(&RoundRect::new(x, y, w, h, Radii::all(r)), c);
     }
 
-    /// `viui::surface::stroke_round_rect` (`stroke_rect` is radius 0).
+    /// `lipos::surface::stroke_round_rect` (`stroke_rect` is radius 0).
     fn stroke(&mut self, x: i32, y: i32, w: u32, h: u32, r: u32, c: [u8; 4]) {
         self.canvas().stroke_round(&RoundRect::new(x, y, w, h, Radii::all(r)), c);
     }
 
-    /// `viui::surface::draw_icon_centered`.
+    /// `lipos::surface::draw_icon_centered`.
     fn icon(&mut self, x: i32, y: i32, w: u32, h: u32, icon: LineIcon, c: [u8; 4]) {
         let left = x + (w.saturating_sub(ICON_SIZE) / 2) as i32;
         let top = y + (h.saturating_sub(ICON_SIZE) / 2) as i32;
         paint_icon(&mut self.canvas(), icon, left, top, c);
     }
 
-    /// `viui::surface::draw_label_aligned`.
+    /// `lipos::surface::draw_label_aligned`.
     #[allow(clippy::too_many_arguments)]
     fn label(&mut self, x: i32, y: i32, w: u32, h: u32, text: &str, face: FontFace, size: f32, c: [u8; 4], center: bool) {
         let line_h = self.fonts.line_height(face, size);
@@ -377,7 +377,7 @@ fn surface_ops(w: u32, h: u32, ops: &str) -> Vec<u8> {
                 s.label(x, y, bw, bh, f[9], face(f[5]), size, colour(f[7]), f[8] == "1");
             }
             ("button", 9) => {
-                // `viui::surface::draw_button`.
+                // `lipos::surface::draw_button`.
                 s.fill(x, y, bw, bh, CONTROL_RADIUS, colour(f[5]));
                 s.stroke(x, y, bw, bh, CONTROL_RADIUS, colour(f[6]));
                 s.label(x, y, bw, bh, f[8], FontFace::UiSemibold, 13.0, colour(f[7]), true);

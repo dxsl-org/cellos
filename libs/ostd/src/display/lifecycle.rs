@@ -34,7 +34,7 @@ impl ViSurface {
         ipc::send_lifecycle_request(self.comp_tid, &frame)
     }
 
-    /// Show icon `icon` on this surface's Cell Tab: a `viui_raster::icons::LineIcon`
+    /// Show icon `icon` on this surface's Cell Tab: a `lipos_raster::icons::LineIcon`
     /// wire value (`LineIcon::Folder as u8`); the compositor refuses unknown ones.
     ///
     /// # Errors

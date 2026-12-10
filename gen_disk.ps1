@@ -437,7 +437,7 @@ $ocel_bin      = "$rel_dir/ocel"
 $ocel_quickjs_bin = "$rel_dir/ocel-quickjs"
 $activator_bin = "$rel_dir/service-activator" # Ocel engine activation (OCEL_ACTIVATOR)
 $robot_demo_bin = "$rel_dir/robot-demo"       # G1 sensor→actuator reference demo
-$dashboard_bin = "$rel_dir/robot-dashboard"  # G1 ViUI v2 dashboard demo
+$dashboard_bin = "$rel_dir/robot-dashboard"  # G1 Lipos v2 dashboard demo
 $hypha_llm_bin = "$rel_dir/hypha-llm-gateway" # Hypha P0 — LLM network gateway
 $hypha_core_bin = "$rel_dir/hypha-core"       # Hypha P1 — agent brain (chat)
 $hypha_tool_fs_bin    = "$rel_dir/hypha-tool-fs"    # Hypha P2 — filesystem tool cell
@@ -451,7 +451,7 @@ $mqtt_bin   = "$rel_dir/mqtt"             # Phase X-5: MQTT client
 $posix_shim_test_bin = "$rel_dir/posix-shim-test"  # Tier 1b POSIX shim test cell
 $input_test_bin      = "$rel_dir/input-test"       # P05 bare-cell input delivery test
 $window_policy_probe_bin = "$rel_dir/window-policy-probe" # Compositor raise/focus integration probe
-$viui_demo_bin = "$rel_dir/viui-demo" # Generated ViUI managed-surface runtime oracle
+$viui_demo_bin = "$rel_dir/viui-demo" # Generated Lipos managed-surface runtime oracle
 # Zig cells — paths resolved by build-zig-cells.ps1 into $zig_elfs hashtable
 $https_demo_bin = "$rel_dir/app-https-demo"  # G14 TLS server-auth e2e gate (shell: `https-demo`)
 $http_smoke_bin = "$rel_dir/http-smoke"      # ostd::http + ostd::json e2e gate (shell: `http-smoke`)
@@ -744,7 +744,7 @@ if (Test-Path $hotswap_bin) { $table_args += "/bin/hotswap=$hotswap_bin" }
 # Boot plan for the full RV64 image the boot suite and its sibling lanes run on:
 # - input: the input service, which delivers every keystroke to the shell and apps.
 # - ui: virtio-gpu + compositor (+ kms, fb-console, desktop). The GPU, compositor,
-#   window-policy and ViUI lanes need them, and with a compositor registered
+#   window-policy and Lipos lanes need them, and with a compositor registered
 #   cellbox runs its graphical-image shell, where `cmd &` launches in the background.
 # - ai: /bin/config + /bin/ai, used by ai-test and the http-infer/hypha-local-ai lanes and
 #   supervised by init_gives_up_after_a_crash_storm.

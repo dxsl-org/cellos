@@ -228,7 +228,7 @@ jobs:
             # after RUNNER_TEMP is wiped; prune it or `worktree add` refuses.
             git worktree prune
             git worktree add --detach "$baseline_dir" "$baseline_ref"
-            # The baseline's ViUI sources live in its gui/ gitlink (none before the split).
+            # The baseline's Lipos sources live in its gui/ gitlink (none before the split).
             if git -C "$baseline_dir" ls-tree HEAD gui | grep -q '^160000 '; then
               git -C "$baseline_dir" submodule update --init gui
             fi
@@ -298,7 +298,7 @@ jobs:
           -Z build-std=core,alloc
           -- -D warnings
 
-      # The graphical stack (gui/Cargo.toml): compositor, ViUI, GUI apps and
+      # The graphical stack (gui/Cargo.toml): compositor, Lipos, GUI apps and
       # demos, linted in the shared target dir. doom, tetris-c and tetris-lua
       # are excluded for the C-core reason given above.
       - name: Clippy (riscv64, gui workspace)
@@ -2411,26 +2411,26 @@ jobs:
             -p service-hypervisor --target x86_64-unknown-linux-gnu
           # The graphical stack's own workspace (gui/Cargo.toml).
           cargo test --manifest-path gui/Cargo.toml --target-dir target \
-            -p viui -p viui-raster -p viui-text -p viui-fonts -p viui-cellos \
+            -p lipos -p lipos-raster -p lipos-text -p lipos-fonts -p lipos-cellos \
             -p service-compositor -p service-activator \
             --target x86_64-unknown-linux-gnu
-          # viUI is platform-neutral: no Cellos crate may enter its build graph
-          # (Cellos glue lives in viui-cellos).
-          viui_tree="$(cargo tree --manifest-path gui/Cargo.toml -p viui -e normal --prefix none)"
-          if grep -E '^(ostd|wire|display-proto|abi) ' <<<"$viui_tree"; then
-            echo "viui depends on a Cellos crate" >&2
+          # Lipos is platform-neutral: no Cellos crate may enter its build graph
+          # (Cellos glue lives in lipos-cellos).
+          lipos_tree="$(cargo tree --manifest-path gui/Cargo.toml -p lipos -e normal --prefix none)"
+          if grep -E '^(ostd|wire|display-proto|abi) ' <<<"$lipos_tree"; then
+            echo "lipos depends on a Cellos crate" >&2
             exit 1
           fi
-          # `.vi` → builder codegen; its snapshots are compiled by viui's tests above.
-          cargo test --manifest-path gui/tools/vi-compiler/Cargo.toml --target-dir target \
+          # `.lps` → builder codegen; its snapshots are compiled by lipos's tests above.
+          cargo test --manifest-path gui/tools/lipos-compiler/Cargo.toml --target-dir target \
             --target x86_64-unknown-linux-gnu
-          # viUI's desktop adapter (std, its own workspace): headless tests, then a
+          # Lipos's desktop adapter (std, its own workspace): headless tests, then a
           # type check for the other desktop targets (no window, no SDK needed).
-          cargo test --locked --manifest-path gui/libs/viui-winit/Cargo.toml --target-dir target \
+          cargo test --locked --manifest-path gui/libs/lipos-winit/Cargo.toml --target-dir target \
             --target x86_64-unknown-linux-gnu
           rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin
           for t in x86_64-pc-windows-gnu aarch64-apple-darwin; do
-            cargo check --locked --manifest-path gui/libs/viui-winit/Cargo.toml --target-dir target \
+            cargo check --locked --manifest-path gui/libs/lipos-winit/Cargo.toml --target-dir target \
               --all-targets --target "$t"
           done
           # Phase 10 S10-3c: the NVMe driver's time budgets and init's block-driver wait.
@@ -2470,8 +2470,8 @@ jobs:
           # and the REPL's incomplete-chunk detection.
           cargo test -p lua --target x86_64-unknown-linux-gnu
 
-  viui-standalone:
-    name: viUI standalone (crates built outside the Cellos tree)
+  lipos-standalone:
+    name: Lipos standalone (crates built outside the Cellos tree)
     runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -2485,9 +2485,9 @@ jobs:
           toolchain: nightly-2026-11-21
           targets: riscv64gc-unknown-none-elf
 
-      - name: Build and test the viUI crate set in a fresh workspace
-        # Fails if any viUI crate needs a path outside the copy or Cellos config.
-        run: scripts/check-viui-standalone.sh "$RUNNER_TEMP/viui-standalone"
+      - name: Build and test the Lipos crate set in a fresh workspace
+        # Fails if any Lipos crate needs a path outside the copy or Cellos config.
+        run: scripts/check-lipos-standalone.sh "$RUNNER_TEMP/lipos-standalone"
 
   # KSSH (KMS SSH key custody): `ssh-dev-custody` and `ssh-dev-persist` are opt-in
   # DEV_POSTURE features that are OFF in every other job, so no other job compiles their
@@ -3008,15 +3008,15 @@ jobs:
             clicking_exposed_surface_raises_and_focuses_its_owner \
             2>&1 | tee "$GITHUB_WORKSPACE/software-evidence/window-policy.log"
 
-      - name: Run ViUI managed-surface evidence
+      - name: Run Lipos managed-surface evidence
         shell: bash
         env:
           CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
         run: |
           cd tests/integration
-          cargo test --test viui-managed-surface -- --test-threads=1 \
+          cargo test --test lipos-managed-surface -- --test-threads=1 \
             generated_counter_survives_managed_surface_configure \
-            2>&1 | tee "$GITHUB_WORKSPACE/software-evidence/viui-managed-surface.log"
+            2>&1 | tee "$GITHUB_WORKSPACE/software-evidence/lipos-managed-surface.log"
 
       - name: Run Ocel viewer + Tier 2 script engine evidence
         shell: bash
@@ -3137,7 +3137,7 @@ jobs:
         run: |
           cargo deny --all-features check
           cargo deny --manifest-path gui/Cargo.toml --config deny.toml --all-features check
-          cargo deny --manifest-path gui/libs/viui-winit/Cargo.toml --config deny.toml --all-features check
+          cargo deny --manifest-path gui/libs/lipos-winit/Cargo.toml --config deny.toml --all-features check
 
       - name: cargo-deny advisories (silo-guest workspace)
         # Separate workspace holding long-term P-256 signing keys; its own
@@ -3204,13 +3204,13 @@ jobs:
             --runner "$PRODUCER_RUNNER" \
             --workflow-ref "$WORKFLOW_REF" \
             --sequence "${{ github.run_id }}:${{ github.run_attempt }}" \
-            --command "boot-suite: gen_disk + http-smoke + boot + window-policy + viui-managed-surface" \
+            --command "boot-suite: gen_disk + http-smoke + boot + window-policy + lipos-managed-surface" \
             --input catalog.json=scripts/admission_prequalification/catalog.json \
             --input acceptance-ledger.json=docs/app-tier-acceptance-ledger.json \
             --input workflow.yml=.github/workflows/ci.yml \
             --input gen-disk.ps1=gen_disk.ps1 \
             --input window-policy.rs=tests/integration/tests/window-policy.rs \
-            --input viui-managed-surface.rs=tests/integration/tests/viui-managed-surface.rs \
+            --input lipos-managed-surface.rs=tests/integration/tests/lipos-managed-surface.rs \
             --input http-smoke.rs=tests/integration/tests/http-smoke.rs \
             --image disk-v3.sha256=.authenticated-evidence/runtime/disk-v3.sha256 \
             --log catalog-validation.log=.authenticated-evidence/catalog-validation.log \
@@ -3219,7 +3219,7 @@ jobs:
             --log http-smoke.log=.authenticated-evidence/runtime/http-smoke.log \
             --log boot-suite.log=.authenticated-evidence/runtime/boot-suite.log \
             --log window-policy.log=.authenticated-evidence/runtime/window-policy.log \
-            --log viui-managed-surface.log=.authenticated-evidence/runtime/viui-managed-surface.log \
+            --log lipos-managed-surface.log=.authenticated-evidence/runtime/lipos-managed-surface.log \
             --environment event_name="${{ github.event_name }}" \
             --environment ref="$GIT_REF" \
             --environment lint_result="${{ needs.lint.result }}" \

@@ -20,7 +20,7 @@
 //!    re-attach a fresh frontend with the holder-bound `resume` capability
 //!    (`ReattachFrontend`), or close (cancel the shell, release the operation).
 //!
-//! No GUI/viUI dependency: callers render the drained bytes. Every method is
+//! No GUI/Lipos dependency: callers render the drained bytes. Every method is
 //! non-blocking except [`FrontendHost::launch`]/[`FrontendHost::reattach`] (bounded owner
 //! RPCs), [`FrontendHost::wait_attached`] (caller-bounded) and [`FrontendHost::close`]
 //! (bounded reaping).

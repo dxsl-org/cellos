@@ -33,7 +33,7 @@ default = []
 # surfaces, window lifecycle, clipboard, appearance) and lets
 # `ostd::input::poll_events` route compositor frames. A CLI Cell leaves it off
 # and links no display protocol. Raster and text drawing live in the gui crates
-# `viui-raster` / `viui-text`.
+# `lipos-raster` / `lipos-text`.
 display = ["dep:display-proto"]
 # `json` exposes `ostd::json` (serde_json codec + `get_str`).
 json = ["dep:http-core"]

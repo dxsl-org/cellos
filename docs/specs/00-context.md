@@ -67,7 +67,7 @@ Cellos/
 │   ├── wire/                 # Giao thức dịch vụ (service protocols)
 │   ├── types/                # Các kiểu dữ liệu cốt lõi (CellId, VAddr, Error...)
 │   ├── ostd/                 # Thư viện chuẩn dành cho Cells (heap, IPC, grant, service loop)
-│   └── ...                   # posix-shim, kms-codec, nic-driver, viui, ...
+│   └── ...                   # posix-shim, kms-codec, nic-driver, lipos, ...
 ├── authority/, boards/, scripts/, docs/
 └── tests/
 ```

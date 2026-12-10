@@ -33,20 +33,20 @@ Cellos cho phép cấu hình linh hoạt tùy theo mục đích sử dụng:
 | :--- | :--- | :--- |
 | **Mode 1: CLI** | Server / Robot Nano | Không GUI. Chỉ dùng Serial/VGA Driver cho Shell. |
 | **Mode 2: Kiosk** | Industrial Panel / ATM | Full-screen cho một App duy nhất. Tối ưu Direct Scanout. |
-| **Mode 3: Desktop** | Workstation | Hỗ trợ nhiều cửa sổ, Taskbar, Start Menu thông qua ViUI (xem §4; Slint đã bị loại — §4 note 2026-06-07). |
+| **Mode 3: Desktop** | Workstation | Hỗ trợ nhiều cửa sổ, Taskbar, Start Menu thông qua Lipos (xem §4; Slint đã bị loại — §4 note 2026-06-07). |
 
-## 4. UI Toolkit: ViUI (Custom, Cellos-native)
+## 4. UI Toolkit: Lipos (Custom, Cellos-native)
 
-> **Quyết định 2026-06-07**: Slint bị loại do GPL-3 viral / $1+/device commercial license không phù hợp cho một OS platform. iced bị loại do `iced_runtime` cần std. egui bị loại do tessellation pipeline không phù hợp với software renderer. ViUI được xây dựng từ đầu. Xem chi tiết: [specs/28-viui.md](28-viui.md).
+> **Quyết định 2026-06-07**: Slint bị loại do GPL-3 viral / $1+/device commercial license không phù hợp cho một OS platform. iced bị loại do `iced_runtime` cần std. egui bị loại do tessellation pipeline không phù hợp với software renderer. Lipos được xây dựng từ đầu. Xem chi tiết: [specs/28-viui.md](28-viui.md).
 
-ViUI là UI toolkit `no_std`-native của Cellos với:
-* **Dual authoring layer**: Rust `ViNode` API + declarative `.vi` DSL (`vi_design!` inline hoặc `viui-build` lúc build), cùng tạo một Reactive Signal Tree.
+Lipos là UI toolkit `no_std`-native của Cellos với:
+* **Dual authoring layer**: Rust `Node` API + declarative `.lps` DSL (`lps!` inline hoặc `lipos-build` lúc build), cùng tạo một Reactive Signal Tree.
 * **Direct pixel rendering**: widget → app-owned pixel surface → DamageNotify. Comparative performance requires a checked-in benchmark artifact; no egui/iced compatibility or speed multiplier is promised.
 * **Event-driven**: 0 CPU khi idle (retained mode + DamageNotify, không phải game loop).
 * **Text**: Inter TTF cho GUI, JetBrains Mono TTF cho console/code; `GlyphAtlas` rasterize outline theo nhu cầu, cache coverage grayscale và chuẩn hóa NFC. Bitmap 8×8 chỉ còn cho boot/debug hoặc pixel-art có chủ đích.
 * **MIT license**: không viral, không per-device fee — safe cho toàn bộ Cellos ecosystem.
 
-Mode 3 (Desktop) dùng ViUI thay vì Slint.
+Mode 3 (Desktop) dùng Lipos thay vì Slint.
 
 ## 5. Bảo mật đồ họa trong SAS
 Tier 1 dùng một page table chung, nên bảo vệ surface có hai lớp khác nhau:

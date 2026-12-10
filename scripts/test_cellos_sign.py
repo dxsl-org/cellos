@@ -501,7 +501,7 @@ class TcbClosureTests(unittest.TestCase):
         # --recurse-submodules): the gui package leaves the closure, [core_total]
         # binds, and the lower [total] is a note, not a demand.
         modules = {".gitmodules": '[submodule "gui"]\n\tpath = gui\n\turl = ../cellos-gui.git\n'}
-        packages = {"lib1": "libs/lib1", "viui": "gui/libs/viui"}
+        packages = {"lib1": "libs/lib1", "lipos": "gui/libs/lipos"}
         result = self.check(extra_files=modules, packages=packages, total=(3, 1), core_total=(2, 1))
         self.assertTrue(result.ok, [str(v) for v in result.violations])
         self.assertEqual(result.absent_trees, ["gui"])
@@ -514,7 +514,7 @@ class TcbClosureTests(unittest.TestCase):
         bare = self.check(extra_files=modules, packages=packages, total=(3, 1), strict=False)
         self.assertTrue(any("without [core_total]" in v for v in self.tcb_violations(bare)))
         # Any file under gui/ (here a half tree without gui/Cargo.toml) means
-        # present: checked in full, so the missing viui package fails.
+        # present: checked in full, so the missing lipos package fails.
         half = self.check(extra_files={**modules, "gui/README.md": "x\n"}, packages=packages,
                           core_total=(2, 1), strict=False)
         self.assertEqual(half.absent_trees, [])
@@ -1147,7 +1147,7 @@ class ClosureFileTests(unittest.TestCase):
         closure = tcb.load_closure(REPO_ROOT)
         names = {m["name"] for m in closure.proc_macros}
         self.assertLessEqual({"zerocopy-derive", "defmt-macros", "serde_derive", "enumn"}, names)
-        self.assertEqual(closure.packages.get("viui-macros"), "gui/libs/viui-macros")
+        self.assertEqual(closure.packages.get("lipos-macros"), "gui/libs/lipos-macros")
         targets = tomllib_load(REPO_ROOT / tcb.CLOSURE_PATH)["targets"]
         self.assertIn("aarch64-unknown-none-softfloat", targets)
         fatfs = [t for t in closure.thirdparty if t["name"] == "fatfs"]

@@ -153,7 +153,7 @@ Plans linked from `.agents/plan-portfolio.md`, `README.md`, `docs/README.md` wit
 - `docs/specs/06-graphics.md:11` — Quy trình hiển thị Zero-Copy
 - `docs/specs/06-graphics.md:18` — 2. Hệ thống Input: Focus-Gated Dispatcher
 - `docs/specs/06-graphics.md:29` — 3. Chế độ vận hành (Profiles)
-- `docs/specs/06-graphics.md:38` — 4. UI Toolkit: ViUI (Custom, Cellos-native)
+- `docs/specs/06-graphics.md:38` — 4. UI Toolkit: Lipos (Custom, Cellos-native)
 - `docs/specs/06-graphics.md:51` — 5. Bảo mật đồ họa trong SAS
 - `docs/specs/07-networking.md:8` — 1. Triết lý: User-space Stack trong một Service Cell
 - `docs/specs/07-networking.md:17` — 2. Các thành phần chính

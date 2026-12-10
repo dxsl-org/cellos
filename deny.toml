@@ -19,7 +19,7 @@ version = 2
 unmaintained = "all"
 ignore = [
   # ttf-parser: author declared it unmaintained, no safe upgrade exists yet.
-  # skrifa is a different API surface — migrating ViUI's font rendering is a
+  # skrifa is a different API surface — migrating Lipos' font rendering is a
   # real engineering task, not a CI fix. Revisit when skrifa is evaluated.
   { id = "RUSTSEC-2026-0192", reason = "no safe upgrade available; migration to skrifa is a separate task" },
   # rsa (Marvin timing sidechannel) comes in via embedded-tls for TLS
@@ -82,9 +82,9 @@ allow = ["AGPL-3.0-or-later"]
 name = "ocel-pdf"
 
 [[licenses.exceptions]]
-# Inter and JetBrains Mono (font data, not code) bundled by viUI (gui/libs/viui-fonts).
+# Inter and JetBrains Mono (font data, not code) bundled by Lipos (gui/libs/lipos-fonts).
 allow = ["OFL-1.1"]
-name = "viui-fonts"
+name = "lipos-fonts"
 
 [[licenses.exceptions]]
 # Mozilla CA root list (data, not code), pulled in by service-net TLS.

@@ -3,8 +3,8 @@
 //! Generic input event client for any Cell.
 //!
 //! Provides focus registration and non-blocking event polling without any
-//! dependency on `gui/libs/viui`. ViUI apps should use `viui_cellos::input`
-//! which wraps this module and converts events to `viui::event::Event`.
+//! dependency on `gui/libs/lipos`. Lipos apps should use `lipos_cellos::input`
+//! which wraps this module and converts events to `lipos::event::Event`.
 //!
 //! # Usage
 //! ```no_run

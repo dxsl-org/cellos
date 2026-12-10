@@ -604,7 +604,7 @@ check performed by this documentation change.
 The October x86 Tier-2/runtime records supersede this guide's former September
 blanket x86-refusal statement **within their recorded scope**. They do not close
 physical, protected-authority or production evidence gaps. Likewise, completed
-non-Intel HAL, RPi3, graphics/ViUI, AI and runtime work remains evidence, not an
+non-Intel HAL, RPi3, graphics/Lipos, AI and runtime work remains evidence, not an
 active scheduling program.
 
 ### Ten pending implementation phases

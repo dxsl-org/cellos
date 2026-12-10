@@ -254,12 +254,12 @@ if "terminal-sdk" not in (terminal / "Cargo.toml").read_text():
 print("fake matcher check: none of", len(banned_everywhere) + len(banned_in_session), "banned strings in", len(sources), "Terminal files")
 PY
 "$PYTHON_BIN" scripts/cellbox-ceiling-diff.py | tee "$EVIDENCE/cellbox-ceiling.txt"
-# C5a: cellbox builds no UI stack (headless data commands need no viUI/compositor).
+# C5a: cellbox builds no UI stack (headless data commands need no Lipos/compositor).
 CELLBOX_TREE=$(cargo tree --offline --locked -p app-cellbox -e normal --prefix none) \
     || { echo "FAIL: cargo tree for app-cellbox failed" >&2; exit 1; }
-UI_DEPS=$(awk '{print $1}' <<<"$CELLBOX_TREE" | grep -Ex '(viui.*|service-compositor|.*compositor.*|vi-surface.*)' | sort -u || true)
+UI_DEPS=$(awk '{print $1}' <<<"$CELLBOX_TREE" | grep -Ex '(lipos.*|service-compositor|.*compositor.*|vi-surface.*)' | sort -u || true)
 if [[ -n "$UI_DEPS" ]]; then echo "FAIL: app-cellbox depends on UI crates: $UI_DEPS" >&2; exit 1; fi
-echo "C5a PASS: app-cellbox dependency tree has no viUI/compositor crate" | tee "$EVIDENCE/cellbox-ui-deps.txt"
+echo "C5a PASS: app-cellbox dependency tree has no Lipos/compositor crate" | tee "$EVIDENCE/cellbox-ui-deps.txt"
 # Terminal's own declared ceiling versus HEAD is informational (G3d lists any delta).
 "$PYTHON_BIN" scripts/cellbox-ceiling-diff.py gui/cells/apps/terminal/src/main.rs \
     --baseline-ref HEAD --baseline-path gui/cells/apps/terminal/src/main.rs \

@@ -31,8 +31,8 @@ Cellbox is one essential-suite executable with modular source. It supplies usefu
 | File/network/lifecycle effects | Existing typed SDK and authorized service operations | Privilege inferred from command name, path alias or JSON fields |
 | Pipeline processing | Native typed command engine; byte adapters at external boundaries | JSON encode/decode or text capture between every native stage |
 | Terminal modes/input/output/resize/session teardown | Reusable Terminal SDK | GUI widget code or a cellbox-only private API |
-| First-party TUI widgets/rendering | Ratatui with Cellos backend | Dependency on compositor, viUI windows or font rasterization |
-| GUI terminal screen/window | ANSI/VT emulator state rendered through viUI | Fixed-response command interpreter or direct TUI-business-logic host |
+| First-party TUI widgets/rendering | Ratatui with Cellos backend | Dependency on compositor, Lipos windows or font rasterization |
+| GUI terminal screen/window | ANSI/VT emulator state rendered through Lipos | Fixed-response command interpreter or direct TUI-business-logic host |
 | Desktop operations | Simple presentation over shared service contracts | Parsing CLI tables to invoke business logic |
 | Standalone CLI applications | Their own executable/lifecycle, using public SDK | Mandatory applets or consumers linking against an executable |
 
@@ -110,7 +110,7 @@ Stream/control endpoints are non-inheritable unless explicitly delegated as type
 
 Define a minimum ANSI/VT profile for cursor movement, erase, color, wrapping, scrolling and alternate screen, plus supported keys, paste and resize. Bound parser sequences, dimensions and scrollback; discard/escape unsupported control operations, including unapproved clipboard/device side effects. Do not advertise TERM features not implemented. Secret entry disables echo and never reaches logs/scrollback/history.
 
-The Cellos Ratatui backend translates changed cells/cursor operations to the session output contract; input/session lifecycle stays explicit rather than assumed to be handled by the widget library. Pin supported Ratatui features/dependencies and Unicode-width behavior. TUI code is unavailable in plain data paths only through command mode, not through a mandatory GUI dependency. Share theme semantics only where useful; do not port pixel layouts or viUI widget trees.
+The Cellos Ratatui backend translates changed cells/cursor operations to the session output contract; input/session lifecycle stays explicit rather than assumed to be handled by the widget library. Pin supported Ratatui features/dependencies and Unicode-width behavior. TUI code is unavailable in plain data paths only through command mode, not through a mandatory GUI dependency. Share theme semantics only where useful; do not port pixel layouts or Lipos widget trees.
 
 GUI Terminal attaches to the real shell/foreground session, interprets output and forwards input/resize. Remove its independent command matcher and fabricated uname/pwd/ls/ps/date data after the real bridge is proven. Preserve applicable ADR-0027 native session/tab rules; neither TUI buffer nor terminal viewport is a separate Cell Tab. Serial/SSH terminals remain functional without desktop startup.
 

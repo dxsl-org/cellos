@@ -32,7 +32,7 @@ committed with the viewer rather than supplied by a dirty working tree.
 From a clean checkout, use the RV64 PIC flags already used by CI:
 
 ```sh
-cargo test --target x86_64-unknown-linux-gnu -p ostd -p viui -p fb-console -p ocel -p desktop
+cargo test --target x86_64-unknown-linux-gnu -p ostd -p lipos -p fb-console -p ocel -p desktop
 CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUSTFLAGS="-C relocation-model=pic" \
   cargo build --release --target riscv64gc-unknown-none-elf \
   -p desktop -p fb-console -p ocel -p robot-dashboard -p viui-demo
@@ -272,7 +272,7 @@ stubs. OpenType shaping and positioned/float/table HTML layout remain unsupporte
 Ocel uses the bundled static Inter 4.1 faces for UI and document text:
 Regular, Semibold, Italic and Semibold Italic. Code and monospace runs use
 JetBrains Mono 2.304 Regular/Bold. These unmodified TTFs retain their SIL OFL
-1.1 licenses under `gui/libs/viui-fonts/fonts/`.
+1.1 licenses under `gui/libs/lipos-fonts/fonts/`.
 
 HTML uses CSS pixel sizes, while Markdown/plain text/tables use measured
 pixel-width wrapping. Layout and paint share one lazy `TextFonts` context,
@@ -293,7 +293,7 @@ implemented. Font glyph coverage alone does not provide those features.
 Typography verification (2026-10-08): hosted behavior suites passed
 186 tests, with 9 ignored tests not exercised; the five changed display
 apps built in RV64 release mode. Actual source paint was exercised on
-host pixel buffers for desktop/Ocel/console, and the default ViUI app
+host pixel buffers for desktop/Ocel/console, and the default Lipos app
 rendered through its real headless renderer with input and relayout.
 Ocel HTML inline whitespace, Vietnamese NFC/NFD, style faces, clipping
 and measured table/text layout were exercised.
@@ -333,12 +333,12 @@ buttons do not submit. Selection/clipboard integration is not implemented.
 ### Reader themes and Linear integration
 
 Reader view supports four appearance modes via `ReaderThemeMode`:
-- `ReaderThemeMode::FollowSystem` (default): dynamically resolves to the desktop's active system palette (`viui::theme::SystemPalette`) at paint time via an atomic palette observer.
+- `ReaderThemeMode::FollowSystem` (default): dynamically resolves to the desktop's active system palette (`lipos::theme::SystemPalette`) at paint time via an atomic palette observer.
 - `ReaderThemeMode::Light`: forces crisp light book reading surface (`#FFFFFF`).
 - `ReaderThemeMode::Dark`: forces dark reading surface (`#121216`).
 - `ReaderThemeMode::Paper`: warm sepia reading surface (`#F6F3EB`) with soft ink typography.
 
-Colors are directly derived from shared ViUI `ViTheme` tokens (`reader_bg`, `reader_text`, `reader_subtext`, `reader_link`). Code blocks in Markdown and HTML documents preserve their syntax highlighting colors across theme switches while adapting container margins and backgrounds to the active palette.
+Colors are directly derived from shared Lipos `Theme` tokens (`reader_bg`, `reader_text`, `reader_subtext`, `reader_link`). Code blocks in Markdown and HTML documents preserve their syntax highlighting colors across theme switches while adapting container margins and backgrounds to the active palette.
 
 Contrast ratios satisfy WCAG 2.1 compliance across all palettes:
 - Normal reader text achieves $\ge 4.5:1$ contrast against reader background (Light: 17.5:1, Dark: 13.8:1, Paper: 12.1:1).
@@ -497,7 +497,7 @@ above was rejected before layout allocation, not timed as successful rendering.
 
 ## Image prerequisite: a display-capable `init`
 
-The lane, like the other GUI lanes (`window-policy`, `viui-managed-surface`,
+The lane, like the other GUI lanes (`window-policy`, `lipos-managed-surface`,
 `desktop-shell`), needs the compositor and the input service, and **only `init`
 can start them**: both are `#[cfg(feature = "ui")]` / `input` table rows, and
 the shell holds neither a reviewed edge for `/bin/compositor` nor SpawnCap to let

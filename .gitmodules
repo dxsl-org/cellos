@@ -1,4 +1,4 @@
-# The graphical stack (compositor, ViUI, GUI apps and demos) lives in
+# The graphical stack (compositor, Lipos, GUI apps and demos) lives in
 # dxsl-org/cellos-gui. Without it this is a CLI-only tree: the image scripts and
 # gates skip the GUI cells. Fetch it with:
 #   git submodule update --init --recursive

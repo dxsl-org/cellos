@@ -8,7 +8,7 @@ use super::{compositor_events, compositor_ops, DisplayProtocolError};
 pub const SET_APPEARANCE_WIRE_SIZE: usize = 12;
 
 /// System palette of compositor-drawn chrome. Values match
-/// `viui::theme::SystemPalette`.
+/// `lipos::theme::SystemPalette`.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppearancePalette {

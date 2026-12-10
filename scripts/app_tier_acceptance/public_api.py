@@ -16,15 +16,15 @@ ROOTS = (
     "libs/ostd/src/lib.rs",
     "libs/types/src/lib.rs",
     *(GUI_ROOTS := (
-        "gui/libs/viui/src/lib.rs",
-        "gui/libs/viui-macros/src/lib.rs",
-        "gui/libs/viui-cellos/src/lib.rs",
-        "gui/libs/viui/Cargo.toml",
-        "gui/libs/viui-macros/Cargo.toml",
-        "gui/libs/viui-cellos/Cargo.toml",
+        "gui/libs/lipos/src/lib.rs",
+        "gui/libs/lipos-macros/src/lib.rs",
+        "gui/libs/lipos-cellos/src/lib.rs",
+        "gui/libs/lipos/Cargo.toml",
+        "gui/libs/lipos-macros/Cargo.toml",
+        "gui/libs/lipos-cellos/Cargo.toml",
     )),
 )
-# ViUI lives in the `gui/` git submodule. Its blobs are in the submodule's own
+# Lipos lives in the `gui/` git submodule. Its blobs are in the submodule's own
 # object store, so a committed read goes through the gitlink the claimed
 # revision records (`_committed_sources`).
 SUBMODULE = "gui"
@@ -39,8 +39,8 @@ def paths(root: Path) -> set[str]:
     """Resolve every file-backed module reachable from the public SDK roots.
 
     A checkout whose `.gitmodules` registers the `gui/` submodule but has not
-    fetched it (an empty or missing `gui/`) has no ViUI surface; its roots are
-    left out. Any partially present tree is checked in full, so a deleted ViUI
+    fetched it (an empty or missing `gui/`) has no Lipos surface; its roots are
+    left out. Any partially present tree is checked in full, so a deleted Lipos
     file still fails.
     """
     return cached_paths(root, "public-api", lambda: _discover_paths(root))

@@ -106,7 +106,7 @@ Public API (Stable ABI)
 ├── libs/abi            Frozen Kernel-Cell syscall ABI and boundary traits
 ├── libs/wire           Service contracts (IPC wire types, service traits)
 ├── libs/ostd           Cells' standard library (syscall wrappers, I/O, alloc)
-└── libs/*              attestation, http-core, text-engine, trusted ffi-posix support, ViUI, agent protocol
+└── libs/*              attestation, http-core, text-engine, trusted ffi-posix support, Lipos, agent protocol
 
 Cells
 ├── cells/tools/        init, shell, sys-tools, net-tools, wasm
@@ -303,7 +303,7 @@ real-board power-cut qualification.
 **Acceptance Criteria**:
 - [x] VirtIO GPU driver (linear framebuffer mode, opt-in)
 - [~] Compositor Cell manages windows + Z-order (grant surfaces done; full window management G2)
-- [x] Window rendering (software rasterizer via `ViCanvas`)
+- [x] Window rendering (software rasterizer via `Canvas`)
 - [ ] Wayland-like protocol between Cells (G2)
 
 **Effort**: 150 hours  

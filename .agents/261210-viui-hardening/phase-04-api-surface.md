@@ -80,14 +80,14 @@ Proposed 0.x surface (review-api §Proposed): root `App, Node, IntoNode, Signal,
 9. Each step: run all gates and fix consumers in the same commit.
 
 ## Todo List
-- [ ] hide/remove
-- [ ] overlays via EventCx
-- [ ] Cellos chrome/tokens → viui-cellos
-- [ ] consistency
-- [ ] non_exhaustive + events
-- [ ] canvas
-- [ ] rename (D1)
-- [ ] adapters
+- [x] hide/remove
+- [x] overlays via EventCx
+- [x] Cellos chrome/tokens → viui-cellos
+- [x] consistency
+- [x] non_exhaustive + events
+- [x] canvas
+- [x] rename (D1)
+- [x] adapters
 
 ## Success Criteria
 - The public API matches the proposed surface: no Cellos concepts, and `missing_docs` = 0 on what remains public.
@@ -102,3 +102,84 @@ None new. The input routing semantics from phase 02 must survive the rename.
 
 ## Next Steps
 Phase 05 points generated code at the settled surface.
+
+## Results (2026-12-10)
+
+### Commits (gui), one concern each
+1. `5cfcb04` removes the GPU skeleton and the `gles2` feature (D2), and hides internals:
+   - the `DirtyRect` bookkeeping and the markdown AST become crate-private;
+   - `navigation` gets `#[doc(hidden)]`;
+   - paint tests record through a test-only canvas.
+2. `90b3452` moves overlays to `EventCx` (`push_modal`/`push_popup`/`pop_overlay`/`show_toast`):
+   - `App::push_modal`/`push_popup` serve app code;
+   - the queue, `action_queue`, `with_action_queue` and the queue parameter of `dropdown`/`Dialog` are gone;
+   - a dialog button runs its callback, then closes the dialog.
+3. `6f5ccf2` moves Cellos-only code to lipos-cellos:
+   - `surface::components` becomes `lipos_cellos::chrome`;
+   - the shell tokens become the `ShellTheme` extension trait (Light/Dark/Paper keep their exact colours) with `shell_theme(palette)`;
+   - `ThemePreferenceState` moves too;
+   - `reader_link` becomes `Theme::link`.
+4. `c1299ee` adds `#[non_exhaustive]` and the input extensions:
+   - `#[non_exhaustive]` on Event, KeyCode, MouseButton, Modifiers, PixelFormat, SystemPalette, ToastKind, Length and the FlexBox enums;
+   - `Modifiers::{NONE, new}` and `logo`;
+   - `KeyCode::{Char, Space}` (Ctrl+S, Ctrl+C and Ctrl+V reach the focused node);
+   - `Scroll.delta_x`.
+5. `d3a7f6f` cleans up the canvas:
+   - one `Canvas::draw_text(pos, text, px, color, &mut Font)` over an opaque `Font`;
+   - no `stride`;
+   - `Color` and `FontContext` fields are private.
+6. `942efb5` unifies the adapters:
+   - `ManagedSurfaceApp::from_app` takes the same maker as `lipos_winit::run_app`;
+   - `accept_close_requests(bool)` makes `Ask` unrepresentable;
+   - winit gets a typed `Error`, and `input`/`present` become private.
+7. `828a4ca` implements D3:
+   - `column!`/`row!` become hugging FlexBox presets, sized in order with the room left;
+   - Column/Row are gone, and `.spacing` becomes `.gap`;
+   - old and new frames were compared pixel-exact on three trees before Column/Row were removed;
+   - nested stacks stay linear (test).
+8. `6a66f83` replaces public fields with builders:
+   - widget fields become crate-private;
+   - new builders: `Dialog::new(..).message().button().primary_button()`, `LineChart::new().series()`, `BarChart::show_values`;
+   - `impl IntoNode` constructors.
+9. `fc83b4a` renames to Lipos and drops the `Vi` prefix (D7 + D1):
+   - every crate becomes `lipos*` at 0.3.0;
+   - `.lps` files and the `lps!` macro;
+   - App/Node/Theme/Renderer/Canvas;
+   - the widget Canvas becomes `Drawing`, plus `Checkbox` and `Dropdown`;
+   - the Cellos cell `viui-demo` keeps its name.
+10. `ee5c1a3` settles the module surface:
+    - root exports App, Node, IntoNode, Signal, Computed, Value, Theme, PixelTarget, BufferTarget and TargetRenderer;
+    - `render`, `node` and `widgets` (flat) are public;
+    - `prelude` + `prelude::widget`;
+    - a `macros` feature, on by default;
+    - `Computed` is `Clone` and gains `map`.
+11. Final commit:
+    - `missing_docs` = 0 in lipos, lipos-cellos and lipos-winit (`#![warn(missing_docs)]`, enforced by clippy `-D warnings`);
+    - `Rect::translate`, a duplicate of `offset`, is removed;
+    - the desktop example gains a dropdown.
+
+### Root repo
+- Scripts, CI, tests, LICENSE and the living docs point at the `lipos*` crates.
+- Renamed: `scripts/check-lipos-standalone.sh`, `tests/integration/tests/lipos-managed-surface.rs` (lane `lipos-managed-surface`) and `docs/guides/lipos-guide.md`.
+- Kept on purpose:
+  - historical ADRs, evidence and changelog entries;
+  - the `viui-demo` cell and `ViSurface`;
+  - Spec 23 and its denominator (`viui={default,gles2}` in `source.py`).
+
+### Not done here
+- **Spec 23 amendment:** governed by a steward and a reviewer. The spec still lists `viui` / `gles2`, and the app-tier validator passes against origin/main.
+- **Builder/type name pairs:** `text`→`Label` and `progress`→`ProgressBar` keep their names, because renaming `Label` would collide with `.lps` element names in the compiler.
+- **`surface`:** stays public; it holds immediate drawing helpers on a `PixelTarget`.
+
+### Checks
+- clippy, rv64, `-D warnings`: the gui workspace and the three C/Lua demos pass.
+- Host tests: lipos 129, lipos-cellos 11, raster 9, text 8, compositor 90, activator 12, ocel 175, desktop 37, files 4.
+- lipos-winit: tests, clippy, and the Windows/macOS cross checks pass.
+- lipos-compiler: 7 suites pass.
+- Standalone script, boundary check, tier-1 closure, spec anchors, cellos-sign: all pass.
+- App-tier unittest: 90 pass. The validator passes against origin/main as baseline.
+- Lanes:
+  - `lipos-managed-surface` passes;
+  - phase04 GUI passes all 268 checks;
+  - Xvfb desktop: Count 2 after two clicks, focus ring visible; the dropdown opens and selects "Large".
+- **Correction:** the Xvfb runs reported in phases 02–03 used a stale example binary. The script now rebuilds it first. The only desktop pixel difference since phase 01 is the 1 px glyph overhang that `Label`'s clip removes, which was intended in phase 01.

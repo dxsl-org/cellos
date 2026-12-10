@@ -45,7 +45,7 @@ Rather than maintaining separate architectures for CPU, GPU, and NPU, Cellos uni
 ```text
 +---------------------------------------------------------------------------------------------------+
 |                                        CELLOS APPLICATIONS                                        |
-|             (Robot Control Loop, Hypha Agent, ViUI Desktop, Shell, System Services)               |
+|             (Robot Control Loop, Hypha Agent, Lipos Desktop, Shell, System Services)               |
 +---------------------------------------------------------------------------------------------------+
                                                   |
                                                   |  Law 1 Frozen API: libs/ai-sdk (AiClient)

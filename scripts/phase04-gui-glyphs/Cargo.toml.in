@@ -9,8 +9,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
-viui = { path = "@ROOT@/gui/libs/viui" }
-viui-raster = { path = "@ROOT@/gui/libs/viui-raster" }
-viui-text = { path = "@ROOT@/gui/libs/viui-text" }
+lipos = { path = "@ROOT@/gui/libs/lipos" }
+lipos-raster = { path = "@ROOT@/gui/libs/lipos-raster" }
+lipos-text = { path = "@ROOT@/gui/libs/lipos-text" }
 
 [workspace]

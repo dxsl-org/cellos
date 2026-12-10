@@ -17,7 +17,7 @@ admissions cannot bypass that lock. Architecture approval is not concrete ABI or
 
 The accepted [Cellbox CLI architecture](decisions/0028-cellbox-cli-first-structured-pipelines-and-tui.md)
 selects a modular single executable, typed pipelines, essential operational tools
-and selective Ratatui TUI outside viUI. Read the [design](cellbox-cli.md) and
+and selective Ratatui TUI outside Lipos. Read the [design](cellbox-cli.md) and
 [pending implementation plan](../.agents/261020-1750-cellbox-cli/plan.md).
 This is documentation/planning approval, not a code/ABI unlock or an IDE program.
 
@@ -153,4 +153,4 @@ Internal design docs — read before implementing a subsystem.
 | [specs/25-cell-kernel-authority-contract.md](specs/25-cell-kernel-authority-contract.md) | Selected Cell/Kernel/authority contract v1.3; independent budget enforcement and AC-01..AC-50; implementation/ABI gates remain |
 | [specs/26-workload-placement-scaling-contract.md](specs/26-workload-placement-scaling-contract.md) | v1.1: placement, bounded routing, Budget Authority/genesis/live claims, challenge freshness and homogeneous-domain autoscaling; runtime pending |
 | [specs/27-fork.md](specs/27-fork.md) | Strategy for forking external code |
-| [specs/28-viui.md](specs/28-viui.md) | ViUI reactive Signal Tree + .vi DSL |
+| [specs/28-viui.md](specs/28-viui.md) | Lipos reactive Signal Tree + .lps DSL |

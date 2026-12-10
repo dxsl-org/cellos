@@ -35,7 +35,7 @@ This design ensures that Cell authors have complete freedom over their licensing
 ## Bundled Fonts: SIL OFL 1.1
 
 Inter 4.1 and JetBrains Mono 2.304 are embedded as unmodified static TTF
-assets in the GUI crate `gui/libs/viui-fonts` (`fonts/`). The fonts remain
+assets in the GUI crate `gui/libs/lipos-fonts` (`fonts/`). The fonts remain
 licensed under the **SIL Open Font License 1.1**, not the source-code license
 of the crates that draw them. Keep each family's `OFL.txt` and the
 corresponding `gui/NOTICE` entries when redistributing the fonts or Cellos

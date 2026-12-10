@@ -168,7 +168,7 @@ Agent 1 (Rust OS/embedded ecosystems) xong rồi — kết quả rất rõ. Đan
 I now have full context on Cellos's actual graphics architecture. Here is the structured research report.
 
 Research: Graphics & UI Library Candidates for Cellos no_std
-Architectural baseline: Cellos runs #![no_std] + alloc. Its compositor owns a physical framebuffer and issues Grant-backed shared ViSurface slices to app cells. ViUI renders widget trees directly to &mut [u8] via a DrawTarget → FramebufferRenderer chain. The stack already uses fontdue for glyph rasterization. No GPU pipeline exists today; wgpu is not wired in. Research covers what the team could drop in, fork, or learn from — not what is already in use.
+Architectural baseline: Cellos runs #![no_std] + alloc. Its compositor owns a physical framebuffer and issues Grant-backed shared ViSurface slices to app cells. Lipos renders widget trees directly to &mut [u8] via a DrawTarget → FramebufferRenderer chain. The stack already uses fontdue for glyph rasterization. No GPU pipeline exists today; wgpu is not wired in. Research covers what the team could drop in, fork, or learn from — not what is already in use.
 
 CATEGORY A: SOFTWARE RASTERIZERS
 tiny-skia is the strongest drop-in 2D rasterizer for Cellos's compositor
@@ -185,13 +185,13 @@ Trade-off: CPU-only, no GPU path. Rendering large dirty regions at 60 fps on QEM
 Source: github.com/linebender/tiny-skia · crates.io/tiny-skia
 
 embedded-graphics is the right primitive layer for micro-cells and driver-tier widgets
-Verdict: True no_std + no_alloc iterator-based 2D drawing; implements a DrawTarget trait that is structurally identical to ViUI's current renderer contract — zero-migration cost.
+Verdict: True no_std + no_alloc iterator-based 2D drawing; implements a DrawTarget trait that is structurally identical to Lipos' current renderer contract — zero-migration cost.
 
 #![no_std], no allocator required — works on constrained cells (GPIO dashboard, status bar)
 DrawTarget trait: implement once on ViSurface/FramebufferRenderer, all e-g primitives render for free
 Huge ecosystem of display drivers already implement this trait (ST7789, ILI9341, etc.) — useful when Cellos cells target physical embedded boards (G1 robot goal)
 MIT + Apache-2.0 dual license; actively maintained, 1k+ stars
-Does not replace ViUI; it adds geometry primitives (circles, rounded rects, thick strokes) without a widget model — complementary
+Does not replace Lipos; it adds geometry primitives (circles, rounded rects, thick strokes) without a widget model — complementary
 Trade-off: No text shaping, no animations, no retained tree. This is a draw-call API, not a widget toolkit.
 
 Source: github.com/embedded-graphics/embedded-graphics · docs.rs/embedded-graphics
@@ -202,7 +202,7 @@ Verdict: Already deployed. Fastest pure-Rust TrueType/OpenType rasterizer; no_st
 
 Uses ttf-parser for parsing (also no_std + alloc), giving broad OTF/TrueType coverage
 Designed as replacement for rusttype and ab_glyph; lower end-to-end latency than both
-The existing GlyphAtlas pattern in ViUI is exactly the correct usage model
+The existing GlyphAtlas pattern in Lipos is exactly the correct usage model
 Abandonment risk: moderate. Single-author project (mooman219). No shaping — acceptable for Latin/CJK glyph atlas; not acceptable for Arabic/Indic (irrelevant for G1)
 Trade-off: If G2 requires full Unicode shaping (Arabic RTL, Indic clusters), the path is cosmic-text (harfbuzz-based), but that crate pulls in std and is not appropriate for G1.
 
@@ -256,11 +256,11 @@ Alpha stability: API breaks across minor versions
 Source: github.com/linebender/vello
 
 glam: adopt now as the math utility layer
-Verdict: no_std + libm mode available; MIT/Apache-2.0; SIMD on x86_64 and AArch64; actively maintained (v0.34.2, March 2026). Provides Vec2/Vec3/Mat4 types ViUI currently re-implements ad hoc.
+Verdict: no_std + libm mode available; MIT/Apache-2.0; SIMD on x86_64 and AArch64; actively maintained (v0.34.2, March 2026). Provides Vec2/Vec3/Mat4 types Lipos currently re-implements ad hoc.
 
 default-features = false --features libm gives full no_std compatibility
 12M downloads, used by Bevy — lowest abandonment risk of any crate in this survey
-ViUI's layout engine likely has manual f32 geometry — replacing with glam::Vec2 reduces bugs and adds SIMD for free on ARM64 boards (G1 robot target)
+Lipos' layout engine likely has manual f32 geometry — replacing with glam::Vec2 reduces bugs and adds SIMD for free on ARM64 boards (G1 robot target)
 Source: github.com/bitshifter/glam-rs · crates.io/glam
 
 CATEGORY E: WINDOWING / DISPLAY ABSTRACTIONS
@@ -284,13 +284,13 @@ What IS useful: Smithay's damage-tracking model (dirty region coalescing), surfa
 Source: smithay.github.io · phoronix.com/news/Wayland-On-Redox-OS · redox-os.org/news/this-month-250630
 
 CATEGORY G: WIDGET TOOLKITS (EXTERNAL)
-Xilem/Masonry: ruled out for Cellos — correct architecture to mirror in ViUI
-Verdict: Xilem and Masonry are std-required, depend on winit + wgpu + Vello — the entire rejected dependency chain. However, Masonry's retained widget tree + accessibility model is the closest published art to what ViUI G2 should be.
+Xilem/Masonry: ruled out for Cellos — correct architecture to mirror in Lipos
+Verdict: Xilem and Masonry are std-required, depend on winit + wgpu + Vello — the entire rejected dependency chain. However, Masonry's retained widget tree + accessibility model is the closest published art to what Lipos G2 should be.
 
-Masonry: Platform-independent widget tree manager with test harness, focus management, accessibility (AccessKit) — all concepts ViUI will need for G2 desktop mode
-Xilem's reactive layer (view tree diff → widget tree patch) is architecturally analogous to ViUI's Signal tree — convergent design
+Masonry: Platform-independent widget tree manager with test harness, focus management, accessibility (AccessKit) — all concepts Lipos will need for G2 desktop mode
+Xilem's reactive layer (view tree diff → widget tree patch) is architecturally analogous to Lipos' Signal tree — convergent design
 License: MIT/Apache-2.0; Apache Software Foundation stewardship (2024) — reference freely without concern
-Recommendation: read Masonry's widget lifecycle docs and layout protocol as a design reference when implementing ViUI's G2 desktop mode (ListView virtual scroll, FlexBox); do not fork
+Recommendation: read Masonry's widget lifecycle docs and layout protocol as a design reference when implementing Lipos' G2 desktop mode (ListView virtual scroll, FlexBox); do not fork
 Source: github.com/linebender/xilem · docs.rs/masonry
 
 LVGL Rust bindings: ruled out — unsound and stalled
@@ -298,14 +298,14 @@ Verdict: lv_binding_rust is stuck on LVGL v8 with known dangling-pointer UB (iss
 
 Alternative wrappers (oxivgl, rlvgl) address safety but are small-community experiments with no shipping track record
 LVGL itself is C (MIT), runs on 16 KB RAM, is the dominant embedded UI in the industry — but Cellos would need to write safe Rust FFI bindings from scratch, manage LVGL's tick callback and task scheduler within the SAS model, and handle its display flush callback pattern
-The FFI integration complexity is higher than maintaining ViUI, with no #![forbid(unsafe_code)] in cells (Law 4 violation)
-Verdict: reject for Cellos. The existing ViUI is already further along than any Rust LVGL binding.
+The FFI integration complexity is higher than maintaining Lipos, with no #![forbid(unsafe_code)] in cells (Law 4 violation)
+Verdict: reject for Cellos. The existing Lipos is already further along than any Rust LVGL binding.
 Source: github.com/lvgl/lv_binding_rust · lvgl/lvgl#7298
 
-microui: reference design for ViUI's immediate-mode facade, not an adoption target
-Verdict: Pure Rust, zero-allocation immediate-mode GUI; no_std compatible; MIT. Correct architecture for the "egui-compatible" facade ViUI spec commits to (06-graphics.md §4).
+microui: reference design for Lipos' immediate-mode facade, not an adoption target
+Verdict: Pure Rust, zero-allocation immediate-mode GUI; no_std compatible; MIT. Correct architecture for the "egui-compatible" facade Lipos spec commits to (06-graphics.md §4).
 
-The microui crate's design (custom non-alloc containers, single-pass render command list) is the right blueprint for ViUI's immediate-mode layer
+The microui crate's design (custom non-alloc containers, single-pass render command list) is the right blueprint for Lipos' immediate-mode layer
 It is ~1 KLOC — small enough to fork and adapt rather than depend on; API is minimal
 microui-redux extends this but adds std types — reject for cells
 Source: crates.io/microui · docs.rs/microui
@@ -315,10 +315,10 @@ Priority order for actual adoption work:
 
 Rank	Action	Crate	Effort	Impact
 1	Adopt	minipng	Drop-in, 1 day	Unlocks PNG asset loading in all cells
-2	Adopt	glam (no_std mode)	1–2 days refactor	SIMD geometry in ViUI layout, fewer manual bugs
+2	Adopt	glam (no_std mode)	1–2 days refactor	SIMD geometry in Lipos layout, fewer manual bugs
 3	Implement trait	raw-window-handle v0.6 on ViSurface	2 days	Opens entire renderer ecosystem to Cellos surfaces
 4	Adopt in compositor cell only	tiny-skia (no_std mode)	1 week	Anti-aliased paths, gradients, clipping — real compositor quality
-5	Study, do not adopt	embedded-graphics DrawTarget	Read source	Validate ViUI's DrawTarget contract against proven API
+5	Study, do not adopt	embedded-graphics DrawTarget	Read source	Validate Lipos' DrawTarget contract against proven API
 6	Defer to G2	wgpu / vello	Months	Requires VirtIO-GPU driver cell first
 7	Reject	lv_binding_rust, softbuffer, smithay, Xilem	—	Wrong environment, unsound, or std-only
 The single most actionable finding: implementing HasWindowHandle on ViSurface (raw-window-handle v0.6, ~50 lines) is the highest-leverage unblocking move — it makes tiny-skia, femtovg (if a GL backend appears), and eventually wgpu all pluggable into the compositor without per-crate glue code, at zero runtime cost.
@@ -563,7 +563,7 @@ Stage 1 — "It runs code" (hello world, basic shell): done
 Stage 2 — "It runs something impressive visually" (DOOM/Tetris): done for Cellos. SerenityOS used Quake for this step; Redox used emulators
 Stage 3 — "It can be a development tool or server" (text editor, web server, database): Redox ported Nano + Helix editors and Apache httpd. This is where Cellos needs to go. The credibility jump from "runs DOOM" to "runs SQLite and serves HTTP with a database behind it" is substantial
 Stage 4 — "It can replace Linux for a workload" (desktop GUI, package manager, full compiler): Haiku, SerenityOS. G2 territory for Cellos
-Redox credibility pattern (2024): COSMIC Desktop port + RustPython by default in desktop builds + nano/helix. Their porting strategy explicitly relies on SDL + Orbital for games and winit/softbuffer for Rust GUI apps. This is structurally similar to Cellos's compositor/ViUI path
+Redox credibility pattern (2024): COSMIC Desktop port + RustPython by default in desktop builds + nano/helix. Their porting strategy explicitly relies on SDL + Orbital for games and winit/softbuffer for Rust GUI apps. This is structurally similar to Cellos's compositor/Lipos path
 SerenityOS Half-Life impact: the Half-Life port was a "personal highlight" milestone that drove media coverage in Sweden and international HN front-page. The pattern: each game with 3D graphics that runs proves a new OS subsystem (3D renderer, sound, input) is complete
 The Powder Toy (SerenityOS port): pure C physics simulation with software framebuffer. GitHub star count ~50K. Ported easily. This class of app (visually impressive, pure software render, minimal syscalls) is the sweet spot for stage 2→3 transition Source: SerenityOS 4th year, SerenityOS Half-Life port, Redox March 2024, Redox porting strategy, Haiku Beta 5 2024
 Trade-Off Matrix

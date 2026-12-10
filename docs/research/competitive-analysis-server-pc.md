@@ -301,7 +301,7 @@ Cellos thiết kế từ đầu cho RISC-V (SBI, mtime, PMP). C930/P870 target G
 | **SMP (Phase 32) chưa có** | Cao với server | Sau G1 graduation |
 | **Không có safety cert** | Cao với regulated | Ngoài scope G1/G2 |
 | **Driver support ít** | Cao | QEMU-first + VirtIO |
-| **Không có GUI desktop** | Trung bình | ViUI v2 đang phát triển |
+| **Không có GUI desktop** | Trung bình | Lipos v2 đang phát triển |
 
 ---
 

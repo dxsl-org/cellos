@@ -234,6 +234,31 @@ name = "kms-codec"
 path = "libs/kms-codec"
 
 [[package]]
+name = "lipos"
+path = "gui/libs/lipos"
+
+[[package]]
+name = "lipos-cellos"
+path = "gui/libs/lipos-cellos"
+
+[[package]]
+name = "lipos-fonts"
+path = "gui/libs/lipos-fonts"
+
+[[package]]
+name = "lipos-macros"
+path = "gui/libs/lipos-macros"
+kind = "proc-macro"
+
+[[package]]
+name = "lipos-raster"
+path = "gui/libs/lipos-raster"
+
+[[package]]
+name = "lipos-text"
+path = "gui/libs/lipos-text"
+
+[[package]]
 name = "nic-driver"
 path = "libs/nic-driver"
 
@@ -309,31 +334,6 @@ path = "libs/vissh"
 [[package]]
 name = "vitui"
 path = "libs/vitui"
-
-[[package]]
-name = "viui"
-path = "gui/libs/viui"
-
-[[package]]
-name = "viui-cellos"
-path = "gui/libs/viui-cellos"
-
-[[package]]
-name = "viui-fonts"
-path = "gui/libs/viui-fonts"
-
-[[package]]
-name = "viui-macros"
-path = "gui/libs/viui-macros"
-kind = "proc-macro"
-
-[[package]]
-name = "viui-raster"
-path = "gui/libs/viui-raster"
-
-[[package]]
-name = "viui-text"
-path = "gui/libs/viui-text"
 
 [[package]]
 name = "wire"

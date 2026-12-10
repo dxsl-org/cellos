@@ -1,8 +1,8 @@
-//! Integration test: compositor cursor, scanout, and ViUI pointer delivery.
+//! Integration test: compositor cursor, scanout, and Lipos pointer delivery.
 //!
 //! Boots QEMU with a VirtIO GPU + tablet, verifies cursor motion reaches the
 //! compositor, launches the dashboard, captures a non-black scanout, and clicks
-//! a real ViUI button through the compositor's surface-local pointer route.
+//! a real Lipos button through the compositor's surface-local pointer route.
 //!
 //! Prerequisites: qemu-system-riscv64 on PATH, kernel + disk built.
 //! Gracefully skips when any prerequisite is missing.
@@ -139,7 +139,7 @@ fn compositor_cursor_moves_on_mouse_event() {
 
     eprintln!("[test] cursor probe: {:?}", probe_line);
 
-    // Pointer delivery must cross compositor hit-testing and invoke a real ViUI button.
+    // Pointer delivery must cross compositor hit-testing and invoke a real Lipos button.
     qemu.send_line("robot-dashboard &");
     qemu.wait_for("[robot-dashboard] input focus granted", 20)
         .unwrap_or_else(|error| panic!("dashboard did not start: {error}\n{}", qemu.dump()));
@@ -167,12 +167,12 @@ fn compositor_cursor_moves_on_mouse_event() {
     qemu.send_qemu_mouse_click();
     qemu.wait_for("[robot-dashboard] pointer press received", 15)
         .unwrap_or_else(|error| {
-            panic!("pointer press did not reach ViUI: {error}\n{}", qemu.dump())
+            panic!("pointer press did not reach Lipos: {error}\n{}", qemu.dump())
         });
     qemu.wait_for("[robot-dashboard] STOP clicked", 15)
         .unwrap_or_else(|error| {
             panic!(
-                "ViUI button click was not delivered: {error}\n{}",
+                "Lipos button click was not delivered: {error}\n{}",
                 qemu.dump()
             )
         });

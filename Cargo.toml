@@ -3,7 +3,7 @@
 [workspace]
 resolver = "2"
 exclude = [
-    # The graphical stack (compositor, ViUI, GUI apps and demos) is its own
+    # The graphical stack (compositor, Lipos, GUI apps and demos) is its own
     # workspace: see gui/Cargo.toml. Core crates never depend on it
     # (scripts/check-gui-boundary.py).
     "gui",

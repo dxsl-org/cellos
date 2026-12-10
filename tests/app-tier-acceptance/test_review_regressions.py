@@ -31,7 +31,7 @@ class ReviewRegressionTests(unittest.TestCase):
         if not public_api.gui_present(root):
             self.skipTest("gui/ submodule not checked out")
         self.assertIn(
-            "gui/libs/viui-cellos/src/window_lifecycle_tests.rs", public_api.paths(root)
+            "gui/libs/lipos-cellos/src/window_lifecycle_tests.rs", public_api.paths(root)
         )
 
     def test_public_api_without_the_gui_submodule_is_the_core_surface(self) -> None:
@@ -43,8 +43,8 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertEqual(public_api._discover_paths(root), set(public_api.ROOTS))
         for name in public_api.GUI_ROOTS:
             (root / name).unlink()
-        # A partly present gui/ is checked in full: a missing ViUI file still fails.
-        (root / "gui/libs/viui/stray.rs").write_text("")
+        # A partly present gui/ is checked in full: a missing Lipos file still fails.
+        (root / "gui/libs/lipos/stray.rs").write_text("")
         with self.assertRaisesRegex(ValueError, "public SDK source is missing"):
             public_api._discover_paths(root)
         shutil.rmtree(root / "gui")
@@ -130,13 +130,13 @@ class ReviewRegressionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validator.validate(data, acceptance.NOW, baseline, root, baseline_root)
         if not public_api.gui_present(Path(__file__).resolve().parents[2]):
-            return  # the ViUI half needs the gui/ submodule
+            return  # the Lipos half needs the gui/ submodule
         root, data, baseline, baseline_root = self.fixture()
-        (root / "gui/libs/viui/src/lib.rs").unlink()
+        (root / "gui/libs/lipos/src/lib.rs").unlink()
         with self.assertRaises(ValueError):
             validator.validate(data, acceptance.NOW, baseline, root, baseline_root)
         root, data, baseline, baseline_root = self.fixture()
-        (root / "gui/libs/viui-macros/src/lib.rs").unlink()
+        (root / "gui/libs/lipos-macros/src/lib.rs").unlink()
         with self.assertRaises(ValueError):
             validator.validate(data, acceptance.NOW, baseline, root, baseline_root)
 

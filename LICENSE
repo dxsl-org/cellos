@@ -25,9 +25,9 @@ ABI AND TYPE DEFINITIONS (permissive)
   Full text: https://www.apache.org/licenses/LICENSE-2.0
 
 UTILITY LIBRARIES (permissive)
-  gui/libs/viui/         — MIT License  (cellos-gui submodule)
-  gui/libs/viui-macros/  — MIT License  (cellos-gui submodule)
-  gui/libs/viui-raster/, gui/libs/viui-text/ — MPL-2.0, gui/libs/viui-fonts/
+  gui/libs/lipos/         — MIT License  (cellos-gui submodule)
+  gui/libs/lipos-macros/  — MIT License  (cellos-gui submodule)
+  gui/libs/lipos-raster/, gui/libs/lipos-text/ — MPL-2.0, gui/libs/lipos-fonts/
                            — SIL OFL 1.1 (see gui/LICENSE)
   libs/http-core/        — MIT License OR Apache License 2.0
   libs/cell-build/       — MIT License OR Apache License 2.0

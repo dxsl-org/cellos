@@ -145,7 +145,7 @@ command -v pwsh &>/dev/null || warn "pwsh absent — gen_disk.ps1 lanes unavaila
 
 # ── 3. .cargo/config.toml ─────────────────────────────────────────────────────
 step "3/6 Cargo configuration"
-# The graphical stack (compositor, ViUI, GUI apps) is the gui/ git submodule
+# The graphical stack (compositor, Lipos, GUI apps) is the gui/ git submodule
 # (dxsl-org/cellos-gui). Without it the checkout is the CLI-only core.
 if [[ -f gui/Cargo.toml ]]; then
   info "gui/ submodule present"

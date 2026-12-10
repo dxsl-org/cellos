@@ -10,7 +10,7 @@ Oracle (see the runner README for the full statement):
     compositor composited the Terminal window;
   * the Terminal window (720x480, opaque) is located by exact colour, then compared pixel
     for pixel against `phase04-gui-glyphs`, a host renderer that reuses the Terminal's own
-    `viui_text::typography::TextFonts` (JetBrains Mono Regular 14 px) and geometry. Expected
+    `lipos_text::typography::TextFonts` (JetBrains Mono Regular 14 px) and geometry. Expected
     frames are built from a transcript model of what `cellbox sh` is specified to print, so
     a match proves the exact text, not "something changed";
   * the cursor block is located independently by its colour and must sit at the model's
@@ -85,7 +85,7 @@ QCODE.update({" ": "spc", "-": "minus", "/": "slash", ".": "dot", "=": "equal", 
 
 # ---- C5 (Files on the VFS, Spotlight without power actions): geometry and colours --------
 # Every value is the guest's own constant; the expected pixels are rendered by the glyph
-# helper's `ops` mode, which replays viui's fill/stroke/label/button primitives.
+# helper's `ops` mode, which replays lipos's fill/stroke/label/button primitives.
 FILES_ORG, FILES_W, FILES_H = (100, 100), 800, 600  # files/src/main.rs: 800x600, move_to(100, 100)
 SPOT_ORG, SPOT_W, SPOT_H = (400, 100), 480, 320     # desktop main.rs ((1280-480)/2, 100); spotlight.rs
 FILES_TASKBAR = (448 + 74, 800 - 36 + 4 + 14)       # third pinned app (taskbar.rs: apps_x 140, step 154)
@@ -103,11 +103,11 @@ def rgba(r, g, b, a=255):
     return "%02x%02x%02x%02x" % (r, g, b, a)
 
 
-# viui::theme::LightTheme tokens Files paints with (system theme; boot palette: Light)
+# lipos::theme::LightTheme tokens Files paints with (system theme; boot palette: Light)
 L_BG, L_SURFACE, L_BORDER = rgba(245, 245, 248), rgba(255, 255, 255), rgba(215, 218, 224)
 L_TEXT, L_TEXT2, L_ACCENT = rgba(20, 20, 28), rgba(95, 100, 115), rgba(35, 90, 215)
 L_SELECTED = rgba(35, 90, 215, 60)                  # list_selected_bg = accent.with_alpha(60)
-# viui::theme::LightTheme tokens desktop/src/spotlight.rs paints with (boot palette: Light)
+# lipos::theme::LightTheme tokens desktop/src/spotlight.rs paints with (boot palette: Light)
 D_SPOT_BG, D_BORDER, D_ACCENT = rgba(255, 255, 255), rgba(215, 218, 224), rgba(35, 90, 215)
 D_BTN_NORMAL, D_BTN_PRESSED = rgba(230, 232, 238), rgba(200, 205, 218)
 D_TEXT, D_TEXT2 = rgba(20, 20, 28), rgba(95, 100, 115)
@@ -301,7 +301,7 @@ class Proof:
         return self.rendered[key]
 
     def render_ops(self, w, h, ops):
-        """A w x h surface painted by the viui primitives in `ops` (glyph helper `ops` mode)."""
+        """A w x h surface painted by the lipos primitives in `ops` (glyph helper `ops` mode)."""
         key = (w, h, tuple(ops))
         if key not in self.rendered:
             ops_file = self.work / "scratch" / "ops.txt"
