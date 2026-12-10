@@ -1,5 +1,5 @@
 (function() {
-    const implementors = Object.fromEntries([["ostd",[["impl Read for <a class=\"struct\" href=\"ostd/clients/net/struct.TcpStream.html\" title=\"struct ostd::clients::net::TcpStream\">TcpStream</a>",0],["impl Read for <a class=\"struct\" href=\"ostd/clients/tls_stream/struct.TlsStream.html\" title=\"struct ostd::clients::tls_stream::TlsStream\">TlsStream</a>",0],["impl Read for <a class=\"struct\" href=\"ostd/fs/struct.File.html\" title=\"struct ostd::fs::File\">File</a>",0],["impl Read for <a class=\"struct\" href=\"ostd/io/struct.Stdin.html\" title=\"struct ostd::io::Stdin\">Stdin</a>",0]]]]);
+    const implementors = Object.fromEntries([["ostd",[["impl Read for <a class=\"struct\" href=\"ostd/fs/struct.File.html\" title=\"struct ostd::fs::File\">File</a>",0],["impl Read for <a class=\"struct\" href=\"ostd/io/struct.Stdin.html\" title=\"struct ostd::io::Stdin\">Stdin</a>",0],["impl Read for <a class=\"struct\" href=\"ostd/clients/net/struct.TcpStream.html\" title=\"struct ostd::clients::net::TcpStream\">TcpStream</a>",0],["impl Read for <a class=\"struct\" href=\"ostd/clients/tls_stream/struct.TlsStream.html\" title=\"struct ostd::clients::tls_stream::TlsStream\">TlsStream</a>",0]]]]);
     if (window.register_implementors) {
         window.register_implementors(implementors);
     } else {

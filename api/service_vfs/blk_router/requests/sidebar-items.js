@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["RUN_BYTES"]};
+window.SIDEBAR_ITEMS = {};

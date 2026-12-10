@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DISPLAY_H","DISPLAY_W"],"fn":["build_layout","cell_main","init_custom_heap","main"],"mod":["sim"],"static":["__CUSTOM_HEAP_ARENA"],"struct":["__CustomHeapArena"]};
+window.SIDEBAR_ITEMS = {"constant":["DISPLAY_H","DISPLAY_W"],"fn":["build_layout","cell_main","init_custom_heap","main","percent","slider_row"],"mod":["sim"],"static":["__CUSTOM_HEAP_ARENA"],"struct":["Controls","Sensors","__CustomHeapArena"]};

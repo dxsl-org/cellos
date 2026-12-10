@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["init_custom_heap","main"],"mod":["app","frame","guest","input_bridge"],"static":["VICELL_MANIFEST","VICELL_SYSCALLS","__CUSTOM_HEAP_ARENA"],"struct":["__CustomHeapArena"]};
+window.SIDEBAR_ITEMS = {"fn":["init_custom_heap","main"],"mod":["app","clipboard","frame","guest","input_bridge","pointer"],"static":["VICELL_MANIFEST","VICELL_SYSCALLS","__CUSTOM_HEAP_ARENA"],"struct":["__CustomHeapArena"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["HYPERVISOR_SERVICE_ID"],"enum":["ViVmExit"]};
+window.SIDEBAR_ITEMS = {"constant":["HYPERVISOR_SERVICE_ID","VIRTIO_ISR_CLEAR","VIRTIO_ISR_SET"],"enum":["ViVmExit"],"fn":["virtio_isr_clear","virtio_isr_set"]};

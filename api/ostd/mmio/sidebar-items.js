@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["request_region"],"struct":["MmioRegion"]};
+window.SIDEBAR_ITEMS = {"fn":["request_region"],"struct":["MmioRegion"],"trait":["MmioValue"]};

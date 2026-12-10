@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["self_test","verify"]};
+window.SIDEBAR_ITEMS = {"fn":["self_test","verify","verify_parts"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["boot_ceiling","log_refusal","lookup","self_test"],"mod":["selftest"]};
+window.SIDEBAR_ITEMS = {"fn":["boot_ceiling","boot_ceiling_for","log_refusal","lookup"],"mod":["selftest"]};

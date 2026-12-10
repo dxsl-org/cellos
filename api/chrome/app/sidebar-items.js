@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DEFAULT_HEIGHT","DEFAULT_WIDTH"],"fn":["cell_main","paint_status"]};
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_HEIGHT","DEFAULT_WIDTH","STARTING"],"fn":["cell_main","clear","paint_frame","paint_status"]};

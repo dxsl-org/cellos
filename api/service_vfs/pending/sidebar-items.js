@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["PendingRead","PendingTable"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_PENDING","MAX_PENDING_PER_CALLER","POLL_PAYLOAD"],"struct":["PendingRead","PendingTable"]};

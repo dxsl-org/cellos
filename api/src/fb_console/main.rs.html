@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/apps/fb-console/src/main.rs`."><title>main.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-17e0aaed.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="fb_console" data-themes="" data-resource-suffix="" data-rustdoc-version="1.97.0-nightly (f53b654a8 2026-04-30)" data-channel="nightly" data-search-js="search-b5634cc7.js" data-stringdex-js="stringdex-2da4960a.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-aa4d37ac.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-f7c3ffd8.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">fb_console/</div>main.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! fb-console — mirrors kernel user-log output to the HDMI display.
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/apps/fb-console/src/main.rs`."><title>main.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="fb_console" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">fb_console/</div>main.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! fb-console — mirrors kernel user-log output to the HDMI display.
 <a href=#2 id=2 data-nosnippet>2</a>//!
 <a href=#3 id=3 data-nosnippet>3</a>//! Creates a full-screen background surface in the compositor and renders
 <a href=#4 id=4 data-nosnippet>4</a>//! incoming UTF-8 log bytes with antialiased JetBrains Mono at 16px. Wraps at
@@ -14,10 +14,10 @@
 <a href=#14 id=14 data-nosnippet>14</a><span class="kw">extern crate </span>ostd;
 <a href=#15 id=15 data-nosnippet>15</a>
 <a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>alloc::string::String;
-<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>ostd::display::{wait_for_compositor, ViSurface};
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>ostd::syscall::{sys_exit, sys_read_log, sys_yield};
-<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>ostd::typography::{is_combining_mark, FontFace, TextFonts};
-<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>wire::display::PixelFormat;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>display_proto::PixelFormat;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>lipos_text::typography::{is_combining_mark, FontFace, TextFonts};
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>ostd::display::{wait_for_compositor, ViSurface};
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>ostd::syscall::{sys_exit, sys_read_log, sys_yield};
 <a href=#21 id=21 data-nosnippet>21</a>
 <a href=#22 id=22 data-nosnippet>22</a><span class="macro">abi::declare_manifest!</span>(block_io = <span class="bool-val">false</span>, network = <span class="bool-val">false</span>, spawn = <span class="bool-val">false</span>);
 <a href=#23 id=23 data-nosnippet>23</a><span class="macro">abi::declare_syscalls!</span>[
@@ -76,7 +76,7 @@
 <a href=#76 id=76 data-nosnippet>76</a>
 <a href=#77 id=77 data-nosnippet>77</a>    <span class="comment">// Clear to background.
 <a href=#78 id=78 data-nosnippet>78</a>    </span><span class="kw">let </span>px = surf.pixels_mut();
-<a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">for </span>chunk <span class="kw">in </span>px.chunks_exact_mut(<span class="number">4</span>) {
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">for </span>chunk <span class="kw">in </span>px.as_chunks_mut::&lt;<span class="number">4</span>&gt;().<span class="number">0 </span>{
 <a href=#80 id=80 data-nosnippet>80</a>        chunk.copy_from_slice(<span class="kw-2">&amp;</span>BG);
 <a href=#81 id=81 data-nosnippet>81</a>    }
 <a href=#82 id=82 data-nosnippet>82</a>    surf.damage_all();
@@ -228,7 +228,7 @@
 <a href=#228 id=228 data-nosnippet>228</a>        </span><span class="kw">for </span>row <span class="kw">in </span>y..bottom {
 <a href=#229 id=229 data-nosnippet>229</a>            <span class="kw">let </span>start = row * stride + x * <span class="number">4</span>;
 <a href=#230 id=230 data-nosnippet>230</a>            <span class="kw">let </span>end = row * stride + right * <span class="number">4</span>;
-<a href=#231 id=231 data-nosnippet>231</a>            <span class="kw">for </span>pixel <span class="kw">in </span>px[start..end].chunks_exact_mut(<span class="number">4</span>) {
+<a href=#231 id=231 data-nosnippet>231</a>            <span class="kw">for </span>pixel <span class="kw">in </span>px[start..end].as_chunks_mut::&lt;<span class="number">4</span>&gt;().<span class="number">0 </span>{
 <a href=#232 id=232 data-nosnippet>232</a>                pixel.copy_from_slice(<span class="kw-2">&amp;</span>BG);
 <a href=#233 id=233 data-nosnippet>233</a>            }
 <a href=#234 id=234 data-nosnippet>234</a>        }
@@ -257,7 +257,7 @@
 <a href=#257 id=257 data-nosnippet>257</a>        <span class="kw">let </span>px = surf.pixels_mut();
 <a href=#258 id=258 data-nosnippet>258</a>        px.copy_within(row_height * stride..row_height * stride + keep_bytes, <span class="number">0</span>);
 <a href=#259 id=259 data-nosnippet>259</a>        <span class="comment">// Also clear any partial grid row below the last complete cell.
-<a href=#260 id=260 data-nosnippet>260</a>        </span><span class="kw">for </span>pixel <span class="kw">in </span>px[keep_bytes..<span class="self">self</span>.height * stride].chunks_exact_mut(<span class="number">4</span>) {
+<a href=#260 id=260 data-nosnippet>260</a>        </span><span class="kw">for </span>pixel <span class="kw">in </span>px[keep_bytes..<span class="self">self</span>.height * stride].as_chunks_mut::&lt;<span class="number">4</span>&gt;().<span class="number">0 </span>{
 <a href=#261 id=261 data-nosnippet>261</a>            pixel.copy_from_slice(<span class="kw-2">&amp;</span>BG);
 <a href=#262 id=262 data-nosnippet>262</a>        }
 <a href=#263 id=263 data-nosnippet>263</a>    }
@@ -361,7 +361,7 @@
 <a href=#361 id=361 data-nosnippet>361</a>        <span class="macro">assert!</span>(<span class="kw">super</span>::append_combining_mark(<span class="kw-2">&amp;mut </span>cluster, <span class="string">'\u{302}'</span>));
 <a href=#362 id=362 data-nosnippet>362</a>        <span class="macro">assert!</span>(<span class="kw">super</span>::append_combining_mark(<span class="kw-2">&amp;mut </span>cluster, <span class="string">'\u{301}'</span>));
 <a href=#363 id=363 data-nosnippet>363</a>        <span class="macro">assert_eq!</span>(
-<a href=#364 id=364 data-nosnippet>364</a>            ostd::typography::normalized_chars(<span class="kw-2">&amp;</span>cluster).collect::&lt;String&gt;(),
+<a href=#364 id=364 data-nosnippet>364</a>            lipos_text::typography::normalized_chars(<span class="kw-2">&amp;</span>cluster).collect::&lt;String&gt;(),
 <a href=#365 id=365 data-nosnippet>365</a>            <span class="string">"ấ"
 <a href=#366 id=366 data-nosnippet>366</a>        </span>);
 <a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">10_000 </span>{

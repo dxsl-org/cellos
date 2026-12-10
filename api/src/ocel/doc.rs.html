@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/apps/ocel/src/doc.rs`."><title>doc.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-17e0aaed.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="ocel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.97.0-nightly (f53b654a8 2026-04-30)" data-channel="nightly" data-search-js="search-b5634cc7.js" data-stringdex-js="stringdex-2da4960a.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-aa4d37ac.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-f7c3ffd8.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">ocel/</div>doc.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MIT
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/apps/ocel/src/doc.rs`."><title>doc.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="ocel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">ocel/</div>doc.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MIT
 <a href=#2 id=2 data-nosnippet>2</a></span><span class="doccomment">//! Document representation, styling, and layout engine for Ocel.
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">extern crate </span>alloc;
@@ -10,9 +10,9 @@
 <a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::draw::code_ink::CodePalette;
 <a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span><span class="kw">crate</span>::draw::{<span class="self">self</span>, code_ink, ink, Color, CONTROL_RADIUS, PANEL_RADIUS};
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">crate</span>::parser::web::{paint_lines, paint_lines_themed, wrap_runs, TextLine, TextRun};
-<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>ostd::display::ViSurface;
-<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>ostd::typography::{FontFace, TextFonts};
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>viui::theme::{SystemPalette, ViTheme};
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>lipos::theme::{SystemPalette, Theme};
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>lipos_cellos::Surface;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>lipos_text::typography::{FontFace, TextFonts};
 <a href=#16 id=16 data-nosnippet>16</a>
 <a href=#17 id=17 data-nosnippet>17</a><span class="attr">#[derive(Clone, Debug, PartialEq, Eq)]
 <a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">pub struct </span>StyledSpan {
@@ -199,7 +199,7 @@
 <a href=#199 id=199 data-nosnippet>199</a>}
 <a href=#200 id=200 data-nosnippet>200</a>
 <a href=#201 id=201 data-nosnippet>201</a><span class="doccomment">/// Find-in-page wash: the theme's amber, translucent so the match stays legible.
-<a href=#202 id=202 data-nosnippet>202</a></span><span class="kw">fn </span>search_highlight(theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>ViTheme, active: bool) -&gt; Color {
+<a href=#202 id=202 data-nosnippet>202</a></span><span class="kw">fn </span>search_highlight(theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme, active: bool) -&gt; Color {
 <a href=#203 id=203 data-nosnippet>203</a>    theme
 <a href=#204 id=204 data-nosnippet>204</a>        .badge_dirty()
 <a href=#205 id=205 data-nosnippet>205</a>        .with_alpha(<span class="kw">if </span>active { <span class="number">160 </span>} <span class="kw">else </span>{ <span class="number">70 </span>})
@@ -240,7 +240,7 @@
 <a href=#240 id=240 data-nosnippet>240</a>}
 <a href=#241 id=241 data-nosnippet>241</a>
 <a href=#242 id=242 data-nosnippet>242</a><span class="kw">pub fn </span>fold_text(text: <span class="kw-2">&amp;</span>str) -&gt; String {
-<a href=#243 id=243 data-nosnippet>243</a>    ostd::typography::normalized_chars(text)
+<a href=#243 id=243 data-nosnippet>243</a>    lipos_text::typography::normalized_chars(text)
 <a href=#244 id=244 data-nosnippet>244</a>        .flat_map(char::to_lowercase)
 <a href=#245 id=245 data-nosnippet>245</a>        .collect()
 <a href=#246 id=246 data-nosnippet>246</a>}
@@ -880,7 +880,7 @@
 <a href=#880 id=880 data-nosnippet>880</a>    </span><span class="kw">pub fn </span>render_viewport(
 <a href=#881 id=881 data-nosnippet>881</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
 <a href=#882 id=882 data-nosnippet>882</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
-<a href=#883 id=883 data-nosnippet>883</a>        surf: <span class="kw-2">&amp;mut </span>ViSurface,
+<a href=#883 id=883 data-nosnippet>883</a>        surf: <span class="kw-2">&amp;mut </span>Surface,
 <a href=#884 id=884 data-nosnippet>884</a>        view_x: i32,
 <a href=#885 id=885 data-nosnippet>885</a>        view_y: i32,
 <a href=#886 id=886 data-nosnippet>886</a>        view_w: u32,
@@ -892,7 +892,7 @@
 <a href=#892 id=892 data-nosnippet>892</a>            web.render(fonts, surf, (view_x, view_y, view_w, view_h), scroll_y);
 <a href=#893 id=893 data-nosnippet>893</a>            <span class="kw">return</span>;
 <a href=#894 id=894 data-nosnippet>894</a>        }
-<a href=#895 id=895 data-nosnippet>895</a>        <span class="kw">let </span>theme = palette.theme();
+<a href=#895 id=895 data-nosnippet>895</a>        <span class="kw">let </span>theme = lipos_cellos::shell_theme(palette);
 <a href=#896 id=896 data-nosnippet>896</a>        <span class="kw">let </span>code = CodePalette::for_palette(palette);
 <a href=#897 id=897 data-nosnippet>897</a>        <span class="kw">let </span>text_color = theme.reader_text();
 <a href=#898 id=898 data-nosnippet>898</a>        <span class="kw">let </span>clip = (
@@ -2285,7 +2285,7 @@
 <a href=#2285 id=2285 data-nosnippet>2285</a>
 <a href=#2286 id=2286 data-nosnippet>2286</a><span class="attr">#[cfg(test)]
 <a href=#2287 id=2287 data-nosnippet>2287</a></span><span class="kw">mod </span>reader_mono_tests {
-<a href=#2288 id=2288 data-nosnippet>2288</a>    <span class="kw">use </span>super::<span class="kw-2">*</span>;
+<a href=#2288 id=2288 data-nosnippet>2288</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
 <a href=#2289 id=2289 data-nosnippet>2289</a>    <span class="kw">use </span><span class="kw">crate</span>::draw::ReaderThemeMode;
 <a href=#2290 id=2290 data-nosnippet>2290</a>    <span class="kw">use </span><span class="kw">crate</span>::parser::web::run_color;
 <a href=#2291 id=2291 data-nosnippet>2291</a>
@@ -2302,7 +2302,7 @@
 <a href=#2302 id=2302 data-nosnippet>2302</a>
 <a href=#2303 id=2303 data-nosnippet>2303</a>        <span class="comment">// Light reader mode under a Dark session: the reader palette wins.
 <a href=#2304 id=2304 data-nosnippet>2304</a>        </span><span class="kw">let </span>palette = ReaderThemeMode::Light.resolved_palette(SystemPalette::Dark);
-<a href=#2305 id=2305 data-nosnippet>2305</a>        <span class="kw">let </span>theme = palette.theme();
+<a href=#2305 id=2305 data-nosnippet>2305</a>        <span class="kw">let </span>theme = lipos_cellos::shell_theme(palette);
 <a href=#2306 id=2306 data-nosnippet>2306</a>        <span class="kw">let </span>runs: Vec&lt;<span class="kw-2">&amp;</span>TextRun&gt; = doc
 <a href=#2307 id=2307 data-nosnippet>2307</a>            .layout_boxes
 <a href=#2308 id=2308 data-nosnippet>2308</a>            .iter()
@@ -2315,7 +2315,7 @@
 <a href=#2315 id=2315 data-nosnippet>2315</a>            <span class="macro">assert_eq!</span>(code_backdrop(run, CodePalette::for_palette(palette)), <span class="prelude-val">None</span>);
 <a href=#2316 id=2316 data-nosnippet>2316</a>            <span class="macro">assert_eq!</span>(
 <a href=#2317 id=2317 data-nosnippet>2317</a>                run_color(run, theme.reader_text(), <span class="prelude-val">Some</span>(palette)),
-<a href=#2318 id=2318 data-nosnippet>2318</a>                SystemPalette::Light.theme().reader_text()
+<a href=#2318 id=2318 data-nosnippet>2318</a>                lipos_cellos::shell_theme(SystemPalette::Light).reader_text()
 <a href=#2319 id=2319 data-nosnippet>2319</a>            );
 <a href=#2320 id=2320 data-nosnippet>2320</a>        }
 <a href=#2321 id=2321 data-nosnippet>2321</a>    }

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["RamFile","RamFsBackend"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_BYTES","MAX_NODES"],"struct":["RamFile","RamFsBackend","Usage"]};

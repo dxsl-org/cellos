@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["LaunchRoute"],"fn":["authorize"],"mod":["profiles","targets"],"struct":["CallerLaunchState","LaunchProfile"]};
+window.SIDEBAR_ITEMS = {"enum":["LaunchRoute"],"fn":["authorize","named_edge","role_edge"],"mod":["class_ceiling","gui","profiles","targets"],"struct":["CallerLaunchState","LaunchProfile"]};

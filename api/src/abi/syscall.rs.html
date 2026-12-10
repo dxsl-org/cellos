@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `libs/abi/src/syscall.rs`."><title>syscall.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-17e0aaed.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="abi" data-themes="" data-resource-suffix="" data-rustdoc-version="1.97.0-nightly (f53b654a8 2026-04-30)" data-channel="nightly" data-search-js="search-b5634cc7.js" data-stringdex-js="stringdex-2da4960a.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-aa4d37ac.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-f7c3ffd8.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">abi/</div>syscall.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MPL-2.0
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `libs/abi/src/syscall.rs`."><title>syscall.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="abi" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">abi/</div>syscall.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MPL-2.0
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a>// `ViSyscall`, its `allowlist_bit` and the raw-id `From&lt;usize&gt;` decode are
 <a href=#4 id=4 data-nosnippet>4</a>// generated from `libs/abi/abi/syscalls.toml` by `libs/abi/build.rs`.
@@ -230,7 +230,7 @@
 <a href=#230 id=230 data-nosnippet>230</a>        <span class="macro-nonterminal">$mask </span>|= <span class="macro-nonterminal">$crate::syscall::VFS_MUTATE_DECLARATION_MASK</span>;
 <a href=#231 id=231 data-nosnippet>231</a>    };
 <a href=#232 id=232 data-nosnippet>232</a>    (<span class="macro-nonterminal">$mask</span>:ident, <span class="macro-nonterminal">$syscall</span>:ident) =&gt; {
-<a href=#233 id=233 data-nosnippet>233</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(bit) = <span class="macro-nonterminal">$crate::syscall::ViSyscall:</span>:<span class="macro-nonterminal">$syscall</span>.allowlist_bit() {
+<a href=#233 id=233 data-nosnippet>233</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(bit) = <span class="macro-nonterminal">$crate::syscall::ViSyscall</span>::<span class="macro-nonterminal">$syscall</span>.allowlist_bit() {
 <a href=#234 id=234 data-nosnippet>234</a>            <span class="macro-nonterminal">$mask </span>|= <span class="number">1u64 </span>&lt;&lt; bit;
 <a href=#235 id=235 data-nosnippet>235</a>        }
 <a href=#236 id=236 data-nosnippet>236</a>    };
@@ -397,7 +397,7 @@
 <a href=#397 id=397 data-nosnippet>397</a>    /// Ids 1–13 are the services above, 14 is
 <a href=#398 id=398 data-nosnippet>398</a>    /// [`crate::hypervisor::HYPERVISOR_SERVICE_ID`], 15 `AI`, 16 `OCEL_JS`,
 <a href=#399 id=399 data-nosnippet>399</a>    /// 17 this producer role, 18 `OCEL_PDF`, 19 `OCEL_ACTIVATOR`, 20
-<a href=#400 id=400 data-nosnippet>400</a>    /// `MACHINE_PIN` and 21 `XE_GPU`; next free: 22.
+<a href=#400 id=400 data-nosnippet>400</a>    /// `MACHINE_PIN`, 21 `XE_GPU` and 22 `AUDIO`; next free: 23.
 <a href=#401 id=401 data-nosnippet>401</a>    </span><span class="kw">pub const </span>USB_HID_PRODUCER: u16 = <span class="number">17</span>;
 <a href=#402 id=402 data-nosnippet>402</a>    <span class="doccomment">/// Ocel's isolated native PDF rasterizer (`/bin/ocel-pdf`).
 <a href=#403 id=403 data-nosnippet>403</a>    </span><span class="kw">pub const </span>OCEL_PDF: u16 = <span class="number">18</span>;
@@ -409,79 +409,82 @@
 <a href=#409 id=409 data-nosnippet>409</a>    </span><span class="kw">pub const </span>MACHINE_PIN: u16 = <span class="number">20</span>;
 <a href=#410 id=410 data-nosnippet>410</a>    <span class="doccomment">/// Intel GPU driver Cell serving the Linux `xe` uAPI over IPC (ADR-0033).
 <a href=#411 id=411 data-nosnippet>411</a>    </span><span class="kw">pub const </span>XE_GPU: u16 = <span class="number">21</span>;
-<a href=#412 id=412 data-nosnippet>412</a>}
-<a href=#413 id=413 data-nosnippet>413</a>
-<a href=#414 id=414 data-nosnippet>414</a><span class="doccomment">/// `RegisterService` flags (`a2`): kernel rights a registry row grants the Cell
-<a href=#415 id=415 data-nosnippet>415</a>/// incarnation it names. Only the namespace owner (trusted init or a
-<a href=#416 id=416 data-nosnippet>416</a>/// `SupervisorCap` holder) may set them; a set bit outside [`ALL`](service_flags::ALL)
-<a href=#417 id=417 data-nosnippet>417</a>/// is refused. A hot-swap commit carries the row's flags to the replacement.
-<a href=#418 id=418 data-nosnippet>418</a></span><span class="kw">pub mod </span>service_flags {
-<a href=#419 id=419 data-nosnippet>419</a>    <span class="doccomment">/// The provider keeps its outer caller (grant leases, owner resolution,
-<a href=#420 id=420 data-nosnippet>420</a>    /// owner-death watches) across the nested IPC it makes while serving; only
-<a href=#421 id=421 data-nosnippet>421</a>    /// its next wildcard receive or its reply ends that context. Holds while the
-<a href=#422 id=422 data-nosnippet>422</a>    /// row is Active or Paused, so requests already in flight finish.
-<a href=#423 id=423 data-nosnippet>423</a>    </span><span class="kw">pub const </span>RETAINS_OUTER_CALLER: usize = <span class="number">1 </span>&lt;&lt; <span class="number">0</span>;
-<a href=#424 id=424 data-nosnippet>424</a>    <span class="doccomment">/// The provider may watch the root death of the principal it is serving
-<a href=#425 id=425 data-nosnippet>425</a>    /// (`WatchCellOwner`/`WatchCellOwnerRecord`). Only while the row is Active:
-<a href=#426 id=426 data-nosnippet>426</a>    /// a hot-swap quiesce grants no new watch.
-<a href=#427 id=427 data-nosnippet>427</a>    </span><span class="kw">pub const </span>OWNER_WATCH: usize = <span class="number">1 </span>&lt;&lt; <span class="number">1</span>;
-<a href=#428 id=428 data-nosnippet>428</a>    <span class="doccomment">/// Every defined flag.
-<a href=#429 id=429 data-nosnippet>429</a>    </span><span class="kw">pub const </span>ALL: usize = RETAINS_OUTER_CALLER | OWNER_WATCH;
-<a href=#430 id=430 data-nosnippet>430</a>}
-<a href=#431 id=431 data-nosnippet>431</a>
-<a href=#432 id=432 data-nosnippet>432</a><span class="doccomment">/// Arguments for `SpawnFromMem`.
-<a href=#433 id=433 data-nosnippet>433</a>///
-<a href=#434 id=434 data-nosnippet>434</a>/// Using `repr(C)` for ABI stability. The caller supplies raw ELF bytes plus a
-<a href=#435 id=435 data-nosnippet>435</a>/// caller-chosen label; the kernel may use that label only for mem-route
-<a href=#436 id=436 data-nosnippet>436</a>/// bookkeeping and diagnostics, never as `/bin/*` path authority.
-<a href=#437 id=437 data-nosnippet>437</a></span><span class="attr">#[repr(C)]
-<a href=#438 id=438 data-nosnippet>438</a></span><span class="kw">pub struct </span>ViSpawnArgs {
-<a href=#439 id=439 data-nosnippet>439</a>    <span class="doccomment">/// Address of buffer containing ELF.
-<a href=#440 id=440 data-nosnippet>440</a>    </span><span class="kw">pub </span>buffer_addr: usize,
-<a href=#441 id=441 data-nosnippet>441</a>    <span class="doccomment">/// Size of buffer.
-<a href=#442 id=442 data-nosnippet>442</a>    </span><span class="kw">pub </span>buffer_size: usize,
-<a href=#443 id=443 data-nosnippet>443</a>    <span class="doccomment">/// Pointer to name string (utf8).
-<a href=#444 id=444 data-nosnippet>444</a>    </span><span class="kw">pub </span>name_ptr: usize,
-<a href=#445 id=445 data-nosnippet>445</a>    <span class="doccomment">/// Length of name string.
-<a href=#446 id=446 data-nosnippet>446</a>    </span><span class="kw">pub </span>name_len: usize,
-<a href=#447 id=447 data-nosnippet>447</a>    <span class="doccomment">/// Pointer to arguments string (utf8, space separated or null separated).
-<a href=#448 id=448 data-nosnippet>448</a>    </span><span class="kw">pub </span>args_ptr: usize,
-<a href=#449 id=449 data-nosnippet>449</a>    <span class="doccomment">/// Length of arguments string.
-<a href=#450 id=450 data-nosnippet>450</a>    </span><span class="kw">pub </span>args_len: usize,
-<a href=#451 id=451 data-nosnippet>451</a>}
-<a href=#452 id=452 data-nosnippet>452</a>
-<a href=#453 id=453 data-nosnippet>453</a><span class="attr">#[repr(C)]
-<a href=#454 id=454 data-nosnippet>454</a>#[derive(Debug, Clone, Copy, Default)]
-<a href=#455 id=455 data-nosnippet>455</a></span><span class="kw">pub struct </span>ProcessInfo {
-<a href=#456 id=456 data-nosnippet>456</a>    <span class="kw">pub </span>id: usize,
-<a href=#457 id=457 data-nosnippet>457</a>    <span class="kw">pub </span>state: usize, <span class="comment">// 0=Ready, 1=Running, 2=Waiting, 3=Terminated
-<a href=#458 id=458 data-nosnippet>458</a>    </span><span class="kw">pub </span>name: [u8; <span class="number">32</span>],
-<a href=#459 id=459 data-nosnippet>459</a>}
-<a href=#460 id=460 data-nosnippet>460</a>
-<a href=#461 id=461 data-nosnippet>461</a><span class="attr">#[repr(C)]
-<a href=#462 id=462 data-nosnippet>462</a>#[derive(Debug, Clone, Copy, Default)]
-<a href=#463 id=463 data-nosnippet>463</a></span><span class="kw">pub struct </span>ProcessInfoV2 {
-<a href=#464 id=464 data-nosnippet>464</a>    <span class="kw">pub </span>id: u64,
-<a href=#465 id=465 data-nosnippet>465</a>    <span class="kw">pub </span>state: u32, <span class="comment">// 0=Ready, 1=Running, 2=Waiting, 3=Terminated
-<a href=#466 id=466 data-nosnippet>466</a>    </span><span class="kw">pub </span>reserved0: u32,
-<a href=#467 id=467 data-nosnippet>467</a>    <span class="kw">pub </span>name: [u8; <span class="number">32</span>],
-<a href=#468 id=468 data-nosnippet>468</a>    <span class="kw">pub </span>sample_ticks: u64,
-<a href=#469 id=469 data-nosnippet>469</a>    <span class="kw">pub </span>cpu_run_ticks: u64,
-<a href=#470 id=470 data-nosnippet>470</a>    <span class="kw">pub </span>heap_bytes: u64,
-<a href=#471 id=471 data-nosnippet>471</a>    <span class="kw">pub </span>owned_bytes: u64,
-<a href=#472 id=472 data-nosnippet>472</a>}
-<a href=#473 id=473 data-nosnippet>473</a>
-<a href=#474 id=474 data-nosnippet>474</a><span class="doccomment">/// Version 1 global physical-frame allocator snapshot.
-<a href=#475 id=475 data-nosnippet>475</a>///
-<a href=#476 id=476 data-nosnippet>476</a>/// All fields are fixed-width so the layout is identical on RV32, RV64,
-<a href=#477 id=477 data-nosnippet>477</a>/// AArch64, and x86_64. `used_frames` measures allocator-committed frames,
-<a href=#478 id=478 data-nosnippet>478</a>/// including frames reserved for the kernel heap.
-<a href=#479 id=479 data-nosnippet>479</a></span><span class="attr">#[repr(C)]
-<a href=#480 id=480 data-nosnippet>480</a>#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-<a href=#481 id=481 data-nosnippet>481</a></span><span class="kw">pub struct </span>ViMemInfoV1 {
-<a href=#482 id=482 data-nosnippet>482</a>    <span class="kw">pub </span>total_frames: u64,
-<a href=#483 id=483 data-nosnippet>483</a>    <span class="kw">pub </span>used_frames: u64,
-<a href=#484 id=484 data-nosnippet>484</a>    <span class="kw">pub </span>free_frames: u64,
-<a href=#485 id=485 data-nosnippet>485</a>    <span class="kw">pub </span>page_size: u64,
-<a href=#486 id=486 data-nosnippet>486</a>}
+<a href=#412 id=412 data-nosnippet>412</a>    <span class="doccomment">/// Sound output driver Cell (`/bin/virtio-snd`, `wire::audio`): one PCM
+<a href=#413 id=413 data-nosnippet>413</a>    /// stream, S16LE 48 kHz stereo.
+<a href=#414 id=414 data-nosnippet>414</a>    </span><span class="kw">pub const </span>AUDIO: u16 = <span class="number">22</span>;
+<a href=#415 id=415 data-nosnippet>415</a>}
+<a href=#416 id=416 data-nosnippet>416</a>
+<a href=#417 id=417 data-nosnippet>417</a><span class="doccomment">/// `RegisterService` flags (`a2`): kernel rights a registry row grants the Cell
+<a href=#418 id=418 data-nosnippet>418</a>/// incarnation it names. Only the namespace owner (trusted init or a
+<a href=#419 id=419 data-nosnippet>419</a>/// `SupervisorCap` holder) may set them; a set bit outside [`ALL`](service_flags::ALL)
+<a href=#420 id=420 data-nosnippet>420</a>/// is refused. A hot-swap commit carries the row's flags to the replacement.
+<a href=#421 id=421 data-nosnippet>421</a></span><span class="kw">pub mod </span>service_flags {
+<a href=#422 id=422 data-nosnippet>422</a>    <span class="doccomment">/// The provider keeps its outer caller (grant leases, owner resolution,
+<a href=#423 id=423 data-nosnippet>423</a>    /// owner-death watches) across the nested IPC it makes while serving; only
+<a href=#424 id=424 data-nosnippet>424</a>    /// its next wildcard receive or its reply ends that context. Holds while the
+<a href=#425 id=425 data-nosnippet>425</a>    /// row is Active or Paused, so requests already in flight finish.
+<a href=#426 id=426 data-nosnippet>426</a>    </span><span class="kw">pub const </span>RETAINS_OUTER_CALLER: usize = <span class="number">1 </span>&lt;&lt; <span class="number">0</span>;
+<a href=#427 id=427 data-nosnippet>427</a>    <span class="doccomment">/// The provider may watch the root death of the principal it is serving
+<a href=#428 id=428 data-nosnippet>428</a>    /// (`WatchCellOwner`/`WatchCellOwnerRecord`). Only while the row is Active:
+<a href=#429 id=429 data-nosnippet>429</a>    /// a hot-swap quiesce grants no new watch.
+<a href=#430 id=430 data-nosnippet>430</a>    </span><span class="kw">pub const </span>OWNER_WATCH: usize = <span class="number">1 </span>&lt;&lt; <span class="number">1</span>;
+<a href=#431 id=431 data-nosnippet>431</a>    <span class="doccomment">/// Every defined flag.
+<a href=#432 id=432 data-nosnippet>432</a>    </span><span class="kw">pub const </span>ALL: usize = RETAINS_OUTER_CALLER | OWNER_WATCH;
+<a href=#433 id=433 data-nosnippet>433</a>}
+<a href=#434 id=434 data-nosnippet>434</a>
+<a href=#435 id=435 data-nosnippet>435</a><span class="doccomment">/// Arguments for `SpawnFromMem`.
+<a href=#436 id=436 data-nosnippet>436</a>///
+<a href=#437 id=437 data-nosnippet>437</a>/// Using `repr(C)` for ABI stability. The caller supplies raw ELF bytes plus a
+<a href=#438 id=438 data-nosnippet>438</a>/// caller-chosen label; the kernel may use that label only for mem-route
+<a href=#439 id=439 data-nosnippet>439</a>/// bookkeeping and diagnostics, never as `/bin/*` path authority.
+<a href=#440 id=440 data-nosnippet>440</a></span><span class="attr">#[repr(C)]
+<a href=#441 id=441 data-nosnippet>441</a></span><span class="kw">pub struct </span>ViSpawnArgs {
+<a href=#442 id=442 data-nosnippet>442</a>    <span class="doccomment">/// Address of buffer containing ELF.
+<a href=#443 id=443 data-nosnippet>443</a>    </span><span class="kw">pub </span>buffer_addr: usize,
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="doccomment">/// Size of buffer.
+<a href=#445 id=445 data-nosnippet>445</a>    </span><span class="kw">pub </span>buffer_size: usize,
+<a href=#446 id=446 data-nosnippet>446</a>    <span class="doccomment">/// Pointer to name string (utf8).
+<a href=#447 id=447 data-nosnippet>447</a>    </span><span class="kw">pub </span>name_ptr: usize,
+<a href=#448 id=448 data-nosnippet>448</a>    <span class="doccomment">/// Length of name string.
+<a href=#449 id=449 data-nosnippet>449</a>    </span><span class="kw">pub </span>name_len: usize,
+<a href=#450 id=450 data-nosnippet>450</a>    <span class="doccomment">/// Pointer to arguments string (utf8, space separated or null separated).
+<a href=#451 id=451 data-nosnippet>451</a>    </span><span class="kw">pub </span>args_ptr: usize,
+<a href=#452 id=452 data-nosnippet>452</a>    <span class="doccomment">/// Length of arguments string.
+<a href=#453 id=453 data-nosnippet>453</a>    </span><span class="kw">pub </span>args_len: usize,
+<a href=#454 id=454 data-nosnippet>454</a>}
+<a href=#455 id=455 data-nosnippet>455</a>
+<a href=#456 id=456 data-nosnippet>456</a><span class="attr">#[repr(C)]
+<a href=#457 id=457 data-nosnippet>457</a>#[derive(Debug, Clone, Copy, Default)]
+<a href=#458 id=458 data-nosnippet>458</a></span><span class="kw">pub struct </span>ProcessInfo {
+<a href=#459 id=459 data-nosnippet>459</a>    <span class="kw">pub </span>id: usize,
+<a href=#460 id=460 data-nosnippet>460</a>    <span class="kw">pub </span>state: usize, <span class="comment">// 0=Ready, 1=Running, 2=Waiting, 3=Terminated
+<a href=#461 id=461 data-nosnippet>461</a>    </span><span class="kw">pub </span>name: [u8; <span class="number">32</span>],
+<a href=#462 id=462 data-nosnippet>462</a>}
+<a href=#463 id=463 data-nosnippet>463</a>
+<a href=#464 id=464 data-nosnippet>464</a><span class="attr">#[repr(C)]
+<a href=#465 id=465 data-nosnippet>465</a>#[derive(Debug, Clone, Copy, Default)]
+<a href=#466 id=466 data-nosnippet>466</a></span><span class="kw">pub struct </span>ProcessInfoV2 {
+<a href=#467 id=467 data-nosnippet>467</a>    <span class="kw">pub </span>id: u64,
+<a href=#468 id=468 data-nosnippet>468</a>    <span class="kw">pub </span>state: u32, <span class="comment">// 0=Ready, 1=Running, 2=Waiting, 3=Terminated
+<a href=#469 id=469 data-nosnippet>469</a>    </span><span class="kw">pub </span>reserved0: u32,
+<a href=#470 id=470 data-nosnippet>470</a>    <span class="kw">pub </span>name: [u8; <span class="number">32</span>],
+<a href=#471 id=471 data-nosnippet>471</a>    <span class="kw">pub </span>sample_ticks: u64,
+<a href=#472 id=472 data-nosnippet>472</a>    <span class="kw">pub </span>cpu_run_ticks: u64,
+<a href=#473 id=473 data-nosnippet>473</a>    <span class="kw">pub </span>heap_bytes: u64,
+<a href=#474 id=474 data-nosnippet>474</a>    <span class="kw">pub </span>owned_bytes: u64,
+<a href=#475 id=475 data-nosnippet>475</a>}
+<a href=#476 id=476 data-nosnippet>476</a>
+<a href=#477 id=477 data-nosnippet>477</a><span class="doccomment">/// Version 1 global physical-frame allocator snapshot.
+<a href=#478 id=478 data-nosnippet>478</a>///
+<a href=#479 id=479 data-nosnippet>479</a>/// All fields are fixed-width so the layout is identical on RV32, RV64,
+<a href=#480 id=480 data-nosnippet>480</a>/// AArch64, and x86_64. `used_frames` measures allocator-committed frames,
+<a href=#481 id=481 data-nosnippet>481</a>/// including frames reserved for the kernel heap.
+<a href=#482 id=482 data-nosnippet>482</a></span><span class="attr">#[repr(C)]
+<a href=#483 id=483 data-nosnippet>483</a>#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+<a href=#484 id=484 data-nosnippet>484</a></span><span class="kw">pub struct </span>ViMemInfoV1 {
+<a href=#485 id=485 data-nosnippet>485</a>    <span class="kw">pub </span>total_frames: u64,
+<a href=#486 id=486 data-nosnippet>486</a>    <span class="kw">pub </span>used_frames: u64,
+<a href=#487 id=487 data-nosnippet>487</a>    <span class="kw">pub </span>free_frames: u64,
+<a href=#488 id=488 data-nosnippet>488</a>    <span class="kw">pub </span>page_size: u64,
+<a href=#489 id=489 data-nosnippet>489</a>}
 </code></pre></div></section></main></body></html>

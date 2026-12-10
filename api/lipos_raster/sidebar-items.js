@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CONTROL_RADIUS","MAX_SPREAD","PANEL_RADIUS"],"fn":["clip_segment","corner_inset"],"mod":["font8x8","icons"],"struct":["Canvas","Radii","RoundRect","Shadow"],"type":["Bgra"]};

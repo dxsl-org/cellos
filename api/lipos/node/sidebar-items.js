@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["event_children","paint_children"],"struct":["DirtyRect","RenderCtx"],"trait":["Measure","Node"],"type":["DirtyRegion"]};

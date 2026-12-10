@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["change_marks","conditional_save","disks","listing","owned_state"],"struct":["VfsManager"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_WHOLE_READ"],"mod":["change_marks","conditional_save","disks","listing","owned_state","rename"],"struct":["VfsManager"]};

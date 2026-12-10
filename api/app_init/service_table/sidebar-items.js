@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["Readiness"],"fn":["block_routes","dependencies_available","now_ticks","routes_name","spawn","spawn_path","task_alive","wait_for_block_route","wait_for_exact_registration"],"struct":["Service"]};
+window.SIDEBAR_ITEMS = {"constant":["VFS_BOOTSTRAP_READY_TICKS"],"enum":["Readiness"],"fn":["block_routes","dependencies_available","now_ticks","routes_name","spawn","spawn_path","task_alive","wait_for_block_route","wait_for_exact_registration"],"struct":["Service"]};

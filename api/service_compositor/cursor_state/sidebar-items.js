@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["rect","update"]};
+window.SIDEBAR_ITEMS = {"fn":["damage","show","update"]};

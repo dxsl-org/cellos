@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["Route"],"fn":["classify","extract_query_param"]};
+window.SIDEBAR_ITEMS = {"constant":["API_TOKEN_MAX","API_TOKEN_MIN"],"enum":["Route"],"fn":["bearer_matches","classify","extract_query_param","valid_api_token"]};

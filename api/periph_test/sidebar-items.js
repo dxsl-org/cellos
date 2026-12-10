@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["cell_main","main","scenario_cap_reject","scenario_gpio_direction_input","scenario_gpio_output_readback","scenario_uart_loopback"],"macro":["fail","pass"],"static":["FAIL","PASS","VICELL_MANIFEST"]};
+window.SIDEBAR_ITEMS = {"fn":["cell_main","main","scenario_cap_reject","scenario_gpio_direction_input","scenario_gpio_output_readback","scenario_uart_loopback"],"macro":[["fail",1],["pass",1]],"static":["FAIL","PASS","VICELL_MANIFEST"]};

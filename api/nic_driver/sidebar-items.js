@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["FIND_ATTEMPTS","FRAME_MAX"],"fn":["on_event"],"macro":["cell"],"mod":["dma","irq","regs","ring"],"struct":["MacFmt","Probe","State"],"trait":["NicDevice"]};
+window.SIDEBAR_ITEMS = {"constant":["FIND_ATTEMPTS","FRAME_MAX"],"fn":["on_event"],"macro":[["cell",1]],"mod":["dma","irq","regs","ring"],"struct":["MacFmt","Probe","State"],"trait":["NicDevice"]};

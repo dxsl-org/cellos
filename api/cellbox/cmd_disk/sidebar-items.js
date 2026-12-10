@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DF_MOUNTS","DU_MAX_DEPTH","DU_MAX_ENTRIES","USAGE"],"enum":["DuError"],"fn":["cmd_df","cmd_du","df_table","du_dir","du_line","du_walk","fail","human","join","kib","libm_ceil","out","parse_du"],"struct":["DuOptions","VfsTree","Volume"],"trait":["Tree"]};

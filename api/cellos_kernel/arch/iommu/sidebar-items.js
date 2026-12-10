@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["BACKEND"],"struct":["Backend"]};
+window.SIDEBAR_ITEMS = {"constant":["BACKEND"]};

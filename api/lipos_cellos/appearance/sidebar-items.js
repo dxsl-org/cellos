@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["from_appearance","sync","to_appearance"]};

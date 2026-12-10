@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DEFAULT_QUOTA_BYTES"],"struct":["QuotaTracker"]};
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_QUOTA_BYTES","ENTRY_CHARGE"],"struct":["QuotaTracker"]};

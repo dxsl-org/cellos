@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["collect_reserved","prepare_elf_task","write_initial_stack"],"struct":["PreparationMappings","PreparationVa","PreparedElfTask"]};
+window.SIDEBAR_ITEMS = {"fn":["collect_reserved","prepare_elf_task","prepare_elf_task_with_user_stack","write_initial_stack"],"struct":["PreparationMappings","PreparationVa","PreparedElfTask"]};

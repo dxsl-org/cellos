@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"macro":[["column",1],"lps",["row",1]],"mod":["animation","build","event","layout","node","prelude","render","signal","surface","theme","widgets"],"struct":["App","BufferTarget","TargetRenderer","Value"],"trait":["PixelTarget"]};

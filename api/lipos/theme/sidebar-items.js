@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SystemPalette"],"fn":["set_system","system","system_palette","system_serial"],"static":["DARK_THEME","LIGHT_THEME","PAPER_THEME"],"struct":["DarkTheme","KioskTheme","LightTheme","PaperTheme","RobotTheme"],"trait":["Theme"]};

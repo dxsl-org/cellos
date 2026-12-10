@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["PASTE_WAIT_MS"],"fn":["copy","now_ms"],"struct":["PasteRequest"]};

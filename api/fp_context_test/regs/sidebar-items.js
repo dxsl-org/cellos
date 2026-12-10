@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["SUPPORTED"],"fn":["yield_with_pattern"],"type":["FpFile"]};
+window.SIDEBAR_ITEMS = {"constant":["SUPPORTED","WORDS"],"fn":["pattern","reg_name","value_word","yield_with_pattern"],"macro":[["fp_yield_asm",1]],"struct":["FpFile"]};

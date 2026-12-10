@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["BUFFER_BYTES","D_OUTPUT","EVENT_LEN","FMT_S16","PCM_INFO_LEN","PCM_STATUS_LEN","PERIODS","PERIOD_BYTES","RATE_48000","R_PCM_INFO","R_PCM_PREPARE","R_PCM_RELEASE","R_PCM_SET_PARAMS","R_PCM_START","R_PCM_STOP","STATUS_LEN","S_OK","XFER_LEN"],"fn":["le32","le64","pcm_hdr","query_pcm_info","set_params","status","xfer"],"struct":["PcmInfo"]};

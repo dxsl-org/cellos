@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["ID_NS_FLBAS","ID_NS_LBAF0","ID_NS_NLBAF","MAX_QID","PAGE_SIZE","REG_DB_BASE"],"enum":["LbaFormatError"],"fn":["blocks_in_one_prp","lba_format_index","lba_format_offset","validate_lba_format"],"struct":["Doorbells"]};
+window.SIDEBAR_ITEMS = {"constant":["BULK_PAGES","BULK_PRP_LIST_BYTES","ID_NS_FLBAS","ID_NS_LBAF0","ID_NS_NLBAF","MAX_QID","PAGE_SIZE","REG_DB_BASE"],"enum":["LbaFormatError"],"fn":["bulk_prp_list","bulk_prps","lba_format_index","lba_format_offset","mdts_blocks","validate_lba_format"],"struct":["Doorbells"]};

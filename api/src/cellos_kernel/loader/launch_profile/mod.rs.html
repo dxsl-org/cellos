@@ -1,130 +1,220 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `kernel/src/loader/launch_profile/mod.rs`."><title>mod.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-17e0aaed.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="cellos_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.97.0-nightly (f53b654a8 2026-04-30)" data-channel="nightly" data-search-js="search-b5634cc7.js" data-stringdex-js="stringdex-2da4960a.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-aa4d37ac.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-f7c3ffd8.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">cellos_kernel/loader/launch_profile/</div>mod.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Exact launch-edge profiles for kernel-authorized spawns.
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `kernel/src/loader/launch_profile/mod.rs`."><title>mod.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="cellos_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">cellos_kernel/loader/launch_profile/</div>mod.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Exact launch-edge profiles for kernel-authorized spawns.
 <a href=#2 id=2 data-nosnippet>2</a>//!
 <a href=#3 id=3 data-nosnippet>3</a>//! Authorization is by the exact `(caller identity, route, target path)` edge,
 <a href=#4 id=4 data-nosnippet>4</a>//! where the caller identity is the kernel-measured program name (see
-<a href=#5 id=5 data-nosnippet>5</a>//! [`CallerLaunchState::name`]), never a spawner-chosen task name.
-<a href=#6 id=6 data-nosnippet>6</a>//! This is deliberately narrower than ambient `SpawnCap`: callers keep their
-<a href=#7 id=7 data-nosnippet>7</a>//! own lifecycle authority model, while child ceilings come from reviewed rows.
-<a href=#8 id=8 data-nosnippet>8</a>
-<a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">mod </span>profiles;
-<a href=#10 id=10 data-nosnippet>10</a><span class="kw">mod </span>targets;
+<a href=#5 id=5 data-nosnippet>5</a>//! [`CallerLaunchState::name`]), never a spawner-chosen task name, or by the
+<a href=#6 id=6 data-nosnippet>6</a>//! caller's signed launch role (ADR-0038, [`CallerLaunchState::role`]).
+<a href=#7 id=7 data-nosnippet>7</a>//! This is deliberately narrower than ambient `SpawnCap`: callers keep their
+<a href=#8 id=8 data-nosnippet>8</a>//! own lifecycle authority model, while child ceilings come from reviewed rows,
+<a href=#9 id=9 data-nosnippet>9</a>//! or, for a graphical-stack target, from the child's signed row class
+<a href=#10 id=10 data-nosnippet>10</a>//! (ADR-0039, [`ClassCeiling`]).
 <a href=#11 id=11 data-nosnippet>11</a>
-<a href=#12 id=12 data-nosnippet>12</a><span class="attr">#[cfg(test)]
-<a href=#13 id=13 data-nosnippet>13</a></span><span class="kw">mod </span>tests;
-<a href=#14 id=14 data-nosnippet>14</a>
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">crate</span>::task::cap::CapSet;
-<a href=#16 id=16 data-nosnippet>16</a>
-<a href=#17 id=17 data-nosnippet>17</a><span class="attr">#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">pub enum </span>LaunchRoute {
-<a href=#19 id=19 data-nosnippet>19</a>    Path,
-<a href=#20 id=20 data-nosnippet>20</a>    Elf,
-<a href=#21 id=21 data-nosnippet>21</a>    Mem,
-<a href=#22 id=22 data-nosnippet>22</a>    Pinned,
-<a href=#23 id=23 data-nosnippet>23</a>}
+<a href=#12 id=12 data-nosnippet>12</a></span><span class="kw">mod </span>class_ceiling;
+<a href=#13 id=13 data-nosnippet>13</a><span class="attr">#[cfg(feature = <span class="string">"gui-apps"</span>)]
+<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">mod </span>gui;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">mod </span>profiles;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">mod </span>targets;
+<a href=#17 id=17 data-nosnippet>17</a>
+<a href=#18 id=18 data-nosnippet>18</a><span class="attr">#[cfg(test)]
+<a href=#19 id=19 data-nosnippet>19</a></span><span class="kw">mod </span>tests;
+<a href=#20 id=20 data-nosnippet>20</a>
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">pub use </span>class_ceiling::{ClassCeiling, ClassEdge};
+<a href=#22 id=22 data-nosnippet>22</a>
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span><span class="kw">crate</span>::task::cap::{CapSet, Spawner};
 <a href=#24 id=24 data-nosnippet>24</a>
 <a href=#25 id=25 data-nosnippet>25</a><span class="attr">#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-<a href=#26 id=26 data-nosnippet>26</a></span><span class="kw">pub struct </span>CallerLaunchState&lt;<span class="lifetime">'a</span>&gt; {
-<a href=#27 id=27 data-nosnippet>27</a>    <span class="doccomment">/// Kernel-measured launch identity: `"init"` for the trusted init Cell, else
-<a href=#28 id=28 data-nosnippet>28</a>    /// the signed `__ViCell_image` program name of the caller's Cell, else empty.
-<a href=#29 id=29 data-nosnippet>29</a>    /// Never the task name (spawner-chosen path basename).
-<a href=#30 id=30 data-nosnippet>30</a>    </span><span class="kw">pub </span>name: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str,
-<a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">pub </span>has_spawn: bool,
-<a href=#32 id=32 data-nosnippet>32</a>    <span class="kw">pub </span>has_supervisor: bool,
-<a href=#33 id=33 data-nosnippet>33</a>}
-<a href=#34 id=34 data-nosnippet>34</a>
-<a href=#35 id=35 data-nosnippet>35</a><span class="attr">#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-<a href=#36 id=36 data-nosnippet>36</a></span><span class="kw">pub struct </span>LaunchProfile {
-<a href=#37 id=37 data-nosnippet>37</a>    <span class="doccomment">/// Maximum authority a child on this exact reviewed edge may receive.
-<a href=#38 id=38 data-nosnippet>38</a>    /// This is deliberately independent of the caller capability snapshot used
-<a href=#39 id=39 data-nosnippet>39</a>    /// to authorize publication.
-<a href=#40 id=40 data-nosnippet>40</a>    </span><span class="kw">pub </span>child_ceiling: CapSet,
-<a href=#41 id=41 data-nosnippet>41</a>    <span class="kw">pub </span>denial_label: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
-<a href=#42 id=42 data-nosnippet>42</a>    <span class="kw">pub </span>requires_lifecycle_authority: bool,
+<a href=#26 id=26 data-nosnippet>26</a></span><span class="kw">pub enum </span>LaunchRoute {
+<a href=#27 id=27 data-nosnippet>27</a>    Path,
+<a href=#28 id=28 data-nosnippet>28</a>    Elf,
+<a href=#29 id=29 data-nosnippet>29</a>    Mem,
+<a href=#30 id=30 data-nosnippet>30</a>    Pinned,
+<a href=#31 id=31 data-nosnippet>31</a>}
+<a href=#32 id=32 data-nosnippet>32</a>
+<a href=#33 id=33 data-nosnippet>33</a><span class="attr">#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+<a href=#34 id=34 data-nosnippet>34</a></span><span class="kw">pub struct </span>CallerLaunchState&lt;<span class="lifetime">'a</span>&gt; {
+<a href=#35 id=35 data-nosnippet>35</a>    <span class="doccomment">/// Kernel-measured launch identity: `"init"` for the trusted init Cell, else
+<a href=#36 id=36 data-nosnippet>36</a>    /// the signed `__ViCell_image` program name of the caller's Cell, else empty.
+<a href=#37 id=37 data-nosnippet>37</a>    </span><span class="kw">pub </span>name: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str,
+<a href=#38 id=38 data-nosnippet>38</a>    <span class="doccomment">/// Launch role from the signed `__ViCell_role` section of the same Cell
+<a href=#39 id=39 data-nosnippet>39</a>    /// root, under the same conditions as `name`; `None` otherwise and for init.
+<a href=#40 id=40 data-nosnippet>40</a>    </span><span class="kw">pub </span>role: <span class="prelude-ty">Option</span>&lt;abi::launch_role::LaunchRole&gt;,
+<a href=#41 id=41 data-nosnippet>41</a>    <span class="kw">pub </span>has_spawn: bool,
+<a href=#42 id=42 data-nosnippet>42</a>    <span class="kw">pub </span>has_supervisor: bool,
 <a href=#43 id=43 data-nosnippet>43</a>}
 <a href=#44 id=44 data-nosnippet>44</a>
-<a href=#45 id=45 data-nosnippet>45</a><span class="kw">impl </span>LaunchProfile {
-<a href=#46 id=46 data-nosnippet>46</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const fn </span>new(
-<a href=#47 id=47 data-nosnippet>47</a>        child_ceiling: CapSet,
-<a href=#48 id=48 data-nosnippet>48</a>        denial_label: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
-<a href=#49 id=49 data-nosnippet>49</a>        requires_lifecycle_authority: bool,
-<a href=#50 id=50 data-nosnippet>50</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#51 id=51 data-nosnippet>51</a>        <span class="self">Self </span>{
-<a href=#52 id=52 data-nosnippet>52</a>            child_ceiling,
-<a href=#53 id=53 data-nosnippet>53</a>            denial_label,
-<a href=#54 id=54 data-nosnippet>54</a>            requires_lifecycle_authority,
-<a href=#55 id=55 data-nosnippet>55</a>        }
-<a href=#56 id=56 data-nosnippet>56</a>    }
+<a href=#45 id=45 data-nosnippet>45</a><span class="attr">#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+<a href=#46 id=46 data-nosnippet>46</a></span><span class="kw">pub struct </span>LaunchProfile {
+<a href=#47 id=47 data-nosnippet>47</a>    <span class="doccomment">/// Maximum authority a child on this exact reviewed edge may receive.
+<a href=#48 id=48 data-nosnippet>48</a>    /// This is deliberately independent of the caller capability snapshot used
+<a href=#49 id=49 data-nosnippet>49</a>    /// to authorize publication. `EMPTY` on a deferred edge, whose ceiling is
+<a href=#50 id=50 data-nosnippet>50</a>    /// `class_ceiling`.
+<a href=#51 id=51 data-nosnippet>51</a>    </span><span class="kw">pub </span>child_ceiling: CapSet,
+<a href=#52 id=52 data-nosnippet>52</a>    <span class="doccomment">/// Set when the target has no kernel row: the ceiling is resolved from the
+<a href=#53 id=53 data-nosnippet>53</a>    /// child's signed row class at admission (ADR-0039).
+<a href=#54 id=54 data-nosnippet>54</a>    </span><span class="kw">pub </span>class_ceiling: <span class="prelude-ty">Option</span>&lt;ClassCeiling&gt;,
+<a href=#55 id=55 data-nosnippet>55</a>    <span class="kw">pub </span>denial_label: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="kw">pub </span>requires_lifecycle_authority: bool,
 <a href=#57 id=57 data-nosnippet>57</a>}
 <a href=#58 id=58 data-nosnippet>58</a>
-<a href=#59 id=59 data-nosnippet>59</a><span class="kw">pub fn </span>authorize(
-<a href=#60 id=60 data-nosnippet>60</a>    caller: CallerLaunchState&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#61 id=61 data-nosnippet>61</a>    route: LaunchRoute,
-<a href=#62 id=62 data-nosnippet>62</a>    target: <span class="kw-2">&amp;</span>str,
-<a href=#63 id=63 data-nosnippet>63</a>) -&gt; <span class="prelude-ty">Option</span>&lt;LaunchProfile&gt; {
-<a href=#64 id=64 data-nosnippet>64</a>    <span class="kw">let </span>profile = <span class="kw">match </span>caller.name {
-<a href=#65 id=65 data-nosnippet>65</a>        <span class="string">"init" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::init_profile(route, target),
-<a href=#66 id=66 data-nosnippet>66</a>        <span class="string">"activator" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::activator_profile(route, target),
-<a href=#67 id=67 data-nosnippet>67</a>        <span class="string">"fixture-launcher" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::fixture_launcher_profile(route, target),
-<a href=#68 id=68 data-nosnippet>68</a>        <span class="attr">#[cfg(feature = <span class="string">"phase02-terminal-profile"</span>)]
-<a href=#69 id=69 data-nosnippet>69</a>        </span><span class="string">"phase02-session-parent" </span>| <span class="string">"phase02-session-child" </span>=&gt; {
-<a href=#70 id=70 data-nosnippet>70</a>            profiles::phase02_session_profile(caller.name, route, target)
-<a href=#71 id=71 data-nosnippet>71</a>        }
-<a href=#72 id=72 data-nosnippet>72</a>        <span class="string">"cellbox" </span>=&gt; {
-<a href=#73 id=73 data-nosnippet>73</a>            <span class="attr">#[cfg(feature = <span class="string">"phase02-terminal-profile"</span>)]
-<a href=#74 id=74 data-nosnippet>74</a>            </span><span class="kw">if </span>target == <span class="string">"/bin/phase02-session-parent" </span>{
-<a href=#75 id=75 data-nosnippet>75</a>                <span class="kw">return </span>profiles::phase02_session_profile(caller.name, route, target);
-<a href=#76 id=76 data-nosnippet>76</a>            }
-<a href=#77 id=77 data-nosnippet>77</a>            <span class="attr">#[cfg(feature = <span class="string">"phase03-filter-profile"</span>)]
-<a href=#78 id=78 data-nosnippet>78</a>            </span><span class="kw">if </span>target == <span class="string">"/bin/p03-filter" </span>{
-<a href=#79 id=79 data-nosnippet>79</a>                <span class="kw">return </span>profiles::phase03_filter_profile(route, target);
-<a href=#80 id=80 data-nosnippet>80</a>            }
-<a href=#81 id=81 data-nosnippet>81</a>            profiles::cellbox_profile(route, target)
-<a href=#82 id=82 data-nosnippet>82</a>        }
-<a href=#83 id=83 data-nosnippet>83</a>        <span class="comment">// Reviewed GUI Terminal edge (Phase 04 S3): the only row `terminal` owns.
-<a href=#84 id=84 data-nosnippet>84</a>        </span><span class="string">"terminal" </span>=&gt; profiles::terminal_profile(route, target),
-<a href=#85 id=85 data-nosnippet>85</a>        <span class="string">"chrome" </span>=&gt; profiles::chrome_profile(route, target),
-<a href=#86 id=86 data-nosnippet>86</a>        <span class="comment">// Private Phase04 fixture: the same one edge for the test driver that links
-<a href=#87 id=87 data-nosnippet>87</a>        // the Terminal's SDK host. Never compiled into an ordinary image.
-<a href=#88 id=88 data-nosnippet>88</a>        </span><span class="attr">#[cfg(feature = <span class="string">"phase04-driver-profile"</span>)]
-<a href=#89 id=89 data-nosnippet>89</a>        </span><span class="string">"phase04-terminal-driver" </span>=&gt; profiles::phase04_driver_profile(route, target),
-<a href=#90 id=90 data-nosnippet>90</a>        <span class="string">"desktop" </span>=&gt; profiles::desktop_profile(route, target),
-<a href=#91 id=91 data-nosnippet>91</a>        <span class="string">"pipe-test" </span>=&gt; profiles::pipe_test_profile(route, target),
-<a href=#92 id=92 data-nosnippet>92</a>        <span class="string">"c-spawn" </span>=&gt; profiles::c_spawn_profile(route, target),
-<a href=#93 id=93 data-nosnippet>93</a>        <span class="comment">// Hypha binaries are signed as `hypha-core` / `hypha-tool-spawn` (the signer
-<a href=#94 id=94 data-nosnippet>94</a>        // strips only `service-`/`app-`/`driver-` from the artifact name).
-<a href=#95 id=95 data-nosnippet>95</a>        </span><span class="string">"hypha-core" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::hypha_profile(route, target),
-<a href=#96 id=96 data-nosnippet>96</a>        <span class="string">"hypha-tool-spawn" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::tool_spawn_profile(route, target),
-<a href=#97 id=97 data-nosnippet>97</a>        <span class="string">"dwc2-usb" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::dwc2_function_worker_profile(route, target),
-<a href=#98 id=98 data-nosnippet>98</a>        <span class="string">"backend-supervisor" </span><span class="kw">if </span>caller.has_spawn =&gt; {
-<a href=#99 id=99 data-nosnippet>99</a>            profiles::backend_supervisor_profile(route, target)
-<a href=#100 id=100 data-nosnippet>100</a>        }
-<a href=#101 id=101 data-nosnippet>101</a>        <span class="string">"recovery-authority" </span><span class="kw">if </span>caller.has_spawn =&gt; {
-<a href=#102 id=102 data-nosnippet>102</a>            profiles::recovery_authority_profile(route, target)
-<a href=#103 id=103 data-nosnippet>103</a>        }
-<a href=#104 id=104 data-nosnippet>104</a>        <span class="string">"c2c-render" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::render_worker_profile(route, target),
-<a href=#105 id=105 data-nosnippet>105</a>        <span class="string">"supervisor" </span><span class="kw">if </span>caller.has_spawn &amp;&amp; caller.has_supervisor =&gt; {
-<a href=#106 id=106 data-nosnippet>106</a>            profiles::supervisor_profile(route, target)
-<a href=#107 id=107 data-nosnippet>107</a>        }
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="string">"bench" </span>| <span class="string">"capacity-probe" </span><span class="kw">if </span>caller.has_spawn =&gt; {
-<a href=#109 id=109 data-nosnippet>109</a>            profiles::pinned_profile(caller.name, route, target)
-<a href=#110 id=110 data-nosnippet>110</a>        }
-<a href=#111 id=111 data-nosnippet>111</a>        <span class="string">"periph-demo" </span>=&gt; profiles::pinned_profile(caller.name, route, target),
-<a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#113 id=113 data-nosnippet>113</a>    }<span class="question-mark">?</span>;
+<a href=#59 id=59 data-nosnippet>59</a><span class="kw">impl </span>LaunchProfile {
+<a href=#60 id=60 data-nosnippet>60</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const fn </span>new(
+<a href=#61 id=61 data-nosnippet>61</a>        child_ceiling: CapSet,
+<a href=#62 id=62 data-nosnippet>62</a>        denial_label: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#63 id=63 data-nosnippet>63</a>        requires_lifecycle_authority: bool,
+<a href=#64 id=64 data-nosnippet>64</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#65 id=65 data-nosnippet>65</a>        <span class="self">Self </span>{
+<a href=#66 id=66 data-nosnippet>66</a>            child_ceiling,
+<a href=#67 id=67 data-nosnippet>67</a>            class_ceiling: <span class="prelude-val">None</span>,
+<a href=#68 id=68 data-nosnippet>68</a>            denial_label,
+<a href=#69 id=69 data-nosnippet>69</a>            requires_lifecycle_authority,
+<a href=#70 id=70 data-nosnippet>70</a>        }
+<a href=#71 id=71 data-nosnippet>71</a>    }
+<a href=#72 id=72 data-nosnippet>72</a>
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="doccomment">/// An edge to `target` whose ceiling the child's row class decides, when
+<a href=#74 id=74 data-nosnippet>74</a>    /// `target` takes its row from a class (`catalog::is_class_path`).
+<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>deferred(
+<a href=#76 id=76 data-nosnippet>76</a>        target: <span class="kw-2">&amp;</span>str,
+<a href=#77 id=77 data-nosnippet>77</a>        edge: ClassEdge,
+<a href=#78 id=78 data-nosnippet>78</a>        denial_label: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#79 id=79 data-nosnippet>79</a>        requires_lifecycle_authority: bool,
+<a href=#80 id=80 data-nosnippet>80</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
+<a href=#81 id=81 data-nosnippet>81</a>        <span class="kw">crate</span>::catalog::is_class_path(target).then_some(<span class="self">Self </span>{
+<a href=#82 id=82 data-nosnippet>82</a>            child_ceiling: CapSet::EMPTY,
+<a href=#83 id=83 data-nosnippet>83</a>            class_ceiling: <span class="prelude-val">Some</span>(ClassCeiling::new(edge)),
+<a href=#84 id=84 data-nosnippet>84</a>            denial_label,
+<a href=#85 id=85 data-nosnippet>85</a>            requires_lifecycle_authority,
+<a href=#86 id=86 data-nosnippet>86</a>        })
+<a href=#87 id=87 data-nosnippet>87</a>    }
+<a href=#88 id=88 data-nosnippet>88</a>
+<a href=#89 id=89 data-nosnippet>89</a>    <span class="doccomment">/// How the loader bounds the child: the fixed ceiling, or the class
+<a href=#90 id=90 data-nosnippet>90</a>    /// ceiling it resolves after measuring the image.
+<a href=#91 id=91 data-nosnippet>91</a>    </span><span class="kw">pub fn </span>spawner(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Spawner {
+<a href=#92 id=92 data-nosnippet>92</a>        <span class="kw">match </span><span class="self">self</span>.class_ceiling {
+<a href=#93 id=93 data-nosnippet>93</a>            <span class="prelude-val">Some</span>(ceiling) =&gt; Spawner::Class {
+<a href=#94 id=94 data-nosnippet>94</a>                ceiling,
+<a href=#95 id=95 data-nosnippet>95</a>                bound: <span class="prelude-val">None</span>,
+<a href=#96 id=96 data-nosnippet>96</a>            },
+<a href=#97 id=97 data-nosnippet>97</a>            <span class="prelude-val">None </span>=&gt; Spawner::Ceiling(<span class="self">self</span>.child_ceiling),
+<a href=#98 id=98 data-nosnippet>98</a>        }
+<a href=#99 id=99 data-nosnippet>99</a>    }
+<a href=#100 id=100 data-nosnippet>100</a>
+<a href=#101 id=101 data-nosnippet>101</a>    <span class="doccomment">/// Whether `granted` fits this edge for a child whose believed row class
+<a href=#102 id=102 data-nosnippet>102</a>    /// is `class` (the Cell-session commit re-check).
+<a href=#103 id=103 data-nosnippet>103</a>    </span><span class="kw">pub fn </span>admits(<span class="kw-2">&amp;</span><span class="self">self</span>, granted: CapSet, class: <span class="prelude-ty">Option</span>&lt;abi::row_class::RowClass&gt;) -&gt; bool {
+<a href=#104 id=104 data-nosnippet>104</a>        <span class="kw">let </span>ceiling = <span class="kw">match </span><span class="self">self</span>.class_ceiling {
+<a href=#105 id=105 data-nosnippet>105</a>            <span class="prelude-val">Some</span>(ceiling) =&gt; <span class="kw">match </span>ceiling.resolve(class) {
+<a href=#106 id=106 data-nosnippet>106</a>                <span class="prelude-val">Some</span>(ceiling) =&gt; ceiling,
+<a href=#107 id=107 data-nosnippet>107</a>                <span class="prelude-val">None </span>=&gt; <span class="kw">return </span><span class="bool-val">false</span>,
+<a href=#108 id=108 data-nosnippet>108</a>            },
+<a href=#109 id=109 data-nosnippet>109</a>            <span class="prelude-val">None </span>=&gt; <span class="self">self</span>.child_ceiling,
+<a href=#110 id=110 data-nosnippet>110</a>        };
+<a href=#111 id=111 data-nosnippet>111</a>        granted.intersect(ceiling) == granted
+<a href=#112 id=112 data-nosnippet>112</a>    }
+<a href=#113 id=113 data-nosnippet>113</a>}
 <a href=#114 id=114 data-nosnippet>114</a>
-<a href=#115 id=115 data-nosnippet>115</a>    <span class="comment">// SpawnFromElf carries caller-owned bytes and only an advisory path. Until
-<a href=#116 id=116 data-nosnippet>116</a>    // VFS can attest grant provenance, arbitrary bytes must not borrow a launch
-<a href=#117 id=117 data-nosnippet>117</a>    // profile that carries authority. Service-IPC tools use an empty ceiling;
-<a href=#118 id=118 data-nosnippet>118</a>    // capability-bearing ELF routes remain lifecycle-only. The S2-T/S2-W rights
-<a href=#119 id=119 data-nosnippet>119</a>    // do not count here: they were ambient to every ELF before that annex, so a
-<a href=#120 id=120 data-nosnippet>120</a>    // row holding only them stays reachable on this route (D-TW1).
-<a href=#121 id=121 data-nosnippet>121</a>    </span><span class="kw">if </span><span class="macro">matches!</span>(route, LaunchRoute::Elf)
-<a href=#122 id=122 data-nosnippet>122</a>        &amp;&amp; profile.child_ceiling.without_observe_mutate() != CapSet::EMPTY
-<a href=#123 id=123 data-nosnippet>123</a>        &amp;&amp; !profile.requires_lifecycle_authority
-<a href=#124 id=124 data-nosnippet>124</a>    {
-<a href=#125 id=125 data-nosnippet>125</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#126 id=126 data-nosnippet>126</a>    }
+<a href=#115 id=115 data-nosnippet>115</a><span class="doccomment">/// The edge `caller` holds for `(route, target)`. A caller holding a launch
+<a href=#116 id=116 data-nosnippet>116</a>/// role is judged by that role alone, never also by its program name, so a
+<a href=#117 id=117 data-nosnippet>117</a>/// role-table row can neither widen nor replace a named edge.
+<a href=#118 id=118 data-nosnippet>118</a></span><span class="kw">pub fn </span>authorize(
+<a href=#119 id=119 data-nosnippet>119</a>    caller: CallerLaunchState&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#120 id=120 data-nosnippet>120</a>    route: LaunchRoute,
+<a href=#121 id=121 data-nosnippet>121</a>    target: <span class="kw-2">&amp;</span>str,
+<a href=#122 id=122 data-nosnippet>122</a>) -&gt; <span class="prelude-ty">Option</span>&lt;LaunchProfile&gt; {
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">let </span><span class="kw-2">mut </span>profile = <span class="kw">match </span>caller.role {
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="prelude-val">Some</span>(role) =&gt; role_edge(role, caller.has_spawn, route, target),
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="prelude-val">None </span>=&gt; named_edge(caller, route, target),
+<a href=#126 id=126 data-nosnippet>126</a>    }<span class="question-mark">?</span>;
 <a href=#127 id=127 data-nosnippet>127</a>
-<a href=#128 id=128 data-nosnippet>128</a>    <span class="prelude-val">Some</span>(profile)
-<a href=#129 id=129 data-nosnippet>129</a>}
+<a href=#128 id=128 data-nosnippet>128</a>    <span class="comment">// SpawnFromElf carries caller-owned bytes and only an advisory path. Until
+<a href=#129 id=129 data-nosnippet>129</a>    // VFS can attest grant provenance, arbitrary bytes must not borrow a launch
+<a href=#130 id=130 data-nosnippet>130</a>    // profile that carries authority. Service-IPC tools use an empty ceiling;
+<a href=#131 id=131 data-nosnippet>131</a>    // capability-bearing ELF routes remain lifecycle-only. The S2-T/S2-W rights
+<a href=#132 id=132 data-nosnippet>132</a>    // do not count here: they were ambient to every ELF before that annex, so a
+<a href=#133 id=133 data-nosnippet>133</a>    // row holding only them stays reachable on this route (D-TW1). A deferred
+<a href=#134 id=134 data-nosnippet>134</a>    // ceiling carries the same rule to admission.
+<a href=#135 id=135 data-nosnippet>135</a>    </span><span class="kw">if </span><span class="macro">matches!</span>(route, LaunchRoute::Elf) &amp;&amp; !profile.requires_lifecycle_authority {
+<a href=#136 id=136 data-nosnippet>136</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(ceiling) = profile.class_ceiling.as_mut() {
+<a href=#137 id=137 data-nosnippet>137</a>            ceiling.capability_free_only = <span class="bool-val">true</span>;
+<a href=#138 id=138 data-nosnippet>138</a>        } <span class="kw">else if </span>profile.child_ceiling.without_observe_mutate() != CapSet::EMPTY {
+<a href=#139 id=139 data-nosnippet>139</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#140 id=140 data-nosnippet>140</a>        }
+<a href=#141 id=141 data-nosnippet>141</a>    }
+<a href=#142 id=142 data-nosnippet>142</a>
+<a href=#143 id=143 data-nosnippet>143</a>    <span class="prelude-val">Some</span>(profile)
+<a href=#144 id=144 data-nosnippet>144</a>}
+<a href=#145 id=145 data-nosnippet>145</a>
+<a href=#146 id=146 data-nosnippet>146</a><span class="doccomment">/// The edge a signed launch role selects (ADR-0038). Only a kernel with the
+<a href=#147 id=147 data-nosnippet>147</a>/// graphical stack honours roles.
+<a href=#148 id=148 data-nosnippet>148</a></span><span class="kw">fn </span>role_edge(
+<a href=#149 id=149 data-nosnippet>149</a>    role: abi::launch_role::LaunchRole,
+<a href=#150 id=150 data-nosnippet>150</a>    has_spawn: bool,
+<a href=#151 id=151 data-nosnippet>151</a>    route: LaunchRoute,
+<a href=#152 id=152 data-nosnippet>152</a>    target: <span class="kw-2">&amp;</span>str,
+<a href=#153 id=153 data-nosnippet>153</a>) -&gt; <span class="prelude-ty">Option</span>&lt;LaunchProfile&gt; {
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="attr">#[cfg(feature = <span class="string">"gui-apps"</span>)]
+<a href=#155 id=155 data-nosnippet>155</a>    </span>{
+<a href=#156 id=156 data-nosnippet>156</a>        gui::role_profile(role, has_spawn, route, target)
+<a href=#157 id=157 data-nosnippet>157</a>    }
+<a href=#158 id=158 data-nosnippet>158</a>    <span class="attr">#[cfg(not(feature = <span class="string">"gui-apps"</span>))]
+<a href=#159 id=159 data-nosnippet>159</a>    </span>{
+<a href=#160 id=160 data-nosnippet>160</a>        <span class="kw">let _ </span>= (role, has_spawn, route, target);
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="prelude-val">None
+<a href=#162 id=162 data-nosnippet>162</a>    </span>}
+<a href=#163 id=163 data-nosnippet>163</a>}
+<a href=#164 id=164 data-nosnippet>164</a>
+<a href=#165 id=165 data-nosnippet>165</a><span class="doccomment">/// The edge the caller's measured program name selects.
+<a href=#166 id=166 data-nosnippet>166</a></span><span class="kw">fn </span>named_edge(
+<a href=#167 id=167 data-nosnippet>167</a>    caller: CallerLaunchState&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#168 id=168 data-nosnippet>168</a>    route: LaunchRoute,
+<a href=#169 id=169 data-nosnippet>169</a>    target: <span class="kw-2">&amp;</span>str,
+<a href=#170 id=170 data-nosnippet>170</a>) -&gt; <span class="prelude-ty">Option</span>&lt;LaunchProfile&gt; {
+<a href=#171 id=171 data-nosnippet>171</a>    <span class="kw">match </span>caller.name {
+<a href=#172 id=172 data-nosnippet>172</a>        <span class="string">"init" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::init_profile(route, target),
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="string">"fixture-launcher" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::fixture_launcher_profile(route, target),
+<a href=#174 id=174 data-nosnippet>174</a>        <span class="attr">#[cfg(feature = <span class="string">"phase02-terminal-profile"</span>)]
+<a href=#175 id=175 data-nosnippet>175</a>        </span><span class="string">"phase02-session-parent" </span>| <span class="string">"phase02-session-child" </span>=&gt; {
+<a href=#176 id=176 data-nosnippet>176</a>            profiles::phase02_session_profile(caller.name, route, target)
+<a href=#177 id=177 data-nosnippet>177</a>        }
+<a href=#178 id=178 data-nosnippet>178</a>        <span class="string">"cellbox" </span>=&gt; {
+<a href=#179 id=179 data-nosnippet>179</a>            <span class="attr">#[cfg(feature = <span class="string">"phase02-terminal-profile"</span>)]
+<a href=#180 id=180 data-nosnippet>180</a>            </span><span class="kw">if </span>target == <span class="string">"/bin/phase02-session-parent" </span>{
+<a href=#181 id=181 data-nosnippet>181</a>                <span class="kw">return </span>profiles::phase02_session_profile(caller.name, route, target);
+<a href=#182 id=182 data-nosnippet>182</a>            }
+<a href=#183 id=183 data-nosnippet>183</a>            <span class="attr">#[cfg(feature = <span class="string">"phase03-filter-profile"</span>)]
+<a href=#184 id=184 data-nosnippet>184</a>            </span><span class="kw">if </span>target == <span class="string">"/bin/p03-filter" </span>{
+<a href=#185 id=185 data-nosnippet>185</a>                <span class="kw">return </span>profiles::phase03_filter_profile(route, target);
+<a href=#186 id=186 data-nosnippet>186</a>            }
+<a href=#187 id=187 data-nosnippet>187</a>            profiles::cellbox_profile(route, target)
+<a href=#188 id=188 data-nosnippet>188</a>        }
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="comment">// Private Phase04 fixture: the shell-host edge for the test driver that
+<a href=#190 id=190 data-nosnippet>190</a>        // links the Terminal's SDK host. Never compiled into an ordinary image.
+<a href=#191 id=191 data-nosnippet>191</a>        </span><span class="attr">#[cfg(feature = <span class="string">"phase04-driver-profile"</span>)]
+<a href=#192 id=192 data-nosnippet>192</a>        </span><span class="string">"phase04-terminal-driver" </span>=&gt; profiles::phase04_driver_profile(route, target),
+<a href=#193 id=193 data-nosnippet>193</a>        <span class="comment">// Dev image only: the SSH server hosts the interactive shell.
+<a href=#194 id=194 data-nosnippet>194</a>        </span><span class="attr">#[cfg(feature = <span class="string">"dev-sshd-shell"</span>)]
+<a href=#195 id=195 data-nosnippet>195</a>        </span><span class="string">"sshd" </span>=&gt; profiles::sshd_shell_profile(route, target),
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="string">"pipe-test" </span>=&gt; profiles::pipe_test_profile(route, target),
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="string">"c-spawn" </span>=&gt; profiles::c_spawn_profile(route, target),
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="comment">// Hypha binaries are signed as `hypha-core` / `hypha-tool-spawn` (the signer
+<a href=#199 id=199 data-nosnippet>199</a>        // strips only `service-`/`app-`/`driver-` from the artifact name).
+<a href=#200 id=200 data-nosnippet>200</a>        </span><span class="string">"hypha-core" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::hypha_profile(route, target),
+<a href=#201 id=201 data-nosnippet>201</a>        <span class="string">"hypha-tool-spawn" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::tool_spawn_profile(route, target),
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="string">"dwc2-usb" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::dwc2_function_worker_profile(route, target),
+<a href=#203 id=203 data-nosnippet>203</a>        <span class="string">"backend-supervisor" </span><span class="kw">if </span>caller.has_spawn =&gt; {
+<a href=#204 id=204 data-nosnippet>204</a>            profiles::backend_supervisor_profile(route, target)
+<a href=#205 id=205 data-nosnippet>205</a>        }
+<a href=#206 id=206 data-nosnippet>206</a>        <span class="string">"recovery-authority" </span><span class="kw">if </span>caller.has_spawn =&gt; {
+<a href=#207 id=207 data-nosnippet>207</a>            profiles::recovery_authority_profile(route, target)
+<a href=#208 id=208 data-nosnippet>208</a>        }
+<a href=#209 id=209 data-nosnippet>209</a>        <span class="string">"c2c-render" </span><span class="kw">if </span>caller.has_spawn =&gt; profiles::render_worker_profile(route, target),
+<a href=#210 id=210 data-nosnippet>210</a>        <span class="string">"supervisor" </span><span class="kw">if </span>caller.has_spawn &amp;&amp; caller.has_supervisor =&gt; {
+<a href=#211 id=211 data-nosnippet>211</a>            profiles::supervisor_profile(route, target)
+<a href=#212 id=212 data-nosnippet>212</a>        }
+<a href=#213 id=213 data-nosnippet>213</a>        <span class="string">"bench" </span>| <span class="string">"capacity-probe" </span><span class="kw">if </span>caller.has_spawn =&gt; {
+<a href=#214 id=214 data-nosnippet>214</a>            profiles::pinned_profile(caller.name, route, target)
+<a href=#215 id=215 data-nosnippet>215</a>        }
+<a href=#216 id=216 data-nosnippet>216</a>        <span class="string">"periph-demo" </span>=&gt; profiles::pinned_profile(caller.name, route, target),
+<a href=#217 id=217 data-nosnippet>217</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#218 id=218 data-nosnippet>218</a>    }
+<a href=#219 id=219 data-nosnippet>219</a>}
 </code></pre></div></section></main></body></html>

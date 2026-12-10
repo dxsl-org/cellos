@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"mod":["button","checkbox","column","image","label","markdown","rich_text","row","scroll_area","space","text_edit"]};

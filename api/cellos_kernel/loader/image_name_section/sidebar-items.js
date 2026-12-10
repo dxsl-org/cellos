@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["declared_name","measured_identity"]};
+window.SIDEBAR_ITEMS = {"fn":["declared_name","declared_section","measured_class","measured_identity","measured_role"]};

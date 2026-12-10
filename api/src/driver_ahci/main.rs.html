@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/drivers/ahci/src/main.rs`."><title>main.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-17e0aaed.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="driver_ahci" data-themes="" data-resource-suffix="" data-rustdoc-version="1.97.0-nightly (f53b654a8 2026-04-30)" data-channel="nightly" data-search-js="search-b5634cc7.js" data-stringdex-js="stringdex-2da4960a.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-aa4d37ac.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-f7c3ffd8.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">driver_ahci/</div>main.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! AHCI Driver Cell — Tier-1 Privileged Driver Cell (x86_64 PC lane).
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/drivers/ahci/src/main.rs`."><title>main.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="driver_ahci" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">driver_ahci/</div>main.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! AHCI Driver Cell — Tier-1 Privileged Driver Cell (x86_64 PC lane).
 <a href=#2 id=2 data-nosnippet>2</a>//!
 <a href=#3 id=3 data-nosnippet>3</a>//! Owns the SATA controller in AHCI mode exclusively and performs the whole
 <a href=#4 id=4 data-nosnippet>4</a>//! AHCI family:
@@ -226,95 +226,101 @@
 <a href=#226 id=226 data-nosnippet>226</a>                reply[<span class="number">0</span>] = types::block_wire::BlockOutcome::NotIssued.to_byte();
 <a href=#227 id=227 data-nosnippet>227</a>                <span class="number">1
 <a href=#228 id=228 data-nosnippet>228</a>            </span>} <span class="kw">else if let </span><span class="prelude-val">Some</span>(state) = STATE.lock().as_mut() {
-<a href=#229 id=229 data-nosnippet>229</a>                dispatch::handle(<span class="kw-2">&amp;mut </span>state.ctrl, <span class="kw-2">&amp;</span>state.io_buf, data.as_ref(), <span class="kw-2">&amp;mut </span>reply)
-<a href=#230 id=230 data-nosnippet>230</a>            } <span class="kw">else </span>{
-<a href=#231 id=231 data-nosnippet>231</a>                reply[<span class="number">0</span>] = types::block_wire::BlockOutcome::NotIssued.to_byte();
-<a href=#232 id=232 data-nosnippet>232</a>                <span class="number">1 </span><span class="comment">// not initialised
-<a href=#233 id=233 data-nosnippet>233</a>            </span>};
-<a href=#234 id=234 data-nosnippet>234</a>            <span class="kw">let _ </span>= ostd::ipc::reply_to(sender_tid, <span class="kw-2">&amp;</span>reply[..len]);
-<a href=#235 id=235 data-nosnippet>235</a>        }
-<a href=#236 id=236 data-nosnippet>236</a>
-<a href=#237 id=237 data-nosnippet>237</a>        AppEvent::Shutdown | AppEvent::ShutdownWith { .. } =&gt; {
-<a href=#238 id=238 data-nosnippet>238</a>            ostd::syscall::sys_exit(<span class="number">0</span>);
-<a href=#239 id=239 data-nosnippet>239</a>        }
-<a href=#240 id=240 data-nosnippet>240</a>        <span class="kw">_ </span>=&gt; {}
-<a href=#241 id=241 data-nosnippet>241</a>    }
-<a href=#242 id=242 data-nosnippet>242</a>}
-<a href=#243 id=243 data-nosnippet>243</a>
-<a href=#244 id=244 data-nosnippet>244</a><span class="doccomment">/// If a SATA-class controller is present with a non-AHCI prog-if, return it so
-<a href=#245 id=245 data-nosnippet>245</a>/// the caller can log the refusal. Probes only the two known non-AHCI values.
-<a href=#246 id=246 data-nosnippet>246</a></span><span class="kw">fn </span>refuse_non_ahci_progif() -&gt; <span class="prelude-ty">Option</span>&lt;u8&gt; {
-<a href=#247 id=247 data-nosnippet>247</a>    <span class="kw">for </span>prog_if <span class="kw">in </span>NON_AHCI_PROGIFS {
-<a href=#248 id=248 data-nosnippet>248</a>        <span class="kw">let </span><span class="kw-2">mut </span>info = PcieDeviceInfo::zeroed();
-<a href=#249 id=249 data-nosnippet>249</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">200 </span>{
-<a href=#250 id=250 data-nosnippet>250</a>            <span class="kw">if let </span><span class="prelude-val">Ok</span>(<span class="bool-val">true</span>) = sys_find_pcie_device(SATA_CLASS, SATA_SUB, prog_if, <span class="kw-2">&amp;mut </span>info) {
-<a href=#251 id=251 data-nosnippet>251</a>                <span class="kw">return </span><span class="prelude-val">Some</span>(prog_if);
-<a href=#252 id=252 data-nosnippet>252</a>            }
-<a href=#253 id=253 data-nosnippet>253</a>            ostd::task::yield_now();
-<a href=#254 id=254 data-nosnippet>254</a>        }
-<a href=#255 id=255 data-nosnippet>255</a>    }
-<a href=#256 id=256 data-nosnippet>256</a>    <span class="prelude-val">None
-<a href=#257 id=257 data-nosnippet>257</a></span>}
-<a href=#258 id=258 data-nosnippet>258</a>
-<a href=#259 id=259 data-nosnippet>259</a><span class="macro">ostd::run_app!</span>(handler);
-<a href=#260 id=260 data-nosnippet>260</a>
-<a href=#261 id=261 data-nosnippet>261</a><span class="comment">// ── Capability manifest ───────────────────────────────────────────────────────
-<a href=#262 id=262 data-nosnippet>262</a>// PcieDriverCap is granted by init via the reviewed `/bin/ahci` launch edge
-<a href=#263 id=263 data-nosnippet>263</a>// (not a manifest flag). This manifest declares NO privileged flags.
-<a href=#264 id=264 data-nosnippet>264</a></span><span class="macro">abi::declare_manifest!</span>(
-<a href=#265 id=265 data-nosnippet>265</a>    block_io = <span class="bool-val">false</span>,
-<a href=#266 id=266 data-nosnippet>266</a>    network = <span class="bool-val">false</span>,
-<a href=#267 id=267 data-nosnippet>267</a>    spawn = <span class="bool-val">false</span>,
-<a href=#268 id=268 data-nosnippet>268</a>    gpio = <span class="bool-val">false</span>,
-<a href=#269 id=269 data-nosnippet>269</a>    uart = <span class="bool-val">false</span>,
-<a href=#270 id=270 data-nosnippet>270</a>    hypervisor = <span class="bool-val">false
-<a href=#271 id=271 data-nosnippet>271</a></span>);
-<a href=#272 id=272 data-nosnippet>272</a>
-<a href=#273 id=273 data-nosnippet>273</a><span class="comment">// ── Syscall allowlist ─────────────────────────────────────────────────────────
-<a href=#274 id=274 data-nosnippet>274</a>// `run_app!` emits a manifest but NOT a `VICELL_SYSCALLS` section (see
-<a href=#275 id=275 data-nosnippet>275</a>// libs/ostd/src/lib.rs), so without this the kernel leaves the cell at its TCB's
-<a href=#276 id=276 data-nosnippet>276</a>// `u64::MAX` allowlist (kernel/src/task/syscall.rs). List exactly what the cell
-<a href=#277 id=277 data-nosnippet>277</a>// calls: the AppContext base set (its `run()` loop uses Recv; `LookupServiceBound`
-<a href=#278 id=278 data-nosnippet>278</a>// also resolves the VFS sender), the PCIe device path, block-route
-<a href=#279 id=279 data-nosnippet>279</a>// registration, request replies, the timeout polling in controller.rs
-<a href=#280 id=280 data-nosnippet>280</a>// (`GetTime`), the exit path, the DMA calls behind `DmaBuf::alloc`/
-<a href=#281 id=281 data-nosnippet>281</a>// `authorize`, and the MSI completion path (`AllocPcieIrq` at init,
-<a href=#282 id=282 data-nosnippet>282</a>// `WaitCompletion(IRQ)` parks in irq.rs). `Exit`/`Yield` carry no allowlist
-<a href=#283 id=283 data-nosnippet>283</a>// bit and are always permitted; naming them documents the intent (the macro
-<a href=#284 id=284 data-nosnippet>284</a>// skips them). Fault-injection builds add `ShmAlloc`/`ShmMap` for the
-<a href=#285 id=285 data-nosnippet>285</a>// `F09C-DIE-SHM` seam only.
-<a href=#286 id=286 data-nosnippet>286</a></span><span class="macro">macro_rules!</span> ahci_syscalls {
-<a href=#287 id=287 data-nosnippet>287</a>    ($(<span class="macro-nonterminal">$extra</span>:ident),<span class="kw-2">*</span>) =&gt; {
-<a href=#288 id=288 data-nosnippet>288</a>        <span class="macro">abi::declare_syscalls!</span>[
-<a href=#289 id=289 data-nosnippet>289</a>            <span class="comment">// AppContext event-loop base set.
-<a href=#290 id=290 data-nosnippet>290</a>            </span>Send,
-<a href=#291 id=291 data-nosnippet>291</a>            SendGather,
-<a href=#292 id=292 data-nosnippet>292</a>            Recv,
-<a href=#293 id=293 data-nosnippet>293</a>            TryRecv,
-<a href=#294 id=294 data-nosnippet>294</a>            Log,
-<a href=#295 id=295 data-nosnippet>295</a>            Heartbeat,
-<a href=#296 id=296 data-nosnippet>296</a>            LookupServiceBound,
-<a href=#297 id=297 data-nosnippet>297</a>            GetTime,
-<a href=#298 id=298 data-nosnippet>298</a>            RecvTimeout,
-<a href=#299 id=299 data-nosnippet>299</a>            <span class="comment">// PCIe device path.
-<a href=#300 id=300 data-nosnippet>300</a>            </span>FindPcieDevice,
-<a href=#301 id=301 data-nosnippet>301</a>            RequestMmio,
-<a href=#302 id=302 data-nosnippet>302</a>            <span class="comment">// Block-route registration (syscall 416).
-<a href=#303 id=303 data-nosnippet>303</a>            </span>RegisterBlockDriver,
-<a href=#304 id=304 data-nosnippet>304</a>            <span class="comment">// Clean shutdown returns through the exit path.
-<a href=#305 id=305 data-nosnippet>305</a>            </span>Exit,
-<a href=#306 id=306 data-nosnippet>306</a>            <span class="comment">// DMA: `DmaBuf::alloc` -&gt; GrantAlloc, `DmaBuf::authorize` -&gt; GrantDma.
-<a href=#307 id=307 data-nosnippet>307</a>            </span>GrantAlloc,
-<a href=#308 id=308 data-nosnippet>308</a>            GrantDma,
-<a href=#309 id=309 data-nosnippet>309</a>            <span class="comment">// MSI completion: allocation (435) and the bounded IRQ park (242).
-<a href=#310 id=310 data-nosnippet>310</a>            </span>AllocPcieIrq,
-<a href=#311 id=311 data-nosnippet>311</a>            WaitCompletion
-<a href=#312 id=312 data-nosnippet>312</a>            $(, <span class="macro-nonterminal">$extra</span>)*
-<a href=#313 id=313 data-nosnippet>313</a>        ];
-<a href=#314 id=314 data-nosnippet>314</a>    };
-<a href=#315 id=315 data-nosnippet>315</a>}
-<a href=#316 id=316 data-nosnippet>316</a><span class="attr">#[cfg(not(feature = <span class="string">"fault-inject"</span>))]
-<a href=#317 id=317 data-nosnippet>317</a></span><span class="macro">ahci_syscalls!</span>();
-<a href=#318 id=318 data-nosnippet>318</a><span class="attr">#[cfg(feature = <span class="string">"fault-inject"</span>)]
-<a href=#319 id=319 data-nosnippet>319</a></span><span class="macro">ahci_syscalls!</span>(ShmAlloc, ShmMap);
+<a href=#229 id=229 data-nosnippet>229</a>                dispatch::handle(
+<a href=#230 id=230 data-nosnippet>230</a>                    <span class="kw-2">&amp;mut </span>state.ctrl,
+<a href=#231 id=231 data-nosnippet>231</a>                    <span class="kw-2">&amp;</span>state.io_buf,
+<a href=#232 id=232 data-nosnippet>232</a>                    sender_tid,
+<a href=#233 id=233 data-nosnippet>233</a>                    data.as_ref(),
+<a href=#234 id=234 data-nosnippet>234</a>                    <span class="kw-2">&amp;mut </span>reply,
+<a href=#235 id=235 data-nosnippet>235</a>                )
+<a href=#236 id=236 data-nosnippet>236</a>            } <span class="kw">else </span>{
+<a href=#237 id=237 data-nosnippet>237</a>                reply[<span class="number">0</span>] = types::block_wire::BlockOutcome::NotIssued.to_byte();
+<a href=#238 id=238 data-nosnippet>238</a>                <span class="number">1 </span><span class="comment">// not initialised
+<a href=#239 id=239 data-nosnippet>239</a>            </span>};
+<a href=#240 id=240 data-nosnippet>240</a>            <span class="kw">let _ </span>= ostd::ipc::reply_to(sender_tid, <span class="kw-2">&amp;</span>reply[..len]);
+<a href=#241 id=241 data-nosnippet>241</a>        }
+<a href=#242 id=242 data-nosnippet>242</a>
+<a href=#243 id=243 data-nosnippet>243</a>        AppEvent::Shutdown | AppEvent::ShutdownWith { .. } =&gt; {
+<a href=#244 id=244 data-nosnippet>244</a>            ostd::syscall::sys_exit(<span class="number">0</span>);
+<a href=#245 id=245 data-nosnippet>245</a>        }
+<a href=#246 id=246 data-nosnippet>246</a>        <span class="kw">_ </span>=&gt; {}
+<a href=#247 id=247 data-nosnippet>247</a>    }
+<a href=#248 id=248 data-nosnippet>248</a>}
+<a href=#249 id=249 data-nosnippet>249</a>
+<a href=#250 id=250 data-nosnippet>250</a><span class="doccomment">/// If a SATA-class controller is present with a non-AHCI prog-if, return it so
+<a href=#251 id=251 data-nosnippet>251</a>/// the caller can log the refusal. Probes only the two known non-AHCI values.
+<a href=#252 id=252 data-nosnippet>252</a></span><span class="kw">fn </span>refuse_non_ahci_progif() -&gt; <span class="prelude-ty">Option</span>&lt;u8&gt; {
+<a href=#253 id=253 data-nosnippet>253</a>    <span class="kw">for </span>prog_if <span class="kw">in </span>NON_AHCI_PROGIFS {
+<a href=#254 id=254 data-nosnippet>254</a>        <span class="kw">let </span><span class="kw-2">mut </span>info = PcieDeviceInfo::zeroed();
+<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">200 </span>{
+<a href=#256 id=256 data-nosnippet>256</a>            <span class="kw">if let </span><span class="prelude-val">Ok</span>(<span class="bool-val">true</span>) = sys_find_pcie_device(SATA_CLASS, SATA_SUB, prog_if, <span class="kw-2">&amp;mut </span>info) {
+<a href=#257 id=257 data-nosnippet>257</a>                <span class="kw">return </span><span class="prelude-val">Some</span>(prog_if);
+<a href=#258 id=258 data-nosnippet>258</a>            }
+<a href=#259 id=259 data-nosnippet>259</a>            ostd::task::yield_now();
+<a href=#260 id=260 data-nosnippet>260</a>        }
+<a href=#261 id=261 data-nosnippet>261</a>    }
+<a href=#262 id=262 data-nosnippet>262</a>    <span class="prelude-val">None
+<a href=#263 id=263 data-nosnippet>263</a></span>}
+<a href=#264 id=264 data-nosnippet>264</a>
+<a href=#265 id=265 data-nosnippet>265</a><span class="macro">ostd::run_app!</span>(handler);
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a><span class="comment">// ── Capability manifest ───────────────────────────────────────────────────────
+<a href=#268 id=268 data-nosnippet>268</a>// PcieDriverCap is granted by init via the reviewed `/bin/ahci` launch edge
+<a href=#269 id=269 data-nosnippet>269</a>// (not a manifest flag). This manifest declares NO privileged flags.
+<a href=#270 id=270 data-nosnippet>270</a></span><span class="macro">abi::declare_manifest!</span>(
+<a href=#271 id=271 data-nosnippet>271</a>    block_io = <span class="bool-val">false</span>,
+<a href=#272 id=272 data-nosnippet>272</a>    network = <span class="bool-val">false</span>,
+<a href=#273 id=273 data-nosnippet>273</a>    spawn = <span class="bool-val">false</span>,
+<a href=#274 id=274 data-nosnippet>274</a>    gpio = <span class="bool-val">false</span>,
+<a href=#275 id=275 data-nosnippet>275</a>    uart = <span class="bool-val">false</span>,
+<a href=#276 id=276 data-nosnippet>276</a>    hypervisor = <span class="bool-val">false
+<a href=#277 id=277 data-nosnippet>277</a></span>);
+<a href=#278 id=278 data-nosnippet>278</a>
+<a href=#279 id=279 data-nosnippet>279</a><span class="comment">// ── Syscall allowlist ─────────────────────────────────────────────────────────
+<a href=#280 id=280 data-nosnippet>280</a>// `run_app!` emits a manifest but NOT a `VICELL_SYSCALLS` section (see
+<a href=#281 id=281 data-nosnippet>281</a>// libs/ostd/src/lib.rs), so without this the kernel leaves the cell at its TCB's
+<a href=#282 id=282 data-nosnippet>282</a>// `u64::MAX` allowlist (kernel/src/task/syscall.rs). List exactly what the cell
+<a href=#283 id=283 data-nosnippet>283</a>// calls: the AppContext base set (its `run()` loop uses Recv; `LookupServiceBound`
+<a href=#284 id=284 data-nosnippet>284</a>// also resolves the VFS sender), the PCIe device path, block-route
+<a href=#285 id=285 data-nosnippet>285</a>// registration, request replies, the timeout polling in controller.rs
+<a href=#286 id=286 data-nosnippet>286</a>// (`GetTime`), the exit path, the DMA calls behind `DmaBuf::alloc`/
+<a href=#287 id=287 data-nosnippet>287</a>// `authorize`, and the MSI completion path (`AllocPcieIrq` at init,
+<a href=#288 id=288 data-nosnippet>288</a>// `WaitCompletion(IRQ)` parks in irq.rs). `Exit`/`Yield` carry no allowlist
+<a href=#289 id=289 data-nosnippet>289</a>// bit and are always permitted; naming them documents the intent (the macro
+<a href=#290 id=290 data-nosnippet>290</a>// skips them). Fault-injection builds add `ShmAlloc`/`ShmMap` for the
+<a href=#291 id=291 data-nosnippet>291</a>// `F09C-DIE-SHM` seam only.
+<a href=#292 id=292 data-nosnippet>292</a></span><span class="macro">macro_rules!</span> ahci_syscalls {
+<a href=#293 id=293 data-nosnippet>293</a>    ($(<span class="macro-nonterminal">$extra</span>:ident),<span class="kw-2">*</span>) =&gt; {
+<a href=#294 id=294 data-nosnippet>294</a>        <span class="macro">abi::declare_syscalls!</span>[
+<a href=#295 id=295 data-nosnippet>295</a>            <span class="comment">// AppContext event-loop base set.
+<a href=#296 id=296 data-nosnippet>296</a>            </span>Send,
+<a href=#297 id=297 data-nosnippet>297</a>            SendGather,
+<a href=#298 id=298 data-nosnippet>298</a>            Recv,
+<a href=#299 id=299 data-nosnippet>299</a>            TryRecv,
+<a href=#300 id=300 data-nosnippet>300</a>            Log,
+<a href=#301 id=301 data-nosnippet>301</a>            Heartbeat,
+<a href=#302 id=302 data-nosnippet>302</a>            LookupServiceBound,
+<a href=#303 id=303 data-nosnippet>303</a>            GetTime,
+<a href=#304 id=304 data-nosnippet>304</a>            RecvTimeout,
+<a href=#305 id=305 data-nosnippet>305</a>            <span class="comment">// PCIe device path.
+<a href=#306 id=306 data-nosnippet>306</a>            </span>FindPcieDevice,
+<a href=#307 id=307 data-nosnippet>307</a>            RequestMmio,
+<a href=#308 id=308 data-nosnippet>308</a>            <span class="comment">// Block-route registration (syscall 416).
+<a href=#309 id=309 data-nosnippet>309</a>            </span>RegisterBlockDriver,
+<a href=#310 id=310 data-nosnippet>310</a>            <span class="comment">// Clean shutdown returns through the exit path.
+<a href=#311 id=311 data-nosnippet>311</a>            </span>Exit,
+<a href=#312 id=312 data-nosnippet>312</a>            <span class="comment">// DMA: `DmaBuf::alloc` -&gt; GrantAlloc, `DmaBuf::authorize` -&gt; GrantDma.
+<a href=#313 id=313 data-nosnippet>313</a>            </span>GrantAlloc,
+<a href=#314 id=314 data-nosnippet>314</a>            GrantDma,
+<a href=#315 id=315 data-nosnippet>315</a>            <span class="comment">// MSI completion: allocation (435) and the bounded IRQ park (242).
+<a href=#316 id=316 data-nosnippet>316</a>            </span>AllocPcieIrq,
+<a href=#317 id=317 data-nosnippet>317</a>            WaitCompletion
+<a href=#318 id=318 data-nosnippet>318</a>            $(, <span class="macro-nonterminal">$extra</span>)*
+<a href=#319 id=319 data-nosnippet>319</a>        ];
+<a href=#320 id=320 data-nosnippet>320</a>    };
+<a href=#321 id=321 data-nosnippet>321</a>}
+<a href=#322 id=322 data-nosnippet>322</a><span class="attr">#[cfg(not(feature = <span class="string">"fault-inject"</span>))]
+<a href=#323 id=323 data-nosnippet>323</a></span><span class="macro">ahci_syscalls!</span>();
+<a href=#324 id=324 data-nosnippet>324</a><span class="attr">#[cfg(feature = <span class="string">"fault-inject"</span>)]
+<a href=#325 id=325 data-nosnippet>325</a></span><span class="macro">ahci_syscalls!</span>(ShmAlloc, ShmMap);
 </code></pre></div></section></main></body></html>

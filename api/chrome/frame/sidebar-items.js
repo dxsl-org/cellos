@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["BYTES_PER_PIXEL"],"fn":["clip"],"struct":["GuestFrame"]};
+window.SIDEBAR_ITEMS = {"constant":["BYTES_PER_PIXEL","SAMPLED_ROWS"],"fn":["clip","has_colour"],"struct":["GuestFrame"]};

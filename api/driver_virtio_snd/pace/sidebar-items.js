@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["IDLE_STOP_MS","START_PERIODS"],"fn":["next_period","should_start","should_stop"]};

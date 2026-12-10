@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["VMM_CLIPBOARD_MAX"],"struct":["VmmClipboardRequest"]};

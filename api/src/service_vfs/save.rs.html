@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/services/vfs/src/save.rs`."><title>save.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-17e0aaed.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="service_vfs" data-themes="" data-resource-suffix="" data-rustdoc-version="1.97.0-nightly (f53b654a8 2026-04-30)" data-channel="nightly" data-search-js="search-b5634cc7.js" data-stringdex-js="stringdex-2da4960a.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-aa4d37ac.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-f7c3ffd8.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">service_vfs/</div>save.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! D03 conditional save: a bounded table of staging transactions and the
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/services/vfs/src/save.rs`."><title>save.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="service_vfs" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">service_vfs/</div>save.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! D03 conditional save: a bounded table of staging transactions and the
 <a href=#2 id=2 data-nosnippet>2</a>//! requests that drive them (`Observe`, `SaveBegin` … `SaveAbort`).
 <a href=#3 id=3 data-nosnippet>3</a>//!
 <a href=#4 id=4 data-nosnippet>4</a>//! A transaction stages bytes in a backend-owned object, seals them (exact
@@ -306,46 +306,38 @@
 <a href=#306 id=306 data-nosnippet>306</a>            wire::ipc::SaveExpect::Absent =&gt; <span class="number">0</span>,
 <a href=#307 id=307 data-nosnippet>307</a>            wire::ipc::SaveExpect::Present { .. } =&gt; vfs.file_size(<span class="kw-2">&amp;</span>dst).unwrap_or(<span class="number">0</span>),
 <a href=#308 id=308 data-nosnippet>308</a>        };
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">let </span>refund = <span class="kw">if </span>vfs.quota.writer_of(<span class="kw-2">&amp;</span>dst) == <span class="prelude-val">Some</span>(caller.cell) {
-<a href=#310 id=310 data-nosnippet>310</a>            old_size
-<a href=#311 id=311 data-nosnippet>311</a>        } <span class="kw">else </span>{
-<a href=#312 id=312 data-nosnippet>312</a>            <span class="number">0
-<a href=#313 id=313 data-nosnippet>313</a>        </span>};
-<a href=#314 id=314 data-nosnippet>314</a>        <span class="kw">let </span>net = len.saturating_sub(refund);
-<a href=#315 id=315 data-nosnippet>315</a>        <span class="kw">if </span>net &gt; <span class="number">0 </span>&amp;&amp; !vfs.quota.can_charge(caller.cell, net) {
-<a href=#316 id=316 data-nosnippet>316</a>            <span class="kw">break </span><span class="lifetime">'outcome </span>SaveOutcome::NotPublished(save_refusal::QUOTA);
-<a href=#317 id=317 data-nosnippet>317</a>        }
-<a href=#318 id=318 data-nosnippet>318</a>        <span class="kw">let </span>outcome = vfs.publish_if(<span class="kw-2">&amp;</span>stage, sealed, <span class="kw-2">&amp;</span>dst, expect);
-<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">if </span>outcome.published().is_some() {
-<a href=#320 id=320 data-nosnippet>320</a>            vfs.quota.release_path(<span class="kw-2">&amp;</span>dst, old_size);
-<a href=#321 id=321 data-nosnippet>321</a>            <span class="kw">let _ </span>= vfs.quota.charge(caller.cell, len);
-<a href=#322 id=322 data-nosnippet>322</a>            vfs.quota.set_writer(<span class="kw-2">&amp;</span>dst, caller.cell);
-<a href=#323 id=323 data-nosnippet>323</a>        }
-<a href=#324 id=324 data-nosnippet>324</a>        outcome
-<a href=#325 id=325 data-nosnippet>325</a>    };
-<a href=#326 id=326 data-nosnippet>326</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(slot) = vfs.saves.owned(caller, id) {
-<a href=#327 id=327 data-nosnippet>327</a>        slot.outcome = <span class="prelude-val">Some</span>(outcome);
-<a href=#328 id=328 data-nosnippet>328</a>    }
-<a href=#329 id=329 data-nosnippet>329</a>    VfsResponse::SaveOutcome(outcome)
-<a href=#330 id=330 data-nosnippet>330</a>}
-<a href=#331 id=331 data-nosnippet>331</a>
-<a href=#332 id=332 data-nosnippet>332</a><span class="kw">fn </span>abort(vfs: <span class="kw-2">&amp;mut </span>VfsManager, caller: Caller, id: u32) -&gt; VfsResponse&lt;<span class="lifetime">'static</span>&gt; {
-<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(index) = vfs
-<a href=#334 id=334 data-nosnippet>334</a>        .saves
-<a href=#335 id=335 data-nosnippet>335</a>        .slots
-<a href=#336 id=336 data-nosnippet>336</a>        .iter()
-<a href=#337 id=337 data-nosnippet>337</a>        .position(|slot| slot.id == id &amp;&amp; slot.owner == caller)
-<a href=#338 id=338 data-nosnippet>338</a>    <span class="kw">else </span>{
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">return </span>VfsResponse::Err(VfsError::Handle <span class="kw">as </span>u8);
-<a href=#340 id=340 data-nosnippet>340</a>    };
-<a href=#341 id=341 data-nosnippet>341</a>    <span class="kw">let </span>slot = vfs.saves.slots.remove(index);
-<a href=#342 id=342 data-nosnippet>342</a>    <span class="comment">// A committed stage is the destination now. After an indeterminate commit
-<a href=#343 id=343 data-nosnippet>343</a>    // the stage is either gone (published) or still a stage; never the target.
-<a href=#344 id=344 data-nosnippet>344</a>    </span><span class="kw">if </span>!slot.outcome.is_some_and(|o| o.published().is_some())
-<a href=#345 id=345 data-nosnippet>345</a>        &amp;&amp; <span class="macro">matches!</span>(vfs.observe(<span class="kw-2">&amp;</span>slot.stage), <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(o)) <span class="kw">if </span>o != Observation::Absent)
-<a href=#346 id=346 data-nosnippet>346</a>    {
-<a href=#347 id=347 data-nosnippet>347</a>        <span class="kw">let _ </span>= vfs.stage_remove(<span class="kw-2">&amp;</span>slot.stage);
-<a href=#348 id=348 data-nosnippet>348</a>    }
-<a href=#349 id=349 data-nosnippet>349</a>    VfsResponse::Ok
-<a href=#350 id=350 data-nosnippet>350</a>}
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">if </span>!vfs.quota.can_replace(caller.cell, <span class="kw-2">&amp;</span>dst, old_size, len) {
+<a href=#310 id=310 data-nosnippet>310</a>            <span class="kw">break </span><span class="lifetime">'outcome </span>SaveOutcome::NotPublished(save_refusal::QUOTA);
+<a href=#311 id=311 data-nosnippet>311</a>        }
+<a href=#312 id=312 data-nosnippet>312</a>        <span class="kw">let </span>outcome = vfs.publish_if(<span class="kw-2">&amp;</span>stage, sealed, <span class="kw-2">&amp;</span>dst, expect);
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">if </span>outcome.published().is_some() {
+<a href=#314 id=314 data-nosnippet>314</a>            vfs.quota.commit_replace(caller.cell, <span class="kw-2">&amp;</span>dst, old_size, len);
+<a href=#315 id=315 data-nosnippet>315</a>        }
+<a href=#316 id=316 data-nosnippet>316</a>        outcome
+<a href=#317 id=317 data-nosnippet>317</a>    };
+<a href=#318 id=318 data-nosnippet>318</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(slot) = vfs.saves.owned(caller, id) {
+<a href=#319 id=319 data-nosnippet>319</a>        slot.outcome = <span class="prelude-val">Some</span>(outcome);
+<a href=#320 id=320 data-nosnippet>320</a>    }
+<a href=#321 id=321 data-nosnippet>321</a>    VfsResponse::SaveOutcome(outcome)
+<a href=#322 id=322 data-nosnippet>322</a>}
+<a href=#323 id=323 data-nosnippet>323</a>
+<a href=#324 id=324 data-nosnippet>324</a><span class="kw">fn </span>abort(vfs: <span class="kw-2">&amp;mut </span>VfsManager, caller: Caller, id: u32) -&gt; VfsResponse&lt;<span class="lifetime">'static</span>&gt; {
+<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(index) = vfs
+<a href=#326 id=326 data-nosnippet>326</a>        .saves
+<a href=#327 id=327 data-nosnippet>327</a>        .slots
+<a href=#328 id=328 data-nosnippet>328</a>        .iter()
+<a href=#329 id=329 data-nosnippet>329</a>        .position(|slot| slot.id == id &amp;&amp; slot.owner == caller)
+<a href=#330 id=330 data-nosnippet>330</a>    <span class="kw">else </span>{
+<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">return </span>VfsResponse::Err(VfsError::Handle <span class="kw">as </span>u8);
+<a href=#332 id=332 data-nosnippet>332</a>    };
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">let </span>slot = vfs.saves.slots.remove(index);
+<a href=#334 id=334 data-nosnippet>334</a>    <span class="comment">// A committed stage is the destination now. After an indeterminate commit
+<a href=#335 id=335 data-nosnippet>335</a>    // the stage is either gone (published) or still a stage; never the target.
+<a href=#336 id=336 data-nosnippet>336</a>    </span><span class="kw">if </span>!slot.outcome.is_some_and(|o| o.published().is_some())
+<a href=#337 id=337 data-nosnippet>337</a>        &amp;&amp; <span class="macro">matches!</span>(vfs.observe(<span class="kw-2">&amp;</span>slot.stage), <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(o)) <span class="kw">if </span>o != Observation::Absent)
+<a href=#338 id=338 data-nosnippet>338</a>    {
+<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">let _ </span>= vfs.stage_remove(<span class="kw-2">&amp;</span>slot.stage);
+<a href=#340 id=340 data-nosnippet>340</a>    }
+<a href=#341 id=341 data-nosnippet>341</a>    VfsResponse::Ok
+<a href=#342 id=342 data-nosnippet>342</a>}
 </code></pre></div></section></main></body></html>

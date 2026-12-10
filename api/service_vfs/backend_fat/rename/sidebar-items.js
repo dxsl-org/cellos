@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_LONG_NAME"],"fn":["join","long_name_permitted","lookup","recase","rename","walk","within"],"mod":["tree"],"type":["Dir","Entry"]};
