@@ -52,9 +52,12 @@ jobs:
           AR_riscv64gc_unknown_none_elf: riscv64-unknown-elf-ar
           CFLAGS_riscv64gc_unknown_none_elf: -march=rv64gc -mabi=lp64d -mcmodel=medany -ffreestanding -DLFS_NO_INTRINSICS -I${{ github.workspace }}/third_party/freestanding-include
         # The graphical stack (gui/Cargo.toml) documents into the same target
-        # dir, so one Pages tree carries both workspaces.
+        # dir, so one Pages tree carries both workspaces. The kernel is
+        # documented as a compile-only build (embedded image stubs), like the
+        # CI clippy job: rustdoc runs its build script, and no boot image exists.
         run: |
           cargo doc --workspace --no-deps --exclude app-mlibc-smoke --exclude lua \
+            --features cellos-kernel/compile-only \
             --target riscv64gc-unknown-none-elf -Z build-std=core,alloc
           cargo doc --manifest-path gui/Cargo.toml --target-dir target --workspace --no-deps \
             --exclude doom --exclude tetris-c --exclude tetris-lua \
