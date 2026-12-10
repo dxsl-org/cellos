@@ -11,11 +11,12 @@
 //! back to `INLINE_MAX` entries returns to inline, so `extent_count != 0` still
 //! means "not empty" for every directory.
 
+use super::extents::index_block_list;
 use super::CellosFs;
 use crate::disk::{BlockDevice, FsError};
 use crate::format::{
     DirEntryRecord, Extent, InodeRecord, BLOCK_SIZE, INODES_PER_BLOCK, INODE_FLAG_DIR_BLOCKS,
-    INODE_FLAG_INLINE, INODE_PAYLOAD_SIZE,
+    INODE_FLAG_INLINE,
 };
 use crate::inode::read_inode;
 use alloc::vec::Vec;
@@ -30,12 +31,20 @@ pub(super) fn dir_block_list(record: &InodeRecord) -> Vec<u64> {
         .as_chunks::<{ Extent::SIZE }>()
         .0
         .iter()
-        .take((record.extent_count as usize).min(INODE_PAYLOAD_SIZE / Extent::SIZE))
+        .take((record.extent_count as usize).min(Extent::PER_INODE))
         .flat_map(|raw| {
             let ext = Extent::from_bytes(raw);
             (0..ext.block_count as u64).map(move |b| ext.physical_block + b)
         })
         .collect()
+}
+
+/// Copy-on-write blocks of any record: directory blocks or extent index
+/// blocks. `sync` releases the committed ones a staged record dropped.
+pub(super) fn cow_block_list(record: &InodeRecord) -> Vec<u64> {
+    let mut blocks = dir_block_list(record);
+    blocks.extend(index_block_list(record));
+    blocks
 }
 
 impl<D: BlockDevice> CellosFs<D> {
@@ -58,7 +67,7 @@ impl<D: BlockDevice> CellosFs<D> {
         {
             return Err(FsError::Corrupted);
         }
-        self.validate_extents(dir)
+        self.check_extents(dir, &Self::payload_extents(dir)?, &[])
     }
 
     /// Every entry of directory `dir`, validated.
@@ -189,7 +198,7 @@ impl<D: BlockDevice> CellosFs<D> {
         } else {
             Vec::new()
         };
-        let committed = self.committed_dir_blocks(dir.inode_num)?;
+        let committed = self.committed_cow_blocks(dir.inode_num)?;
         dir.payload.fill(0);
         if entries.len() <= DirEntryRecord::INLINE_MAX {
             for (slot, entry) in dir
@@ -239,8 +248,8 @@ impl<D: BlockDevice> CellosFs<D> {
         Ok(())
     }
 
-    /// Blocks of directory `num` as the committed superblock reaches it.
-    fn committed_dir_blocks(&mut self, num: u64) -> Result<Vec<u64>, FsError> {
+    /// Copy-on-write blocks of inode `num` as the committed superblock reaches it.
+    pub(super) fn committed_cow_blocks(&mut self, num: u64) -> Result<Vec<u64>, FsError> {
         let slot = ((num - 1) / INODES_PER_BLOCK as u64) as usize;
         let block = *self
             .active_sb
@@ -252,23 +261,23 @@ impl<D: BlockDevice> CellosFs<D> {
         }
         let idx = ((num - 1) % INODES_PER_BLOCK as u64) as usize;
         match read_inode(&mut self.disk, block, idx) {
-            Ok(record) if record.inode_num == num => Ok(dir_block_list(&record)),
+            Ok(record) if record.inode_num == num => Ok(cow_block_list(&record)),
             Ok(_) | Err(FsError::Corrupted) => Ok(Vec::new()),
             Err(error) => Err(error),
         }
     }
 
-    /// Committed directory blocks that the staged inodes no longer reach:
+    /// Committed copy-on-write blocks that the staged inodes no longer reach:
     /// `sync` frees them once the new superblock is written.
-    pub(super) fn released_dir_blocks(&mut self) -> Result<Vec<u64>, FsError> {
+    pub(super) fn released_cow_blocks(&mut self) -> Result<Vec<u64>, FsError> {
         let staged: Vec<(u64, Vec<u64>)> = self
             .dirty_inodes
             .iter()
-            .map(|(&num, record)| (num, dir_block_list(record)))
+            .map(|(&num, record)| (num, cow_block_list(record)))
             .collect();
         let mut released = Vec::new();
         for (num, kept) in staged {
-            for block in self.committed_dir_blocks(num)? {
+            for block in self.committed_cow_blocks(num)? {
                 if !kept.contains(&block) {
                     released.push(block);
                 }
@@ -307,7 +316,7 @@ impl<D: BlockDevice> CellosFs<D> {
                 if let Some(last) = extents.last_mut() {
                     last.block_count += 1;
                 }
-            } else if extents.len() == INODE_PAYLOAD_SIZE / Extent::SIZE {
+            } else if extents.len() == Extent::PER_INODE {
                 self.allocator.free_block(physical)?;
                 return Err(FsError::NoSpace);
             } else {

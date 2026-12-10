@@ -6,8 +6,9 @@ use crate::disk::{BlockDevice, FsError};
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 use crate::format::{
     DirEntryRecord, Extent, InodeRecord, Superblock, BLOCK_SIZE, FIRST_USABLE_BLOCK,
-    INODES_PER_BLOCK, INODE_FLAG_DIR_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR, INODE_MODE_FILE,
-    INODE_PAYLOAD_SIZE, INODE_SIZE, SUPERBLOCK_A_BLOCK, SUPERBLOCK_B_BLOCK,
+    INODES_PER_BLOCK, INODE_FLAG_DIR_BLOCKS, INODE_FLAG_EXTENT_BLOCKS, INODE_FLAG_INLINE,
+    INODE_MODE_DIR, INODE_MODE_FILE, INODE_PAYLOAD_SIZE, INODE_SIZE, SUPERBLOCK_A_BLOCK,
+    SUPERBLOCK_B_BLOCK,
 };
 #[cfg(all(feature = "g2-cow-experiment", not(target_os = "none")))]
 use crate::format::{InodeRecord, Superblock, BLOCK_SIZE, INODE_MODE_DIR, INODE_MODE_FILE};
@@ -24,7 +25,11 @@ use alloc::vec::Vec;
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 mod dirs;
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
+mod extents;
+#[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 mod inodes;
+#[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
+use extents::index_block_list;
 
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 pub struct CellosFs<D: BlockDevice> {
@@ -181,6 +186,9 @@ impl<D: BlockDevice> CellosFs<D> {
                         ext.physical_block + ext.block_count as u64,
                     ));
                 }
+                for block in index_block_list(&inode) {
+                    claimed.push((block, block + 1));
+                }
             }
         }
         claimed.sort_unstable();
@@ -272,14 +280,21 @@ impl<D: BlockDevice> CellosFs<D> {
                 return Err(FsError::Corrupted);
             }
             if inode.is_inline() {
-                if inode.size > INODE_PAYLOAD_SIZE as u64
+                if inode.flags != INODE_FLAG_INLINE
+                    || inode.size > INODE_PAYLOAD_SIZE as u64
                     || inode.inline_size as u64 != inode.size
                     || inode.extent_count != 0
                 {
                     return Err(FsError::Corrupted);
                 }
+            } else if inode.flags & INODE_FLAG_EXTENT_BLOCKS != 0 {
+                // Index blocks are read and checked by `read_extents` on use.
+                self.validate_extent_index_header(inode)?;
             } else {
-                self.validate_extents(inode)?;
+                if inode.flags != 0 {
+                    return Err(FsError::Corrupted);
+                }
+                self.check_extents(inode, &Self::payload_extents(inode)?, &[])?;
             }
         } else {
             return Err(FsError::Corrupted);
@@ -404,12 +419,13 @@ impl<D: BlockDevice> CellosFs<D> {
             buf[..to_read].copy_from_slice(&inode.payload[start..start + to_read]);
             return Ok(to_read);
         }
+        let extents = self.read_extents(&inode)?;
         let mut bytes_read = 0;
         while bytes_read < to_read {
             let position = offset + bytes_read as u64;
             let logical = (position / BLOCK_SIZE as u64) as u32;
             let block_offset = (position % BLOCK_SIZE as u64) as usize;
-            let physical = self.mapped_block(&inode, logical)?;
+            let physical = Self::extent_block(&extents, logical)?;
             let mut block = [0u8; BLOCK_SIZE];
             self.disk.read_block(physical, &mut block)?;
             let count = (BLOCK_SIZE - block_offset).min(to_read - bytes_read);
@@ -488,26 +504,56 @@ impl<D: BlockDevice> CellosFs<D> {
         }
         let needed = len.div_ceil(BLOCK_SIZE as u64) as u32;
         let mut extents = self.read_extents(&inode)?;
-        for ext in &mut extents {
+        let kept = Self::trimmed(&extents, needed);
+        if kept == extents {
+            // Same blocks: only the length changes.
+            inode.size = len;
+            self.put_inode(inode);
+            return Ok(());
+        }
+        let index = self.allocate_index(kept.len())?;
+        Self::free_tail(&mut self.allocator, &mut extents, needed)?;
+        // Bytes past `len` in the last kept block stay on disk; a later growth
+        // zero-fills from the old size (`write_content`), so they never reappear.
+        inode.size = len;
+        self.store_extents(&mut inode, &kept, index)?;
+        self.put_inode(inode);
+        Ok(())
+    }
+
+    /// `extents` cut to the first `needed` logical blocks.
+    fn trimmed(extents: &[Extent], needed: u32) -> Vec<Extent> {
+        extents
+            .iter()
+            .filter_map(|ext| {
+                let keep = needed
+                    .saturating_sub(ext.logical_block)
+                    .min(ext.block_count);
+                (keep != 0).then_some(Extent {
+                    block_count: keep,
+                    ..*ext
+                })
+            })
+            .collect()
+    }
+
+    /// Free the data blocks of `extents` past logical block `needed` and cut
+    /// the list to match [`Self::trimmed`].
+    fn free_tail(
+        allocator: &mut BitmapAllocator,
+        extents: &mut Vec<Extent>,
+        needed: u32,
+    ) -> Result<(), FsError> {
+        for ext in extents.iter_mut() {
             let keep = needed
                 .saturating_sub(ext.logical_block)
                 .min(ext.block_count);
             for b in keep..ext.block_count {
-                self.allocator.free_block(ext.physical_block + b as u64)?;
+                allocator.free_block(ext.physical_block + b as u64)?;
             }
             ext.block_count = keep;
         }
         extents.retain(|e| e.block_count != 0);
-        // Bytes past `len` in the last kept block stay on disk; a later growth
-        // zero-fills from the old size (`write_content`), so they never reappear.
-        inode.size = len;
-        inode.extent_count = extents.len() as u32;
-        inode.payload.fill(0);
-        for (i, ext) in extents.iter().enumerate() {
-            let off = i * Extent::SIZE;
-            inode.payload[off..off + Extent::SIZE].copy_from_slice(&ext.to_bytes());
-        }
-        self.put_inode(inode);
         Ok(())
     }
 
@@ -538,12 +584,14 @@ impl<D: BlockDevice> CellosFs<D> {
         } else {
             self.read_extents(&inode)?
         };
+        let original = extents.clone();
         if size <= INODE_PAYLOAD_SIZE as u64 && (replace || was_inline) {
             for ext in &extents {
                 for b in 0..ext.block_count {
                     self.allocator.free_block(ext.physical_block + b as u64)?;
                 }
             }
+            let old_index = index_block_list(&inode);
             if replace {
                 inode.payload.fill(0);
             } else if offset > inode.size {
@@ -554,7 +602,8 @@ impl<D: BlockDevice> CellosFs<D> {
             inode.size = size;
             inode.inline_size = size as u32;
             inode.extent_count = 0;
-            inode.flags |= INODE_FLAG_INLINE;
+            inode.flags = INODE_FLAG_INLINE;
+            self.release_cow_blocks(inode.inode_num, &old_index)?;
             self.put_inode(inode);
             return Ok(data.len());
         }
@@ -580,7 +629,7 @@ impl<D: BlockDevice> CellosFs<D> {
                     continue;
                 }
             }
-            if extents.len() == INODE_PAYLOAD_SIZE / Extent::SIZE {
+            if extents.len() == Extent::INDEXED_MAX {
                 return Err(FsError::NoSpace);
             }
             extents.push(Extent {
@@ -588,6 +637,18 @@ impl<D: BlockDevice> CellosFs<D> {
                 block_count: 1,
                 physical_block: physical,
             });
+        }
+        // Index blocks are taken (and a refusal happens) before any data write;
+        // a mapping that did not change keeps its blocks.
+        let kept = Self::trimmed(&extents, needed);
+        let index = if was_inline || kept != original {
+            Some(self.allocate_index(kept.len())?)
+        } else {
+            None
+        };
+        // Tail retirement is immediate; crash-preserving retirement is out of scope.
+        if replace {
+            Self::free_tail(&mut self.allocator, &mut extents, needed)?;
         }
         // Include gap blocks and block zero during inline-to-extent conversion.
         let first = if was_inline {
@@ -623,102 +684,22 @@ impl<D: BlockDevice> CellosFs<D> {
             }
             self.disk.write_block(physical, &block)?;
         }
-        // Tail retirement is immediate; crash-preserving retirement is out of scope.
-        if replace {
-            for ext in &mut extents {
-                let keep = needed
-                    .saturating_sub(ext.logical_block)
-                    .min(ext.block_count);
-                for b in keep..ext.block_count {
-                    self.allocator.free_block(ext.physical_block + b as u64)?;
-                }
-                ext.block_count = keep;
-            }
-            extents.retain(|e| e.block_count != 0);
-        }
         inode.flags &= !INODE_FLAG_INLINE;
         inode.inline_size = 0;
         inode.size = size;
-        inode.extent_count = extents.len() as u32;
-        inode.payload.fill(0);
-        for (i, ext) in extents.iter().enumerate() {
-            let off = i * Extent::SIZE;
-            inode.payload[off..off + Extent::SIZE].copy_from_slice(&ext.to_bytes());
+        if let Some(index) = index {
+            self.store_extents(&mut inode, &extents, index)?;
         }
         self.put_inode(inode);
         Ok(data.len())
     }
 
-    fn extent_at(inode: &InodeRecord, index: usize) -> Extent {
-        let off = index * Extent::SIZE;
-        let mut bytes = [0u8; Extent::SIZE];
-        bytes.copy_from_slice(&inode.payload[off..off + Extent::SIZE]);
-        Extent::from_bytes(&bytes)
-    }
-
-    fn validate_extents(&self, inode: &InodeRecord) -> Result<(), FsError> {
-        if inode.extent_count as usize > INODE_PAYLOAD_SIZE / Extent::SIZE {
-            return Err(FsError::Corrupted);
-        }
-        let mut logical_end = 0u32;
-        for i in 0..inode.extent_count as usize {
-            let ext = Self::extent_at(inode, i);
-            let end = ext
-                .physical_block
-                .checked_add(ext.block_count as u64)
-                .ok_or(FsError::Corrupted)?;
-            if ext.block_count == 0
-                || ext.logical_block != logical_end
-                || ext.physical_block
-                    < self.active_sb.free_bitmap_block + self.active_sb.free_bitmap_blocks as u64
-                || end > self.active_sb.total_blocks
-                || self
-                    .active_sb
-                    .inode_blocks
-                    .iter()
-                    .any(|&b| b != 0 && b >= ext.physical_block && b < end)
-            {
-                return Err(FsError::Corrupted);
-            }
-            for previous in 0..i {
-                let other = Self::extent_at(inode, previous);
-                if ext.physical_block < other.physical_block + other.block_count as u64
-                    && end > other.physical_block
-                {
-                    return Err(FsError::Corrupted);
-                }
-            }
-            logical_end = logical_end
-                .checked_add(ext.block_count)
-                .ok_or(FsError::Corrupted)?;
-        }
-        if inode.size.div_ceil(BLOCK_SIZE as u64) != logical_end as u64 {
-            return Err(FsError::Corrupted);
-        }
-        Ok(())
-    }
-
-    fn read_extents(&self, inode: &InodeRecord) -> Result<Vec<Extent>, FsError> {
-        self.validate_extents(inode)?;
-        Ok((0..inode.extent_count as usize)
-            .map(|i| Self::extent_at(inode, i))
-            .collect())
-    }
-
-    fn mapped_block(&self, inode: &InodeRecord, logical: u32) -> Result<u64, FsError> {
-        for i in 0..inode.extent_count as usize {
-            let ext = Self::extent_at(inode, i);
-            if logical >= ext.logical_block && logical - ext.logical_block < ext.block_count {
-                return Ok(ext.physical_block + (logical - ext.logical_block) as u64);
-            }
-        }
-        Err(FsError::Corrupted)
-    }
-
+    /// Physical block of `logical` in a validated (logically contiguous) list.
     fn extent_block(extents: &[Extent], logical: u32) -> Result<u64, FsError> {
-        extents
-            .iter()
-            .find(|e| logical >= e.logical_block && logical - e.logical_block < e.block_count)
+        let i = extents.partition_point(|e| e.logical_block <= logical);
+        i.checked_sub(1)
+            .and_then(|i| extents.get(i))
+            .filter(|e| logical - e.logical_block < e.block_count)
             .map(|e| e.physical_block + (logical - e.logical_block) as u64)
             .ok_or(FsError::Corrupted)
     }
@@ -773,6 +754,7 @@ impl<D: BlockDevice> CellosFs<D> {
                     self.allocator.free_block(ext.physical_block + b as u64)?;
                 }
             }
+            self.release_cow_blocks(child_inode.inode_num, &index_block_list(&child_inode))?;
         }
 
         self.put_inode(parent_inode);
@@ -940,6 +922,7 @@ impl<D: BlockDevice> CellosFs<D> {
                 self.allocator.free_block(ext.physical_block + b as u64)?;
             }
         }
+        self.release_cow_blocks(old.inode_num, &index_block_list(&old))?;
         self.put_inode(src_parent);
         if !same {
             self.put_inode(dst_parent);
@@ -953,7 +936,7 @@ impl<D: BlockDevice> CellosFs<D> {
         self.ensure_mutable()?;
         let mut new_sb = self.active_sb;
         new_sb.sequence = new_sb.sequence.checked_add(1).ok_or(FsError::NoSpace)?;
-        let released = self.released_dir_blocks()?;
+        let released = self.released_cow_blocks()?;
 
         if !self.dirty_inodes.is_empty() {
             // Group dirty inodes by table block slot (each slot covers 8 inodes)
@@ -1016,8 +999,8 @@ impl<D: BlockDevice> CellosFs<D> {
 
         self.active_sb = new_sb;
         self.active_slot = target_slot;
-        // The new superblock no longer reaches replaced directory blocks; the
-        // bitmap records their release at the next sync.
+        // The new superblock no longer reaches replaced directory and extent
+        // index blocks; the bitmap records their release at the next sync.
         for block in released {
             self.allocator.free_block(block)?;
         }

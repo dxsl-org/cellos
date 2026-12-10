@@ -11,6 +11,9 @@
 //! - 2048 inodes per volume (256 table slots, `INODE_TABLE_SLOTS`); slots past
 //!   32 use formerly reserved superblock bytes, so an older engine refuses a
 //!   volume that has grown past inode 256.
+//! - File extents inline up to 26, then in index blocks
+//!   (`INODE_FLAG_EXTENT_BLOCKS`, 256 extents per block, up to 53 blocks).
+//!   Engines before that flag refuse such a file as corrupted.
 //! - Extent-based B-tree allocation for NVMe and SSD speed with low tree depth.
 //! - Strict partition bounds enforcement (`BoundedDisk`).
 //! - SAS Grant zero-copy compatibility.
@@ -40,6 +43,6 @@ pub use disk::{BlockDevice, BoundedDisk, FsError, MemDisk};
 pub use engine::{CellosFs, DurabilityUnavailable, Expect};
 pub use format::{
     DirEntryRecord, Extent, InodeRecord, Superblock, BLOCK_SIZE, FORMAT_VERSION,
-    INODE_FLAG_DIR_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR, INODE_MODE_FILE, INODE_SIZE,
-    INODE_TABLE_SLOTS, MAGIC,
+    INODE_FLAG_DIR_BLOCKS, INODE_FLAG_EXTENT_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR,
+    INODE_MODE_FILE, INODE_SIZE, INODE_TABLE_SLOTS, MAGIC,
 };

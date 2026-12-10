@@ -157,8 +157,8 @@ impl BitmapAllocator {
     }
 
     /// `hint` when it is free, else the first free block: a file that grows keeps
-    /// extending its last extent instead of starting a new one (an inode holds at
-    /// most 26 extents).
+    /// extending its last extent instead of starting a new one (past 26 extents
+    /// a file needs index blocks).
     pub fn allocate_block_at_or_first(&mut self, hint: u64) -> Result<u64, FsError> {
         if hint >= self.total_blocks || self.is_allocated(hint)? {
             return self.allocate_block();

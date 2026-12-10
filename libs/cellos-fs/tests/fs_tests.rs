@@ -349,9 +349,8 @@ fn allocator_rejects_reserved_and_duplicate_releases() {
 
 #[cfg(not(feature = "g2-cow-experiment"))]
 #[test]
-fn fragmented_mapping_capacity_refuses_instead_of_omitting_extents() {
+fn fragmented_mapping_moves_to_index_blocks_past_26_extents() {
     let disk = MemDisk::new(256);
-    let observer = disk.clone();
     let mut fs = CellosFs::format(disk, 256).unwrap();
     fs.create_file("/a").unwrap();
     fs.create_file("/b").unwrap();
@@ -359,14 +358,18 @@ fn fragmented_mapping_capacity_refuses_instead_of_omitting_extents() {
         fs.write_file("/a", block * 4096, &[0xAA; 4096]).unwrap();
         fs.write_file("/b", block * 4096, &[0xBB; 4096]).unwrap();
     }
-    assert_eq!(fs.lookup("/a").unwrap().extent_count, 26);
-    let writes = observer.write_count();
-    assert_eq!(
-        fs.write_file("/a", 26 * 4096, &[0xAA; 4096]),
-        Err(FsError::NoSpace)
-    );
-    assert_eq!(observer.write_count(), writes);
-    // Failed engine entry ends this disposable instance; no retry or sync.
+    let a = fs.lookup("/a").unwrap();
+    assert_eq!(a.extent_count, 26);
+    assert_eq!(a.flags & cellos_fs::INODE_FLAG_EXTENT_BLOCKS, 0);
+    fs.write_file("/a", 26 * 4096, &[0xAA; 4096]).unwrap();
+    let a = fs.lookup("/a").unwrap();
+    assert_eq!(a.extent_count, 27);
+    assert_ne!(a.flags & cellos_fs::INODE_FLAG_EXTENT_BLOCKS, 0);
+    fs.sync().unwrap();
+    let mut fs = CellosFs::open(fs.into_disk()).unwrap();
+    let mut out = vec![0; 27 * 4096];
+    assert_eq!(fs.read_file("/a", 0, &mut out).unwrap(), out.len());
+    assert!(out.iter().all(|&b| b == 0xAA));
 }
 
 #[cfg(feature = "g2-cow-experiment")]

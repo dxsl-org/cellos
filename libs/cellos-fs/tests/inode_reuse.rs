@@ -102,10 +102,20 @@ fn refused_extent_growth_inside_atomically_returns_its_blocks() {
         fs.write_file("/a", block * 4096, &[0xAA; 4096]).unwrap();
         fs.write_file("/b", block * 4096, &[0xBB; 4096]).unwrap();
     }
-    fs.sync().unwrap();
-    let free = fs.free_blocks();
+    // Leave one free block: the 27th extent's data block fits, its first
+    // extent index block does not. `/fill` stays a few extents (block by
+    // block, no index), so each write takes exactly one block.
+    fs.create_file("/fill").unwrap();
+    let mut end = 0;
+    while fs.free_blocks() > 1 {
+        fs.atomically(|fs| fs.write_file("/fill", end, &[0xCC; 4096]))
+            .unwrap();
+        end += 4096;
+    }
+    assert_eq!(fs.free_blocks(), 1);
     let refused = fs.atomically(|fs| fs.write_file("/a", 26 * 4096, &[0xAA; 4096]));
     assert_eq!(refused, Err(FsError::NoSpace));
-    assert_eq!(fs.free_blocks(), free);
+    assert_eq!(fs.free_blocks(), 1);
     assert_eq!(fs.lookup("/a").unwrap().size, 26 * 4096);
+    assert_eq!(fs.lookup("/a").unwrap().extent_count, 26);
 }

@@ -86,7 +86,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Volume cũ mở bình thường; engine cũ từ chối volume có thư mục block (`Corrupted`).
   Đã sửa (2026-12-09): bảng inode 32 → 256 slot = 2048 inode/volume; slot 32..255 nằm ở byte 344..2136 của
   superblock (trước là `reserved` = 0), không tăng `FORMAT_VERSION`. Engine cũ từ chối volume đã vượt inode 256.
-  Còn mở: file bị phân mảnh (vùng trống xen kẽ) vẫn có thể chạm trần 26 extent.
+  Đã sửa (2026-12-10, anh duyệt đổi format): file quá 26 extent chuyển danh sách extent sang block index
+  (`INODE_FLAG_EXTENT_BLOCKS`, 256 extent/block, tối đa 53 block = 13 568 extent; `engine/extents.rs`). Block index
+  ghi COW từ cuối volume, block cũ trả sau khi lật superblock như thư mục block. Volume cũ mở bình thường; engine cũ
+  từ chối file đã index (`Corrupted`). Lane g2-cow giữ trần 26.
   Đã sửa (2026-12-09): SFTP `SETSTAT`/`FSETSTAT` áp size (cắt ngắn, giữ, nới thêm số 0 ≤ 1 MiB), nhận mode/time
   nhưng không lưu → `scp`/`scp -p` hết cảnh báo `fsetstat`.
   Đã sửa (2026-12-10, anh duyệt đổi ABI): VFS có request `Truncate { path, len }` (`0x2f`, cần quyền mutate, quota

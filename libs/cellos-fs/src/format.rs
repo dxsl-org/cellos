@@ -41,6 +41,12 @@ pub const INODE_FLAG_INLINE: u16 = 1 << 0;
 /// inline in the payload): `inline_size` is the entry count, `size` the mapped
 /// bytes. Engines without this flag refuse such a volume as `Corrupted`.
 pub const INODE_FLAG_DIR_BLOCKS: u16 = 1 << 1;
+/// Regular file whose extent list lives in index blocks instead of the
+/// payload: the payload holds the index block numbers (u64 LE, then zeros),
+/// `extent_count` the extents, each index block `Extent::PER_BLOCK` of them
+/// (tail zero). Used only past `Extent::PER_INODE` extents. Engines without
+/// this flag refuse such a file as `Corrupted` (`extent_count` exceeds 26).
+pub const INODE_FLAG_EXTENT_BLOCKS: u16 = 1 << 2;
 
 /// Maximum length of a filename in a compact DirEntry (56 bytes total).
 pub const MAX_NAME_LEN: usize = 46;
@@ -234,6 +240,14 @@ pub struct Extent {
 
 impl Extent {
     pub const SIZE: usize = 16;
+    /// Extents held in an inode payload.
+    pub const PER_INODE: usize = INODE_PAYLOAD_SIZE / Self::SIZE;
+    /// Extents per index block (`INODE_FLAG_EXTENT_BLOCKS`).
+    pub const PER_BLOCK: usize = BLOCK_SIZE / Self::SIZE;
+    /// Index block numbers an inode payload holds.
+    pub const INDEX_BLOCKS_MAX: usize = INODE_PAYLOAD_SIZE / 8;
+    /// Extents of one file in index form.
+    pub const INDEXED_MAX: usize = Self::INDEX_BLOCKS_MAX * Self::PER_BLOCK;
 
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let mut b = [0u8; Self::SIZE];
