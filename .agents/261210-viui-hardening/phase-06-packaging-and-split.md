@@ -71,8 +71,8 @@ Steps 1–6 are done inside gui/; steps 7–11 wait for the owner (publishing ca
 - [x] eject test crate
 - [x] CI matrix
 - [x] dry-run publish
-- [ ] owner sign-off
-- [ ] repo split
+- [x] owner sign-off (2026-12-10: repo `dxsl-org/lipos`; push the split, publishing stays with the owner)
+- [x] repo split
 - [ ] publish
 - [ ] Cellos switch
 
@@ -125,3 +125,14 @@ Later: a web adapter (wasm + canvas), embedded adapters, and HiDPI layout scalin
   `[workspace.package]` inheritance is left to the new repository.
 - The new repository keeps `libs/` + `tools/` instead of `crates/*`.
 - The repository URL is `dxsl-org/lipos`; change it before publishing if the owner picks `lipos-rs`.
+
+## Results (2026-12-10, steps 7–8)
+- Owner sign-off: repository `dxsl-org/lipos`; the agent prepares and pushes it, the owner runs `cargo publish`.
+- `git filter-repo` on a cellos-gui clone at `e6fffbf` kept `libs/lipos*` (not lipos-cellos), `tools/lipos-*` and
+  their viui-era paths: 78 commits. One commit on top adds the root workspace (resolver 3, one `Cargo.lock`),
+  `scripts/check.sh` (the standalone checks, in place), CI (check, winit Windows/macOS, cargo-deny), `deny.toml`
+  (ttf-parser's RUSTSEC-2026-0192 ignored as in Cellos), LICENSE, NOTICE, README and `docs/lps-language.md`
+  (Spec 29 with repo-relative anchors). Pushed as `dxsl-org/lipos` `main` at `651ea7e`.
+- Until step 10, the gui copies stay in Cellos and are what Cellos builds; Lipos changes go to `dxsl-org/lipos` first.
+- Step 9 (publish, owner): `cargo publish` in this order — lipos-fonts, lipos-raster, lipos-text, lipos-compiler,
+  lipos-macros, lipos, lipos-build, lipos-winit — or `cargo publish --workspace` (cargo ≥ 1.90 orders them).
