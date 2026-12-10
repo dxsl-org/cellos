@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DISK_AREA"],"fn":["mkdir","rename","rename_on_disk","rename_srv","reserve_srv","rmdir"]};
+window.SIDEBAR_ITEMS = {"constant":["DATA_AREA","DISK_AREA"],"fn":["mkdir","rename","rename_native","rename_on_disk","rename_srv","reserve_srv","rmdir"]};
