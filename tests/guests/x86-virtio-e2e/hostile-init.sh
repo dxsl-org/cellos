@@ -13,6 +13,11 @@ mount -t proc proc /proc || fail mount-proc
 mount -t sysfs sysfs /sys || fail mount-sysfs
 mount -t devtmpfs devtmpfs /dev || fail mount-devtmpfs
 mdev -s
+# The runner matches each `[VIRTIO_HOSTILE]` marker as a whole console line. A
+# KERN_INFO message (e.g. the late "clocksource: Switched to clocksource tsc")
+# printed while a marker is being written splits it, and the scenario times
+# out. Only warnings and worse reach the console from here on.
+echo 4 > /proc/sys/kernel/printk || fail console-loglevel
 
 # Linux owns each transport as soon as the virtio-mmio platform driver matches
 # it, even when the block/net function drivers are modules. Unbind all four

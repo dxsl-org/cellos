@@ -60,7 +60,9 @@ EXTRACT_TOOL_SHA256="97cfeeeb51de17f4b5928c5442b56e5581314ddef3cedf2523be2049d79
 extract_vmlinux() {
     local bzimage="$1" out="$2"
     if [[ ! -f "$EXTRACT_TOOL" ]]; then
-        curl -fsSL -o "$EXTRACT_TOOL" "$EXTRACT_TOOL_URL" || return 1
+        # raw.githubusercontent.com rate-limits shared CI runners with 429, which
+        # curl's --retry treats as transient.
+        curl -fsSL --retry 5 --retry-delay 10 -o "$EXTRACT_TOOL" "$EXTRACT_TOOL_URL" || return 1
     fi
     # Verify on every call, not just after a fresh download: the cache sits in the
     # working tree, so a stale or edited copy has to be rejected as well.
