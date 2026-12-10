@@ -108,6 +108,9 @@ struct FileSession {
     bytes: Vec<u8>,
     stage: FileStep,
     outcome: u16,
+    /// `/api/files` under a cwd grant: every component is a directory and the
+    /// last one is listed (`ListAt`) instead of a file being read.
+    list: bool,
 }
 #[derive(Clone, Copy)]
 enum FileStep {
@@ -115,6 +118,7 @@ enum FileStep {
     Root,
     Dir,
     Open,
+    List,
     Stat,
     Read,
     CloseFile,
@@ -175,6 +179,46 @@ impl FileSession {
             bytes: Vec::new(),
             stage,
             outcome: 200,
+            list: false,
+        })
+    }
+    /// A listing of the absolute directory `path` for a sealed httpd: reached
+    /// by `OpenDir` down from the cwd grant, then `ListAt`. `path` may be the
+    /// grant's own directory. The path-string `ListDir` is refused once sealed.
+    fn listing(path: &str, (grant, cwd): (ViDirHandle, &str)) -> Result<Self, ()> {
+        wire::dir_name::validate_dir_path(path.as_bytes()).map_err(|_| ())?;
+        let relative = if path.trim_end_matches('/') == cwd.trim_end_matches('/') {
+            ""
+        } else {
+            below(cwd, path).ok_or(())?
+        };
+        let components = if relative.is_empty() {
+            Vec::new()
+        } else {
+            relative
+                .split('/')
+                .map(|part| {
+                    wire::dir_name::validate_dir_component(part.as_bytes())
+                        .map(|_| part.to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| ())?
+        };
+        Ok(Self {
+            path: path.to_string(),
+            stage: if components.is_empty() {
+                FileStep::List
+            } else {
+                FileStep::Dir
+            },
+            components,
+            dir_index: 0,
+            dirs: alloc::vec![grant],
+            grant: Some(grant),
+            file: None,
+            bytes: Vec::new(),
+            outcome: 200,
+            list: true,
         })
     }
     /// Directory handles this session acquired and must close.
@@ -196,6 +240,9 @@ impl FileSession {
             FileStep::Dir => self.dirs.last().map(|&dir| VfsRequest::OpenDir {
                 dir,
                 name: &self.components[self.dir_index],
+            }),
+            FileStep::List => Some(VfsRequest::ListAt {
+                dir: *self.dirs.last()?,
             }),
             FileStep::Open => Some(VfsRequest::OpenFileAt {
                 dir: *self.dirs.last()?,
@@ -234,11 +281,22 @@ impl FileSession {
                     if matches!(self.stage, FileStep::Dir) {
                         self.dir_index += 1;
                     }
-                    self.stage = if self.dir_index + 1 < self.components.len() {
+                    // A file's last component is the file; a listing's is a directory.
+                    let dirs = self.components.len() - usize::from(!self.list);
+                    self.stage = if self.dir_index < dirs {
                         FileStep::Dir
+                    } else if self.list {
+                        FileStep::List
                     } else {
                         FileStep::Open
                     };
+                }
+                _ => self.cleanup(if missing { 404 } else { 500 }),
+            },
+            FileStep::List => match result {
+                Some(VfsResponse::Data(data)) => {
+                    self.bytes = data.to_vec();
+                    self.cleanup(200);
                 }
                 _ => self.cleanup(if missing { 404 } else { 500 }),
             },
@@ -897,7 +955,11 @@ impl Reactor<'_> {
                     }
                 } else if matches!(file.stage, FileStep::Done) {
                     let status = file.outcome;
-                    let resp = if status == 200 {
+                    let resp = if file.list {
+                        // As the path-string listing: a failure lists nothing.
+                        let entries = if status == 200 { &file.bytes[..] } else { &[] };
+                        handlers::api_files(&file.path, entries)
+                    } else if status == 200 {
                         handlers::response_owned(
                             200,
                             handlers::mime_from_ext(&file.path),
@@ -1095,9 +1157,21 @@ impl Reactor<'_> {
                     ))
                 }
                 Some(path) => {
-                    conn.phase = Phase::Listing(path);
-                    conn.deadline = now + BACKEND_TIMEOUT;
-                    None
+                    let cwd = self.cwd.as_ref().map(|(dir, cwd)| (*dir, cwd.as_str()));
+                    // Sealed by a shell launch: list by handle below the grant.
+                    let phase = match cwd.map(|cwd| FileSession::listing(&path, cwd)) {
+                        Some(Ok(session)) => Some(Phase::File(session)),
+                        Some(Err(())) => None,
+                        None => Some(Phase::Listing(path)),
+                    };
+                    match phase {
+                        Some(phase) => {
+                            conn.phase = phase;
+                            conn.deadline = now + BACKEND_TIMEOUT;
+                            None
+                        }
+                        None => Some(handlers::not_found()),
+                    }
                 }
             },
             Ok(Route::File(path)) => {
@@ -1335,6 +1409,50 @@ mod state_tests {
         assert!(matches!(file.stage, FileStep::Done));
         assert_eq!(file.outcome, 404);
         assert_eq!(file.dirs, alloc::vec![grant]);
+    }
+
+    /// `/api/files` under a cwd grant walks to the directory by handle and
+    /// lists it with `ListAt`, closing only what it opened.
+    #[test]
+    fn sealed_listing_walks_below_the_cwd_grant_and_lists_by_handle() {
+        let grant = ViDirHandle(7);
+        assert!(FileSession::listing("/www", (grant, "/home")).is_err());
+        assert!(FileSession::listing("/www-x", (grant, "/www")).is_err());
+        let mut list = FileSession::listing("/www/docs", (grant, "/")).unwrap();
+        for (name, opened) in [("www", 8), ("docs", 9)] {
+            assert!(
+                matches!(list.request(), Some(VfsRequest::OpenDir { name: n, .. }) if n == name)
+            );
+            list.complete(Some(VfsResponse::DirHandle(ViDirHandle(opened))));
+        }
+        assert!(matches!(
+            list.request(),
+            Some(VfsRequest::ListAt {
+                dir: ViDirHandle(9)
+            })
+        ));
+        list.complete(Some(VfsResponse::Data(b"a.txt\nsub\n")));
+        for closed in [9, 8] {
+            assert!(
+                matches!(list.request(), Some(VfsRequest::CloseDir { dir }) if dir.0 == closed)
+            );
+            list.complete(Some(VfsResponse::Ok));
+        }
+        assert!(matches!(list.stage, FileStep::Done));
+        assert_eq!((list.outcome, &list.bytes[..]), (200, &b"a.txt\nsub\n"[..]));
+        assert_eq!(list.dirs, alloc::vec![grant]);
+
+        // The grant's own directory is listed without opening anything.
+        let mut here = FileSession::listing("/www", (grant, "/www")).unwrap();
+        assert!(matches!(
+            here.request(),
+            Some(VfsRequest::ListAt {
+                dir: ViDirHandle(7)
+            })
+        ));
+        here.complete(Some(VfsResponse::Err(VfsError::Io as u8)));
+        assert!(matches!(here.stage, FileStep::Done));
+        assert_eq!(here.outcome, 404);
     }
 
     #[test]
