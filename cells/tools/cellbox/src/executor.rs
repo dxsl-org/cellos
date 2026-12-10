@@ -1817,7 +1817,8 @@ enum LocalOutcome {
 
 /// Look at the session event queue without blocking: true when Ctrl-C was seen.
 /// Everything else typed meanwhile is discarded (scrubbed). An input service
-/// failure clears `enabled`, after which nothing is polled.
+/// failure clears `enabled`, after which nothing is polled. Without a session
+/// (the legacy shell) the console is polled instead ([`poll_legacy_interrupt`]).
 fn poll_session_interrupt(enabled: &mut bool) -> bool {
     if !*enabled {
         return false;
@@ -1826,6 +1827,11 @@ fn poll_session_interrupt(enabled: &mut bool) -> bool {
         let event = {
             let mut slot = SERIAL_SESSION.lock();
             let Some(session) = slot.as_mut() else {
+                drop(slot);
+                #[cfg(not(any(test, feature = "shell_test")))]
+                if !state::oneshot_active() {
+                    return poll_legacy_interrupt();
+                }
                 *enabled = false;
                 return false;
             };
@@ -1843,6 +1849,52 @@ fn poll_session_interrupt(enabled: &mut bool) -> bool {
         }
     }
     false
+}
+
+/// A console key that interrupts the running job: Ctrl-C pressed (or repeated), as
+/// the ETX byte the serial relay forwards or as `c` with the Ctrl modifier.
+#[cfg(any(test, not(feature = "shell_test")))]
+fn is_interrupt_key(key: &ostd::input::KeyEvent) -> bool {
+    use ostd::input::KeyState;
+    matches!(key.state, KeyState::Pressed | KeyState::Repeated)
+        && (key.character == 0x03 || key.is_ctrl('c'))
+}
+
+/// The legacy shell (no terminal session) between the lines it reads: look at the
+/// console without blocking, the same two sources `AsyncStdin::read_line` reads —
+/// key events the input service queued for this shell (it holds console focus) and
+/// the UART ring (`sys_read(0)`, early boot). True when Ctrl-C was seen; everything
+/// else typed while a job runs is discarded and wiped, as under a session.
+#[cfg(not(any(test, feature = "shell_test")))]
+fn poll_legacy_interrupt() -> bool {
+    let mut seen = false;
+    if let Some(input_tid) = ostd::service::provider_tid(abi::syscall::service::INPUT) {
+        let mut frame = [0u8; 65];
+        for _ in 0..16 {
+            match syscall::sys_try_recv(input_tid, &mut frame) {
+                syscall::SyscallResult::Ok(sender) if sender == input_tid => {
+                    if frame[0] == wire::input::INPUT_EVENT_OPCODE {
+                        if let Some(ostd::input::InputEvent::Key(key)) =
+                            wire::input::decode_event(&frame[1..])
+                        {
+                            seen |= is_interrupt_key(&key);
+                        }
+                    }
+                }
+                _ => break,
+            }
+        }
+        ostd::session::zeroize(&mut frame);
+    }
+    let mut byte = [0u8; 1];
+    for _ in 0..16 {
+        match syscall::sys_read(0, &mut byte) {
+            Ok(1) => seen |= byte[0] == 0x03,
+            _ => break,
+        }
+    }
+    ostd::session::zeroize(&mut byte);
+    seen
 }
 
 /// The interrupt latch of one job (D74-1): every poller of the session queue —
@@ -3407,6 +3459,44 @@ mod tests {
             Ast::Simple(cmd) => expand_word(&cmd.argv[1]).expect("expansion succeeds"),
             _ => panic!("expected Simple"),
         }
+    }
+
+    #[test]
+    fn legacy_ctrl_c_is_etx_or_ctrl_modified_c_while_pressed() {
+        use ostd::input::{KeyEvent, KeyState, KeySym, Modifiers};
+        let key = |character: u32, modifiers: u8, state: KeyState| KeyEvent {
+            timestamp_ticks: 0,
+            scancode: 0,
+            keysym: KeySym::Printable,
+            character,
+            modifiers: Modifiers(modifiers),
+            state,
+            _pad: [0; 2],
+        };
+        let ctrl = Modifiers::CTRL.0;
+        assert!(super::is_interrupt_key(&key(0x03, 0, KeyState::Pressed)));
+        assert!(super::is_interrupt_key(&key(0x03, 0, KeyState::Repeated)));
+        assert!(super::is_interrupt_key(&key(
+            b'c' as u32,
+            ctrl,
+            KeyState::Pressed
+        )));
+        assert!(super::is_interrupt_key(&key(
+            b'C' as u32,
+            ctrl,
+            KeyState::Pressed
+        )));
+        assert!(!super::is_interrupt_key(&key(0x03, 0, KeyState::Released)));
+        assert!(!super::is_interrupt_key(&key(
+            b'c' as u32,
+            0,
+            KeyState::Pressed
+        )));
+        assert!(!super::is_interrupt_key(&key(
+            b'd' as u32,
+            ctrl,
+            KeyState::Pressed
+        )));
     }
 
     #[test]

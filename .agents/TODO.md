@@ -137,8 +137,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   theo hướng từ chối rõ ràng: `typed::admit` (`externals=false`) từ chối `>`/`>>` của lệnh ngoài và mọi pipeline có
   stage ngoài, status 2, trước khi chạy. Sau đó (cùng ngày, anh duyệt) mở hẳn: shell legacy tự tạo một root
   Operation riêng (`executor::pipeline_parent`) và chạy pipeline ngoài qua `ExtRun` như khi có session; smoke QEMU
-  `/bin/echo zz > /data/e.txt`, `>>`, `a | b | hello-pkg w > FILE`, `echo xyz | hello-pkg` đều đúng. Còn mở: Ctrl-C
-  chưa dừng được pipeline ngoài trên shell legacy (không có event queue của session); lệnh không tồn tại trả 126
+  `/bin/echo zz > /data/e.txt`, `>>`, `a | b | hello-pkg w > FILE`, `echo xyz | hello-pkg` đều đúng. Đã sửa
+  (2026-12-10): Ctrl-C dừng pipeline/redirect ngoài trên shell legacy (`executor::poll_legacy_interrupt` poll không chặn
+  key event của input service + UART ring, scrub phím khác); smoke QEMU `nc -l 5556 > /data/nc.out` + `^C` → 130.
+  Còn mở: lệnh ngoài trần (không pipe/redirect) vẫn `sys_wait` nên chưa Ctrl-C được; lệnh không tồn tại trả 126
   `Denied` thay vì 127; builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi).
   `push` đã smoke trên image dev (`scripts/build-dev-sshd-image.sh`): push hello-pkg rồi `ssh … hello-pkg` PASS;
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
