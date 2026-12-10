@@ -95,7 +95,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Đã sửa (2026-12-10, anh duyệt đổi ABI): VFS có request `Truncate { path, len }` (`0x2f`, cần quyền mutate, quota
   tính như ghi thay cả file); CellosFS `set_len` giải phóng block đuôi/về inline, FAT `File::truncate`, RamFS `/tmp`.
   SFTP `SETSTAT`/`FSETSTAT` size = một lần truncate, bỏ đường vòng `<name>.~t` và trần 1 MiB khi nới.
-  Còn mở: symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
+  Còn mở: symlink; httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
+  Đã sửa (2026-12-10): VFS path `Rename` nhận cả `/data/` (trước đó `Denied` → SFTP rename trên `/data` hỏng cả với file);
+  CellosFS `rename` đổi tên/chuyển thư mục kèm cây con (một lần lật superblock, từ chối chuyển vào chính nó), `mv` trong
+  `/data` dùng rename thay copy+xóa. `/srv` vẫn chỉ đổi tên file (ledger chỉ khóa 2 tên, không khóa cây con).
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`. Đợt 2 xong: `df`/`du`
   (`cmd_disk.rs`, VFS có request `StatFs` mới), `xargs` (`xargs.rs`, chạy lệnh con qua dispatch của shell; one-shot

@@ -154,9 +154,31 @@ impl Fs for MemFs {
         if self.stat(to).is_ok() {
             return Err(FsError::Failure);
         }
-        // The VFS renames regular files only.
         if self.dirs.iter().any(|d| d == from) {
-            return Err(FsError::Unsupported);
+            // Like the VFS: `/srv` moves files only; elsewhere a directory
+            // moves with its subtree.
+            if from.starts_with("/srv/") {
+                return Err(FsError::Unsupported);
+            }
+            let below = format!("{from}/");
+            let moved = |p: &String| -> Option<String> {
+                if p == from {
+                    Some(to.into())
+                } else {
+                    p.strip_prefix(&below).map(|rest| format!("{to}/{rest}"))
+                }
+            };
+            for d in &mut self.dirs {
+                if let Some(new) = moved(d) {
+                    *d = new;
+                }
+            }
+            let files = core::mem::take(&mut self.files);
+            self.files = files
+                .into_iter()
+                .map(|(p, bytes)| (moved(&p).unwrap_or(p), bytes))
+                .collect();
+            return Ok(());
         }
         let bytes = self.files.remove(from).ok_or(FsError::NotFound)?;
         self.files.insert(to.into(), bytes);
@@ -386,10 +408,21 @@ fn directory_listing_mkdir_rename_remove_rmdir() {
         w.string(b"/data/d");
         w.string(b"/data/e");
     });
+    assert_eq!(call(&mut s, &mut fs, rename_dir), R::Status(FX_OK));
     assert_eq!(
-        call(&mut s, &mut fs, rename_dir),
-        R::Status(FX_OP_UNSUPPORTED)
+        call(&mut s, &mut fs, path_req(FXP_STAT, 51, "/data/e/hi.txt")),
+        R::Attrs(11, false)
     );
+    let rename_back = frame(FXP_RENAME, 52, |w| {
+        w.string(b"/data/e");
+        w.string(b"/data/d");
+    });
+    assert_eq!(call(&mut s, &mut fs, rename_back), R::Status(FX_OK));
+    let rename_srv_dir = frame(FXP_RENAME, 53, |w| {
+        w.string(b"/srv/sshd");
+        w.string(b"/srv/other");
+    });
+    assert_ne!(call(&mut s, &mut fs, rename_srv_dir), R::Status(FX_OK));
     assert_eq!(
         call(&mut s, &mut fs, path_req(FXP_RMDIR, 6, "/data/d")),
         R::Status(FX_FAILURE),

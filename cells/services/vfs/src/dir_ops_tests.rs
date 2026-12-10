@@ -17,6 +17,8 @@ use wire::proto::vfs::VfsError;
 use crate::caller::Caller;
 use crate::manager::VfsManager;
 
+mod data_rename;
+
 const WRITER: Caller = Caller {
     flags: CALLER_FLAG_VFS_MUTATE,
     ..Caller::principal(CellId(71), 1)

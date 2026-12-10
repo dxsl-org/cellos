@@ -791,7 +791,10 @@ impl<D: BlockDevice> CellosFs<D> {
         self.retire_inode(child_inode);
         Ok(())
     }
-    /// Atomic non-replacing rename of a file from `old_path` to `new_path`.
+    /// Atomic non-replacing rename of a file or a directory from `old_path` to
+    /// `new_path`. A directory moves with its whole subtree (entries name inodes,
+    /// there is no `..` to rewrite); moving it into itself or below is refused
+    /// (`InvalidName`), as is the root.
     pub fn rename(&mut self, old_path: &str, new_path: &str) -> Result<(), FsError> {
         self.ensure_mutable()?;
         let old_trimmed = old_path.trim_matches('/');
@@ -802,13 +805,20 @@ impl<D: BlockDevice> CellosFs<D> {
         }
 
         let old_inode = self.lookup(old_trimmed)?;
-        if old_inode.is_dir() {
-            return Err(FsError::IsADirectory);
-        }
-
-        if old_trimmed == new_trimmed {
+        let components = |path: &'_ str| -> Vec<String> {
+            path.split('/')
+                .filter(|part| !part.is_empty())
+                .map(String::from)
+                .collect()
+        };
+        let (old_parts, new_parts) = (components(old_trimmed), components(new_trimmed));
+        if old_parts == new_parts {
             return Ok(());
         }
+        if old_inode.is_dir() && new_parts.starts_with(&old_parts) {
+            return Err(FsError::InvalidName);
+        }
+        let file_type = if old_inode.is_dir() { 2 } else { 1 };
 
         // Check target does not exist
         match self.lookup(new_trimmed) {
@@ -835,8 +845,8 @@ impl<D: BlockDevice> CellosFs<D> {
         if self.dir_find(&new_parent, new_leaf)?.is_some() {
             return Err(FsError::AlreadyExists);
         }
-        let new_entry =
-            DirEntryRecord::new(old_inode.inode_num, 1, new_leaf).ok_or(FsError::InvalidName)?;
+        let new_entry = DirEntryRecord::new(old_inode.inode_num, file_type, new_leaf)
+            .ok_or(FsError::InvalidName)?;
         self.dir_remove(&mut old_parent, old_leaf)?;
         if old_parent.inode_num == new_parent.inode_num {
             self.dir_insert(&mut old_parent, new_entry)?;

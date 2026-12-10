@@ -479,23 +479,20 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
     }
     fn rename_no_replace(&mut self, old: &str, new: &str) -> Result<(), VfsFsError> {
         let (old, new) = (self.rel_path(old)?, self.rel_path(new)?);
-        // Unsupported/type/duplicate checks are read-only before mutation entry;
-        // a refusal inside the mutator is rolled back by `mutate` anyway.
-        let renamable = self.read(Operation::Rename, old, |fs| {
-            if !fs.lookup(old)?.is_file() {
-                // Directory rename is not implemented.
-                return Ok(Err(VfsFsError::Unsupported));
-            }
+        // Type/duplicate checks are read-only before mutation entry; a refusal
+        // inside the mutator is rolled back by `mutate` anyway. A directory moves
+        // with its subtree; the engine refuses moving one below itself.
+        self.read(Operation::Rename, old, |fs| {
+            fs.lookup(old)?;
             if old == new {
-                return Ok(Ok(()));
+                return Ok(());
             }
             match fs.lookup(new) {
                 Ok(_) => Err(FsError::AlreadyExists),
-                Err(FsError::NotFound) => Ok(Ok(())),
+                Err(FsError::NotFound) => Ok(()),
                 Err(error) => Err(error),
             }
         })?;
-        renamable?;
         self.mutate(Operation::Rename, old, |fs| fs.rename(old, new))
     }
     fn sync(&mut self, path: &str) -> Result<(), VfsFsError> {
@@ -778,15 +775,23 @@ mod tests {
         assert_eq!((m.reads, m.writes, m.flushes), counters);
     }
     #[test]
-    fn unsupported_directory_rename_does_not_poison_following_operations() {
+    fn directory_rename_moves_and_refusals_do_not_poison() {
         let (mut backend, _) = ready();
         assert!(backend.mkdir("/srv/d").is_ok());
+        assert!(backend.write("/srv/d/f", b"in-dir").is_ok());
         assert_eq!(
-            backend.rename_no_replace("/srv/d", "/srv/new"),
-            Err(VfsFsError::Unsupported)
+            backend.rename_no_replace("/srv/d", "/srv/d/below"),
+            Err(VfsFsError::InvalidPath)
         );
         assert_eq!(backend.health(), BackendHealth::Ready);
-        assert!(backend.rmdir("/srv/d").is_ok());
+        assert_eq!(backend.rename_no_replace("/srv/d", "/srv/new"), Ok(()));
+        assert_eq!(
+            backend.read_to_vec("/srv/new/f").as_deref(),
+            Ok(&b"in-dir"[..])
+        );
+        assert_eq!(backend.stat("/srv/d"), Ok(None));
+        assert!(backend.unlink("/srv/new/f").is_ok());
+        assert!(backend.rmdir("/srv/new").is_ok());
         assert!(backend.write("/srv/persist", b"retained").is_ok());
         assert_eq!(
             backend.read_to_vec("/srv/persist").as_deref(),

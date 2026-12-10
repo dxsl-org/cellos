@@ -591,7 +591,11 @@ pub fn cmd_mv(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
             target_resolved.clone()
         };
 
-        let moved = if src_resolved.starts_with("/srv/") && final_dst.starts_with("/srv/") {
+        // CellosFS volumes rename atomically (a directory with its subtree);
+        // elsewhere, or when refused, fall back to copy + delete.
+        let same_native =
+            |area: &str| src_resolved.starts_with(area) && final_dst.starts_with(area);
+        let moved = if same_native("/srv/") || same_native("/data/") {
             vfs_req_ok(&wire::ipc::VfsRequest::Rename {
                 old: &src_resolved,
                 new: &final_dst,

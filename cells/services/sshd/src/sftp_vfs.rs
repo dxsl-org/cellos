@@ -189,7 +189,14 @@ impl Fs for VfsFs {
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
-        self.release(from);
+        // A cached read handle at or below `from` names a path that is going away.
+        let below = |open: &str| {
+            open.strip_prefix(from)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        if self.open.as_ref().is_some_and(|(open, _, _)| below(open)) {
+            self.drop_open();
+        }
         self.vfs.rename(from, to).map_err(error)
     }
 
