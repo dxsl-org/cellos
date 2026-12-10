@@ -232,6 +232,9 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `tr` | InSuite |
 | builtin | `true` | InSuite |
 | builtin | `which` | InSuite |
+| builtin | `df` | InSuite |
+| builtin | `du` | InSuite |
+| builtin | `xargs` | InSuite |
 | sys-tool | `ls` | RetainedWorker |
 | sys-tool | `cat` | RetainedWorker |
 | sys-tool | `echo` | RetainedWorker |
@@ -331,6 +334,8 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `tr` | Run (reads stdin) |
 | `true` | Run |
 | `which` | Run |
+| `df` | Run |
+| `du` | Run |
 | `alias` | Refused 2: shell state |
 | `unalias` | Refused 2: shell state |
 | `cd` | Refused 2: shell state |
@@ -350,6 +355,7 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `clear` | Refused 2: needs a terminal |
 | `exec` | Refused 2: launches a Cell |
 | `hv` | Refused 2: launches a Cell |
+| `xargs` | Refused 2: launches a Cell |
 | `ssh` | ssh client child entry |
 | `select` | Refused 2: pipeline stage |
 | `where` | Refused 2: pipeline stage |
@@ -461,3 +467,5 @@ The cross product is explicit: e.g. `wget` requires N+D+W for each caller above;
 2026-12-09 — B2 (pkg v0, user-approved design `../260712-1000-cell-package-distribution/pkg-v0-sandbox.md`): `pkg` added to the ledger and one-shot blocks (Run; installs into the `/data/bin/` sandbox, external lookup `/bin/NAME` then `/data/bin/NAME`). No other row changed.
 
 2026-12-09 — B4: twelve text/path tools added to the ledger and one-shot blocks (all Run; `cut`, `tr`, `hexdump`, `diff` read stdin): `basename cut diff dirname false hexdump printf seq stat tr true which` (`cells/tools/cellbox/src/cmd_text.rs`). None launches a Cell or mutates state. No other row changed.
+
+2026-12-10 — B4 (second part): `df`, `du` (Run; `cells/tools/cellbox/src/cmd_disk.rs`, `df` reads the new VFS `StatFs` request) and `xargs` (in the shell it runs each built command through the normal dispatch, so it may launch a `/bin` Cell; as a one-shot it is refused like `exec`/`hv`) added to the ledger and one-shot blocks. No other row changed.

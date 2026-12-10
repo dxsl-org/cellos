@@ -291,6 +291,12 @@ pub enum VfsRequest<'a> {
         new_dir: abi::dir_handles::ViDirHandle,
         new: &'a str,
     },
+
+    // ── Volume capacity (B4 `df`). Appended; never reorder. ───────────────────
+    /// Capacity of the volume mounted at or above `path`. Answered with
+    /// `FsStat`, or `Err(Unsupported)` for a mount that has no fixed capacity
+    /// to report (the `/bin` overlay).
+    StatFs(&'a str),
 }
 
 /// Largest `SaveChunk` payload.
@@ -423,7 +429,8 @@ impl VfsRequest<'_> {
             | Self::ReadAsync { .. }
             | Self::ReadFileGrant { .. }
             | Self::OpenRootDir { .. }
-            | Self::Rename { .. } => true,
+            | Self::Rename { .. }
+            | Self::StatFs(_) => true,
             // `Poll`, `ReadGrant` and `WriteGrant` carry a handle the service
             // issued, not a path. They stay reachable so a sealed cell can drain
             // work it started before sealing; the path recorded against the
@@ -495,6 +502,7 @@ impl VfsRequest<'_> {
 
             Self::ListDir(_)
             | Self::Stat(_)
+            | Self::StatFs(_)
             | Self::ReadAsync { .. }
             | Self::Poll { .. }
             | Self::ReadGrant { .. }
@@ -571,6 +579,13 @@ pub enum VfsResponse<'a> {
     SaveId(u32),
     /// `SaveCommit` / `SaveQuery` reply.
     SaveOutcome(SaveOutcome),
+    /// `StatFs` reply: the volume's allocation unit in bytes, how many units it
+    /// has for data and how many of those are free.
+    FsStat {
+        block_size: u32,
+        total_blocks: u64,
+        free_blocks: u64,
+    },
 }
 
 /// Packed entry format and flag bits of [`VfsResponse::DirPage`].
@@ -1308,6 +1323,24 @@ mod session_wire_tests {
         for req in [mkdir, rmdir, rename] {
             assert!(req.requires_mutation_authority() && !req.is_path_addressed());
         }
+    }
+
+    #[test]
+    fn statfs_appends_after_rename_at_and_fs_stat_after_save_outcome() {
+        let mut out = [0; 32];
+        let req = VfsRequest::StatFs("/data");
+        assert_eq!(encode(&req, &mut out).unwrap(), b"\x2e\x05/data");
+        // Names a path and reads only: refused to a sealed cell, never needs W.
+        assert!(req.is_path_addressed() && !req.requires_mutation_authority());
+        let reply = VfsResponse::FsStat {
+            block_size: 4096,
+            total_blocks: 300,
+            free_blocks: 2,
+        };
+        assert_eq!(
+            encode(&reply, &mut out).unwrap(),
+            b"\x10\x80\x20\xac\x02\x02"
+        );
     }
 
     #[test]

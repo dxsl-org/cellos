@@ -25,6 +25,22 @@ pub(crate) fn handle_path_request(
 
         VfsRequest::Write { path, content } => write_file(vfs, caller, path, content),
 
+        // Reveals only volume totals, but still names a path the caller must
+        // be able to read: no probing of mounts it cannot see.
+        VfsRequest::StatFs(p) => {
+            if !vfs.access.can_read(caller, p) {
+                return Some(VfsResponse::Err(VfsError::Denied as u8));
+            }
+            match vfs.statfs(p) {
+                Ok((block_size, total_blocks, free_blocks)) => VfsResponse::FsStat {
+                    block_size,
+                    total_blocks,
+                    free_blocks,
+                },
+                Err(error) => VfsResponse::Err(error.wire()),
+            }
+        }
+
         VfsRequest::Append { path, content } => {
             if crate::access::is_guest_disk_path(path) || !vfs.access.can_write(caller, path) {
                 return Some(VfsResponse::Err(VfsError::Denied as u8));

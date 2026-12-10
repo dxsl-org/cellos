@@ -133,6 +133,14 @@ pub trait FsBackend: Send {
     }
 
     fn append(&mut self, path: &str, content: &[u8]) -> Result<(), FsError>;
+
+    /// Capacity of the volume holding `path`: `(block_size, total_blocks,
+    /// free_blocks)`, counted in the backend's own allocation unit. The default
+    /// is `Unsupported` (a mount with no fixed capacity, such as `/bin`).
+    fn statfs(&self, path: &str) -> Result<(u32, u64, u64), FsError> {
+        let _ = path;
+        Err(FsError::Unsupported)
+    }
     /// mkdir -p semantics on FAT; single-level create on RamFS.
     fn mkdir(&mut self, path: &str) -> Result<(), FsError>;
 

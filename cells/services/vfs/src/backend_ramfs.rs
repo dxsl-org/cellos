@@ -334,6 +334,12 @@ impl FsBackend for RamFsBackend {
         self.get_file_data(path).map(|d| d.len() as u64)
     }
 
+    /// Byte-granular: the bound is [`MAX_BYTES`] of names and content.
+    fn statfs(&self, _path: &str) -> Result<(u32, u64, u64), FsError> {
+        let total = MAX_BYTES as u64;
+        Ok((1, total, total.saturating_sub(self.usage.bytes as u64)))
+    }
+
     fn read_to_vec(&self, path: &str) -> Result<Vec<u8>, FsError> {
         self.get_file_data(path).map(|d| d.to_vec())
     }

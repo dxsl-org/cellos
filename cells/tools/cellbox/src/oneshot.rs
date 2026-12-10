@@ -110,6 +110,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("tr", Class::Run),
     ("true", Class::Run),
     ("which", Class::Run),
+    ("df", Class::Run),
+    ("du", Class::Run),
     ("alias", Class::State),
     ("unalias", Class::State),
     ("cd", Class::State),
@@ -129,6 +131,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("clear", Class::Terminal),
     ("exec", Class::Launch),
     ("hv", Class::Launch),
+    // Runs the commands it builds, which may be Cells.
+    ("xargs", Class::Launch),
     ("ssh", Class::Reserved),
     ("select", Class::Stage),
     ("where", Class::Stage),
@@ -504,7 +508,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 82);
+        assert_eq!(TABLE.len(), 85);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -515,7 +519,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [56, 16, 1, 2, 1, 6]
+            [58, 16, 1, 3, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));

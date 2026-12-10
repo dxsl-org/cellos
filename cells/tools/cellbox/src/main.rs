@@ -81,6 +81,7 @@ ostd::declare_custom_heap!(HEAP_ARENA_BYTES);
 
 mod bgjobs;
 mod cmd_cwd;
+mod cmd_disk;
 mod cmd_fs;
 mod cmd_machine;
 mod cmd_sys;
@@ -106,7 +107,7 @@ mod text_engine;
 mod text_tools;
 mod top;
 mod typed;
-
+mod xargs;
 // Interactive REPL only: the shell_test harness drives `executor::capture_line`
 // directly, so the line editor, alias table, history and config client have no
 // caller there. Gating them keeps that build warning-free instead of carrying a

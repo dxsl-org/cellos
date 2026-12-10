@@ -93,9 +93,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   mất điện giữa chừng thì phần đầu còn trong `.~t`).
   Còn mở: symlink, rename thư mục (VFS chỉ đổi tên file); httpd `/api/files` vẫn lỗi liệt kê theo path dưới cwd handle.
 - [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
-  `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`.
-  Còn mở: `xargs` (cần chạy lệnh con từ builtin), `less`/`more` (cần terminal raw), `du`, `df` (cần syscall/VFS
-  stat dung lượng), `tar`/`gzip`, `chmod`/`ln` (cần ABI, owner duyệt), `man`.
+  `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`. Đợt 2 xong: `df`/`du`
+  (`cmd_disk.rs`, VFS có request `StatFs` mới), `xargs` (`xargs.rs`, chạy lệnh con qua dispatch của shell; one-shot
+  từ chối như `exec`). Ghi ở `docs/cellbox-cli.md`.
+  Còn mở: `less`/`more` (cần terminal raw), `tar`/`gzip`, `chmod`/`ln` (cần ABI, owner duyệt), `man`.
 - [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay

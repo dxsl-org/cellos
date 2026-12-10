@@ -53,6 +53,8 @@ mod pending;
 mod prepared_cwd;
 mod quota;
 mod save;
+#[cfg(test)]
+mod statfs_tests;
 mod subtree;
 
 use manager::VfsManager;

@@ -208,6 +208,25 @@ impl VfsClient {
         }
     }
 
+    /// Capacity of the volume serving `path`: `(block_size, total_blocks,
+    /// free_blocks)`. `NotSupported` for a mount without a fixed capacity.
+    pub fn statfs(&mut self, path: &str) -> ViResult<(u32, u64, u64)> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(&VfsRequest::StatFs(path), &mut resp_buf)
+            .into_result()?
+        {
+            VfsResponse::FsStat {
+                block_size,
+                total_blocks,
+                free_blocks,
+            } => Ok((block_size, total_blocks, free_blocks)),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
     /// List directory entries at `path`.
     ///
     /// Returns a newline-separated UTF-8 byte string of entry names.

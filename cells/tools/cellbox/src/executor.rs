@@ -1183,6 +1183,9 @@ pub const BUILTINS: &[&str] = &[
     "tr",
     "true",
     "which",
+    "df",
+    "du",
+    "xargs",
 ];
 
 // ── Shell-global state ────────────────────────────────────────────────────────
@@ -2631,6 +2634,8 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "tr" => Status(crate::cmd_text::cmd_tr),
         "true" => Status(crate::cmd_text::cmd_true),
         "which" => Status(crate::cmd_text::cmd_which),
+        "df" => Status(crate::cmd_disk::cmd_df),
+        "du" => Status(crate::cmd_disk::cmd_du),
         "help" => Status(|_| crate::commands::cmd_help().map(|_| 0).unwrap_or(1)),
         "test" => Status(|args| {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -2715,6 +2720,49 @@ fn literal_cmd(argv: &[String]) -> Cmd {
     }
 }
 
+/// `xargs` (B4): build command lines from stdin and run each one as this shell
+/// would run it (builtin, function, or `/bin` Cell through the normal admission of
+/// `spawn_external`). Each invocation gets no stdin, like `xargs` without `-o`.
+fn cmd_xargs(args: &[String], jobs: &mut Jobs) -> i32 {
+    use crate::xargs;
+    let plan = match xargs::parse(args) {
+        Ok(plan) => plan,
+        Err(usage) => {
+            shell_stderrln(&usage);
+            return 2;
+        }
+    };
+    let input = shell_stdin();
+    let inputs = match xargs::split(&input, plan.nul) {
+        Ok(inputs) => inputs,
+        Err(why) => {
+            shell_stderrln(&why);
+            return 1;
+        }
+    };
+    let mut statuses = Vec::new();
+    for argv in xargs::invocations(&plan, &inputs) {
+        // xargs never runs shell state changes: they would act on this shell.
+        if matches!(
+            crate::oneshot::class_of(&argv[0]),
+            Some(crate::oneshot::Class::State | crate::oneshot::Class::Stage)
+        ) {
+            shell_stderrln(&alloc::format!(
+                "xargs: {}: not runnable from xargs",
+                argv[0]
+            ));
+            return 126;
+        }
+        state::clear_stdin();
+        let status = dispatch_builtin(&argv[0], &argv[1..], jobs);
+        statuses.push(status);
+        if xargs::stops(status) {
+            break;
+        }
+    }
+    xargs::fold_status(&statuses)
+}
+
 /// Dispatch to the matching shell built-in: the catalog table first, then the
 /// shell-only state, session and launch built-ins.
 ///
@@ -2748,6 +2796,7 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
     }
 
     match prog {
+        "xargs" => cmd_xargs(args, jobs),
         "ssh" => crate::ssh::cmd_ssh(args),
         "completion" => cmd_completion(args),
         "hv" => cmd_hv(args),

@@ -295,6 +295,17 @@ impl VfsManager {
             .map_or(Err(FsError::Unavailable), |b| b.sync(path))
     }
 
+    /// Capacity of the mount that serves `path` (see [`FsBackend::statfs`]).
+    pub fn statfs(&self, path: &str) -> Result<(u32, u64, u64), FsError> {
+        if !self.healthy(path) {
+            return Err(FsError::Unavailable);
+        }
+        self.mounts
+            .backend(path)
+            .ok_or(FsError::Unavailable)?
+            .statfs(path)
+    }
+
     pub fn append(&mut self, path: &str, content: &[u8]) -> Result<(), FsError> {
         let created = self.would_create(path);
         let result = self

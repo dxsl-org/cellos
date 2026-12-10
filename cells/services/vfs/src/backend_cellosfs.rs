@@ -338,6 +338,12 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
             .map(|(size, _)| size)
             .ok_or(VfsFsError::NotFound)
     }
+    fn statfs(&self, path: &str) -> Result<(u32, u64, u64), VfsFsError> {
+        self.read(Operation::Stat, path, |fs| {
+            let sb = fs.superblock();
+            Ok((sb.block_size, sb.total_blocks, fs.free_blocks()))
+        })
+    }
     fn read_to_vec(&self, path: &str) -> Result<Vec<u8>, VfsFsError> {
         let rel = self.rel_path(path)?;
         self.read(Operation::Read, path, |fs| {

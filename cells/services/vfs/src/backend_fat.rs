@@ -527,6 +527,17 @@ impl FsBackend for FatBackend {
         self.list_page_filtered(path, start, out, &|_| false)
     }
 
+    /// From the FS Information Sector on FAT32 (the count fatfs keeps current
+    /// while mounted; a stale count from another OS is not recomputed).
+    fn statfs(&self, _path: &str) -> Result<(u32, u64, u64), FsError> {
+        let stats = self.volume_fs()?.stats().map_err(fat_error)?;
+        Ok((
+            stats.cluster_size(),
+            u64::from(stats.total_clusters()),
+            u64::from(stats.free_clusters()),
+        ))
+    }
+
     fn stat(&self, path: &str) -> Result<Option<(u64, bool)>, FsError> {
         let fs = self.volume_fs()?;
         let rel = self.rel_allow_root(path);
