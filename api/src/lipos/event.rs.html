@@ -302,27 +302,40 @@
 <a href=#302 id=302 data-nosnippet>302</a>        <span class="self">self</span>.push(OverlayEntry::popup(alloc::boxed::Box::new(placed)));
 <a href=#303 id=303 data-nosnippet>303</a>    }
 <a href=#304 id=304 data-nosnippet>304</a>
-<a href=#305 id=305 data-nosnippet>305</a>    <span class="doccomment">/// Show `cursor` while the pointer is over this widget: call it while
-<a href=#306 id=306 data-nosnippet>306</a>    /// handling a `MouseMove` inside the widget. The arrow returns when no
-<a href=#307 id=307 data-nosnippet>307</a>    /// widget asks.
-<a href=#308 id=308 data-nosnippet>308</a>    </span><span class="kw">pub fn </span>set_cursor(<span class="kw-2">&amp;</span><span class="self">self</span>, cursor: <span class="kw">crate</span>::platform::CursorIcon) {
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="self">self</span>.region.borrow_mut().set_cursor(cursor);
-<a href=#310 id=310 data-nosnippet>310</a>    }
-<a href=#311 id=311 data-nosnippet>311</a>
-<a href=#312 id=312 data-nosnippet>312</a>    <span class="doccomment">/// Close the topmost overlay after this event pass.
-<a href=#313 id=313 data-nosnippet>313</a>    </span><span class="kw">pub fn </span>pop_overlay(<span class="kw-2">&amp;</span><span class="self">self</span>) {
-<a href=#314 id=314 data-nosnippet>314</a>        <span class="self">self</span>.actions.borrow_mut().push(OverlayAction::Pop);
-<a href=#315 id=315 data-nosnippet>315</a>    }
-<a href=#316 id=316 data-nosnippet>316</a>
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="doccomment">/// Show a toast after this event pass.
-<a href=#318 id=318 data-nosnippet>318</a>    </span><span class="kw">pub fn </span>show_toast(<span class="kw-2">&amp;</span><span class="self">self</span>, config: ToastConfig) {
-<a href=#319 id=319 data-nosnippet>319</a>        <span class="self">self</span>.actions
-<a href=#320 id=320 data-nosnippet>320</a>            .borrow_mut()
-<a href=#321 id=321 data-nosnippet>321</a>            .push(OverlayAction::ShowToast(config));
-<a href=#322 id=322 data-nosnippet>322</a>    }
-<a href=#323 id=323 data-nosnippet>323</a>
-<a href=#324 id=324 data-nosnippet>324</a>    <span class="kw">fn </span>push(<span class="kw-2">&amp;</span><span class="self">self</span>, entry: OverlayEntry) {
-<a href=#325 id=325 data-nosnippet>325</a>        <span class="self">self</span>.actions.borrow_mut().push(OverlayAction::Push(entry));
-<a href=#326 id=326 data-nosnippet>326</a>    }
-<a href=#327 id=327 data-nosnippet>327</a>}
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="doccomment">/// [`push_popup_at`](Self::push_popup_at) for a popup that takes the
+<a href=#306 id=306 data-nosnippet>306</a>    /// keys while it is on top, before the focused widget: a menu or a
+<a href=#307 id=307 data-nosnippet>307</a>    /// picker.
+<a href=#308 id=308 data-nosnippet>308</a>    </span><span class="kw">pub fn </span>push_menu_at(
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#310 id=310 data-nosnippet>310</a>        anchor: Rect,
+<a href=#311 id=311 data-nosnippet>311</a>        placement: <span class="kw">crate</span>::popup::Placement,
+<a href=#312 id=312 data-nosnippet>312</a>        widget: <span class="kw">impl </span>IntoNode,
+<a href=#313 id=313 data-nosnippet>313</a>    ) {
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="kw">let </span>placed = <span class="kw">crate</span>::popup::Placed::new(widget, anchor, placement);
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="self">self</span>.push(OverlayEntry::menu(alloc::boxed::Box::new(placed)));
+<a href=#316 id=316 data-nosnippet>316</a>    }
+<a href=#317 id=317 data-nosnippet>317</a>
+<a href=#318 id=318 data-nosnippet>318</a>    <span class="doccomment">/// Show `cursor` while the pointer is over this widget: call it while
+<a href=#319 id=319 data-nosnippet>319</a>    /// handling a `MouseMove` inside the widget. The arrow returns when no
+<a href=#320 id=320 data-nosnippet>320</a>    /// widget asks.
+<a href=#321 id=321 data-nosnippet>321</a>    </span><span class="kw">pub fn </span>set_cursor(<span class="kw-2">&amp;</span><span class="self">self</span>, cursor: <span class="kw">crate</span>::platform::CursorIcon) {
+<a href=#322 id=322 data-nosnippet>322</a>        <span class="self">self</span>.region.borrow_mut().set_cursor(cursor);
+<a href=#323 id=323 data-nosnippet>323</a>    }
+<a href=#324 id=324 data-nosnippet>324</a>
+<a href=#325 id=325 data-nosnippet>325</a>    <span class="doccomment">/// Close the topmost overlay after this event pass.
+<a href=#326 id=326 data-nosnippet>326</a>    </span><span class="kw">pub fn </span>pop_overlay(<span class="kw-2">&amp;</span><span class="self">self</span>) {
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="self">self</span>.actions.borrow_mut().push(OverlayAction::Pop);
+<a href=#328 id=328 data-nosnippet>328</a>    }
+<a href=#329 id=329 data-nosnippet>329</a>
+<a href=#330 id=330 data-nosnippet>330</a>    <span class="doccomment">/// Show a toast after this event pass.
+<a href=#331 id=331 data-nosnippet>331</a>    </span><span class="kw">pub fn </span>show_toast(<span class="kw-2">&amp;</span><span class="self">self</span>, config: ToastConfig) {
+<a href=#332 id=332 data-nosnippet>332</a>        <span class="self">self</span>.actions
+<a href=#333 id=333 data-nosnippet>333</a>            .borrow_mut()
+<a href=#334 id=334 data-nosnippet>334</a>            .push(OverlayAction::ShowToast(config));
+<a href=#335 id=335 data-nosnippet>335</a>    }
+<a href=#336 id=336 data-nosnippet>336</a>
+<a href=#337 id=337 data-nosnippet>337</a>    <span class="kw">fn </span>push(<span class="kw-2">&amp;</span><span class="self">self</span>, entry: OverlayEntry) {
+<a href=#338 id=338 data-nosnippet>338</a>        <span class="self">self</span>.actions.borrow_mut().push(OverlayAction::Push(entry));
+<a href=#339 id=339 data-nosnippet>339</a>    }
+<a href=#340 id=340 data-nosnippet>340</a>}
 </code></pre></div></section></main></body></html>

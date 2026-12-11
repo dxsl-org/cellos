@@ -50,14 +50,16 @@ set by the method of the same name.</p>
 <ul>
 <li>Layout: <code>Column</code>, <code>Row</code>, <code>FlexRow</code>/<code>FlexColumn</code> (grow, wrap, justify, align), <code>ScrollArea</code>.</li>
 <li>Widgets: <code>Text</code> (weights, italics, wrap, elide, alignment, font fallback), <code>Button</code>, <code>TextEdit</code>
-(single and multi line, selection, undo, clipboard, IME), <code>Checkbox</code>, <code>Slider</code>, <code>ProgressBar</code>,
+(single and multi line, selection, undo, clipboard, IME), <code>Checkbox</code>, <code>Switch</code>, <code>RadioGroup</code>, <code>SpinBox</code>,
+<code>Slider</code> (range, step, vertical), <code>ProgressBar</code>, <code>Spinner</code>,
 <code>Dropdown</code>, virtualised <code>ListView</code>, <code>TabWidget</code>, <code>Card</code>, <code>Image</code>, <code>Drawing</code>, <code>RichText</code>, <code>Markdown</code>,
 charts, dialogs and toasts.</li>
 <li>Box properties on any widget (<code>Decoration</code>): background colour or linear gradient, rounded corners,
 border, opacity, clip, padding, <code>enabled</code>, <code>focusable</code>.</li>
 <li>Input: <code>TouchArea</code> (taps, drags, right and double clicks, wheel, hover, cursor shape), <code>KeyArea</code>,
 <code>FocusHandle</code>.</li>
-<li>Popups: <code>PopupAnchor</code> + <code>PopupHandle</code> (open next to a widget or at a point), <code>Dialog</code>, <code>Toast</code>.</li>
+<li>Popups: <code>PopupAnchor</code> + <code>PopupHandle</code> (open next to a widget or at a point), menus (<code>MenuBar</code>,
+<code>ContextMenuArea</code>, <code>Menu</code>, <code>MenuItem</code>), <code>Tooltip</code>, <code>Dialog</code>, <code>Toast</code>.</li>
 <li>Time: <code>Timer</code>, <code>Animated</code> values with easing, <code>App::channel</code> to hand results from other threads (<code>std</code>).</li>
 <li>Models: <code>VecModel</code>/<code>ModelRc</code> lists that rows follow.</li>
 <li>Themes: light, dark and paper; <code>App::follow_palette</code> switches them from UI code.</li>
