@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["FontFace"],"fn":["is_combining_mark","normalized_chars"],"struct":["TextFonts"]};
+window.SIDEBAR_ITEMS = {"fn":["is_combining_mark","normalized_chars"]};

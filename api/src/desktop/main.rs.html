@@ -17,7 +17,7 @@
 <a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>display_proto::PixelFormat;
 <a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>lipos_cellos::Surface;
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>lipos_cellos::{ShellTheme, ThemePreferenceState};
-<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>lipos_text::typography::TextFonts;
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>lipos_text::fonts::Fonts;
 <a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>ostd::display::ViSurface;
 <a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span>ostd::input::{InputEvent, KeyState, KeySym, Modifiers, MouseButton};
 <a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span>ostd::syscall::{
@@ -102,7 +102,7 @@
 <a href=#102 id=102 data-nosnippet>102</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>registry = AppRegistry::new();
 <a href=#103 id=103 data-nosnippet>103</a>    <span class="kw">let </span><span class="kw-2">mut </span>tb_state = TaskbarState::new();
 <a href=#104 id=104 data-nosnippet>104</a>    <span class="kw">let </span><span class="kw-2">mut </span>sp_state = SpotlightState::new();
-<a href=#105 id=105 data-nosnippet>105</a>    <span class="kw">let </span><span class="kw-2">mut </span>fonts = TextFonts::new();
+<a href=#105 id=105 data-nosnippet>105</a>    <span class="kw">let </span><span class="kw-2">mut </span>fonts = Fonts::new();
 <a href=#106 id=106 data-nosnippet>106</a>
 <a href=#107 id=107 data-nosnippet>107</a>    <span class="comment">// Focus is initially left to the shell so terminal / serial prompt works at boot.
 <a href=#108 id=108 data-nosnippet>108</a>    // Spotlight requests focus when opened and releases it when closed.

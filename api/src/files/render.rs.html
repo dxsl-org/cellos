@@ -16,7 +16,7 @@
 <a href=#16 id=16 data-nosnippet>16</a>    SegmentedControl, StatusBar, Toolbar,
 <a href=#17 id=17 data-nosnippet>17</a>};
 <a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>lipos_cellos::Surface;
-<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>lipos_text::typography::{FontFace, TextFonts};
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>lipos_text::fonts::{FontId, Fonts};
 <a href=#20 id=20 data-nosnippet>20</a>
 <a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span><span class="kw">crate</span>::app::FilesApp;
 <a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span><span class="kw">crate</span>::draw::{draw_label, fill_rect, stroke_rect};
@@ -29,7 +29,7 @@
 <a href=#29 id=29 data-nosnippet>29</a>
 <a href=#30 id=30 data-nosnippet>30</a><span class="kw">impl</span>&lt;F: FileSystem&gt; FilesApp&lt;F&gt; {
 <a href=#31 id=31 data-nosnippet>31</a>    <span class="doccomment">/// Draw the whole window and mark it damaged.
-<a href=#32 id=32 data-nosnippet>32</a>    </span><span class="kw">pub fn </span>render(<span class="kw-2">&amp;</span><span class="self">self</span>, surf: <span class="kw-2">&amp;mut </span>Surface, fonts: <span class="kw-2">&amp;mut </span>TextFonts) {
+<a href=#32 id=32 data-nosnippet>32</a>    </span><span class="kw">pub fn </span>render(<span class="kw-2">&amp;</span><span class="self">self</span>, surf: <span class="kw-2">&amp;mut </span>Surface, fonts: <span class="kw-2">&amp;mut </span>Fonts) {
 <a href=#33 id=33 data-nosnippet>33</a>        <span class="kw">let </span>sw = <span class="self">self</span>.width;
 <a href=#34 id=34 data-nosnippet>34</a>        <span class="kw">let </span>sh = <span class="self">self</span>.height;
 <a href=#35 id=35 data-nosnippet>35</a>        <span class="kw">let </span>theme = theme::system();
@@ -135,7 +135,7 @@
 <a href=#135 id=135 data-nosnippet>135</a>
 <a href=#136 id=136 data-nosnippet>136</a><span class="kw">fn </span>segments(
 <a href=#137 id=137 data-nosnippet>137</a>    surf: <span class="kw-2">&amp;mut </span>Surface,
-<a href=#138 id=138 data-nosnippet>138</a>    fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#138 id=138 data-nosnippet>138</a>    fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#139 id=139 data-nosnippet>139</a>    theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#140 id=140 data-nosnippet>140</a>    at: Segments,
 <a href=#141 id=141 data-nosnippet>141</a>    labels: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str],
@@ -150,7 +150,7 @@
 <a href=#150 id=150 data-nosnippet>150</a>/// listing below, and an accent outline around the focused pane.
 <a href=#151 id=151 data-nosnippet>151</a></span><span class="kw">fn </span>render_pane(
 <a href=#152 id=152 data-nosnippet>152</a>    surf: <span class="kw-2">&amp;mut </span>Surface,
-<a href=#153 id=153 data-nosnippet>153</a>    fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#153 id=153 data-nosnippet>153</a>    fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#154 id=154 data-nosnippet>154</a>    theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#155 id=155 data-nosnippet>155</a>    mode: ViewMode,
 <a href=#156 id=156 data-nosnippet>156</a>    pane: <span class="kw-2">&amp;</span>PaneView&lt;<span class="lifetime">'_</span>&gt;,
@@ -177,7 +177,7 @@
 <a href=#177 id=177 data-nosnippet>177</a>        frame.w.saturating_sub(<span class="number">20</span>),
 <a href=#178 id=178 data-nosnippet>178</a>        <span class="number">18</span>,
 <a href=#179 id=179 data-nosnippet>179</a>        pane.path,
-<a href=#180 id=180 data-nosnippet>180</a>        FontFace::UiSemibold,
+<a href=#180 id=180 data-nosnippet>180</a>        FontId::UI_SEMIBOLD,
 <a href=#181 id=181 data-nosnippet>181</a>        <span class="number">13.0</span>,
 <a href=#182 id=182 data-nosnippet>182</a>        header_fg,
 <a href=#183 id=183 data-nosnippet>183</a>    );
@@ -199,7 +199,7 @@
 <a href=#199 id=199 data-nosnippet>199</a><span class="doccomment">/// The entries of one folder in the current view mode.
 <a href=#200 id=200 data-nosnippet>200</a></span><span class="kw">fn </span>render_listing(
 <a href=#201 id=201 data-nosnippet>201</a>    surf: <span class="kw-2">&amp;mut </span>Surface,
-<a href=#202 id=202 data-nosnippet>202</a>    fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#202 id=202 data-nosnippet>202</a>    fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#203 id=203 data-nosnippet>203</a>    theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#204 id=204 data-nosnippet>204</a>    mode: ViewMode,
 <a href=#205 id=205 data-nosnippet>205</a>    items: <span class="kw-2">&amp;</span>[FileItem],

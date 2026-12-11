@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["button","card","checkbox","column_of","divider","drawing","dropdown","flex_column","flex_row","image","list","markdown","progress","rich_text","row_of","scroll","slider","space","text","text_edit","touch","when"],"macro":[["column",1],["row",1]],"trait":["IntoNode"]};

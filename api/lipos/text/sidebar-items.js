@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ELLIPSIS"],"enum":["FontFamily","FontWeight","HorizontalAlignment","TextOverflow","TextWrap","VerticalAlignment"],"struct":["FontId","Fonts","LayoutOptions","Line","ShapedGlyph","TextLayout","TextRun","TextStyle"]};

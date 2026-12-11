@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["font_atlas","typography"]};
+window.SIDEBAR_ITEMS = {"mod":["font_atlas","fonts","layout","run","typography"]};

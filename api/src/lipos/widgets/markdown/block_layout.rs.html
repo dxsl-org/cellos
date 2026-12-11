@@ -74,9 +74,9 @@
 <a href=#74 id=74 data-nosnippet>74</a>        MarkdownBlock::Heading { level, text } =&gt; {
 <a href=#75 id=75 data-nosnippet>75</a>            <span class="kw">let </span>scale = [<span class="number">1.5</span>, <span class="number">1.3</span>, <span class="number">1.15</span>, <span class="number">1.05</span>][(<span class="kw-2">*</span>level).clamp(<span class="number">1</span>, <span class="number">4</span>) <span class="kw">as </span>usize - <span class="number">1</span>];
 <a href=#76 id=76 data-nosnippet>76</a>            <span class="kw">let </span>size_px = font_px(base_px * scale, base_px);
-<a href=#77 id=77 data-nosnippet>77</a>            <span class="kw">let </span>w = font.font.measure(text, size_px);
+<a href=#77 id=77 data-nosnippet>77</a>            <span class="kw">let </span>w = font.measure_at(text, size_px);
 <a href=#78 id=78 data-nosnippet>78</a>            (
-<a href=#79 id=79 data-nosnippet>79</a>                Size::new(w, font.font.line_height(size_px)),
+<a href=#79 id=79 data-nosnippet>79</a>                Size::new(w, font.line_height_at(size_px)),
 <a href=#80 id=80 data-nosnippet>80</a>                Body::Heading { size_px },
 <a href=#81 id=81 data-nosnippet>81</a>            )
 <a href=#82 id=82 data-nosnippet>82</a>        }
@@ -85,11 +85,11 @@
 <a href=#85 id=85 data-nosnippet>85</a>        MarkdownBlock::ListItem { indent, spans, .. } =&gt; words(list_x(<span class="kw-2">*</span>indent), spans, font),
 <a href=#86 id=86 data-nosnippet>86</a>        MarkdownBlock::CodeBlock { lines, .. } =&gt; {
 <a href=#87 id=87 data-nosnippet>87</a>            <span class="kw">let </span>size_px = font_px((base_px * <span class="number">0.9</span>).max(<span class="number">11.0</span>), base_px);
-<a href=#88 id=88 data-nosnippet>88</a>            <span class="kw">let </span>line_h = font.font.line_height(size_px);
+<a href=#88 id=88 data-nosnippet>88</a>            <span class="kw">let </span>line_h = font.line_height_at(size_px);
 <a href=#89 id=89 data-nosnippet>89</a>            <span class="kw">let </span>w = <span class="kw">if </span>max_w.is_finite() {
 <a href=#90 id=90 data-nosnippet>90</a>                max_w
 <a href=#91 id=91 data-nosnippet>91</a>            } <span class="kw">else </span>{
-<a href=#92 id=92 data-nosnippet>92</a>                <span class="kw">let </span>widest = lines.iter().map(|l| font.font.measure(l, size_px));
+<a href=#92 id=92 data-nosnippet>92</a>                <span class="kw">let </span>widest = lines.iter().map(|l| font.measure_at(l, size_px));
 <a href=#93 id=93 data-nosnippet>93</a>                widest.fold(<span class="number">0.0</span>, f32::max) + CODE_PAD.<span class="number">0 </span>* <span class="number">2.0
 <a href=#94 id=94 data-nosnippet>94</a>            </span>};
 <a href=#95 id=95 data-nosnippet>95</a>            <span class="kw">let </span>h = lines.len() <span class="kw">as </span>f32 * line_h + CODE_PAD.<span class="number">1 </span>* <span class="number">2.0</span>;

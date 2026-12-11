@@ -10,7 +10,7 @@
 <a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span>lipos::render::Color;
 <a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span>lipos::theme::Theme;
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span>lipos_cellos::Surface;
-<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>lipos_text::typography::{FontFace, TextFonts};
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>lipos_text::fonts::{FontId, Fonts};
 <a href=#14 id=14 data-nosnippet>14</a>
 <a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">crate</span>::draw::{draw_label, fill_rect, stroke_rect};
 <a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span><span class="kw">crate</span>::fs::FsResult;
@@ -159,7 +159,7 @@
 <a href=#159 id=159 data-nosnippet>159</a>
 <a href=#160 id=160 data-nosnippet>160</a><span class="kw">pub fn </span>render(
 <a href=#161 id=161 data-nosnippet>161</a>    surf: <span class="kw-2">&amp;mut </span>Surface,
-<a href=#162 id=162 data-nosnippet>162</a>    fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#162 id=162 data-nosnippet>162</a>    fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#163 id=163 data-nosnippet>163</a>    theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#164 id=164 data-nosnippet>164</a>    state: <span class="kw-2">&amp;</span>QuickLookState,
 <a href=#165 id=165 data-nosnippet>165</a>    win_w: u32,
@@ -198,7 +198,7 @@
 <a href=#198 id=198 data-nosnippet>198</a>        ql_w.saturating_sub(<span class="number">28</span>),
 <a href=#199 id=199 data-nosnippet>199</a>        <span class="number">20</span>,
 <a href=#200 id=200 data-nosnippet>200</a>        <span class="kw-2">&amp;</span>title_text,
-<a href=#201 id=201 data-nosnippet>201</a>        FontFace::UiSemibold,
+<a href=#201 id=201 data-nosnippet>201</a>        FontId::UI_SEMIBOLD,
 <a href=#202 id=202 data-nosnippet>202</a>        <span class="number">14.0</span>,
 <a href=#203 id=203 data-nosnippet>203</a>        theme.text_primary(),
 <a href=#204 id=204 data-nosnippet>204</a>    );
@@ -206,9 +206,9 @@
 <a href=#206 id=206 data-nosnippet>206</a>    <span class="kw">let </span>body_x = ql_x + <span class="number">20</span>;
 <a href=#207 id=207 data-nosnippet>207</a>    <span class="kw">let </span>body_w = ql_w.saturating_sub(<span class="number">40</span>);
 <a href=#208 id=208 data-nosnippet>208</a>    <span class="kw">let </span>(face, size) = <span class="kw">if </span>state.kind.is_text() {
-<a href=#209 id=209 data-nosnippet>209</a>        (FontFace::MonoRegular, <span class="number">13.0</span>)
+<a href=#209 id=209 data-nosnippet>209</a>        (FontId::MONO, <span class="number">13.0</span>)
 <a href=#210 id=210 data-nosnippet>210</a>    } <span class="kw">else </span>{
-<a href=#211 id=211 data-nosnippet>211</a>        (FontFace::UiRegular, <span class="number">14.0</span>)
+<a href=#211 id=211 data-nosnippet>211</a>        (FontId::UI, <span class="number">14.0</span>)
 <a href=#212 id=212 data-nosnippet>212</a>    };
 <a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span><span class="kw-2">mut </span>line_y = ql_y + header_h <span class="kw">as </span>i32 + <span class="number">16</span>;
 <a href=#214 id=214 data-nosnippet>214</a>    <span class="kw">for </span>line <span class="kw">in </span><span class="kw-2">&amp;</span>state.lines {
@@ -254,7 +254,7 @@
 <a href=#254 id=254 data-nosnippet>254</a>        ql_w - <span class="number">32</span>,
 <a href=#255 id=255 data-nosnippet>255</a>        <span class="number">20</span>,
 <a href=#256 id=256 data-nosnippet>256</a>        <span class="kw-2">&amp;</span>footer_text,
-<a href=#257 id=257 data-nosnippet>257</a>        FontFace::UiRegular,
+<a href=#257 id=257 data-nosnippet>257</a>        FontId::UI,
 <a href=#258 id=258 data-nosnippet>258</a>        <span class="number">12.0</span>,
 <a href=#259 id=259 data-nosnippet>259</a>        theme.text_secondary(),
 <a href=#260 id=260 data-nosnippet>260</a>    );

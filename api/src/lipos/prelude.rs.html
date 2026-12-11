@@ -1,36 +1,38 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `libs/lipos/src/prelude.rs`."><title>prelude.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="lipos" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">lipos/</div>prelude.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MIT OR Apache-2.0
-<a href=#2 id=2 data-nosnippet>2</a></span><span class="doccomment">//! What an app needs: `use lipos::prelude::*` imports the builder (`text`,
-<a href=#3 id=3 data-nosnippet>3</a>//! `button`, …), the types its closures name and the app runner. A widget
-<a href=#4 id=4 data-nosnippet>4</a>//! author adds [`widget`].
-<a href=#5 id=5 data-nosnippet>5</a>//!
-<a href=#6 id=6 data-nosnippet>6</a>//! The stacking macros are named explicitly, `lipos::column![..]` or
-<a href=#7 id=7 data-nosnippet>7</a>//! `use lipos::{column, row};`: a glob import of `column` would be ambiguous
-<a href=#8 id=8 data-nosnippet>8</a>//! with `core::column!`.
-<a href=#9 id=9 data-nosnippet>9</a>
-<a href=#10 id=10 data-nosnippet>10</a></span><span class="kw">pub use </span><span class="kw">crate</span>::build::{
-<a href=#11 id=11 data-nosnippet>11</a>    button, card, checkbox, divider, drawing, dropdown, flex_column, flex_row, image, list,
-<a href=#12 id=12 data-nosnippet>12</a>    markdown, progress, rich_text, scroll, slider, space, text, text_edit, touch, IntoNode,
-<a href=#13 id=13 data-nosnippet>13</a>};
-<a href=#14 id=14 data-nosnippet>14</a><span class="kw">pub use </span><span class="kw">crate</span>::event::{Event, KeyCode, Modifiers, MouseButton};
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub use </span><span class="kw">crate</span>::layout::Length;
-<a href=#16 id=16 data-nosnippet>16</a><span class="kw">pub use </span><span class="kw">crate</span>::render::Color;
-<a href=#17 id=17 data-nosnippet>17</a><span class="kw">pub use </span><span class="kw">crate</span>::signal::{Computed, Signal};
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">pub use </span><span class="kw">crate</span>::theme::{
-<a href=#19 id=19 data-nosnippet>19</a>    DarkTheme, KioskTheme, LightTheme, PaperTheme, RobotTheme, SystemPalette, Theme, DARK_THEME,
-<a href=#20 id=20 data-nosnippet>20</a>    LIGHT_THEME, PAPER_THEME,
-<a href=#21 id=21 data-nosnippet>21</a>};
-<a href=#22 id=22 data-nosnippet>22</a><span class="kw">pub use </span><span class="kw">crate</span>::value::Value;
-<a href=#23 id=23 data-nosnippet>23</a><span class="kw">pub use </span><span class="kw">crate</span>::widgets::TextSpan;
-<a href=#24 id=24 data-nosnippet>24</a><span class="kw">pub use </span><span class="kw">crate</span>::App;
-<a href=#25 id=25 data-nosnippet>25</a>
-<a href=#26 id=26 data-nosnippet>26</a><span class="doccomment">/// Everything in the prelude, plus what implementing [`Node`](crate::Node)
-<a href=#27 id=27 data-nosnippet>27</a>/// takes: `use lipos::prelude::widget::*`.
-<a href=#28 id=28 data-nosnippet>28</a></span><span class="kw">pub mod </span>widget {
-<a href=#29 id=29 data-nosnippet>29</a>    <span class="kw">pub use super</span>::<span class="kw-2">*</span>;
-<a href=#30 id=30 data-nosnippet>30</a>    <span class="kw">pub use </span><span class="kw">crate</span>::layout::{Axis, Constraints, LayoutCx, Padding, Point, Rect, Size};
-<a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">pub use </span><span class="kw">crate</span>::node::RenderCtx;
-<a href=#32 id=32 data-nosnippet>32</a>    <span class="kw">pub use </span><span class="kw">crate</span>::node::{event_children, paint_children, DirtyRegion, EventCx, Measure, Node};
-<a href=#33 id=33 data-nosnippet>33</a>    <span class="kw">pub use </span><span class="kw">crate</span>::render::{Canvas, Font, FramebufferCanvas};
-<a href=#34 id=34 data-nosnippet>34</a>    <span class="kw">pub use </span><span class="kw">crate</span>::signal::SubscriptionHandle;
-<a href=#35 id=35 data-nosnippet>35</a>}
+<a href=#2 id=2 data-nosnippet>2</a></span><span class="doccomment">//! What an app needs: `use lipos::prelude::*` imports every widget type, the
+<a href=#3 id=3 data-nosnippet>3</a>//! types its closures name and the app runner. A widget author adds [`widget`].
+<a href=#4 id=4 data-nosnippet>4</a>//!
+<a href=#5 id=5 data-nosnippet>5</a>//! The stacking macros are named explicitly, `lipos::column![..]` or
+<a href=#6 id=6 data-nosnippet>6</a>//! `use lipos::{column, row};`: a glob import of `column` would be ambiguous
+<a href=#7 id=7 data-nosnippet>7</a>//! with `core::column!`.
+<a href=#8 id=8 data-nosnippet>8</a>
+<a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">pub use </span><span class="kw">crate</span>::event::{Event, KeyCode, Modifiers, MouseButton};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">pub use </span><span class="kw">crate</span>::layout::Length;
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">pub use </span><span class="kw">crate</span>::model::{Model, ModelEvent, ModelNotify, ModelRc, VecModel};
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">pub use </span><span class="kw">crate</span>::node::IntoNode;
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">pub use </span><span class="kw">crate</span>::render::{Bitmap, Color, Paint};
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">pub use </span><span class="kw">crate</span>::signal::{Computed, Signal};
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub use </span><span class="kw">crate</span>::text::{
+<a href=#16 id=16 data-nosnippet>16</a>    FontFamily, FontWeight, HorizontalAlignment, TextOverflow, TextStyle, TextWrap,
+<a href=#17 id=17 data-nosnippet>17</a>    VerticalAlignment,
+<a href=#18 id=18 data-nosnippet>18</a>};
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">pub use </span><span class="kw">crate</span>::theme::{
+<a href=#20 id=20 data-nosnippet>20</a>    DarkTheme, KioskTheme, LightTheme, PaperTheme, RobotTheme, SystemPalette, Theme, DARK_THEME,
+<a href=#21 id=21 data-nosnippet>21</a>    LIGHT_THEME, PAPER_THEME,
+<a href=#22 id=22 data-nosnippet>22</a>};
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">pub use </span><span class="kw">crate</span>::value::Value;
+<a href=#24 id=24 data-nosnippet>24</a><span class="kw">pub use </span><span class="kw">crate</span>::widgets::<span class="kw-2">*</span>;
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">pub use crate</span>::{App, Callback, CloseHandle, FocusHandle, TreeSlot};
+<a href=#26 id=26 data-nosnippet>26</a>
+<a href=#27 id=27 data-nosnippet>27</a><span class="doccomment">/// Everything in the prelude, plus what implementing [`Node`](crate::Node)
+<a href=#28 id=28 data-nosnippet>28</a>/// takes: `use lipos::prelude::widget::*`.
+<a href=#29 id=29 data-nosnippet>29</a></span><span class="kw">pub mod </span>widget {
+<a href=#30 id=30 data-nosnippet>30</a>    <span class="kw">pub use super</span>::<span class="kw-2">*</span>;
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">pub use </span><span class="kw">crate</span>::layout::{Axis, Constraints, LayoutCx, Padding, Point, Rect, Size};
+<a href=#32 id=32 data-nosnippet>32</a>    <span class="kw">pub use </span><span class="kw">crate</span>::node::RenderCtx;
+<a href=#33 id=33 data-nosnippet>33</a>    <span class="kw">pub use </span><span class="kw">crate</span>::node::{event_children, paint_children, DirtyRegion, EventCx, Measure, Node};
+<a href=#34 id=34 data-nosnippet>34</a>    <span class="kw">pub use </span><span class="kw">crate</span>::render::{Canvas, FramebufferCanvas, Radii};
+<a href=#35 id=35 data-nosnippet>35</a>    <span class="kw">pub use </span><span class="kw">crate</span>::signal::SubscriptionHandle;
+<a href=#36 id=36 data-nosnippet>36</a>    <span class="kw">pub use </span><span class="kw">crate</span>::text::{FontId, Fonts, TextRun};
+<a href=#37 id=37 data-nosnippet>37</a>}
 </code></pre></div></section></main></body></html>

@@ -2,9 +2,9 @@
 <a href=#2 id=2 data-nosnippet>2</a>// This Source Code Form is subject to the terms of the Mozilla Public
 <a href=#3 id=3 data-nosnippet>3</a>// License, v. 2.0. If a copy of the MPL was not distributed with this
 <a href=#4 id=4 data-nosnippet>4</a>// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-<a href=#5 id=5 data-nosnippet>5</a></span><span class="doccomment">//! Outline text for Lipos: a bounded glyph atlas ([`font_atlas`]) and the
-<a href=#6 id=6 data-nosnippet>6</a>//! bundled faces with Unicode-normalized measuring and drawing
-<a href=#7 id=7 data-nosnippet>7</a>//! ([`typography`]). The font bytes live in `lipos-fonts`.
+<a href=#5 id=5 data-nosnippet>5</a></span><span class="doccomment">//! Outline text for Lipos: the font registry ([`fonts`]), shaped lines
+<a href=#6 id=6 data-nosnippet>6</a>//! ([`run`]), a bounded glyph cache per font ([`font_atlas`]) and Unicode
+<a href=#7 id=7 data-nosnippet>7</a>//! normalization ([`typography`]). The bundled font bytes live in `lipos-fonts`.
 <a href=#8 id=8 data-nosnippet>8</a></span><span class="attr">#![cfg_attr(not(test), no_std)]
 <a href=#9 id=9 data-nosnippet>9</a>#![forbid(unsafe_code)]
 <a href=#10 id=10 data-nosnippet>10</a>#![deny(missing_docs)]
@@ -12,5 +12,8 @@
 <a href=#12 id=12 data-nosnippet>12</a></span><span class="kw">extern crate </span>alloc;
 <a href=#13 id=13 data-nosnippet>13</a>
 <a href=#14 id=14 data-nosnippet>14</a><span class="kw">pub mod </span>font_atlas;
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub mod </span>typography;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub mod </span>fonts;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">pub mod </span>layout;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">pub mod </span>run;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">pub mod </span>typography;
 </code></pre></div></section></main></body></html>

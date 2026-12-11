@@ -10,13 +10,13 @@
 }</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>A run of text with one style.</p>
 <p><code>None</code> colours resolve against the theme at paint time: text uses the
 widget’s default (theme <code>text_primary</code>), links <code>reader_link</code>, and code
-spans get a <code>button_normal</code> chip. Bold and italic are kept for callers and
-future faces; the bundled font has one weight, so they draw like plain text.</p>
+spans get a <code>button_normal</code> chip. Bold draws the semi-bold face, italic the
+italic face, code the monospace face (bold code: its bold face).</p>
 </div></details><h2 id="fields" class="fields section-header">Fields<a href="#fields" class="anchor">§</a></h2><span id="structfield.text" class="structfield section-header"><a href="#structfield.text" class="anchor field">§</a><code>text: String</code></span><div class="docblock"><p>Text of the run.</p>
 </div><span id="structfield.color" class="structfield section-header"><a href="#structfield.color" class="anchor field">§</a><code>color: Option&lt;<a class="struct" href="../render/struct.Color.html" title="struct lipos::render::Color">Color</a>&gt;</code></span><div class="docblock"><p>Text colour; <code>None</code> uses the widget default.</p>
 </div><span id="structfield.bg_color" class="structfield section-header"><a href="#structfield.bg_color" class="anchor field">§</a><code>bg_color: Option&lt;<a class="struct" href="../render/struct.Color.html" title="struct lipos::render::Color">Color</a>&gt;</code></span><div class="docblock"><p>Background fill behind the run; <code>None</code> draws none.</p>
-</div><span id="structfield.bold" class="structfield section-header"><a href="#structfield.bold" class="anchor field">§</a><code>bold: bool</code></span><div class="docblock"><p>Bold style; drawn like plain text with the bundled font.</p>
-</div><span id="structfield.italic" class="structfield section-header"><a href="#structfield.italic" class="anchor field">§</a><code>italic: bool</code></span><div class="docblock"><p>Italic style; drawn like plain text with the bundled font.</p>
+</div><span id="structfield.bold" class="structfield section-header"><a href="#structfield.bold" class="anchor field">§</a><code>bold: bool</code></span><div class="docblock"><p>Bold: the semi-bold face.</p>
+</div><span id="structfield.italic" class="structfield section-header"><a href="#structfield.italic" class="anchor field">§</a><code>italic: bool</code></span><div class="docblock"><p>Italic: the italic face (code stays upright).</p>
 </div><span id="structfield.code" class="structfield section-header"><a href="#structfield.code" class="anchor field">§</a><code>code: bool</code></span><div class="docblock"><p>Inline code: drawn on a <code>button_normal</code> chip.</p>
 </div><span id="structfield.size_px" class="structfield section-header"><a href="#structfield.size_px" class="anchor field">§</a><code>size_px: Option&lt;f32&gt;</code></span><div class="docblock"><p>Size in pixels; <code>None</code> uses the widget’s size. Clamped to the font’s
 supported range when laid out.</p>

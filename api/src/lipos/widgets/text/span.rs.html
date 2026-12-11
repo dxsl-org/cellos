@@ -10,8 +10,8 @@
 <a href=#10 id=10 data-nosnippet>10</a>///
 <a href=#11 id=11 data-nosnippet>11</a>/// `None` colours resolve against the theme at paint time: text uses the
 <a href=#12 id=12 data-nosnippet>12</a>/// widget's default (theme `text_primary`), links `reader_link`, and code
-<a href=#13 id=13 data-nosnippet>13</a>/// spans get a `button_normal` chip. Bold and italic are kept for callers and
-<a href=#14 id=14 data-nosnippet>14</a>/// future faces; the bundled font has one weight, so they draw like plain text.
+<a href=#13 id=13 data-nosnippet>13</a>/// spans get a `button_normal` chip. Bold draws the semi-bold face, italic the
+<a href=#14 id=14 data-nosnippet>14</a>/// italic face, code the monospace face (bold code: its bold face).
 <a href=#15 id=15 data-nosnippet>15</a></span><span class="attr">#[derive(Clone, Debug, PartialEq)]
 <a href=#16 id=16 data-nosnippet>16</a></span><span class="kw">pub struct </span>TextSpan {
 <a href=#17 id=17 data-nosnippet>17</a>    <span class="doccomment">/// Text of the run.
@@ -20,9 +20,9 @@
 <a href=#20 id=20 data-nosnippet>20</a>    </span><span class="kw">pub </span>color: <span class="prelude-ty">Option</span>&lt;Color&gt;,
 <a href=#21 id=21 data-nosnippet>21</a>    <span class="doccomment">/// Background fill behind the run; `None` draws none.
 <a href=#22 id=22 data-nosnippet>22</a>    </span><span class="kw">pub </span>bg_color: <span class="prelude-ty">Option</span>&lt;Color&gt;,
-<a href=#23 id=23 data-nosnippet>23</a>    <span class="doccomment">/// Bold style; drawn like plain text with the bundled font.
+<a href=#23 id=23 data-nosnippet>23</a>    <span class="doccomment">/// Bold: the semi-bold face.
 <a href=#24 id=24 data-nosnippet>24</a>    </span><span class="kw">pub </span>bold: bool,
-<a href=#25 id=25 data-nosnippet>25</a>    <span class="doccomment">/// Italic style; drawn like plain text with the bundled font.
+<a href=#25 id=25 data-nosnippet>25</a>    <span class="doccomment">/// Italic: the italic face (code stays upright).
 <a href=#26 id=26 data-nosnippet>26</a>    </span><span class="kw">pub </span>italic: bool,
 <a href=#27 id=27 data-nosnippet>27</a>    <span class="doccomment">/// Inline code: drawn on a `button_normal` chip.
 <a href=#28 id=28 data-nosnippet>28</a>    </span><span class="kw">pub </span>code: bool,
@@ -98,4 +98,19 @@
 <a href=#98 id=98 data-nosnippet>98</a>        <span class="self">self
 <a href=#99 id=99 data-nosnippet>99</a>    </span>}
 <a href=#100 id=100 data-nosnippet>100</a>}
+<a href=#101 id=101 data-nosnippet>101</a>
+<a href=#102 id=102 data-nosnippet>102</a><span class="kw">impl </span>TextSpan {
+<a href=#103 id=103 data-nosnippet>103</a>    <span class="doccomment">/// The bundled face this span draws with.
+<a href=#104 id=104 data-nosnippet>104</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>font(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">crate</span>::text::FontId {
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="kw">use </span><span class="kw">crate</span>::text::FontId;
+<a href=#106 id=106 data-nosnippet>106</a>        <span class="kw">match </span>(<span class="self">self</span>.code, <span class="self">self</span>.bold, <span class="self">self</span>.italic) {
+<a href=#107 id=107 data-nosnippet>107</a>            (<span class="bool-val">true</span>, <span class="bool-val">true</span>, <span class="kw">_</span>) =&gt; FontId::MONO_BOLD,
+<a href=#108 id=108 data-nosnippet>108</a>            (<span class="bool-val">true</span>, <span class="bool-val">false</span>, <span class="kw">_</span>) =&gt; FontId::MONO,
+<a href=#109 id=109 data-nosnippet>109</a>            (<span class="bool-val">false</span>, <span class="bool-val">false</span>, <span class="bool-val">false</span>) =&gt; FontId::UI,
+<a href=#110 id=110 data-nosnippet>110</a>            (<span class="bool-val">false</span>, <span class="bool-val">true</span>, <span class="bool-val">false</span>) =&gt; FontId::UI_SEMIBOLD,
+<a href=#111 id=111 data-nosnippet>111</a>            (<span class="bool-val">false</span>, <span class="bool-val">false</span>, <span class="bool-val">true</span>) =&gt; FontId::UI_ITALIC,
+<a href=#112 id=112 data-nosnippet>112</a>            (<span class="bool-val">false</span>, <span class="bool-val">true</span>, <span class="bool-val">true</span>) =&gt; FontId::UI_SEMIBOLD_ITALIC,
+<a href=#113 id=113 data-nosnippet>113</a>        }
+<a href=#114 id=114 data-nosnippet>114</a>    }
+<a href=#115 id=115 data-nosnippet>115</a>}
 </code></pre></div></section></main></body></html>

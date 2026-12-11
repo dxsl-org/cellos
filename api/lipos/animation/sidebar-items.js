@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["easing"],"struct":["AnimatedSignal","Tween"],"trait":["Animatable"]};
+window.SIDEBAR_ITEMS = {"mod":["easing"],"struct":["Animated"],"trait":["Lerp"]};

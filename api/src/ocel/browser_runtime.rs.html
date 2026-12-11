@@ -71,7 +71,7 @@
 <a href=#71 id=71 data-nosnippet>71</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
 <a href=#72 id=72 data-nosnippet>72</a>        mutations: <span class="kw-2">&amp;</span>[dom_arena::DomMutation],
 <a href=#73 id=73 data-nosnippet>73</a>        node: dom_arena::NodeId,
-<a href=#74 id=74 data-nosnippet>74</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#74 id=74 data-nosnippet>74</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#75 id=75 data-nosnippet>75</a>        width: u32,
 <a href=#76 id=76 data-nosnippet>76</a>        height: u32,
 <a href=#77 id=77 data-nosnippet>77</a>        parsing_complete: bool,
@@ -133,7 +133,7 @@
 <a href=#133 id=133 data-nosnippet>133</a>        runtime: <span class="kw-2">&amp;mut </span>js::Tier2JsBridge,
 <a href=#134 id=134 data-nosnippet>134</a>        source: <span class="kw-2">&amp;</span>str,
 <a href=#135 id=135 data-nosnippet>135</a>        node: dom_arena::NodeId,
-<a href=#136 id=136 data-nosnippet>136</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#136 id=136 data-nosnippet>136</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#137 id=137 data-nosnippet>137</a>        width: u32,
 <a href=#138 id=138 data-nosnippet>138</a>        height: u32,
 <a href=#139 id=139 data-nosnippet>139</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;String, dom_arena::JsError&gt; {
@@ -146,7 +146,7 @@
 <a href=#146 id=146 data-nosnippet>146</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
 <a href=#147 id=147 data-nosnippet>147</a>        runtime: <span class="kw-2">&amp;mut </span>js::Tier2JsBridge,
 <a href=#148 id=148 data-nosnippet>148</a>        event: <span class="kw-2">&amp;</span>dom_arena::DomEvent,
-<a href=#149 id=149 data-nosnippet>149</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#149 id=149 data-nosnippet>149</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#150 id=150 data-nosnippet>150</a>        width: u32,
 <a href=#151 id=151 data-nosnippet>151</a>        height: u32,
 <a href=#152 id=152 data-nosnippet>152</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), dom_arena::JsError&gt; {
@@ -160,7 +160,7 @@
 <a href=#160 id=160 data-nosnippet>160</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>drain_browser_output(
 <a href=#161 id=161 data-nosnippet>161</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
 <a href=#162 id=162 data-nosnippet>162</a>        runtime: <span class="kw-2">&amp;mut </span>js::Tier2JsBridge,
-<a href=#163 id=163 data-nosnippet>163</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#163 id=163 data-nosnippet>163</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#164 id=164 data-nosnippet>164</a>        width: u32,
 <a href=#165 id=165 data-nosnippet>165</a>        height: u32,
 <a href=#166 id=166 data-nosnippet>166</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, String&gt; {
@@ -226,7 +226,7 @@
 <a href=#226 id=226 data-nosnippet>226</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>pump_browser_frame(
 <a href=#227 id=227 data-nosnippet>227</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
 <a href=#228 id=228 data-nosnippet>228</a>        runtime: <span class="kw-2">&amp;mut </span>js::Tier2JsBridge,
-<a href=#229 id=229 data-nosnippet>229</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#229 id=229 data-nosnippet>229</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#230 id=230 data-nosnippet>230</a>        width: u32,
 <a href=#231 id=231 data-nosnippet>231</a>        height: u32,
 <a href=#232 id=232 data-nosnippet>232</a>        parsing_complete: bool,
@@ -270,7 +270,7 @@
 <a href=#270 id=270 data-nosnippet>270</a>    <span class="kw">fn </span>install_browser_resource(
 <a href=#271 id=271 data-nosnippet>271</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
 <a href=#272 id=272 data-nosnippet>272</a>        completion: <span class="kw-2">&amp;mut </span>browser::BrowserCompletion,
-<a href=#273 id=273 data-nosnippet>273</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#273 id=273 data-nosnippet>273</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#274 id=274 data-nosnippet>274</a>        width: u32,
 <a href=#275 id=275 data-nosnippet>275</a>        height: u32,
 <a href=#276 id=276 data-nosnippet>276</a>        memory_limit: usize,
@@ -589,7 +589,7 @@
 <a href=#589 id=589 data-nosnippet>589</a><span class="attr">#[cfg(test)]
 <a href=#590 id=590 data-nosnippet>590</a></span><span class="kw">mod </span>tests {
 <a href=#591 id=591 data-nosnippet>591</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#592 id=592 data-nosnippet>592</a>    <span class="kw">fn </span>tab(html: <span class="kw-2">&amp;</span>str, fonts: <span class="kw-2">&amp;mut </span>TextFonts) -&gt; Tab {
+<a href=#592 id=592 data-nosnippet>592</a>    <span class="kw">fn </span>tab(html: <span class="kw-2">&amp;</span>str, fonts: <span class="kw-2">&amp;mut </span>Fonts) -&gt; Tab {
 <a href=#593 id=593 data-nosnippet>593</a>        <span class="kw">let </span>parsed = parser::html::parse_html(html);
 <a href=#594 id=594 data-nosnippet>594</a>        <span class="kw">let </span><span class="kw-2">mut </span>doc = Document::new();
 <a href=#595 id=595 data-nosnippet>595</a>        doc.nodes = parsed.nodes;
@@ -652,7 +652,7 @@
 <a href=#652 id=652 data-nosnippet>652</a>    }
 <a href=#653 id=653 data-nosnippet>653</a>    <span class="attr">#[test]
 <a href=#654 id=654 data-nosnippet>654</a>    </span><span class="kw">fn </span>dynamic_css_changes_native_geometry_and_stale_or_excess_css_cannot_replace_it() {
-<a href=#655 id=655 data-nosnippet>655</a>        <span class="kw">let </span><span class="kw-2">mut </span>fonts = TextFonts::new();
+<a href=#655 id=655 data-nosnippet>655</a>        <span class="kw">let </span><span class="kw-2">mut </span>fonts = Fonts::new();
 <a href=#656 id=656 data-nosnippet>656</a>        <span class="kw">let </span><span class="kw-2">mut </span>tab = tab(<span class="string">"&lt;style&gt;#target{width:100px;height:20px}&lt;/style&gt;&lt;link id='theme' rel='stylesheet' href='/live.css'&gt;&lt;div id='target'&gt;Content&lt;/div&gt;"</span>, <span class="kw-2">&amp;mut </span>fonts);
 <a href=#657 id=657 data-nosnippet>657</a>        <span class="kw">let </span>target = id(<span class="kw-2">&amp;</span>tab, <span class="string">"target"</span>);
 <a href=#658 id=658 data-nosnippet>658</a>        <span class="kw">let </span>link = id(<span class="kw-2">&amp;</span>tab, <span class="string">"theme"</span>);
@@ -698,7 +698,7 @@
 <a href=#698 id=698 data-nosnippet>698</a>
 <a href=#699 id=699 data-nosnippet>699</a>    <span class="attr">#[test]
 <a href=#700 id=700 data-nosnippet>700</a>    </span><span class="kw">fn </span>detached_image_preload_is_available_when_the_node_is_attached() {
-<a href=#701 id=701 data-nosnippet>701</a>        <span class="kw">let </span><span class="kw-2">mut </span>fonts = TextFonts::new();
+<a href=#701 id=701 data-nosnippet>701</a>        <span class="kw">let </span><span class="kw-2">mut </span>fonts = Fonts::new();
 <a href=#702 id=702 data-nosnippet>702</a>        <span class="kw">let </span><span class="kw-2">mut </span>tab = tab(<span class="string">"&lt;body&gt;&lt;div id='parent'&gt;&lt;/div&gt;&lt;/body&gt;"</span>, <span class="kw-2">&amp;mut </span>fonts);
 <a href=#703 id=703 data-nosnippet>703</a>        <span class="kw">let </span>parent = id(<span class="kw-2">&amp;</span>tab, <span class="string">"parent"</span>);
 <a href=#704 id=704 data-nosnippet>704</a>        <span class="kw">let </span>arena = tab.doc.arena.as_mut().unwrap();
@@ -758,7 +758,7 @@
 <a href=#758 id=758 data-nosnippet>758</a>    }
 <a href=#759 id=759 data-nosnippet>759</a>    <span class="attr">#[test]
 <a href=#760 id=760 data-nosnippet>760</a>    </span><span class="kw">fn </span>native_cssom_preserves_inline_ancestor_geometry_and_content_box_dimensions() {
-<a href=#761 id=761 data-nosnippet>761</a>        <span class="kw">let </span><span class="kw-2">mut </span>fonts = TextFonts::new();
+<a href=#761 id=761 data-nosnippet>761</a>        <span class="kw">let </span><span class="kw-2">mut </span>fonts = Fonts::new();
 <a href=#762 id=762 data-nosnippet>762</a>        <span class="kw">let </span>tab = tab(<span class="string">"&lt;div id='container' style='position:relative;width:100px;padding:10px'&gt;&lt;a id='outer'&gt;&lt;b id='inner'&gt;Buy&lt;/b&gt;&lt;/a&gt;&lt;/div&gt;"</span>, <span class="kw-2">&amp;mut </span>fonts);
 <a href=#763 id=763 data-nosnippet>763</a>        <span class="kw">let </span>arena = tab.doc.arena.as_ref().unwrap();
 <a href=#764 id=764 data-nosnippet>764</a>        <span class="kw">let </span>web = tab.doc.web_layout.as_ref().unwrap();

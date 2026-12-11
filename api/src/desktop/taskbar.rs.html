@@ -3,7 +3,7 @@
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>abi::syscall::service;
 <a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>lipos_cellos::{ShellTheme, Surface};
-<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>lipos_text::typography::{FontFace, TextFonts};
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>lipos_text::fonts::{FontId, Fonts};
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>ostd::service::provider_tid;
 <a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span>ostd::syscall::sys_get_time;
 <a href=#9 id=9 data-nosnippet>9</a>
@@ -125,7 +125,7 @@
 <a href=#125 id=125 data-nosnippet>125</a>
 <a href=#126 id=126 data-nosnippet>126</a><span class="kw">pub fn </span>render(
 <a href=#127 id=127 data-nosnippet>127</a>    surf: <span class="kw-2">&amp;mut </span>Surface,
-<a href=#128 id=128 data-nosnippet>128</a>    fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#128 id=128 data-nosnippet>128</a>    fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#129 id=129 data-nosnippet>129</a>    registry: <span class="kw-2">&amp;</span>AppRegistry,
 <a href=#130 id=130 data-nosnippet>130</a>    state: <span class="kw-2">&amp;</span>TaskbarState,
 <a href=#131 id=131 data-nosnippet>131</a>    theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>ShellTheme,
@@ -207,7 +207,7 @@
 <a href=#207 id=207 data-nosnippet>207</a>            APP_WIDTH - <span class="number">48</span>,
 <a href=#208 id=208 data-nosnippet>208</a>            BUTTON_HEIGHT,
 <a href=#209 id=209 data-nosnippet>209</a>            app.name,
-<a href=#210 id=210 data-nosnippet>210</a>            FontFace::UiRegular,
+<a href=#210 id=210 data-nosnippet>210</a>            FontId::UI,
 <a href=#211 id=211 data-nosnippet>211</a>            <span class="number">14.0</span>,
 <a href=#212 id=212 data-nosnippet>212</a>            theme.taskbar_fg(),
 <a href=#213 id=213 data-nosnippet>213</a>            <span class="bool-val">false</span>,
@@ -270,7 +270,7 @@
 <a href=#270 id=270 data-nosnippet>270</a>                <span class="number">42</span>,
 <a href=#271 id=271 data-nosnippet>271</a>                BUTTON_HEIGHT,
 <a href=#272 id=272 data-nosnippet>272</a>                label,
-<a href=#273 id=273 data-nosnippet>273</a>                FontFace::UiRegular,
+<a href=#273 id=273 data-nosnippet>273</a>                FontId::UI,
 <a href=#274 id=274 data-nosnippet>274</a>                <span class="number">14.0</span>,
 <a href=#275 id=275 data-nosnippet>275</a>                color,
 <a href=#276 id=276 data-nosnippet>276</a>                <span class="bool-val">true</span>,
@@ -287,7 +287,7 @@
 <a href=#287 id=287 data-nosnippet>287</a>        <span class="number">64</span>,
 <a href=#288 id=288 data-nosnippet>288</a>        BUTTON_HEIGHT,
 <a href=#289 id=289 data-nosnippet>289</a>        clock,
-<a href=#290 id=290 data-nosnippet>290</a>        FontFace::UiSemibold,
+<a href=#290 id=290 data-nosnippet>290</a>        FontId::UI_SEMIBOLD,
 <a href=#291 id=291 data-nosnippet>291</a>        <span class="number">14.0</span>,
 <a href=#292 id=292 data-nosnippet>292</a>        theme.taskbar_fg(),
 <a href=#293 id=293 data-nosnippet>293</a>        <span class="bool-val">true</span>,
@@ -297,7 +297,7 @@
 <a href=#297 id=297 data-nosnippet>297</a>
 <a href=#298 id=298 data-nosnippet>298</a><span class="kw">fn </span>render_page_button(
 <a href=#299 id=299 data-nosnippet>299</a>    surf: <span class="kw-2">&amp;mut </span>Surface,
-<a href=#300 id=300 data-nosnippet>300</a>    fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#300 id=300 data-nosnippet>300</a>    fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#301 id=301 data-nosnippet>301</a>    state: <span class="kw-2">&amp;</span>TaskbarState,
 <a href=#302 id=302 data-nosnippet>302</a>    theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>ShellTheme,
 <a href=#303 id=303 data-nosnippet>303</a>    x: i32,

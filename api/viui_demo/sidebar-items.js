@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DISPLAY_H","DISPLAY_W","SURFACE_X","SURFACE_Y"],"fn":["cell_main","init_custom_heap","main"],"mod":["__lps_Counter"],"static":["VICELL_SYSCALLS","__CUSTOM_HEAP_ARENA"],"struct":["__CustomHeapArena"]};
+window.SIDEBAR_ITEMS = {"constant":["DISPLAY_H","DISPLAY_W","SURFACE_X","SURFACE_Y"],"fn":["cell_main","init_custom_heap","main"],"mod":["__lipos_Counter"],"static":["VICELL_SYSCALLS","__CUSTOM_HEAP_ARENA"],"struct":["__CustomHeapArena"]};

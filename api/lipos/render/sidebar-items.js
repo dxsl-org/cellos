@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["PixelFormat"],"struct":["BufferTarget","Color","Font","FontContext","FramebufferCanvas","PixelRect","TargetRenderer"],"trait":["Canvas","PixelTarget","Renderer"],"type":["SharedTarget"]};
+window.SIDEBAR_ITEMS = {"enum":["Paint","PixelFormat"],"struct":["Bitmap","BufferTarget","Color","FontContext","FramebufferCanvas","GradientStop","LinearGradient","PixelRect","Radii","TargetRenderer"],"trait":["Canvas","PixelTarget","Renderer"],"type":["SharedTarget"]};

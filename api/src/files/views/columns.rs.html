@@ -3,7 +3,7 @@
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>lipos::theme::Theme;
 <a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>lipos_cellos::Surface;
-<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>lipos_text::typography::{FontFace, TextFonts};
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>lipos_text::fonts::{FontId, Fonts};
 <a href=#7 id=7 data-nosnippet>7</a>
 <a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">crate</span>::draw::{draw_icon_centered, draw_label, fill_rect, fill_round_rect, PANEL_RADIUS};
 <a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::model::FileItem;
@@ -14,7 +14,7 @@
 <a href=#14 id=14 data-nosnippet>14</a>
 <a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub fn </span>render(
 <a href=#16 id=16 data-nosnippet>16</a>    surf: <span class="kw-2">&amp;mut </span>Surface,
-<a href=#17 id=17 data-nosnippet>17</a>    fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#17 id=17 data-nosnippet>17</a>    fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#18 id=18 data-nosnippet>18</a>    items: <span class="kw-2">&amp;</span>[FileItem],
 <a href=#19 id=19 data-nosnippet>19</a>    selected_idx: usize,
 <a href=#20 id=20 data-nosnippet>20</a>    rect: ContentRect,
@@ -80,7 +80,7 @@
 <a href=#80 id=80 data-nosnippet>80</a>            col0_w - <span class="number">50</span>,
 <a href=#81 id=81 data-nosnippet>81</a>            <span class="number">20</span>,
 <a href=#82 id=82 data-nosnippet>82</a>            <span class="kw-2">&amp;</span>item.name,
-<a href=#83 id=83 data-nosnippet>83</a>            FontFace::UiRegular,
+<a href=#83 id=83 data-nosnippet>83</a>            FontId::UI,
 <a href=#84 id=84 data-nosnippet>84</a>            <span class="number">13.0</span>,
 <a href=#85 id=85 data-nosnippet>85</a>            theme_fg,
 <a href=#86 id=86 data-nosnippet>86</a>        );
@@ -95,7 +95,7 @@
 <a href=#95 id=95 data-nosnippet>95</a>                <span class="number">12</span>,
 <a href=#96 id=96 data-nosnippet>96</a>                <span class="number">20</span>,
 <a href=#97 id=97 data-nosnippet>97</a>                <span class="string">"&gt;"</span>,
-<a href=#98 id=98 data-nosnippet>98</a>                FontFace::UiRegular,
+<a href=#98 id=98 data-nosnippet>98</a>                FontId::UI,
 <a href=#99 id=99 data-nosnippet>99</a>                <span class="number">12.0</span>,
 <a href=#100 id=100 data-nosnippet>100</a>                theme_secondary,
 <a href=#101 id=101 data-nosnippet>101</a>            );
@@ -139,7 +139,7 @@
 <a href=#139 id=139 data-nosnippet>139</a>            col1_w.saturating_sub(<span class="number">32</span>),
 <a href=#140 id=140 data-nosnippet>140</a>            <span class="number">22</span>,
 <a href=#141 id=141 data-nosnippet>141</a>            <span class="kw-2">&amp;</span>selected_item.name,
-<a href=#142 id=142 data-nosnippet>142</a>            FontFace::UiSemibold,
+<a href=#142 id=142 data-nosnippet>142</a>            FontId::UI_SEMIBOLD,
 <a href=#143 id=143 data-nosnippet>143</a>            <span class="number">16.0</span>,
 <a href=#144 id=144 data-nosnippet>144</a>            theme_fg,
 <a href=#145 id=145 data-nosnippet>145</a>        );
@@ -158,7 +158,7 @@
 <a href=#158 id=158 data-nosnippet>158</a>            col1_w.saturating_sub(<span class="number">32</span>),
 <a href=#159 id=159 data-nosnippet>159</a>            <span class="number">20</span>,
 <a href=#160 id=160 data-nosnippet>160</a>            <span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"Kind: {}"</span>, kind_info),
-<a href=#161 id=161 data-nosnippet>161</a>            FontFace::UiRegular,
+<a href=#161 id=161 data-nosnippet>161</a>            FontId::UI,
 <a href=#162 id=162 data-nosnippet>162</a>            <span class="number">13.0</span>,
 <a href=#163 id=163 data-nosnippet>163</a>            theme_secondary,
 <a href=#164 id=164 data-nosnippet>164</a>        );
@@ -173,7 +173,7 @@
 <a href=#173 id=173 data-nosnippet>173</a>            col1_w.saturating_sub(<span class="number">32</span>),
 <a href=#174 id=174 data-nosnippet>174</a>            <span class="number">20</span>,
 <a href=#175 id=175 data-nosnippet>175</a>            <span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"Size: {}"</span>, size_info),
-<a href=#176 id=176 data-nosnippet>176</a>            FontFace::UiRegular,
+<a href=#176 id=176 data-nosnippet>176</a>            FontId::UI,
 <a href=#177 id=177 data-nosnippet>177</a>            <span class="number">13.0</span>,
 <a href=#178 id=178 data-nosnippet>178</a>            theme_secondary,
 <a href=#179 id=179 data-nosnippet>179</a>        );
@@ -187,7 +187,7 @@
 <a href=#187 id=187 data-nosnippet>187</a>            col1_w.saturating_sub(<span class="number">32</span>),
 <a href=#188 id=188 data-nosnippet>188</a>            <span class="number">20</span>,
 <a href=#189 id=189 data-nosnippet>189</a>            <span class="kw-2">&amp;</span><span class="macro">alloc::format!</span>(<span class="string">"Location: {}"</span>, selected_item.path),
-<a href=#190 id=190 data-nosnippet>190</a>            FontFace::UiRegular,
+<a href=#190 id=190 data-nosnippet>190</a>            FontId::UI,
 <a href=#191 id=191 data-nosnippet>191</a>            <span class="number">13.0</span>,
 <a href=#192 id=192 data-nosnippet>192</a>            theme_secondary,
 <a href=#193 id=193 data-nosnippet>193</a>        );
@@ -201,7 +201,7 @@
 <a href=#201 id=201 data-nosnippet>201</a>            col1_w.saturating_sub(<span class="number">32</span>),
 <a href=#202 id=202 data-nosnippet>202</a>            <span class="number">20</span>,
 <a href=#203 id=203 data-nosnippet>203</a>            <span class="string">"Space Quick Look · Enter Open"</span>,
-<a href=#204 id=204 data-nosnippet>204</a>            FontFace::UiSemibold,
+<a href=#204 id=204 data-nosnippet>204</a>            FontId::UI_SEMIBOLD,
 <a href=#205 id=205 data-nosnippet>205</a>            <span class="number">13.0</span>,
 <a href=#206 id=206 data-nosnippet>206</a>            theme_accent,
 <a href=#207 id=207 data-nosnippet>207</a>        );

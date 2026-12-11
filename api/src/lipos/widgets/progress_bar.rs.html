@@ -78,7 +78,7 @@
 <a href=#78 id=78 data-nosnippet>78</a>    </span>}
 <a href=#79 id=79 data-nosnippet>79</a>
 <a href=#80 id=80 data-nosnippet>80</a>    <span class="doccomment">/// Show a "XX%" label centered on the bar.
-<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">pub fn </span>with_label(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">pub fn </span>show_label(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
 <a href=#82 id=82 data-nosnippet>82</a>        <span class="self">self</span>.show_label = <span class="bool-val">true</span>;
 <a href=#83 id=83 data-nosnippet>83</a>        <span class="self">self
 <a href=#84 id=84 data-nosnippet>84</a>    </span>}
@@ -187,7 +187,7 @@
 <a href=#187 id=187 data-nosnippet>187</a>    <span class="attr">#[test]
 <a href=#188 id=188 data-nosnippet>188</a>    </span><span class="kw">fn </span>track_fill_and_label_use_theme_tokens_unless_overridden() {
 <a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">for </span>theme <span class="kw">in </span>[<span class="kw-2">&amp;</span>LIGHT_THEME <span class="kw">as </span><span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme, <span class="kw-2">&amp;</span>DARK_THEME] {
-<a href=#190 id=190 data-nosnippet>190</a>            <span class="kw">let </span><span class="kw-2">mut </span>bar = ProgressBar::new(Signal::new(<span class="number">0.5</span>)).with_label();
+<a href=#190 id=190 data-nosnippet>190</a>            <span class="kw">let </span><span class="kw-2">mut </span>bar = ProgressBar::new(Signal::new(<span class="number">0.5</span>)).show_label();
 <a href=#191 id=191 data-nosnippet>191</a>            <span class="kw">let </span>buf = paint_node(<span class="kw-2">&amp;mut </span>bar, theme);
 <a href=#192 id=192 data-nosnippet>192</a>            <span class="kw">let </span>painted = fills(<span class="kw-2">&amp;</span>buf);
 <a href=#193 id=193 data-nosnippet>193</a>            <span class="macro">assert_eq!</span>(painted[<span class="number">0</span>].<span class="number">1</span>, theme.slider_track());

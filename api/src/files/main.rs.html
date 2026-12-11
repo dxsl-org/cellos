@@ -34,7 +34,7 @@
 <a href=#34 id=34 data-nosnippet>34</a><span class="kw">use </span>lipos_cellos::window_lifecycle::{ClosePolicy, WindowEvent, WindowLifecycle};
 <a href=#35 id=35 data-nosnippet>35</a><span class="kw">use </span>lipos_cellos::Surface;
 <a href=#36 id=36 data-nosnippet>36</a><span class="kw">use </span>lipos_raster::icons::LineIcon;
-<a href=#37 id=37 data-nosnippet>37</a><span class="kw">use </span>lipos_text::typography::TextFonts;
+<a href=#37 id=37 data-nosnippet>37</a><span class="kw">use </span>lipos_text::fonts::Fonts;
 <a href=#38 id=38 data-nosnippet>38</a><span class="kw">use </span>ostd::display::ViSurface;
 <a href=#39 id=39 data-nosnippet>39</a><span class="kw">use </span>ostd::input::{InputEvent, KeyState, KeySym, Modifiers, MouseButton};
 <a href=#40 id=40 data-nosnippet>40</a><span class="kw">use </span>ostd::syscall::{
@@ -117,7 +117,7 @@
 <a href=#117 id=117 data-nosnippet>117</a>    <span class="kw">if </span>surf.set_icon(LineIcon::Folder <span class="kw">as </span>u8).is_err() {
 <a href=#118 id=118 data-nosnippet>118</a>        ostd::io::println(<span class="string">"[files] set_icon failed; Cell Tab keeps the generic icon"</span>);
 <a href=#119 id=119 data-nosnippet>119</a>    }
-<a href=#120 id=120 data-nosnippet>120</a>    <span class="kw">let </span><span class="kw-2">mut </span>fonts = TextFonts::new();
+<a href=#120 id=120 data-nosnippet>120</a>    <span class="kw">let </span><span class="kw-2">mut </span>fonts = Fonts::new();
 <a href=#121 id=121 data-nosnippet>121</a>
 <a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">while </span>!ostd::input::request_focus() {
 <a href=#123 id=123 data-nosnippet>123</a>        sys_yield();

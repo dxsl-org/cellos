@@ -3,30 +3,30 @@
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span>display_proto::Rect;
 <a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>lipos_fonts::INTER_SEMIBOLD;
 <a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>lipos_raster::Bgra;
-<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>lipos_text::font_atlas::GlyphAtlas;
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>lipos_text::fonts::{FontId, Fonts};
 <a href=#7 id=7 data-nosnippet>7</a>
 <a href=#8 id=8 data-nosnippet>8</a><span class="kw">const </span>TITLE_PX: f32 = <span class="number">13.0</span>;
 <a href=#9 id=9 data-nosnippet>9</a><span class="kw">const </span>ELLIPSIS: <span class="kw-2">&amp;</span>str = <span class="string">"\u{2026}"</span>;
 <a href=#10 id=10 data-nosnippet>10</a>
 <a href=#11 id=11 data-nosnippet>11</a><span class="doccomment">/// Inter SemiBold, loaded on first use. Only this face is linked into the
-<a href=#12 id=12 data-nosnippet>12</a>/// compositor (`TextFonts` would pull every bundled face).
+<a href=#12 id=12 data-nosnippet>12</a>/// compositor (`Fonts::new` would pull every bundled face).
 <a href=#13 id=13 data-nosnippet>13</a></span><span class="kw">pub struct </span>TitleFont {
-<a href=#14 id=14 data-nosnippet>14</a>    atlas: <span class="prelude-ty">Option</span>&lt;GlyphAtlas&gt;,
+<a href=#14 id=14 data-nosnippet>14</a>    fonts: <span class="prelude-ty">Option</span>&lt;Fonts&gt;,
 <a href=#15 id=15 data-nosnippet>15</a>}
 <a href=#16 id=16 data-nosnippet>16</a>
 <a href=#17 id=17 data-nosnippet>17</a><span class="kw">impl </span>TitleFont {
 <a href=#18 id=18 data-nosnippet>18</a>    <span class="kw">pub const fn </span>new() -&gt; <span class="self">Self </span>{
-<a href=#19 id=19 data-nosnippet>19</a>        <span class="self">Self </span>{ atlas: <span class="prelude-val">None </span>}
+<a href=#19 id=19 data-nosnippet>19</a>        <span class="self">Self </span>{ fonts: <span class="prelude-val">None </span>}
 <a href=#20 id=20 data-nosnippet>20</a>    }
 <a href=#21 id=21 data-nosnippet>21</a>
-<a href=#22 id=22 data-nosnippet>22</a>    <span class="kw">fn </span>atlas(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;mut </span>GlyphAtlas {
-<a href=#23 id=23 data-nosnippet>23</a>        <span class="self">self</span>.atlas
-<a href=#24 id=24 data-nosnippet>24</a>            .get_or_insert_with(|| GlyphAtlas::from_static(INTER_SEMIBOLD).expect(<span class="string">"bundled font"</span>))
+<a href=#22 id=22 data-nosnippet>22</a>    <span class="kw">fn </span>fonts(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>Fonts {
+<a href=#23 id=23 data-nosnippet>23</a>        <span class="self">self</span>.fonts
+<a href=#24 id=24 data-nosnippet>24</a>            .get_or_insert_with(|| Fonts::single(<span class="string">"title"</span>, INTER_SEMIBOLD).expect(<span class="string">"bundled font"</span>))
 <a href=#25 id=25 data-nosnippet>25</a>    }
 <a href=#26 id=26 data-nosnippet>26</a>
 <a href=#27 id=27 data-nosnippet>27</a>    <span class="doccomment">/// Width `text` takes when drawn.
 <a href=#28 id=28 data-nosnippet>28</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>measure(<span class="kw-2">&amp;mut </span><span class="self">self</span>, text: <span class="kw-2">&amp;</span>str) -&gt; u32 {
-<a href=#29 id=29 data-nosnippet>29</a>        (<span class="self">self</span>.atlas().measure(text, TITLE_PX) + <span class="number">0.5</span>) <span class="kw">as </span>u32
+<a href=#29 id=29 data-nosnippet>29</a>        (<span class="self">self</span>.fonts().measure(text, FontId::UI, TITLE_PX) + <span class="number">0.5</span>) <span class="kw">as </span>u32
 <a href=#30 id=30 data-nosnippet>30</a>    }
 <a href=#31 id=31 data-nosnippet>31</a>
 <a href=#32 id=32 data-nosnippet>32</a>    <span class="doccomment">/// Draw `text` left-aligned and vertically centred in `area`, clipped to
@@ -49,62 +49,53 @@
 <a href=#49 id=49 data-nosnippet>49</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(clip) = intersect(area, dirty) <span class="kw">else </span>{
 <a href=#50 id=50 data-nosnippet>50</a>            <span class="kw">return</span>;
 <a href=#51 id=51 data-nosnippet>51</a>        };
-<a href=#52 id=52 data-nosnippet>52</a>        <span class="kw">let </span>atlas = <span class="self">self</span>.atlas();
-<a href=#53 id=53 data-nosnippet>53</a>        <span class="kw">let </span>available = area.w <span class="kw">as </span>f32;
-<a href=#54 id=54 data-nosnippet>54</a>        <span class="kw">let </span>fits = atlas.measure(text, TITLE_PX) &lt;= available;
-<a href=#55 id=55 data-nosnippet>55</a>        <span class="kw">let </span>shown = <span class="kw">if </span>fits {
-<a href=#56 id=56 data-nosnippet>56</a>            text
-<a href=#57 id=57 data-nosnippet>57</a>        } <span class="kw">else </span>{
-<a href=#58 id=58 data-nosnippet>58</a>            <span class="kw">let </span>room = available - atlas.measure(ELLIPSIS, TITLE_PX);
-<a href=#59 id=59 data-nosnippet>59</a>            <span class="kw">let </span>end = text
-<a href=#60 id=60 data-nosnippet>60</a>                .char_indices()
-<a href=#61 id=61 data-nosnippet>61</a>                .map(|(at, c)| at + c.len_utf8())
-<a href=#62 id=62 data-nosnippet>62</a>                .take_while(|<span class="kw-2">&amp;</span>end| atlas.measure(<span class="kw-2">&amp;</span>text[..end], TITLE_PX) &lt;= room)
-<a href=#63 id=63 data-nosnippet>63</a>                .last()
-<a href=#64 id=64 data-nosnippet>64</a>                .unwrap_or(<span class="number">0</span>);
-<a href=#65 id=65 data-nosnippet>65</a>            <span class="kw-2">&amp;</span>text[..end]
-<a href=#66 id=66 data-nosnippet>66</a>        };
-<a href=#67 id=67 data-nosnippet>67</a>        <span class="comment">// Whole-pixel line top keeps glyph rows identical wherever the tab sits.
-<a href=#68 id=68 data-nosnippet>68</a>        </span><span class="kw">let </span>offset = (((area.h <span class="kw">as </span>f32 - atlas.line_height(TITLE_PX)) * <span class="number">0.5</span>).max(<span class="number">0.0</span>) + <span class="number">0.5</span>) <span class="kw">as </span>i32;
-<a href=#69 id=69 data-nosnippet>69</a>        <span class="kw">let </span>y = area.y.saturating_add(offset) <span class="kw">as </span>f32;
-<a href=#70 id=70 data-nosnippet>70</a>        <span class="kw">let </span>clip = (
-<a href=#71 id=71 data-nosnippet>71</a>            clip.x,
-<a href=#72 id=72 data-nosnippet>72</a>            clip.y,
-<a href=#73 id=73 data-nosnippet>73</a>            clip.x + clip.w <span class="kw">as </span>i32,
-<a href=#74 id=74 data-nosnippet>74</a>            clip.y + clip.h <span class="kw">as </span>i32,
-<a href=#75 id=75 data-nosnippet>75</a>        );
-<a href=#76 id=76 data-nosnippet>76</a>        <span class="kw">let </span>stride = width <span class="kw">as </span>usize * <span class="number">4</span>;
-<a href=#77 id=77 data-nosnippet>77</a>        <span class="kw">let </span>pen = area.x <span class="kw">as </span>f32;
-<a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">let </span>advance = atlas.draw_text(
-<a href=#79 id=79 data-nosnippet>79</a>            pixels, width, height, stride, pen, y, shown, TITLE_PX, color, clip,
-<a href=#80 id=80 data-nosnippet>80</a>        );
-<a href=#81 id=81 data-nosnippet>81</a>        <span class="kw">if </span>!fits {
-<a href=#82 id=82 data-nosnippet>82</a>            atlas.draw_text(
-<a href=#83 id=83 data-nosnippet>83</a>                pixels,
-<a href=#84 id=84 data-nosnippet>84</a>                width,
-<a href=#85 id=85 data-nosnippet>85</a>                height,
-<a href=#86 id=86 data-nosnippet>86</a>                stride,
-<a href=#87 id=87 data-nosnippet>87</a>                pen + advance,
-<a href=#88 id=88 data-nosnippet>88</a>                y,
-<a href=#89 id=89 data-nosnippet>89</a>                ELLIPSIS,
-<a href=#90 id=90 data-nosnippet>90</a>                TITLE_PX,
-<a href=#91 id=91 data-nosnippet>91</a>                color,
-<a href=#92 id=92 data-nosnippet>92</a>                clip,
-<a href=#93 id=93 data-nosnippet>93</a>            );
-<a href=#94 id=94 data-nosnippet>94</a>        }
-<a href=#95 id=95 data-nosnippet>95</a>    }
-<a href=#96 id=96 data-nosnippet>96</a>}
-<a href=#97 id=97 data-nosnippet>97</a>
-<a href=#98 id=98 data-nosnippet>98</a><span class="kw">fn </span>intersect(a: Rect, b: Rect) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
-<a href=#99 id=99 data-nosnippet>99</a>    <span class="kw">let </span>x = a.x.max(b.x);
-<a href=#100 id=100 data-nosnippet>100</a>    <span class="kw">let </span>y = a.y.max(b.y);
-<a href=#101 id=101 data-nosnippet>101</a>    <span class="kw">let </span>right = <span class="kw">super</span>::end(a.x, a.w).min(<span class="kw">super</span>::end(b.x, b.w));
-<a href=#102 id=102 data-nosnippet>102</a>    <span class="kw">let </span>bottom = <span class="kw">super</span>::end(a.y, a.h).min(<span class="kw">super</span>::end(b.y, b.h));
-<a href=#103 id=103 data-nosnippet>103</a>    (right &gt; x &amp;&amp; bottom &gt; y).then(|| Rect {
-<a href=#104 id=104 data-nosnippet>104</a>        x,
-<a href=#105 id=105 data-nosnippet>105</a>        y,
-<a href=#106 id=106 data-nosnippet>106</a>        w: (right - x) <span class="kw">as </span>u32,
-<a href=#107 id=107 data-nosnippet>107</a>        h: (bottom - y) <span class="kw">as </span>u32,
-<a href=#108 id=108 data-nosnippet>108</a>    })
-<a href=#109 id=109 data-nosnippet>109</a>}
+<a href=#52 id=52 data-nosnippet>52</a>        <span class="kw">let </span>fonts = <span class="self">self</span>.fonts();
+<a href=#53 id=53 data-nosnippet>53</a>        <span class="kw">let </span>width_of = |s: <span class="kw-2">&amp;</span>str| fonts.measure(s, FontId::UI, TITLE_PX);
+<a href=#54 id=54 data-nosnippet>54</a>        <span class="kw">let </span>available = area.w <span class="kw">as </span>f32;
+<a href=#55 id=55 data-nosnippet>55</a>        <span class="kw">let </span>fits = width_of(text) &lt;= available;
+<a href=#56 id=56 data-nosnippet>56</a>        <span class="kw">let </span>shown = <span class="kw">if </span>fits {
+<a href=#57 id=57 data-nosnippet>57</a>            text
+<a href=#58 id=58 data-nosnippet>58</a>        } <span class="kw">else </span>{
+<a href=#59 id=59 data-nosnippet>59</a>            <span class="kw">let </span>room = available - width_of(ELLIPSIS);
+<a href=#60 id=60 data-nosnippet>60</a>            <span class="kw">let </span>end = text
+<a href=#61 id=61 data-nosnippet>61</a>                .char_indices()
+<a href=#62 id=62 data-nosnippet>62</a>                .map(|(at, c)| at + c.len_utf8())
+<a href=#63 id=63 data-nosnippet>63</a>                .take_while(|<span class="kw-2">&amp;</span>end| width_of(<span class="kw-2">&amp;</span>text[..end]) &lt;= room)
+<a href=#64 id=64 data-nosnippet>64</a>                .last()
+<a href=#65 id=65 data-nosnippet>65</a>                .unwrap_or(<span class="number">0</span>);
+<a href=#66 id=66 data-nosnippet>66</a>            <span class="kw-2">&amp;</span>text[..end]
+<a href=#67 id=67 data-nosnippet>67</a>        };
+<a href=#68 id=68 data-nosnippet>68</a>        <span class="comment">// Whole-pixel line top keeps glyph rows identical wherever the tab sits.
+<a href=#69 id=69 data-nosnippet>69</a>        </span><span class="kw">let </span>line_h = fonts.line_height(FontId::UI, TITLE_PX);
+<a href=#70 id=70 data-nosnippet>70</a>        <span class="kw">let </span>offset = (((area.h <span class="kw">as </span>f32 - line_h) * <span class="number">0.5</span>).max(<span class="number">0.0</span>) + <span class="number">0.5</span>) <span class="kw">as </span>i32;
+<a href=#71 id=71 data-nosnippet>71</a>        <span class="kw">let </span>y = area.y.saturating_add(offset) <span class="kw">as </span>f32;
+<a href=#72 id=72 data-nosnippet>72</a>        <span class="kw">let </span>clip = (
+<a href=#73 id=73 data-nosnippet>73</a>            clip.x,
+<a href=#74 id=74 data-nosnippet>74</a>            clip.y,
+<a href=#75 id=75 data-nosnippet>75</a>            clip.x + clip.w <span class="kw">as </span>i32,
+<a href=#76 id=76 data-nosnippet>76</a>            clip.y + clip.h <span class="kw">as </span>i32,
+<a href=#77 id=77 data-nosnippet>77</a>        );
+<a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">let </span>size = (width, height, width <span class="kw">as </span>usize * <span class="number">4</span>);
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="kw">let </span>pen = area.x <span class="kw">as </span>f32;
+<a href=#80 id=80 data-nosnippet>80</a>        <span class="kw">let </span>run = fonts.shape(shown, FontId::UI, TITLE_PX);
+<a href=#81 id=81 data-nosnippet>81</a>        fonts.draw_run(pixels, size, (pen, y), <span class="kw-2">&amp;</span>run, color, clip);
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">if </span>!fits {
+<a href=#83 id=83 data-nosnippet>83</a>            <span class="kw">let </span>ellipsis = fonts.shape(ELLIPSIS, FontId::UI, TITLE_PX);
+<a href=#84 id=84 data-nosnippet>84</a>            fonts.draw_run(pixels, size, (pen + run.width, y), <span class="kw-2">&amp;</span>ellipsis, color, clip);
+<a href=#85 id=85 data-nosnippet>85</a>        }
+<a href=#86 id=86 data-nosnippet>86</a>    }
+<a href=#87 id=87 data-nosnippet>87</a>}
+<a href=#88 id=88 data-nosnippet>88</a>
+<a href=#89 id=89 data-nosnippet>89</a><span class="kw">fn </span>intersect(a: Rect, b: Rect) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
+<a href=#90 id=90 data-nosnippet>90</a>    <span class="kw">let </span>x = a.x.max(b.x);
+<a href=#91 id=91 data-nosnippet>91</a>    <span class="kw">let </span>y = a.y.max(b.y);
+<a href=#92 id=92 data-nosnippet>92</a>    <span class="kw">let </span>right = <span class="kw">super</span>::end(a.x, a.w).min(<span class="kw">super</span>::end(b.x, b.w));
+<a href=#93 id=93 data-nosnippet>93</a>    <span class="kw">let </span>bottom = <span class="kw">super</span>::end(a.y, a.h).min(<span class="kw">super</span>::end(b.y, b.h));
+<a href=#94 id=94 data-nosnippet>94</a>    (right &gt; x &amp;&amp; bottom &gt; y).then(|| Rect {
+<a href=#95 id=95 data-nosnippet>95</a>        x,
+<a href=#96 id=96 data-nosnippet>96</a>        y,
+<a href=#97 id=97 data-nosnippet>97</a>        w: (right - x) <span class="kw">as </span>u32,
+<a href=#98 id=98 data-nosnippet>98</a>        h: (bottom - y) <span class="kw">as </span>u32,
+<a href=#99 id=99 data-nosnippet>99</a>    })
+<a href=#100 id=100 data-nosnippet>100</a>}
 </code></pre></div></section></main></body></html>

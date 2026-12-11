@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ModelEvent"],"struct":["ModelNotify","ModelRc","VecModel"],"trait":["Model"]};

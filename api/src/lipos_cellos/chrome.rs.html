@@ -15,7 +15,7 @@
 <a href=#15 id=15 data-nosnippet>15</a>    stroke_round_rect, LineIcon, CONTROL_RADIUS, PANEL_RADIUS,
 <a href=#16 id=16 data-nosnippet>16</a>};
 <a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>lipos::theme::Theme;
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>lipos_text::typography::{FontFace, TextFonts};
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>lipos_text::fonts::{FontId, Fonts};
 <a href=#19 id=19 data-nosnippet>19</a>
 <a href=#20 id=20 data-nosnippet>20</a><span class="comment">// ─── 1. Toolbar Component ────────────────────────────────────────────────────
 <a href=#21 id=21 data-nosnippet>21</a>
@@ -29,7 +29,7 @@
 <a href=#29 id=29 data-nosnippet>29</a>    <span class="doccomment">/// Render a standard top toolbar with app icon, title/path, and bottom border.
 <a href=#30 id=30 data-nosnippet>30</a>    </span><span class="kw">pub fn </span>render(
 <a href=#31 id=31 data-nosnippet>31</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#32 id=32 data-nosnippet>32</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#32 id=32 data-nosnippet>32</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#33 id=33 data-nosnippet>33</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#34 id=34 data-nosnippet>34</a>        width: u32,
 <a href=#35 id=35 data-nosnippet>35</a>        height: u32,
@@ -62,7 +62,7 @@
 <a href=#62 id=62 data-nosnippet>62</a>            text_w,
 <a href=#63 id=63 data-nosnippet>63</a>            <span class="number">24</span>,
 <a href=#64 id=64 data-nosnippet>64</a>            title,
-<a href=#65 id=65 data-nosnippet>65</a>            FontFace::UiSemibold,
+<a href=#65 id=65 data-nosnippet>65</a>            FontId::UI_SEMIBOLD,
 <a href=#66 id=66 data-nosnippet>66</a>            <span class="number">15.0</span>,
 <a href=#67 id=67 data-nosnippet>67</a>            theme.text_primary(),
 <a href=#68 id=68 data-nosnippet>68</a>        );
@@ -80,7 +80,7 @@
 <a href=#80 id=80 data-nosnippet>80</a>    </span><span class="attr">#[allow(clippy::too_many_arguments)]
 <a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">pub fn </span>render(
 <a href=#82 id=82 data-nosnippet>82</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#83 id=83 data-nosnippet>83</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#83 id=83 data-nosnippet>83</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#84 id=84 data-nosnippet>84</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#85 id=85 data-nosnippet>85</a>        x: i32,
 <a href=#86 id=86 data-nosnippet>86</a>        y: i32,
@@ -113,7 +113,7 @@
 <a href=#113 id=113 data-nosnippet>113</a>                item_w,
 <a href=#114 id=114 data-nosnippet>114</a>                h,
 <a href=#115 id=115 data-nosnippet>115</a>                label,
-<a href=#116 id=116 data-nosnippet>116</a>                FontFace::UiSemibold,
+<a href=#116 id=116 data-nosnippet>116</a>                FontId::UI_SEMIBOLD,
 <a href=#117 id=117 data-nosnippet>117</a>                <span class="number">13.0</span>,
 <a href=#118 id=118 data-nosnippet>118</a>                fg,
 <a href=#119 id=119 data-nosnippet>119</a>                <span class="bool-val">true</span>,
@@ -184,7 +184,7 @@
 <a href=#184 id=184 data-nosnippet>184</a>    </span><span class="attr">#[allow(clippy::too_many_arguments)]
 <a href=#185 id=185 data-nosnippet>185</a>    </span><span class="kw">pub fn </span>render(
 <a href=#186 id=186 data-nosnippet>186</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#187 id=187 data-nosnippet>187</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#187 id=187 data-nosnippet>187</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#188 id=188 data-nosnippet>188</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#189 id=189 data-nosnippet>189</a>        x: i32,
 <a href=#190 id=190 data-nosnippet>190</a>        y: i32,
@@ -208,7 +208,7 @@
 <a href=#208 id=208 data-nosnippet>208</a>            width.saturating_sub(<span class="number">28</span>),
 <a href=#209 id=209 data-nosnippet>209</a>            <span class="number">20</span>,
 <a href=#210 id=210 data-nosnippet>210</a>            section_title,
-<a href=#211 id=211 data-nosnippet>211</a>            FontFace::UiSemibold,
+<a href=#211 id=211 data-nosnippet>211</a>            FontId::UI_SEMIBOLD,
 <a href=#212 id=212 data-nosnippet>212</a>            <span class="number">11.0</span>,
 <a href=#213 id=213 data-nosnippet>213</a>            theme.text_secondary(),
 <a href=#214 id=214 data-nosnippet>214</a>        );
@@ -264,7 +264,7 @@
 <a href=#264 id=264 data-nosnippet>264</a>                name_w,
 <a href=#265 id=265 data-nosnippet>265</a>                <span class="number">20</span>,
 <a href=#266 id=266 data-nosnippet>266</a>                <span class="kw-2">&amp;</span>item.name,
-<a href=#267 id=267 data-nosnippet>267</a>                FontFace::UiRegular,
+<a href=#267 id=267 data-nosnippet>267</a>                FontId::UI,
 <a href=#268 id=268 data-nosnippet>268</a>                <span class="number">14.0</span>,
 <a href=#269 id=269 data-nosnippet>269</a>                name_col,
 <a href=#270 id=270 data-nosnippet>270</a>            );
@@ -333,7 +333,7 @@
 <a href=#333 id=333 data-nosnippet>333</a>    </span><span class="attr">#[allow(clippy::too_many_arguments)]
 <a href=#334 id=334 data-nosnippet>334</a>    </span><span class="kw">pub fn </span>render(
 <a href=#335 id=335 data-nosnippet>335</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#336 id=336 data-nosnippet>336</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#336 id=336 data-nosnippet>336</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#337 id=337 data-nosnippet>337</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#338 id=338 data-nosnippet>338</a>        x: i32,
 <a href=#339 id=339 data-nosnippet>339</a>        y: i32,
@@ -369,7 +369,7 @@
 <a href=#369 id=369 data-nosnippet>369</a>            col_name_w,
 <a href=#370 id=370 data-nosnippet>370</a>            <span class="number">20</span>,
 <a href=#371 id=371 data-nosnippet>371</a>            <span class="string">"Name"</span>,
-<a href=#372 id=372 data-nosnippet>372</a>            FontFace::UiSemibold,
+<a href=#372 id=372 data-nosnippet>372</a>            FontId::UI_SEMIBOLD,
 <a href=#373 id=373 data-nosnippet>373</a>            <span class="number">12.0</span>,
 <a href=#374 id=374 data-nosnippet>374</a>            theme.text_secondary(),
 <a href=#375 id=375 data-nosnippet>375</a>        );
@@ -381,7 +381,7 @@
 <a href=#381 id=381 data-nosnippet>381</a>            <span class="number">80</span>,
 <a href=#382 id=382 data-nosnippet>382</a>            <span class="number">20</span>,
 <a href=#383 id=383 data-nosnippet>383</a>            <span class="string">"Size"</span>,
-<a href=#384 id=384 data-nosnippet>384</a>            FontFace::UiSemibold,
+<a href=#384 id=384 data-nosnippet>384</a>            FontId::UI_SEMIBOLD,
 <a href=#385 id=385 data-nosnippet>385</a>            <span class="number">12.0</span>,
 <a href=#386 id=386 data-nosnippet>386</a>            theme.text_secondary(),
 <a href=#387 id=387 data-nosnippet>387</a>        );
@@ -393,7 +393,7 @@
 <a href=#393 id=393 data-nosnippet>393</a>            <span class="number">60</span>,
 <a href=#394 id=394 data-nosnippet>394</a>            <span class="number">20</span>,
 <a href=#395 id=395 data-nosnippet>395</a>            <span class="string">"Kind"</span>,
-<a href=#396 id=396 data-nosnippet>396</a>            FontFace::UiSemibold,
+<a href=#396 id=396 data-nosnippet>396</a>            FontId::UI_SEMIBOLD,
 <a href=#397 id=397 data-nosnippet>397</a>            <span class="number">12.0</span>,
 <a href=#398 id=398 data-nosnippet>398</a>            theme.text_secondary(),
 <a href=#399 id=399 data-nosnippet>399</a>        );
@@ -438,7 +438,7 @@
 <a href=#438 id=438 data-nosnippet>438</a>                col_name_w,
 <a href=#439 id=439 data-nosnippet>439</a>                <span class="number">20</span>,
 <a href=#440 id=440 data-nosnippet>440</a>                <span class="kw-2">&amp;</span>item.name,
-<a href=#441 id=441 data-nosnippet>441</a>                FontFace::UiRegular,
+<a href=#441 id=441 data-nosnippet>441</a>                FontId::UI,
 <a href=#442 id=442 data-nosnippet>442</a>                <span class="number">14.0</span>,
 <a href=#443 id=443 data-nosnippet>443</a>                name_col,
 <a href=#444 id=444 data-nosnippet>444</a>            );
@@ -452,7 +452,7 @@
 <a href=#452 id=452 data-nosnippet>452</a>                <span class="number">80</span>,
 <a href=#453 id=453 data-nosnippet>453</a>                <span class="number">20</span>,
 <a href=#454 id=454 data-nosnippet>454</a>                <span class="kw-2">&amp;</span>item.size_str,
-<a href=#455 id=455 data-nosnippet>455</a>                FontFace::UiRegular,
+<a href=#455 id=455 data-nosnippet>455</a>                FontId::UI,
 <a href=#456 id=456 data-nosnippet>456</a>                <span class="number">13.0</span>,
 <a href=#457 id=457 data-nosnippet>457</a>                theme.text_secondary(),
 <a href=#458 id=458 data-nosnippet>458</a>            );
@@ -466,7 +466,7 @@
 <a href=#466 id=466 data-nosnippet>466</a>                <span class="number">60</span>,
 <a href=#467 id=467 data-nosnippet>467</a>                <span class="number">20</span>,
 <a href=#468 id=468 data-nosnippet>468</a>                <span class="kw-2">&amp;</span>item.kind_str,
-<a href=#469 id=469 data-nosnippet>469</a>                FontFace::UiRegular,
+<a href=#469 id=469 data-nosnippet>469</a>                FontId::UI,
 <a href=#470 id=470 data-nosnippet>470</a>                <span class="number">13.0</span>,
 <a href=#471 id=471 data-nosnippet>471</a>                theme.text_secondary(),
 <a href=#472 id=472 data-nosnippet>472</a>            );
@@ -537,7 +537,7 @@
 <a href=#537 id=537 data-nosnippet>537</a>    </span><span class="attr">#[allow(clippy::too_many_arguments)]
 <a href=#538 id=538 data-nosnippet>538</a>    </span><span class="kw">pub fn </span>render(
 <a href=#539 id=539 data-nosnippet>539</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#540 id=540 data-nosnippet>540</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#540 id=540 data-nosnippet>540</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#541 id=541 data-nosnippet>541</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#542 id=542 data-nosnippet>542</a>        x: i32,
 <a href=#543 id=543 data-nosnippet>543</a>        y: i32,
@@ -632,7 +632,7 @@
 <a href=#632 id=632 data-nosnippet>632</a>                <span class="self">Self</span>::CARD_W - <span class="number">12</span>,
 <a href=#633 id=633 data-nosnippet>633</a>                <span class="number">18</span>,
 <a href=#634 id=634 data-nosnippet>634</a>                <span class="kw-2">&amp;</span>item.name,
-<a href=#635 id=635 data-nosnippet>635</a>                FontFace::UiRegular,
+<a href=#635 id=635 data-nosnippet>635</a>                FontId::UI,
 <a href=#636 id=636 data-nosnippet>636</a>                <span class="number">12.0</span>,
 <a href=#637 id=637 data-nosnippet>637</a>                theme.text_primary(),
 <a href=#638 id=638 data-nosnippet>638</a>                <span class="bool-val">true</span>,
@@ -684,7 +684,7 @@
 <a href=#684 id=684 data-nosnippet>684</a>    <span class="doccomment">/// Render a clean bottom status bar with top border and status text.
 <a href=#685 id=685 data-nosnippet>685</a>    </span><span class="kw">pub fn </span>render(
 <a href=#686 id=686 data-nosnippet>686</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#687 id=687 data-nosnippet>687</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#687 id=687 data-nosnippet>687</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#688 id=688 data-nosnippet>688</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#689 id=689 data-nosnippet>689</a>        y: i32,
 <a href=#690 id=690 data-nosnippet>690</a>        width: u32,
@@ -704,7 +704,7 @@
 <a href=#704 id=704 data-nosnippet>704</a>            width.saturating_sub(<span class="number">28</span>),
 <a href=#705 id=705 data-nosnippet>705</a>            height.saturating_sub(<span class="number">2</span>),
 <a href=#706 id=706 data-nosnippet>706</a>            message,
-<a href=#707 id=707 data-nosnippet>707</a>            FontFace::UiRegular,
+<a href=#707 id=707 data-nosnippet>707</a>            FontId::UI,
 <a href=#708 id=708 data-nosnippet>708</a>            <span class="number">12.0</span>,
 <a href=#709 id=709 data-nosnippet>709</a>            theme.text_secondary(),
 <a href=#710 id=710 data-nosnippet>710</a>        );
@@ -715,7 +715,7 @@
 <a href=#715 id=715 data-nosnippet>715</a>    </span><span class="attr">#[allow(clippy::too_many_arguments)]
 <a href=#716 id=716 data-nosnippet>716</a>    </span><span class="kw">pub fn </span>render_split(
 <a href=#717 id=717 data-nosnippet>717</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#718 id=718 data-nosnippet>718</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#718 id=718 data-nosnippet>718</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#719 id=719 data-nosnippet>719</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#720 id=720 data-nosnippet>720</a>        y: i32,
 <a href=#721 id=721 data-nosnippet>721</a>        width: u32,
@@ -729,7 +729,7 @@
 <a href=#729 id=729 data-nosnippet>729</a>        <span class="kw">let </span>right_w = <span class="kw">if </span>right_info.is_empty() {
 <a href=#730 id=730 data-nosnippet>730</a>            <span class="number">0
 <a href=#731 id=731 data-nosnippet>731</a>        </span>} <span class="kw">else </span>{
-<a href=#732 id=732 data-nosnippet>732</a>            fonts.measure(FontFace::UiRegular, right_info, <span class="number">12.0</span>) <span class="kw">as </span>u32 + <span class="number">20
+<a href=#732 id=732 data-nosnippet>732</a>            fonts.measure(right_info, FontId::UI, <span class="number">12.0</span>) <span class="kw">as </span>u32 + <span class="number">20
 <a href=#733 id=733 data-nosnippet>733</a>        </span>};
 <a href=#734 id=734 data-nosnippet>734</a>
 <a href=#735 id=735 data-nosnippet>735</a>        <span class="kw">let </span>left_w = width.saturating_sub(right_w + <span class="number">30</span>);
@@ -741,7 +741,7 @@
 <a href=#741 id=741 data-nosnippet>741</a>            left_w,
 <a href=#742 id=742 data-nosnippet>742</a>            height.saturating_sub(<span class="number">2</span>),
 <a href=#743 id=743 data-nosnippet>743</a>            left_message,
-<a href=#744 id=744 data-nosnippet>744</a>            FontFace::UiRegular,
+<a href=#744 id=744 data-nosnippet>744</a>            FontId::UI,
 <a href=#745 id=745 data-nosnippet>745</a>            <span class="number">12.0</span>,
 <a href=#746 id=746 data-nosnippet>746</a>            theme.text_secondary(),
 <a href=#747 id=747 data-nosnippet>747</a>        );
@@ -756,7 +756,7 @@
 <a href=#756 id=756 data-nosnippet>756</a>                right_w,
 <a href=#757 id=757 data-nosnippet>757</a>                height.saturating_sub(<span class="number">2</span>),
 <a href=#758 id=758 data-nosnippet>758</a>                right_info,
-<a href=#759 id=759 data-nosnippet>759</a>                FontFace::UiRegular,
+<a href=#759 id=759 data-nosnippet>759</a>                FontId::UI,
 <a href=#760 id=760 data-nosnippet>760</a>                <span class="number">12.0</span>,
 <a href=#761 id=761 data-nosnippet>761</a>                theme.text_secondary(),
 <a href=#762 id=762 data-nosnippet>762</a>                <span class="bool-val">true</span>,
@@ -848,7 +848,7 @@
 <a href=#848 id=848 data-nosnippet>848</a>    </span><span class="attr">#[allow(clippy::too_many_arguments)]
 <a href=#849 id=849 data-nosnippet>849</a>    </span><span class="kw">pub fn </span>render(
 <a href=#850 id=850 data-nosnippet>850</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#851 id=851 data-nosnippet>851</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#851 id=851 data-nosnippet>851</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#852 id=852 data-nosnippet>852</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#853 id=853 data-nosnippet>853</a>        x: i32,
 <a href=#854 id=854 data-nosnippet>854</a>        y: i32,
@@ -866,7 +866,7 @@
 <a href=#866 id=866 data-nosnippet>866</a>            width.saturating_sub(<span class="number">16</span>),
 <a href=#867 id=867 data-nosnippet>867</a>            height,
 <a href=#868 id=868 data-nosnippet>868</a>            url_text,
-<a href=#869 id=869 data-nosnippet>869</a>            FontFace::UiRegular,
+<a href=#869 id=869 data-nosnippet>869</a>            FontId::UI,
 <a href=#870 id=870 data-nosnippet>870</a>            <span class="number">14.0</span>,
 <a href=#871 id=871 data-nosnippet>871</a>            theme.text_primary(),
 <a href=#872 id=872 data-nosnippet>872</a>        );
@@ -882,7 +882,7 @@
 <a href=#882 id=882 data-nosnippet>882</a>    <span class="doccomment">/// Render standard Back and Forward browser/viewer navigation buttons.
 <a href=#883 id=883 data-nosnippet>883</a>    </span><span class="kw">pub fn </span>render(
 <a href=#884 id=884 data-nosnippet>884</a>        surf: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>PixelTarget,
-<a href=#885 id=885 data-nosnippet>885</a>        fonts: <span class="kw-2">&amp;mut </span>TextFonts,
+<a href=#885 id=885 data-nosnippet>885</a>        fonts: <span class="kw-2">&amp;mut </span>Fonts,
 <a href=#886 id=886 data-nosnippet>886</a>        theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme,
 <a href=#887 id=887 data-nosnippet>887</a>        x: i32,
 <a href=#888 id=888 data-nosnippet>888</a>        y: i32,
