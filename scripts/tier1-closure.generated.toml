@@ -1271,6 +1271,13 @@ unsafe = 0
 attrs = 0
 
 [[thirdparty]]
+name = "qrcodegen-no-heap"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "rand"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1776,7 +1783,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "zune-core"
-version = "0.5.3"
+version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
