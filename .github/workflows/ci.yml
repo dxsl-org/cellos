@@ -2421,7 +2421,7 @@ jobs:
             echo "lipos depends on a Cellos crate" >&2
             exit 1
           fi
-          # `.lps` → builder codegen, the build.rs helper, and the compiler's
+          # `.lipos` → builder codegen, the build.rs helper, and the compiler's
           # snapshots compiled and rendered against lipos (lipos-eject-tests).
           for m in gui/tools/lipos-compiler gui/tools/lipos-build gui/tools/lipos-eject-tests; do
             cargo test --manifest-path "$m/Cargo.toml" --target-dir target \
