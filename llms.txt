@@ -160,4 +160,4 @@ The index below retains technical and historical references. Older proposals, ma
 - [Spec 26 — Workload placement, load balancing and autoscaling](docs/specs/26-workload-placement-scaling-contract.md)
 - [🛸 Cellos - FORK & REFERENCE STRATEGY](docs/specs/27-fork.md)
 - [Cellos UI Toolkit: Lipos v2](docs/specs/28-viui.md)
-- [The .lps UI language](docs/specs/29-lps-language.md)
+- [The .lipos UI language](docs/specs/29-lipos-language.md)

@@ -2,7 +2,7 @@
 
 **Version**: 2.0 (Reactive Signal Tree + dual-layer DSL)
 **Status**: Definitive — library architecture shipped; product qualification remains evidence-gated
-**Last Updated**: 2026-08-01 (D26)
+**Last Updated**: 2026-12-11 (`.lipos` rename; builder API names)
 **Renumbered 2026-11-16**: was `14-viui.md`; number 14 was used twice (architecture remediation Phase 19).
 
 ---
@@ -58,7 +58,7 @@ Source anchors: `gui/libs/lipos/src/signal.rs`, `node.rs`, `app_runner.rs`, and
 | `lipos-raster` | Pixel primitives (MPL-2.0) |
 | `lipos-text` | Glyph atlas and typography (MPL-2.0) |
 | `lipos-fonts` | Bundled fonts (OFL-1.1) |
-| `lipos-macros`, `lipos-compiler`, `lipos-build` | `.lps` authoring |
+| `lipos-macros`, `lipos-compiler`, `lipos-build` | `.lipos` authoring |
 | `lipos-cellos` | Cellos adapter (see below) |
 | `lipos-winit` | Desktop adapter: a winit window presented with softbuffer, std |
 
@@ -79,16 +79,16 @@ Source anchors: `gui/libs/lipos/src/target.rs`, `gui/libs/lipos-cellos/src/lib.r
 
 "Dual layer" means two ways to create the same reactive node graph:
 
-1. **Rust builder** — `lipos::build` functions (`text`, `button`, `column![..]`, …) taking
-   constants or `Signal<T>` values. This is the escape hatch and the generated-code target.
-2. **`.lps` declarative DSL** — compile an inline document with `lps!`, or compile
-   standalone `.lps` files at build time with `lipos-build`. A component becomes a struct with
+1. **Rust builder** — widget types (`Text::new`, `Button::new(..).on_clicked(..)`, `column![..]`, …)
+   taking constants or `Signal<T>` values. This is the escape hatch and the generated-code target.
+2. **`.lipos` declarative language** — compile an inline document with `lipos!`, or compile
+   standalone `.lipos` files at build time with `lipos-build`. A component becomes a struct with
    `new()`, `pub` signals for its public properties and `impl IntoNode`;
    `lipos-compiler --emit rust` ejects the generated builder code.
 
 Both paths must produce ordinary Rust/node structures. The DSL does not introduce a
 second runtime, hidden interpreter, or compositor protocol. The language, its widget table
-and the generated-code ABI are specified in [Spec 29](29-lps-language.md).
+and the generated-code ABI are specified in [Spec 29](29-lipos-language.md).
 
 Source anchors: `gui/libs/lipos-macros/src/lib.rs`, `gui/tools/lipos-build/src/lib.rs`, and the
 shared compiler/code generator used by them.

@@ -40,7 +40,7 @@ Cellos cho phép cấu hình linh hoạt tùy theo mục đích sử dụng:
 > **Quyết định 2026-06-07**: Slint bị loại do GPL-3 viral / $1+/device commercial license không phù hợp cho một OS platform. iced bị loại do `iced_runtime` cần std. egui bị loại do tessellation pipeline không phù hợp với software renderer. Lipos được xây dựng từ đầu. Xem chi tiết: [specs/28-viui.md](28-viui.md).
 
 Lipos là UI toolkit `no_std`-native của Cellos với:
-* **Dual authoring layer**: Rust `Node` API + declarative `.lps` DSL (`lps!` inline hoặc `lipos-build` lúc build), cùng tạo một Reactive Signal Tree.
+* **Dual authoring layer**: Rust `Node` API + declarative `.lipos` (`lipos!` inline hoặc `lipos-build` lúc build), cùng tạo một Reactive Signal Tree.
 * **Direct pixel rendering**: widget → app-owned pixel surface → DamageNotify. Comparative performance requires a checked-in benchmark artifact; no egui/iced compatibility or speed multiplier is promised.
 * **Event-driven**: 0 CPU khi idle (retained mode + DamageNotify, không phải game loop).
 * **Text**: Inter TTF cho GUI, JetBrains Mono TTF cho console/code; `GlyphAtlas` rasterize outline theo nhu cầu, cache coverage grayscale và chuẩn hóa NFC. Bitmap 8×8 chỉ còn cho boot/debug hoặc pixel-art có chủ đích.

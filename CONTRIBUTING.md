@@ -223,16 +223,17 @@ Reviewers check these before approving:
 Lipos is Cellos's native UI toolkit — `no_std`, Reactive Signal Tree, MIT OR Apache-2.0
 (`lipos-raster`/`lipos-text` MPL-2.0, `lipos-fonts` OFL-1.1).
 
-**DSL syntax note**: The `.lps` file format intentionally mirrors [Slint](https://slint.dev)'s
-`.slint` syntax for developer familiarity (migration cost ≈ zero). The Lipos *runtime engine*
-is a cleanroom Rust implementation — Signal<T> reactive cells and a CPU rasterizer —
-with no code derived from Slint's GPL-3 codebase. Syntax is not copyrightable
+**Language note**: the `.lipos` format is close to [Slint](https://slint.dev)'s `.slint` for
+familiarity, but it is its own language: porting needs edits, listed in
+[`docs/slint-to-lipos.md`](https://github.com/dxsl-org/lipos/blob/main/docs/slint-to-lipos.md). Lipos
+(compiler and runtime) is a cleanroom Rust implementation — Signal<T> reactive cells and a
+CPU rasterizer — with no code derived from Slint's GPL-3 codebase. Syntax is not copyrightable
 (EU ECJ: SAS v. WPL 2012; US: Lotus v. Borland 1996).
 
 **Rendering**: widgets paint through `Canvas`; `TargetRenderer` rasterizes on the CPU
 into any `PixelTarget`. A GPU backend would be another `Renderer`; none exists today.
 
-Key files: `gui/libs/lipos/` (the `gui/` submodule, dxsl-org/cellos-gui) · Spec: `docs/specs/28-viui.md` · Phases: `.agents/260608-*/`
+Key files: `gui/libs/lipos/` (vendored from dxsl-org/lipos into the `gui/` submodule, dxsl-org/cellos-gui) · Specs: `docs/specs/28-viui.md`, `docs/specs/29-lipos-language.md` · Guide: `docs/guides/lipos-guide.md`
 
 ---
 

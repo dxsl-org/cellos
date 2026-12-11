@@ -6,7 +6,7 @@ Layer 3 of [Spec 21](specs/21-documentation-architecture.md). `Anchor:` lines in
 
 | Metric | Value |
 |---|---:|
-| Sections scanned | 454 |
+| Sections scanned | 440 |
 | Sections with an anchor | 20 |
 | Ratified/Accepted sections | 299 |
 | …of those, anchored | 20 |

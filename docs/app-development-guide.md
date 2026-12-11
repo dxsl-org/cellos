@@ -99,7 +99,7 @@ this paragraph.
 
 - **[Tier 1 Rust (Bare)](guides/tier1-rust-bare.md)** — Minimal entry point, syscall allowlists, manifest declaration.
 - **[Tier 1 Rust + SDK modules](guides/tier1-rust-sdk.md)** — AppContext, VFS/network clients, service discovery.
-- **[Tier 1 Rust + Lipos](guides/lipos-guide.md)** — Signal API, .lps DSL, compositor surfaces (see `system-architecture.md` §6).
+- **[Tier 1 Rust + Lipos](guides/lipos-guide.md)** — Signal API, `.lipos` language, compositor surfaces (see `system-architecture.md` §6).
 - **[Development Silo provider](guides/tier1-silo.md)** — KMS-mediated `DEV_REFERENCE` AArch64 QEMU evidence only; no public Silo API or production/hardware custody claim.
 - **[Tier 1 FFI/POSIX profile](guides/tier1b-c-zig.md)** — legacy `Tier 1b` guide: POSIX shim vs mlibc.
 - **[Tier 1 Lua profile](guides/tier1b-lua.md)** — legacy `Tier 1b` guide: interpreter cell, VFS bindings, restricted stdlib.

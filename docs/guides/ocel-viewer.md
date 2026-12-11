@@ -275,7 +275,7 @@ JetBrains Mono 2.304 Regular/Bold. These unmodified TTFs retain their SIL OFL
 1.1 licenses under `gui/libs/lipos-fonts/fonts/`.
 
 HTML uses CSS pixel sizes, while Markdown/plain text/tables use measured
-pixel-width wrapping. Layout and paint share one lazy `TextFonts` context,
+pixel-width wrapping. Layout and paint share one lazy `Fonts` set,
 including baseline/line metrics, alignment and link hit rectangles.
 Grayscale glyph coverage is clipped to the viewport and composited in BGRA.
 Computed CSS font sizes are limited to 128px before layout and rasterization

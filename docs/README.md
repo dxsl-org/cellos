@@ -153,5 +153,5 @@ Internal design docs — read before implementing a subsystem.
 | [specs/25-cell-kernel-authority-contract.md](specs/25-cell-kernel-authority-contract.md) | Selected Cell/Kernel/authority contract v1.3; independent budget enforcement and AC-01..AC-50; implementation/ABI gates remain |
 | [specs/26-workload-placement-scaling-contract.md](specs/26-workload-placement-scaling-contract.md) | v1.1: placement, bounded routing, Budget Authority/genesis/live claims, challenge freshness and homogeneous-domain autoscaling; runtime pending |
 | [specs/27-fork.md](specs/27-fork.md) | Strategy for forking external code |
-| [specs/28-viui.md](specs/28-viui.md) | Lipos reactive Signal Tree + .lps DSL |
-| [specs/29-lps-language.md](specs/29-lps-language.md) | The `.lps` UI language: grammar, semantics, widget table, generated-code ABI |
+| [specs/28-viui.md](specs/28-viui.md) | Lipos reactive Signal Tree + `.lipos` language |
+| [specs/29-lipos-language.md](specs/29-lipos-language.md) | The `.lipos` UI language: pointer to the normative text in dxsl-org/lipos |
