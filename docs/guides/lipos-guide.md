@@ -67,7 +67,7 @@ let run = fonts.shape("Tiếng Việt", FontId::UI, 14.0);
 fonts.draw_run(pixels, (width, height, stride), (x, y), &run, bgra, clip);
 ```
 
-A Cell that draws one face only uses `Fonts::single(name, bytes)` so the other bundled faces are not linked (the compositor's tab titles do this). Layout code that places characters one by one (Ocel) uses `Fonts::advance` and `Fonts::kerning`. There is no OpenType GSUB/GPOS shaping or bidi layout. Cells need heap space for the widget tree and glyph caches; the desktop, console, dashboard and managed demo set up a 4 MiB heap before allocating.
+`Fonts::new` links all six bundled faces (about 2.2 MB). A Cell names the faces it draws instead, so the rest are not linked: `Fonts::with_faces(&[(FontId::MONO, lipos_fonts::JETBRAINS_MONO_REGULAR)])` for its own drawing, `App::with_fonts(root, renderer, fonts)` for a widget tree (absent faces draw with the first one given). Layout code that places characters one by one (Ocel) uses `Fonts::advance` and `Fonts::kerning`. There is no OpenType GSUB/GPOS shaping or bidi layout. Cells need heap space for the widget tree and glyph caches; the desktop, console, dashboard and managed demo set up a 4 MiB heap before allocating.
 
 ## Theming
 
