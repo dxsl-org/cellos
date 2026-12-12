@@ -88,6 +88,13 @@ step cargo "+$STABLE" test --workspace --target "$HOST"
 RUSTDOCFLAGS="-D warnings" step cargo "+$STABLE" doc --workspace --no-deps --target "$HOST"
 # Packages every publishable crate and builds each from the tarballs alone, as
 # crates.io would (lipos-eject-tests is publish = false and skipped).
+# Cargo unpacks those tarballs under $CARGO_HOME/registry/src/-<hash of the
+# work dir>/ and reuses an unpacked crate of the same name and version, so with
+# a fixed work dir (CI) a later run would build against an earlier run's
+# sources: drop the earlier unpacked copies of these crates first.
+for c in "${LIBS[@]}" "${TOOLS[@]}"; do
+  rm -rf "${CARGO_HOME:-$HOME/.cargo}"/registry/src/-*/"$c"-[0-9]*
+done
 step cargo "+$STABLE" publish --dry-run --workspace --allow-dirty
 # The declared MSRV: tests (host) and the no_std core for a bare-metal target.
 step cargo "+$MSRV" test --workspace --target "$HOST"
