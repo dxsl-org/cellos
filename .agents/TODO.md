@@ -120,6 +120,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Bổ sung (2026-12-13): builtin đọc được output của một chuỗi lệnh ngoài (`/bin/echo x | grep x | wc`,
   `ext | less`): output gom tối đa 4 MiB rồi chạy builtin như stage capture; chuỗi lệnh ngoài thứ hai sau đó bị từ
   chối (2). Build `--features shell_test` không còn lỗi E0425 (`BUILTINS` có trong test).
+  `head`/`tail` không có file thì đọc pipe (`seq 1 20 | tail -n 3`), nhận `-n N`/`-nN`/`-N`, số sai → lỗi 1.
+  `/bin/cat` (sys-tools) đọc boot image rồi VFS qua handle từ cwd grant (`/data`, path tương đối, `..`), không path
+  hoặc `-` thì đọc stdin; path ngoài cwd báo "outside the working directory". Smoke QEMU 19 ca PASS.
 - [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay

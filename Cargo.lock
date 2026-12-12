@@ -555,6 +555,7 @@ dependencies = [
  "abi",
  "cell-build",
  "ostd",
+ "terminal-sdk",
  "types",
  "wire",
 ]

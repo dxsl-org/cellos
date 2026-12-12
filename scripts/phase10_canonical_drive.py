@@ -593,7 +593,7 @@ class Headless:
             exact = b"".join(b"USER: " + l.encode() + b"\n" for l in want)
             m.chk("disk-fixture-uart-bytes", exact in seg, seg[:400])
             # Raw external stages: the stock /bin/echo worker as producer, alone, into a pipe and
-            # into a file; the stock /bin/cat worker on its own route (the boot image).
+            # into a file; the stock /bin/cat worker over the boot image and the disk.
             lines, st, _ = sh.run_st("/bin/echo p10-echo two  words")
             m.chk("external-echo-exact", lines == ["p10-echo two words"] and st == 0, (lines, st))
             lines, st, _ = sh.run_st("/bin/echo p10-ext-a | /bin/echo p10-ext-b")
@@ -614,11 +614,12 @@ class Headless:
             m.chk("disk-raw-bytes-length", rows.get("p10raw.bin") == len(RAW_BIN), rows)
             lines, st, _ = sh.run_st("cat /tmp/p10e.txt")
             m.chk("external-file-content-exact", lines == ["p10-ext-file"] and st == 0, (lines, st))
-            # The stock /bin/cat reads only the boot image (kernel file route) and takes no stdin:
-            # a disk path is `file not found`, status 1 (recorded; disk bytes go through the builtin).
+            # The stock /bin/cat reads the boot image first, then the VFS by handle from its cwd
+            # grant (2026-12-13; it used to stop at `file not found` for a disk path).
             lines, st, _ = sh.run_st(f"/bin/cat {MNT}/p10/bytes.txt")
-            m.chk("external-cat-disk-path-status-1", st == 1 and lines == [f"cat: {MNT}/p10/bytes.txt: file not found"], (lines, st))
-            m.note("stock /bin/cat reads the boot image only and has no stdin mode; it cannot be a stage over disk bytes")
+            m.chk("external-cat-disk-path-exact", st == 0 and lines == want, (lines, st))
+            lines, st, _ = sh.run_st(f"/bin/cat {MNT}/p10/bytes.txt | /bin/cat")
+            m.chk("external-cat-stdin-exact", st == 0 and lines == want, (lines, st))
             # S10-3b: builtin cat of disk files never falls through to a false ENOENT (D3b-2 A).
             lossy = LOSSY_TXT.decode("utf-8", "replace")
             lines, st, seg = sh.run_st(f"cat {MNT}/p10/lossy.txt")

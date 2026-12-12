@@ -10,6 +10,7 @@ ostd  = { path = "../../../libs/ostd", version = "0.2.0" }
 abi   = { path = "../../../libs/abi", version = "0.1.0" }
 wire  = { path = "../../../libs/wire", version = "0.1.0" }
 types = { path = "../../../libs/types", version = "0.1.0" }
+terminal-sdk = { path = "../../../libs/terminal", version = "0.1.0" }
 
 [[bin]]
 name = "ls"
