@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["cmd_chmod","cmd_ln","cmd_readlink","cmd_tar","collect","ensure_dir","extract","fail","join","read_archive","why"]};

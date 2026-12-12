@@ -150,7 +150,7 @@
 <a href=#150 id=150 data-nosnippet>150</a>            <span class="kw">let _ </span>= err_reader.close();
 <a href=#151 id=151 data-nosnippet>151</a>            <span class="kw">let _ </span>= pipeline.cancel(KILL_REASON);
 <a href=#152 id=152 data-nosnippet>152</a>            <span class="kw">let _ </span>= pipeline.close();
-<a href=#153 id=153 data-nosnippet>153</a>            <span class="kw">if </span>status == Status::NotFound {
+<a href=#153 id=153 data-nosnippet>153</a>            <span class="kw">if </span><span class="kw">crate</span>::executor::launch_not_found(status, path) {
 <a href=#154 id=154 data-nosnippet>154</a>                <span class="kw">crate</span>::executor::shell_stderr(<span class="string">"shell: command not found: "</span>);
 <a href=#155 id=155 data-nosnippet>155</a>                <span class="kw">crate</span>::executor::shell_stderrln(<span class="kw-2">&amp;</span>name);
 <a href=#156 id=156 data-nosnippet>156</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="number">127</span>);
