@@ -110,7 +110,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`. Đợt 2 xong: `df`/`du`
   (`cmd_disk.rs`, VFS có request `StatFs` mới), `xargs` (`xargs.rs`, chạy lệnh con qua dispatch của shell; one-shot
   từ chối như `exec`). Ghi ở `docs/cellbox-cli.md`.
-  Còn mở: `less`/`more` (cần terminal raw), `tar`/`gzip`, `chmod`/`ln` (cần ABI, owner duyệt), `man`.
+  Đợt 3 xong (2026-12-12, `cmd_files.rs`): `ln -s`/`readlink` (link chỉ lưu, ABI §36), `chmod` (kiểm mode, không đổi gì:
+  Cellos không có mode bit), `tar` ustar c/x/t (không nén, ≤ 2 MiB, chặn `..`). `nosuchcmd` giờ trả 127 (lệnh bị
+  launch từ chối mà VFS báo không có file).
+  Còn mở: `less`/`more` (cần terminal raw), `gzip`, `man`.
 - [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay
@@ -152,8 +155,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   key event của input service + UART ring, scrub phím khác); smoke QEMU `nc -l 5556 > /data/nc.out` + `^C` → 130.
   Lệnh ngoài trần (2026-12-11): shell giữ focus, `NotifyOnExit` + poll console, ^C → `ForceExit` → 130; kernel cho
   ForceExit/NotifyOnExit trên root do chính cell gọi launch (hẹp hơn cấp SpawnCap, ghi security-model).
-  Còn mở: lệnh không tồn tại trả 126
-  `Denied` thay vì 127; builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi).
+  Đã sửa (2026-12-12): lệnh không tồn tại trả 127 (launch `Denied` + VFS báo không có file → "command not found").
+  Còn mở: builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi).
   `push` đã smoke trên image dev (`scripts/build-dev-sshd-image.sh`): push hello-pkg rồi `ssh … hello-pkg` PASS;
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
   trên Cellos, hộp dev Linux Tier 3.

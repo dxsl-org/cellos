@@ -1186,6 +1186,10 @@ pub const BUILTINS: &[&str] = &[
     "df",
     "du",
     "xargs",
+    "ln",
+    "readlink",
+    "chmod",
+    "tar",
 ];
 
 // ── Shell-global state ────────────────────────────────────────────────────────
@@ -2688,6 +2692,10 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "which" => Status(crate::cmd_text::cmd_which),
         "df" => Status(crate::cmd_disk::cmd_df),
         "du" => Status(crate::cmd_disk::cmd_du),
+        "ln" => Status(crate::cmd_files::cmd_ln),
+        "readlink" => Status(crate::cmd_files::cmd_readlink),
+        "chmod" => Status(crate::cmd_files::cmd_chmod),
+        "tar" => Status(crate::cmd_files::cmd_tar),
         "help" => Status(|_| crate::commands::cmd_help().map(|_| 0).unwrap_or(1)),
         "test" => Status(|args| {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -4638,11 +4646,16 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
         Ok(child) => child,
         Err(status) => {
             drop(slot);
+            if launch_not_found(status, &path) {
+                shell_stderr("shell: command not found: ");
+                shell_stderrln(prog);
+                return (127, None);
+            }
             shell_stderrln(&alloc::format!(
                 "shell: foreground preparation failed: {:?}",
                 status
             ));
-            return (if status == Status::NotFound { 127 } else { 126 }, None);
+            return (126, None);
         }
     };
     let tid = child.child().root_tid as usize;
@@ -4789,6 +4802,13 @@ pub(crate) fn external_path(prog: &str) -> String {
     crate::pkg::resolve_in(prog, path_var.as_deref(), |path| {
         crate::cmd_fs::stat_file_vfs(path).is_some_and(|(_, is_dir)| !is_dir)
     })
+}
+
+/// Whether a refused launch of `path` means "command not found" (127). The launch route
+/// may refuse a missing program as `Denied` (the kernel cannot tell an absent file from a
+/// forbidden one), so a refusal also counts as not found when the VFS reports no such entry.
+pub(crate) fn launch_not_found(status: Status, path: &str) -> bool {
+    status == Status::NotFound || crate::cmd_fs::program_absent(path)
 }
 
 /// Cancellation reason for an interrupt, a consumer close and a failed pump.
@@ -5063,7 +5083,8 @@ impl ExtRun {
                     break;
                 }
                 Err(status) => {
-                    if status == Status::NotFound {
+                    let not_found = launch_not_found(status, &path);
+                    if not_found {
                         shell_stderr("shell: command not found: ");
                         shell_stderrln(&words[0]);
                     } else {
@@ -5073,7 +5094,7 @@ impl ExtRun {
                             status
                         ));
                     }
-                    let code = if status == Status::NotFound { 127 } else { 126 };
+                    let code = if not_found { 127 } else { 126 };
                     return Err(StartFailure {
                         stage: index,
                         status: code,

@@ -150,7 +150,7 @@ pub fn start(
             let _ = err_reader.close();
             let _ = pipeline.cancel(KILL_REASON);
             let _ = pipeline.close();
-            if status == Status::NotFound {
+            if crate::executor::launch_not_found(status, path) {
                 crate::executor::shell_stderr("shell: command not found: ");
                 crate::executor::shell_stderrln(&name);
                 return Err(127);

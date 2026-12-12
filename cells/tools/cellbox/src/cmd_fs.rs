@@ -34,6 +34,13 @@ pub(crate) fn stat_file_vfs(path: &str) -> Option<(usize, bool)> {
     }
 }
 
+/// Whether the VFS answers "no such entry" for `path`. A refusal or no answer is not
+/// absence: the caller still reports the launch failure as it was.
+pub(crate) fn program_absent(path: &str) -> bool {
+    let mut vfs = ostd::clients::VfsClient::new();
+    matches!(vfs.stat(path), Err(ViError::IO))
+}
+
 /// Whether the kernel BootFS (VIFS1) route may serve `path`. That route skips the VFS
 /// caller/path policy, so it is used only when the VFS itself permits the read or answers
 /// "no such entry" (`IO`); a VFS refusal, or no VFS answer at all, never falls through.

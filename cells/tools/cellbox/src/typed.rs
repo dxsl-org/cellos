@@ -112,7 +112,7 @@ const BUILTINS: &[&str] = &[
     "uptime", "sleep", "blktest", "echo", "history", "ifconfig", "ip", "date", "top", "grep",
     "sed", "awk", "snapshot", "hv", "shutdown", "clear", "help", "jobs", "test", "[", "machine",
     "pkg", "basename", "cut", "diff", "dirname", "false", "hexdump", "printf", "seq", "stat", "tr",
-    "true", "which", "df", "du", "xargs",
+    "true", "which", "df", "du", "xargs", "ln", "readlink", "chmod", "tar",
 ];
 
 fn is_assignment(argv: &[String]) -> bool {
