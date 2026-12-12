@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["HELP","INTERRUPTED","MAX_BYTES","MAX_LINES","MAX_PATTERN","SESSION_LOST","TAB_STOP"],"enum":["Mode","Step"],"fn":["cell_width","display_cells","draw","pressed","set_passthrough"],"mod":["io"],"static":["PASSTHROUGH"],"struct":["Pager"]};

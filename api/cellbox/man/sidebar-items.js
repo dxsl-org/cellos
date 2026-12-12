@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["NOT_FOUND","PAGES","USAGE","USAGE_STATUS"],"enum":["Request"],"fn":["apropos","cmd_man","find","p","parse","render"],"struct":["Page"]};

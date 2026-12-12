@@ -6,10 +6,10 @@
 <a href=#6 id=6 data-nosnippet>6</a><span class="kw">pub fn </span>cmd_help() -&gt; ViResult&lt;()&gt; {
 <a href=#7 id=7 data-nosnippet>7</a>    <span class="kw">crate</span>::executor::shell_println(<span class="string">"Cellos Shell v0.2.1 — built-in commands:"</span>);
 <a href=#8 id=8 data-nosnippet>8</a>    <span class="kw">crate</span>::executor::shell_println(
-<a href=#9 id=9 data-nosnippet>9</a>        <span class="string">"  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit"</span>,
+<a href=#9 id=9 data-nosnippet>9</a>        <span class="string">"  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  ln  readlink  chmod  tar  gzip  gunzip  zcat  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit"</span>,
 <a href=#10 id=10 data-nosnippet>10</a>    );
 <a href=#11 id=11 data-nosnippet>11</a>    <span class="kw">crate</span>::executor::shell_println(
-<a href=#12 id=12 data-nosnippet>12</a>        <span class="string">"  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  xargs  true  false"</span>,
+<a href=#12 id=12 data-nosnippet>12</a>        <span class="string">"  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  xargs  true  false  less  more"</span>,
 <a href=#13 id=13 data-nosnippet>13</a>    );
 <a href=#14 id=14 data-nosnippet>14</a>    <span class="kw">crate</span>::executor::shell_println(
 <a href=#15 id=15 data-nosnippet>15</a>        <span class="string">"  System:  ps  top  pwd  uname  free  df  du  env  uptime  sleep  clear  exec  (power off: /bin/shutdown)"</span>,
@@ -18,7 +18,7 @@
 <a href=#18 id=18 data-nosnippet>18</a>        <span class="string">"  Install: pkg install FILE [NAME] | remove NAME | list | info   (user programs in /data/bin)"</span>,
 <a href=#19 id=19 data-nosnippet>19</a>    );
 <a href=#20 id=20 data-nosnippet>20</a>    <span class="kw">crate</span>::executor::shell_println(
-<a href=#21 id=21 data-nosnippet>21</a>        <span class="string">"  Shell:   help  history  echo  export  alias  unalias  jobs  source  ."</span>,
+<a href=#21 id=21 data-nosnippet>21</a>        <span class="string">"  Shell:   help  man  history  echo  export  alias  unalias  jobs  source  ."</span>,
 <a href=#22 id=22 data-nosnippet>22</a>    );
 <a href=#23 id=23 data-nosnippet>23</a>    <span class="kw">crate</span>::executor::shell_println(
 <a href=#24 id=24 data-nosnippet>24</a>        <span class="string">"  Tier 3:  hv              start the hypervisor cell + guest on demand"</span>,
