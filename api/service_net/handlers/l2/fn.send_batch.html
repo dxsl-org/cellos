@@ -2,7 +2,7 @@
     device: &amp;mut <a class="struct" href="../../interface/struct.VirtioNetDevice.html" title="struct service_net::interface::VirtioNetDevice">VirtioNetDevice</a>,
     owner: <a class="struct" href="../../socket_table/struct.SocketOwner.html" title="struct service_net::socket_table::SocketOwner">SocketOwner</a>,
     records: &amp;[u8],
-) -&gt; Result&lt;NetResponse&lt;'static&gt;, <a class="enum" href="../../bridge_ports/enum.PortError.html" title="enum service_net::bridge_ports::PortError">PortError</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Admit and queue the leading frames of <code>records</code>. A refused source ends the
+) -&gt; Result&lt;<a class="enum" href="../../../wire/ipc/enum.NetResponse.html" title="enum wire::ipc::NetResponse">NetResponse</a>&lt;'static&gt;, <a class="enum" href="../../bridge_ports/enum.PortError.html" title="enum service_net::bridge_ports::PortError">PortError</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Admit and queue the leading frames of <code>records</code>. A refused source ends the
 batch with its error when it is the first frame; otherwise the reply counts
 the frames queued before it.</p>
 </div></details></section></div></main></body></html>

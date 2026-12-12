@@ -14,8 +14,8 @@ signal repaints only the widgets that read it.</p>
 </tbody></table>
 </div>
 <p>A platform plugs in through <code>lipos::render::PixelTarget</code> (a CPU pixel buffer
-plus damage), feeds <code>lipos::event::Event</code>s and may set the system palette with
-<code>lipos::theme::set_system</code>. <code>lipos</code> itself depends on no OS crate.</p>
+plus damage), feeds <code>lipos::event::Event</code>s and may report the system appearance with
+<code>lipos::theme::set_system_appearance</code>. <code>lipos</code> itself depends on no OS crate.</p>
 <h3 id="one-api-two-ways-to-write-it"><a class="doc-anchor" href="#one-api-two-ways-to-write-it">§</a>One API, two ways to write it</h3>
 <p>Lipos has one widget API on one runtime. It is written either way, and both
 build the same widget tree:</p>
@@ -63,7 +63,12 @@ border, opacity, clip, padding, <code>enabled</code>, <code>focusable</code>.</l
 <code>ContextMenuArea</code>, <code>Menu</code>, <code>MenuItem</code>), <code>Tooltip</code>, <code>Dialog</code>, <code>Toast</code>.</li>
 <li>Time: <code>Timer</code>, <code>Animated</code> values with easing, <code>App::channel</code> to hand results from other threads (<code>std</code>).</li>
 <li>Models: <code>VecModel</code>/<code>ModelRc</code> lists that rows follow.</li>
-<li>Themes: light, dark and paper; <code>App::follow_palette</code> switches them from UI code.</li>
+<li>Themes: light, dark and paper; <code>App::follow_palette</code> switches them from UI code. A <code>Theme</code> sets
+colours and design tokens: <code>shape()</code> (corner radii, outline width), <code>metrics()</code> (control padding
+and heights, indicator, slider, scroll bar and row sizes), <code>state_layer()</code> (hover and pressed
+tint), <code>focus_ring()</code>, <code>elevation()</code> (popup and dialog shadows) and <code>window_backdrop()</code> (Mica,
+Acrylic, vibrancy; drawn as their solid fallback colours until an adapter can show them). The defaults are the compact
+desktop look; <code>KioskTheme</code> shows touch-sized controls.</li>
 <li>Optional features, off by default: <code>image-decode</code> (<code>Bitmap::decode</code> for PNG and JPEG, and
 <code>image_url("..")</code> in <code>.lipos</code>), <code>svg</code> (the <code>Svg</code> widget: icons drawn sharp at any size, tintable),
 <code>qr</code> (the <code>QrCode</code> widget). Without them nothing is added to the build.</li>

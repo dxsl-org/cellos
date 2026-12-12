@@ -2,6 +2,6 @@
 <p>Classification mirrors dispatch exactly: a buffer that decodes as a
 <code>NetRequest</code> is typed (both intercepts and <code>handle_request</code> decode it the same
 way); otherwise a raw L2 batch (<code>wire::l2_batch</code>) needs the L2 right, and a
-first byte at or above [<code>tls::CLOSE</code>] goes to the raw TLS handler. Anything
+first byte at or above <a href="../../wire/proto/tls/constant.CLOSE.html" title="constant wire::proto::tls::CLOSE"><code>tls::CLOSE</code></a> goes to the raw TLS handler. Anything
 else reaches no handler and has no effect to gate.</p>
 </div></details></section></div></main></body></html>

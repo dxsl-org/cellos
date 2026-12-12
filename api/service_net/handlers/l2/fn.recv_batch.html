@@ -4,7 +4,7 @@
     sender: usize,
     grant: u64,
     max_frames: u16,
-) -&gt; NetResponse&lt;'static&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Up to <code>max_frames</code> frames of <code>owner</code>’s port as records, staged and copied
+) -&gt; <a class="enum" href="../../../wire/ipc/enum.NetResponse.html" title="enum wire::ipc::NetResponse">NetResponse</a>&lt;'static&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Up to <code>max_frames</code> frames of <code>owner</code>’s port as records, staged and copied
 to the start of the caller’s Grant <code>grant</code> in one owner-checked copy.</p>
 <p>The port is not refilled from the driver here: a driver command is IPC of
 its own and would end this request’s caller context, after which the
