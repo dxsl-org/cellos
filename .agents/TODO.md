@@ -127,10 +127,11 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay
   output, báo `[N] Done/Exit S`; `$!`, `jobs`, `kill %N` (huỷ Operation của job), tối đa 8 job; hết session thì
-  huỷ + reap. `fg`/`bg` trả 2 (không có session để chuyển). Còn mở: `&` kèm redirect, pipeline `&`, output job
-  chỉ relay khi đứng ở prompt (lúc chạy lệnh foreground job bị nghẽn stream 4 KiB), chưa smoke QEMU; các chú
-  thích "refuses `&`" trong `tests/integration/tests/aarch64-boot.rs` và `scripts/qemu-phase03-pipeline-test.sh`
-  có thể chuyển sang `&` sau khi smoke.
+  huỷ + reap. `fg`/`bg` trả 2 (không có session để chuyển). Bổ sung 2026-12-13: pipeline `&` toàn lệnh ngoài
+  (`a | b &`, mỗi job là một `Pipeline` nhiều stage) và `> FILE`/`>> FILE` ở stage cuối (shell ghi nối dần vào
+  file khi relay); vẫn từ chối `<`, `2>`, redirect ở stage giữa, builtin/typed/ssh trong job. Chú thích "refuses
+  `&`" trong `aarch64-boot.rs` và `qemu-phase03-pipeline-test.sh` đã sửa (các ca đó vẫn chạy foreground có chủ
+  đích). Còn mở: output job chỉ relay khi đứng ở prompt (lúc chạy lệnh foreground job bị nghẽn stream 4 KiB).
 - [x] **B6 `PATH`:** giữ `PATH`/`OS` là key hệ thống bất biến của Config (D-Q2). Shell có biến `PATH` riêng
   (`pkg::resolve_in`): `/bin` luôn trước, rồi các thư mục tuyệt đối trong `PATH` (mặc định `/data/bin`, ≤16, bỏ `.`/tương
   đối); `env`, `which` và mọi launch ngoài dùng chung. `export PATH` vẫn 1 nhưng gợi ý cách gán. Ghi ở

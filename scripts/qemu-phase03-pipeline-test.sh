@@ -622,8 +622,8 @@ try:
         # blocks in `Recv` between events, so it is Waiting in every capture. No other task
         # in this image is: `ps --records` is one instantaneous capture (D62-1), vfs polls
         # and yields (always Ready), and input is a one-tick poller that every capture
-        # observes Ready. A blocked `/bin/p03-filter` is not available either: the serial
-        # session shell refuses `&` for SDK launches. No `kill` is sent unless init is
+        # observes Ready. A blocked `/bin/p03-filter &` job is not used either: this lane
+        # never characterised its Waiting state in a sample. No `kill` is sent unless init is
         # Waiting in the sample, and both s2-kill checks then fail. A sample without it is
         # retaken (bounded). The evaluator reads the last sample before `kill` — the one the
         # victim came from.

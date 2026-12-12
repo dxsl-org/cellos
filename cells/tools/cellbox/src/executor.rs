@@ -1462,13 +1462,10 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
         Ast::Simple(cmd) => exec_simple(cmd, jobs),
         Ast::Pipeline(cmds) => exec_pipeline(cmds, jobs),
         Ast::Invalid(reason) => reject_line(reason),
-        Ast::BackgroundPipeline => reject_line(
-            "background `&` is supported only for a single external command; the pipeline was not started",
-        ),
+        Ast::BackgroundPipeline(cmds) => exec_background_line(cmds, jobs),
         Ast::Background(cmd) => {
             // Refuse typed, stateful and session commands BEFORE any effect: `&` is
             // never silently ignored and never mutates the parent context.
-            let mut external = None;
             if let Ok(stage) = stage_input(cmd) {
                 let stage = match explicit_stage(stage) {
                     Ok(stage) => stage,
@@ -1477,15 +1474,11 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
                 if let Some(reason) = typed::background_refusal(&stage) {
                     return reject_line(&reason);
                 }
+                // A session shell runs an external command as a real background job (B5).
                 if serial_active()
                     && typed::classify_command(&stage.argv) == typed::CmdClass::External
                 {
-                    if !stage.redirects.is_empty() {
-                        return reject_line(
-                            "background `&` with redirects is not supported; the command was not started",
-                        );
-                    }
-                    external = Some(stage);
+                    return exec_background_line(core::slice::from_ref(cmd), jobs);
                 }
             }
             let name = cmd
@@ -1494,23 +1487,6 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
                 .map(|word| word.text.as_str())
                 .unwrap_or("?");
             let jid = jobs.add(name);
-            // A session shell runs an external command as a real background job (B5):
-            // its own Cell with nonterminal streams the prompt relays (`bgjobs`).
-            if let Some(stage) = external {
-                let code = match spawn_background(&stage.argv, jid) {
-                    Ok(tid) => {
-                        set_var("!", &alloc::format!("{}", tid));
-                        shell_stderrln(&alloc::format!("[{}] {}", jid, tid));
-                        0
-                    }
-                    Err(code) => {
-                        jobs.complete(jid, code, Vec::new());
-                        code
-                    }
-                };
-                state::set_status(code);
-                return code;
-            }
             // Built-ins (and every command of a shell without a terminal session) run
             // synchronously and are marked Done before control returns.
             // Background job notification always goes to console, not the sink.
@@ -1612,6 +1588,55 @@ fn reject_line(reason: &str) -> i32 {
     shell_stderrln(reason);
     state::set_status(2);
     2
+}
+
+/// `cmds &` on a session shell: every stage an external command, a `>`/`>>` only on the
+/// last one (B5). Runs as one background job ([`crate::bgjobs`]); anything else is
+/// refused before any effect.
+fn exec_background_line(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
+    let mut stages = Vec::with_capacity(cmds.len());
+    for cmd in cmds {
+        let stage = match stage_input(cmd) {
+            Ok(stage) => stage,
+            Err(failed) => return failed.abort(),
+        };
+        let stage = match explicit_stage(stage) {
+            Ok(stage) => stage,
+            Err(code) => return code,
+        };
+        if let Some(reason) = typed::background_refusal(&stage) {
+            return reject_line(&alloc::format!("{reason}; the line was not started"));
+        }
+        stages.push(stage);
+    }
+    if !serial_active() {
+        return reject_line(
+            "background `&` on a pipeline needs a terminal session; the line was not started",
+        );
+    }
+    let sink = match typed::background_externals(&stages) {
+        Ok(sink) => sink.map(|(path, append)| (crate::cmd_fs::resolve_shell_path(&path), append)),
+        Err(reason) => return reject_line(&reason),
+    };
+    let name = stages
+        .iter()
+        .map(|stage| stage.argv[0].as_str())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let jid = jobs.add(&name);
+    let code = match spawn_background(&stages, &name, jid, sink) {
+        Ok(tid) => {
+            set_var("!", &alloc::format!("{}", tid));
+            shell_stderrln(&alloc::format!("[{}] {}", jid, tid));
+            0
+        }
+        Err(code) => {
+            jobs.complete(jid, code, Vec::new());
+            code
+        }
+    };
+    state::set_status(code);
+    code
 }
 
 /// Expand a command's words and redirect targets for whole-pipeline admission.
@@ -4635,10 +4660,15 @@ mod tests {
     }
 }
 
-/// Start the expanded external command `argv` as background job `jid` of the session
-/// shell (`bgjobs::start`). `Ok(tid)` of its root task, or the shell status after one
-/// diagnostic.
-fn spawn_background(argv: &[String], jid: usize) -> Result<usize, i32> {
+/// Start the expanded external `stages` as background job `jid` of the session shell
+/// (`bgjobs::start`), the last stage's stdout going to `sink` when set. `Ok(tid)` of the
+/// last stage's root task, or the shell status after one diagnostic.
+fn spawn_background(
+    stages: &[StageIn],
+    name: &str,
+    jid: usize,
+    sink: Option<(String, bool)>,
+) -> Result<usize, i32> {
     let Some(operation) = SERIAL_SESSION.lock().as_ref().map(|s| s.operation()) else {
         shell_stderrln("shell: external commands need a terminal session");
         return Err(125);
@@ -4647,7 +4677,14 @@ fn spawn_background(argv: &[String], jid: usize) -> Result<usize, i32> {
         shell_stderrln("shell: cannot obtain current directory");
         return Err(1);
     };
-    crate::bgjobs::start(jid, &external_path(&argv[0]), argv, &cwd, operation)
+    let stages: Vec<crate::bgjobs::BgStage> = stages
+        .iter()
+        .map(|stage| crate::bgjobs::BgStage {
+            path: external_path(&stage.argv[0]),
+            argv: stage.argv.clone(),
+        })
+        .collect();
+    crate::bgjobs::start(jid, String::from(name), &stages, &cwd, operation, sink)
 }
 
 /// One governed preparation/publication and one reap. Pump output while the

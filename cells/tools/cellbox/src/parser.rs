@@ -123,9 +123,10 @@ pub enum Ast {
     Simple(Cmd),
     /// `cmd1 | cmd2 | …` — pipeline of commands.
     Pipeline(Vec<Cmd>),
-    /// `cmd1 | cmd2 &` — a background marker on a multi-stage pipeline. The
-    /// executor refuses it before any effect; it is never run in the foreground.
-    BackgroundPipeline,
+    /// `cmd1 | cmd2 &` — a background marker on a multi-stage pipeline. A session
+    /// shell runs it as one background job when every stage is an external command;
+    /// anything else is refused before any effect, never run in the foreground.
+    BackgroundPipeline(Vec<Cmd>),
     /// `cmd &` — run in background.
     Background(Cmd),
     /// Syntax the grammar rejects (misplaced `&`, empty pipeline stage, redirect
@@ -691,7 +692,7 @@ fn parse_pipeline(tokens: &[Tok]) -> Ast {
         return match cmds.len() {
             0 => Ast::Empty,
             1 => Ast::Background(cmds.into_iter().next().unwrap_or_else(Cmd::new)),
-            _ => Ast::BackgroundPipeline,
+            _ => Ast::BackgroundPipeline(cmds),
         };
     }
     match cmds.len() {
@@ -886,7 +887,7 @@ mod typed_syntax_tests {
     fn background_marker_on_a_pipeline_is_kept_not_ignored() {
         assert!(matches!(
             parse("ps --records | take 1 &"),
-            Ast::BackgroundPipeline
+            Ast::BackgroundPipeline(cmds) if cmds.len() == 2
         ));
         assert!(matches!(parse("sleep 1 &"), Ast::Background(_)));
     }

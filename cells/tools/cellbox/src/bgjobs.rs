@@ -1,12 +1,14 @@
-//! Background external commands (`cmd &`, B5).
+//! Background external commands (`cmd &`, `a | b > FILE &`, B5).
 //!
-//! A background job is a one-stage [`Pipeline`] under the session Operation, the same
-//! launch the external pipelines use: the child gets delegated stdout/stderr streams
-//! that the shell reads, an empty stdin and no input authorization, so it can never own
-//! the terminal or read the keyboard. The shell relays what the job writes while it sits
-//! at the prompt ([`relay`]) and records its exit once the kernel holds the terminal
-//! record of the child. `kill %N` cancels the job's own Operation, which is authority the
-//! shell already holds; it never reaches another Cell.
+//! A background job is a [`Pipeline`] of external commands under the session Operation,
+//! the same launch the foreground external pipelines use: stage 0 gets an empty stdin,
+//! each stage feeds the next, and the last stage's stdout plus every stage's stderr are
+//! streams the shell reads. No stage gets input authorization, so a job can never own the
+//! terminal or read the keyboard. The shell relays what the job writes while it sits at
+//! the prompt ([`relay`]): to the terminal, or appended to the job's `>`/`>>` file. It
+//! records the job's exit (the last stage's status) once the kernel holds the terminal
+//! record of every stage. `kill %N` cancels the job's own Operation, which is authority
+//! the shell already holds; it never reaches another Cell.
 
 // reason: the REPL that drives these jobs is not compiled into host unit tests.
 #![cfg_attr(test, allow(dead_code))]
@@ -30,12 +32,24 @@ const CHUNKS_PER_TURN: usize = 8;
 /// Cancellation reason for `kill %N` (the interrupt reason of the external pipelines).
 const KILL_REASON: u32 = 2;
 
+/// One stage of a background job: the resolved program and its whole argv.
+pub struct BgStage {
+    pub path: String,
+    pub argv: Vec<String>,
+}
+
 /// One running (or just finished, not yet reported) background job.
 struct BgJob {
     jid: usize,
     name: String,
     pipeline: Option<Pipeline>,
-    child: Option<PipeChild>,
+    /// One slot per stage; `None` for a stage that never started (its consumer had
+    /// already exited when it was due).
+    children: Vec<Option<PipeChild>>,
+    /// `>`/`>>` target (resolved path, already truncated for `>`): output is appended here.
+    sink: Option<String>,
+    /// Writing the sink failed once; the job then ends with status 1 at the latest.
+    sink_failed: bool,
     output: Option<Endpoint>,
     errors: Option<Endpoint>,
     /// Whole-job status once the child is reaped, the pipeline released and the
@@ -53,7 +67,7 @@ impl BgJob {
         {
             let _ = reader.close();
         }
-        self.child = None;
+        self.children.clear();
         if let Some(pipeline) = self.pipeline.take() {
             if let Err(status) = pipeline.close() {
                 let _ = ostd::syscall::sys_log(&alloc::format!(
@@ -81,18 +95,19 @@ pub fn prompt_deadline() -> u64 {
     ostd::session::monotonic_ns().map_or(u64::MAX, |now| now.saturating_add(RELAY_PERIOD_NS))
 }
 
-/// Start `argv` (an external command, already expanded) in the background with `cwd` as
-/// its working directory, register it as job `jid` and return the child's root TID.
-/// Failures print one diagnostic and return the shell status (127 not found, 126 or 1
-/// otherwise); nothing is left running.
+/// Start `stages` (external commands, already expanded and resolved) in the background
+/// as job `jid` named `name`, with `cwd` as their working directory and the last stage's
+/// stdout appended to `sink` (`(path, append)`; `>` truncates it first) or relayed to the
+/// terminal. Returns the root TID of the last stage. Failures print one diagnostic and
+/// return the shell status (127 not found, 126 or 1 otherwise); nothing is left running.
 pub fn start(
     jid: usize,
-    path: &str,
-    argv: &[String],
+    name: String,
+    stages: &[BgStage],
     cwd: &str,
     session: OperationRef,
+    sink: Option<(String, bool)>,
 ) -> Result<usize, i32> {
-    let name = argv.first().cloned().unwrap_or_default();
     if JOBS.lock().len() >= MAX_JOBS {
         crate::executor::shell_stderrln(&alloc::format!(
             "shell: at most {} background jobs; `{}` was not started",
@@ -110,8 +125,15 @@ pub fn start(
         ));
         1
     };
+    if let Some((path, append)) = &sink {
+        if !*append && !crate::cmd_fs::vfs_write_chunked(path, &[], false) {
+            crate::executor::shell_stderrln(&alloc::format!("shell: cannot write '{}'", path));
+            return Err(1);
+        }
+    }
+    let count = stages.len();
     let mut pipeline = Pipeline::create(session).map_err(|s| fail("operation", s))?;
-    let streams = pipeline.layout(1).and_then(|()| {
+    let streams = pipeline.layout(count).and_then(|()| {
         let output = pipeline.stream()?;
         match pipeline.stream() {
             Ok(errors) => Ok((output, errors)),
@@ -129,46 +151,101 @@ pub fn start(
             return Err(fail("streams", status));
         }
     };
-    let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
-    let spec = PipeSpec {
-        path,
-        argv: &args,
-        cwd: cwd.as_bytes(),
-        environment: &[],
-        cwd_source: None,
-        completion: false,
-    };
-    let spawned = pipeline.spawn(0, &spec, None, out_writer, err_writer);
-    // The child holds its own delegated copies now (or nothing was published): end of
-    // either stream is the child closing it.
-    let _ = out_writer.close();
-    let _ = err_writer.close();
-    let child = match spawned {
-        Ok(child) => child,
-        Err(status) => {
-            let _ = out_reader.close();
-            let _ = err_reader.close();
-            let _ = pipeline.cancel(KILL_REASON);
-            let _ = pipeline.close();
-            if crate::executor::launch_not_found(status, path) {
-                crate::executor::shell_stderr("shell: command not found: ");
-                crate::executor::shell_stderrln(&name);
-                return Err(127);
+    let mut children: Vec<Option<PipeChild>> = (0..count).map(|_| None).collect();
+    // Stages are committed last to first, as for the foreground pipelines: an unknown
+    // program is found before any upstream producer runs.
+    let mut stdout_for_stage = out_writer;
+    let mut failure = None;
+    for index in (0..count).rev() {
+        let (stdin_for_stage, upstream_writer) = if index == 0 {
+            (None, None)
+        } else {
+            match pipeline.link(index - 1) {
+                Ok((reader, writer)) => (Some(reader), Some(writer)),
+                Err(status)
+                    if crate::typed::spawn_cancel_means_consumer_finished(status, index, count) =>
+                {
+                    let _ = stdout_for_stage.close();
+                    break;
+                }
+                Err(status) => {
+                    let _ = stdout_for_stage.close();
+                    failure = Some((index, status, false));
+                    break;
+                }
             }
-            crate::executor::shell_stderrln(&alloc::format!(
-                "shell: cannot start {}: {:?}",
-                name,
-                status
-            ));
-            return Err(126);
+        };
+        let stage = &stages[index];
+        let args: Vec<&str> = stage.argv[1..].iter().map(String::as_str).collect();
+        let spec = PipeSpec {
+            path: &stage.path,
+            argv: &args,
+            cwd: cwd.as_bytes(),
+            environment: &[],
+            cwd_source: None,
+            completion: false,
+        };
+        let spawned = pipeline.spawn(index, &spec, stdin_for_stage, stdout_for_stage, err_writer);
+        // The child holds its own delegated copies now (or nothing was published): end of
+        // a stream is the stage closing it.
+        let _ = stdout_for_stage.close();
+        if let Some(reader) = stdin_for_stage {
+            let _ = reader.close();
         }
-    };
-    let tid = child.root_tid();
+        match spawned {
+            Ok(child) => children[index] = Some(child),
+            Err(status) => {
+                if let Some(writer) = upstream_writer {
+                    let _ = writer.close();
+                }
+                if !crate::typed::spawn_cancel_means_consumer_finished(status, index, count) {
+                    failure = Some((index, status, true));
+                }
+                break;
+            }
+        }
+        if let Some(writer) = upstream_writer {
+            stdout_for_stage = writer;
+        }
+    }
+    let _ = err_writer.close();
+    if let Some((index, status, spawning)) = failure {
+        let _ = out_reader.close();
+        let _ = err_reader.close();
+        let _ = pipeline.cancel(KILL_REASON);
+        for child in children.iter().flatten() {
+            let _ = child.wait_status();
+        }
+        drop(children);
+        let _ = pipeline.close();
+        let stage = &stages[index];
+        if !spawning {
+            return Err(fail("streams", status));
+        }
+        let word = stage.argv.first().map(String::as_str).unwrap_or("?");
+        if crate::executor::launch_not_found(status, &stage.path) {
+            crate::executor::shell_stderr("shell: command not found: ");
+            crate::executor::shell_stderrln(word);
+            return Err(127);
+        }
+        crate::executor::shell_stderrln(&alloc::format!(
+            "shell: cannot start {}: {:?}",
+            word,
+            status
+        ));
+        return Err(126);
+    }
+    let tid = children
+        .last()
+        .and_then(Option::as_ref)
+        .map_or(0, PipeChild::root_tid);
     JOBS.lock().push(BgJob {
         jid,
         name,
         pipeline: Some(pipeline),
-        child: Some(child),
+        children,
+        sink: sink.map(|(path, _)| path),
+        sink_failed: false,
         output: Some(out_reader),
         errors: Some(err_reader),
         status: None,
@@ -207,7 +284,10 @@ pub fn relay(at_prompt: bool) -> Result<bool, Status> {
     let mut line = LineState::default();
     let mut jobs = JOBS.lock();
     for job in jobs.iter_mut().filter(|job| job.status.is_none()) {
+        // Output bound for the job's file this turn, written in one go below.
+        let mut pending: Vec<u8> = Vec::new();
         for diagnostic in [false, true] {
+            let to_file = !diagnostic && job.sink.is_some();
             let slot = if diagnostic {
                 &mut job.errors
             } else {
@@ -218,10 +298,14 @@ pub fn relay(at_prompt: bool) -> Result<bool, Status> {
                 match reader.read(&mut chunk, 0) {
                     Ok(0) => break,
                     Ok(count) => {
+                        let bytes = &chunk[..count];
+                        if to_file {
+                            pending.extend_from_slice(bytes);
+                            continue;
+                        }
                         if at_prompt && !line.printed {
                             terminal_stdout(b"\r\x1b[2K")?;
                         }
-                        let bytes = &chunk[..count];
                         if diagnostic {
                             terminal_stderr(bytes)?;
                         } else {
@@ -238,23 +322,40 @@ pub fn relay(at_prompt: bool) -> Result<bool, Status> {
                 }
             }
         }
-        let record = job.child.as_ref().map(PipeChild::query);
-        match record {
-            Some(Ok(record)) if record.is_terminal() => {
+        if let Some(path) = job.sink.as_deref() {
+            if !pending.is_empty() && !crate::cmd_fs::vfs_write_chunked(path, &pending, true) {
+                // Stop reading: the last stage then sees its consumer gone and ends.
+                if let Some(reader) = job.output.take() {
+                    let _ = reader.close();
+                }
+                job.sink_failed = true;
+                if at_prompt && !line.printed {
+                    terminal_stdout(b"\r\x1b[2K")?;
+                } else if line.printed && !line.at_line_start {
+                    terminal_stdout(b"\n")?;
+                }
+                let notice = alloc::format!("shell: [{}] cannot write '{}'\n", job.jid, path);
+                terminal_stderr(notice.as_bytes())?;
+                line.feed(notice.as_bytes());
+            }
+            ostd::session::zeroize_vec(&mut pending);
+        }
+        match job_record(job) {
+            Ok(Some((exit_code, reason))) => {
                 let streams_open = job.output.is_some() || job.errors.is_some();
-                // Kernel-stopped (killed) children have no writer left either; a child
-                // that exited normally is reaped once its last bytes were relayed.
-                if !streams_open || record.reason != 0 {
-                    let status = crate::typed::reaped_status(
-                        Some(record.exit_code),
-                        record.reason,
-                        job.killed,
-                    );
+                // Kernel-stopped (killed) stages have no writer left either; a job that
+                // exited normally is reaped once its last bytes were relayed.
+                if !streams_open || reason != 0 {
+                    let mut status =
+                        crate::typed::reaped_status(Some(exit_code), reason, job.killed);
+                    if job.sink_failed && status == 0 {
+                        status = 1;
+                    }
                     finish(job, status, at_prompt, &mut line)?;
                 }
             }
-            Some(Ok(_)) | Some(Err(Status::WouldBlock | Status::TimedOut)) => {}
-            Some(Err(status)) => {
+            Ok(None) => {}
+            Err(Some(status)) => {
                 let _ = ostd::syscall::sys_log(&alloc::format!(
                     "shell: background job {} status unavailable: {:?}\n",
                     job.jid,
@@ -263,7 +364,7 @@ pub fn relay(at_prompt: bool) -> Result<bool, Status> {
                 let status = crate::typed::reaped_status(None, 0, job.killed);
                 finish(job, status, at_prompt, &mut line)?;
             }
-            None => finish(job, 125, at_prompt, &mut line)?,
+            Err(None) => finish(job, 125, at_prompt, &mut line)?,
         }
     }
     drop(jobs);
@@ -271,6 +372,22 @@ pub fn relay(at_prompt: bool) -> Result<bool, Status> {
         terminal_stdout(b"\n")?;
     }
     Ok(line.printed)
+}
+
+/// `Ok(Some((exit, reason)))` of the last stage once every started stage has a terminal
+/// record, `Ok(None)` while one still runs, `Err(Some(status))` when a record cannot be
+/// read and `Err(None)` when the job has no last stage to report.
+fn job_record(job: &BgJob) -> Result<Option<(i32, u32)>, Option<Status>> {
+    let last = job.children.last().and_then(Option::as_ref).ok_or(None)?;
+    for child in job.children.iter().flatten() {
+        match child.query() {
+            Ok(record) if record.is_terminal() => {}
+            Ok(_) | Err(Status::WouldBlock | Status::TimedOut) => return Ok(None),
+            Err(status) => return Err(Some(status)),
+        }
+    }
+    let record = last.query().map_err(Some)?;
+    Ok(Some((record.exit_code, record.reason)))
 }
 
 /// Release a reaped job and print its completion notice on a line of its own.
@@ -350,7 +467,7 @@ pub fn shutdown() {
         if let Some(pipeline) = job.pipeline.as_ref() {
             let _ = pipeline.cancel(KILL_REASON);
         }
-        if let Some(child) = job.child.as_ref() {
+        for child in job.children.iter().flatten() {
             let _ = child.wait_status();
         }
         job.release();

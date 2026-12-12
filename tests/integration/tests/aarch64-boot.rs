@@ -283,9 +283,9 @@ fn aarch64_periph_demo_gpio() {
     qemu.wait_for("Cellos >", BOOT_TIMEOUT)
         .unwrap_or_else(|e| panic!("shell not reached: {e}\n--- output ---\n{}", qemu.dump()));
 
-    // Foreground launch: Cellbox's serial session refuses `cmd &` ("SDK background
-    // launch requires explicit nonterminal streams"), and the demo's markers are
-    // all this row reads, so the shell waiting on it costs nothing.
+    // Foreground launch: the demo's markers are all this row reads, so the shell
+    // waiting on it costs nothing (a `cmd &` job would only relay them while the
+    // shell sits at its prompt).
     qemu.send_line("periph-demo");
     qemu.wait_for("[periph-demo] GPIO PL061 opened", 30)
         .unwrap_or_else(|e| {
@@ -385,9 +385,9 @@ fn aarch64_smp_second_hart_online() {
 /// Cellbox's serial shell holds an attached terminal session, and while it does
 /// (no compositor on this image) the input service gives physical keys to that
 /// session's foreground reader only, never to legacy keyboard focus. So the app
-/// is launched in the foreground — `input-test &` is refused by Cellbox ("SDK
-/// background launch requires explicit nonterminal streams") — and reads the
-/// byte as a session event.
+/// is launched in the foreground — an `input-test &` job gets no input
+/// authorization and never reads the keyboard — and reads the byte as a session
+/// event.
 ///
 /// The input service deliberately does not log per-event (it would bury the
 /// shell prompt), so the only observable marker is the app-side delivery
@@ -462,9 +462,9 @@ fn aarch64_httpd_web_server_serves_requests() {
 
     std::thread::sleep(Duration::from_millis(500));
 
-    // Foreground launch: Cellbox's serial session refuses `cmd &` ("SDK background
-    // launch requires explicit nonterminal streams"). The shell then waits on the
-    // server, which is fine: every later step talks to httpd over hostfwd, never
+    // Foreground launch, so the server's log lines reach the serial console as it
+    // writes them (a `cmd &` job only relays at the prompt). The shell then waits on
+    // the server, which is fine: every later step talks to httpd over hostfwd, never
     // to the shell.
     qemu.send_line("httpd");
     qemu.wait_for("httpd: listening on :8080", 15)
@@ -567,8 +567,8 @@ fn aarch64_tier2_admission_is_refused_until_switch_is_qualified() {
 
     std::thread::sleep(std::time::Duration::from_millis(500));
     let checkpoint = qemu.output_checkpoint();
-    // Foreground, as in the fault-isolation row below: Cellbox refuses `cmd &`
-    // before the loader is ever asked, which would hide the refusal under test.
+    // Foreground, as in the fault-isolation row below: the loader's refusal under test
+    // then reaches the console directly, not through a background job's relay.
     qemu.send_line("tier2-smoke");
 
     let timeout = 30;

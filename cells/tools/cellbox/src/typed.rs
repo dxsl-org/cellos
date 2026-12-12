@@ -885,6 +885,42 @@ pub fn background_refusal(stage: &StageIn) -> Option<String> {
     }
 }
 
+/// How a background (`&`) line of external commands runs: every stage an external
+/// command (ssh excluded, it is a session), output redirected only on the last stage,
+/// no `<` or `2>`. `Ok(sink)` gives the last stage's `(path, append)` target, `Err` the
+/// one-line refusal. The caller has already refused typed, stateful and session stages
+/// through [`background_refusal`].
+pub fn background_externals(stages: &[StageIn]) -> Result<Option<(String, bool)>, String> {
+    let n = stages.len();
+    let mut sink = None;
+    for (i, stage) in stages.iter().enumerate() {
+        if !is_external(&classify_stage(&stage.argv)) || is_ssh_stage(&stage.argv) {
+            return Err(format!(
+                "background `&` runs external commands only; `{}` is not one, the line was not started",
+                stage.argv[0]
+            ));
+        }
+        for redirect in &stage.redirects {
+            match redirect.kind {
+                RedirKind::Out | RedirKind::Append if i + 1 == n && sink.is_none() => {
+                    sink = Some((redirect.path.clone(), redirect.kind == RedirKind::Append));
+                }
+                RedirKind::Out | RedirKind::Append => {
+                    return Err(String::from(
+                        "background `&`: one output redirect, on the last stage only; the line was not started",
+                    ))
+                }
+                RedirKind::In | RedirKind::Err => {
+                    return Err(String::from(
+                        "background `&` supports only `>` and `>>`; the line was not started",
+                    ))
+                }
+            }
+        }
+    }
+    Ok(sink)
+}
+
 // ─── Execution ───────────────────────────────────────────────────────────────
 
 /// First failure observed while pulling, attributed to the stage that raised it.
@@ -2272,6 +2308,38 @@ mod tests {
         assert!(background_refusal(&stage(&["cd", "/"])).is_some());
         assert!(background_refusal(&stage(&["top"])).is_some());
         assert!(background_refusal(&stage(&["httpd", "9091"])).is_none());
+    }
+
+    #[test]
+    fn background_externals_take_one_final_output_redirect() {
+        assert_eq!(background_externals(&[stage(&["httpd"])]), Ok(None));
+        assert_eq!(
+            background_externals(&[
+                stage(&["/bin/echo", "x"]),
+                with(stage(&["/bin/cat"]), RedirKind::Append, "/tmp/o"),
+            ]),
+            Ok(Some((String::from("/tmp/o"), true)))
+        );
+        assert_eq!(
+            background_externals(&[with(stage(&["nc", "-l", "1"]), RedirKind::Out, "/data/n")]),
+            Ok(Some((String::from("/data/n"), false)))
+        );
+        for bad in [
+            vec![stage(&["/bin/echo", "x"]), stage(&["grep", "x"])],
+            vec![
+                with(stage(&["/bin/echo"]), RedirKind::Out, "/tmp/a"),
+                stage(&["/bin/cat"]),
+            ],
+            vec![with(stage(&["/bin/cat"]), RedirKind::In, "/tmp/a")],
+            vec![with(stage(&["/bin/cat"]), RedirKind::Err, "/tmp/a")],
+            vec![with(
+                with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/a"),
+                RedirKind::Out,
+                "/tmp/b",
+            )],
+        ] {
+            assert!(background_externals(&bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
