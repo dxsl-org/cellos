@@ -23,7 +23,9 @@ abi::declare_manifest!(
 
 // Narrow syscall allowlist — kernel enforces this at dispatch (Phase 27).
 // ForceExit is always-permitted at the allowlist layer; the kernel launch-edge
-// split now denies cellbox lifecycle actions at dispatch.
+// split now denies cellbox lifecycle actions at dispatch, except on a root the
+// shell launched itself (`NotifyOnExit`/`ForceExit` for Ctrl-C, see
+// `executor::wait_foreground`).
 // This list is the retired `/bin/shell` ceiling plus `GetRandom` (Phase 09 D79-9 as
 // revised): the one cellbox ELF is also installed at `/bin/cellbox-ssh`, whose ssh
 // client needs kernel entropy for KEX. Entropy grants no authority; the network

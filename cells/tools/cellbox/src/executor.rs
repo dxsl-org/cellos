@@ -3111,6 +3111,84 @@ fn cmd_source(args: &[String], jobs: &mut Jobs) -> ViResult<()> {
     Ok(())
 }
 
+/// Wait for the foreground child `tid` of the legacy shell (no terminal session)
+/// and return its exit status.
+///
+/// The shell keeps console focus and watches the child (`NotifyOnExit`, allowed
+/// for a root it launched). A child that reads the console claims focus itself,
+/// as `Stdin`/`Repl` do, and then receives every key, Ctrl-C included. A child
+/// that never reads leaves the keys with the shell: Ctrl-C there stops it
+/// (`ForceExit`, same rule) and the status is 130. Where the kernel refuses the
+/// watch, the shell hands focus over and blocks in `Wait` as before.
+#[cfg(not(any(test, feature = "shell_test")))]
+fn wait_foreground(tid: usize) -> i32 {
+    /// Ticks between console polls while the child runs (10 ms each).
+    const POLL_TICKS: u64 = 5;
+    // Without the input service the console is the UART ring, which the child
+    // reads with `sys_read(0)` too: polling it here would steal its bytes.
+    if ostd::service::provider_tid(abi::syscall::service::INPUT).is_none()
+        || matches!(
+            syscall::sys_notify_on_exit(tid),
+            syscall::SyscallResult::Err(_)
+        )
+    {
+        ostd::input::release_focus();
+        return blocking_wait(tid);
+    }
+    let mut reason = [0u8; 8];
+    loop {
+        // Receiving from the child takes its queued death record (the exit
+        // reason lands in `reason`); messages from anyone else stay queued.
+        match syscall::sys_recv_timeout(tid, &mut reason, POLL_TICKS) {
+            syscall::SyscallResult::Ok(0) => {}
+            syscall::SyscallResult::Ok(sender) if sender == tid => {
+                // Reap through `Wait` for the exact status; the record's reason
+                // stands in when the child is already reaped.
+                return match syscall::sys_wait(tid) {
+                    syscall::SyscallResult::Ok(code) => exit_status(code as u64),
+                    syscall::SyscallResult::Err(_) => exit_status(u64::from_ne_bytes(reason)),
+                };
+            }
+            _ => return blocking_wait(tid),
+        }
+        // A child the kernel will not stop (it holds block-I/O or network
+        // rights, or is mid-swap) keeps running: keep waiting.
+        if poll_legacy_interrupt()
+            && matches!(syscall::sys_force_exit(tid), syscall::SyscallResult::Ok(_))
+        {
+            // Consume the death record the kill queued, so the next prompt's
+            // receive does not see it.
+            let _ = syscall::sys_recv_timeout(tid, &mut reason, 1);
+            shell_console("^C\n");
+            return 130;
+        }
+    }
+}
+
+#[cfg(any(test, feature = "shell_test"))]
+fn wait_foreground(tid: usize) -> i32 {
+    ostd::input::release_focus();
+    blocking_wait(tid)
+}
+
+/// Block in `Wait` until `tid` exits. Fast commands return at once: the kernel
+/// short-circuits when the child is already Terminated.
+fn blocking_wait(tid: usize) -> i32 {
+    match syscall::sys_wait(tid) {
+        syscall::SyscallResult::Ok(code) => exit_status(code as u64),
+        syscall::SyscallResult::Err(_) => 0,
+    }
+}
+
+/// A kernel exit reason as a shell status: the force-kill sentinel is 137.
+fn exit_status(reason: u64) -> i32 {
+    if reason == u64::MAX || reason as usize == usize::MAX {
+        137
+    } else {
+        reason as i32
+    }
+}
+
 /// Attempt to spawn an external binary from `/bin/<prog>`.
 ///
 /// Arguments are published via `sys_set_spawn_args` (a reserved state-stash
@@ -3157,19 +3235,11 @@ fn spawn_external(prog: &str, args: &[String]) -> i32 {
             // buffer (consumed in read_line) AND input-service EV_ASCII IPC: drop the
             // queued duplicates before the child takes the console.
             ostd::input::drain_pending_input_events();
-            // Release keyboard focus before blocking in sys_wait, so key events
-            // go to the child rather than queue for a shell that is not reading.
-            ostd::input::release_focus();
-            // Foreground: block until the child exits so it owns the console
+            // Foreground: wait until the child exits so it owns the console
             // (stdin/UART). Without this the shell loops back to read the next
             // line and races interactive children (e.g. `hypha`) for keystrokes.
-            // Fast commands return immediately (kernel Wait short-circuits when
-            // the child is already Terminated). Background (`&`) already runs
-            // synchronously in G1, so this does not regress it.
-            let code = match syscall::sys_wait(tid) {
-                syscall::SyscallResult::Ok(code) => code as i32,
-                syscall::SyscallResult::Err(_) => 0,
-            };
+            // Ctrl-C stops the child (status 130), see `wait_foreground`.
+            let code = wait_foreground(tid);
             // Re-acquire focus for the next interactive prompt.
             for _ in 0..10 {
                 if ostd::input::request_focus() {

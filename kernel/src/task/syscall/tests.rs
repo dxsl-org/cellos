@@ -1539,6 +1539,55 @@ fn register_service_admits_machine_pin_only_for_inits_machine_pin_child() {
     });
 }
 
+/// A Cell without `SpawnCap` (the shell) may watch and stop exactly the roots it
+/// launched itself, nothing else; `SpawnCap` holders keep the wider reach.
+#[test]
+fn lifecycle_control_without_spawn_cap_is_limited_to_own_children() {
+    // 150 = the shell (no SpawnCap, launched by init); 151 its child; 152 a
+    // root init launched; 153 a root nobody launched.
+    let children = [
+        (150usize, None, None, true),
+        (151, None, None, false),
+        (152, None, None, true),
+        (153, None, None, false),
+    ];
+    with_launched_children(&children, |_| {
+        {
+            let mut guard = SCHEDULER.lock();
+            let sched = guard.as_mut().expect("scheduler");
+            let shell = sched.tasks.get(&150).expect("shell");
+            let identity = (shell.cell_id.0, shell.cell_generation);
+            assert!(!sched.cell_rights(150).spawn);
+            sched.tasks.get_mut(&151).expect("child").spawner = Some(identity);
+        }
+        let notify =
+            |caller, watched| super::handle_syscall(caller, Syscall::NotifyOnExit { watched });
+        let force = |caller, tid| super::handle_syscall(caller, Syscall::ForceExit { tid });
+        for target in [152usize, 153, 1, 199] {
+            assert_eq!(
+                notify(150, target),
+                Err(SyscallError::PermissionDenied),
+                "watch {target}"
+            );
+            assert_eq!(
+                force(150, target),
+                Err(SyscallError::PermissionDenied),
+                "stop {target}"
+            );
+        }
+        // The positive side is the predicate itself: a real `exit_task` needs the
+        // kernel's address space, which the host harness lacks.
+        let guard = SCHEDULER.lock();
+        let sched = guard.as_ref().expect("scheduler");
+        assert!(super::spawn::launched_by_caller(sched, 150, 151));
+        assert!(!super::spawn::launched_by_caller(sched, 151, 150));
+        assert!(!super::spawn::launched_by_caller(sched, 1, 151));
+        assert!(super::spawn::launched_by_caller(sched, 1, 152));
+        // Init's SpawnCap keeps its wider reach through the same gate.
+        assert!(sched.cell_rights(1).spawn);
+    });
+}
+
 /// ADR-0039: trusted init registers `OCEL_ACTIVATOR` from configuration, and
 /// only for its own live child holding the `engine-activator` role; a core
 /// kernel (`gui-apps` off) admits nobody.

@@ -55,6 +55,21 @@ pub(super) fn caller_has_spawn(caller_id: usize) -> bool {
     caller_has_cap(caller_id, |t| t.spawn)
 }
 
+/// `tid` is a root task the caller's own Cell launched (`Task::spawner`), live or
+/// awaiting reap. Lifecycle control of such a child (`ForceExit`, `NotifyOnExit`)
+/// needs no `SpawnCap`: a shell may stop and watch the command it started,
+/// never anything else. Read under the caller's scheduler lock.
+pub(super) fn launched_by_caller(
+    sched: &crate::sched::scheduler::Scheduler,
+    caller_id: usize,
+    tid: usize,
+) -> bool {
+    let (Some(caller), Some(child)) = (sched.tasks.get(&caller_id), sched.tasks.get(&tid)) else {
+        return false;
+    };
+    child.root_tid == tid && child.spawner == Some((caller.cell_id.0, caller.cell_generation))
+}
+
 /// Record `tid` as trusted init. Only the first publication counts.
 pub(crate) fn publish_trusted_init(tid: usize) {
     use core::sync::atomic::Ordering;
@@ -684,8 +699,10 @@ pub(super) fn force_exit(caller_id: usize, tid: usize) -> SyscallResult {
     // Two separate acquisitions would create a TOCTOU window where the target
     // self-exits between them, causing a spurious InvalidCommand return.
     if let Some(sched) = crate::task::SCHEDULER.lock().as_mut() {
-        // Gate 1: only SpawnCap holders (init/shell) may force-terminate tasks.
-        let has_spawn = sched.tasks.contains_key(&caller_id) && sched.cell_rights(caller_id).spawn;
+        // Gate 1: only SpawnCap holders (init/shell) may force-terminate tasks;
+        // any Cell may terminate a root it launched itself.
+        let has_spawn = sched.tasks.contains_key(&caller_id)
+            && (sched.cell_rights(caller_id).spawn || launched_by_caller(sched, caller_id, tid));
         if !has_spawn {
             return Err(SyscallError::PermissionDenied);
         }
@@ -754,7 +771,9 @@ pub(super) fn notify_on_exit(caller_id: usize, watched: usize) -> SyscallResult 
             Some(s) => s,
             None => return Ok(0),
         };
-        let has_spawn = sched.tasks.contains_key(&caller_id) && sched.cell_rights(caller_id).spawn;
+        let has_spawn = sched.tasks.contains_key(&caller_id)
+            && (sched.cell_rights(caller_id).spawn
+                || launched_by_caller(sched, caller_id, watched));
         if !has_spawn {
             return Err(SyscallError::PermissionDenied);
         }

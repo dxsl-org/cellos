@@ -79,6 +79,17 @@ on physical hardware. The plan's evidence reports are in
   The same identity gates raw opcode 502 (`RAW_SHUTDOWN_CALLERS`,
   `kernel/src/task/syscall/dev.rs:53-67`). `/bin/supervisor` checks it for `OP_POWER` and
   `OP_HOTSWAP` through syscall 441 `ResolveCellImage`.
+- **Own-child lifecycle (2026-12-11).** `ForceExit` (61) and `NotifyOnExit` (204) need
+  `SpawnCap`, except on a root task whose `Task::spawner` is the caller's own incarnation
+  (`spawn::launched_by_caller`). This lets the shell (`/bin/cellbox`, no `SpawnCap`) stop on
+  Ctrl-C and watch the bare external command it just launched. It cannot use these calls on
+  a sibling, a grandchild's own children, an init-launched service or itself. The other
+  `ForceExit` gates still apply: a target with block-I/O or network rights, or a Frozen one,
+  is refused. The rule reaches only the lifecycle of processes the caller could already
+  start and wait for. It grants no `RegisterService`, `CapRevoke`, `SpawnSetDirs` or launch
+  profile authority. This is narrower than giving the shell `SpawnCap`, which would also
+  open those calls and kill every non-system Cell.
+  `syscall::tests::lifecycle_control_without_spawn_cap_is_limited_to_own_children` checks it.
 - **PCI handout.** Holding `PcieDriverCap` is not enough to claim a function: 418/424 refuse an ID
   or class outside the caller program's row in `catalog::PCI_DRIVERS` (`catalog.rs:762`,
   `pci_class_allowed`/`pci_id_allowed` at `catalog.rs:812,820`).

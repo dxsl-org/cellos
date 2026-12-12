@@ -149,7 +149,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `/bin/echo zz > /data/e.txt`, `>>`, `a | b | hello-pkg w > FILE`, `echo xyz | hello-pkg` đều đúng. Đã sửa
   (2026-12-10): Ctrl-C dừng pipeline/redirect ngoài trên shell legacy (`executor::poll_legacy_interrupt` poll không chặn
   key event của input service + UART ring, scrub phím khác); smoke QEMU `nc -l 5556 > /data/nc.out` + `^C` → 130.
-  Còn mở: lệnh ngoài trần (không pipe/redirect) vẫn `sys_wait` nên chưa Ctrl-C được; lệnh không tồn tại trả 126
+  Lệnh ngoài trần (2026-12-11): shell giữ focus, `NotifyOnExit` + poll console, ^C → `ForceExit` → 130; kernel cho
+  ForceExit/NotifyOnExit trên root do chính cell gọi launch (hẹp hơn cấp SpawnCap, ghi security-model).
+  Còn mở: lệnh không tồn tại trả 126
   `Denied` thay vì 127; builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi).
   `push` đã smoke trên image dev (`scripts/build-dev-sshd-image.sh`): push hello-pkg rồi `ssh … hello-pkg` PASS;
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
