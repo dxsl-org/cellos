@@ -138,6 +138,45 @@ pub(crate) fn truncate_file<'a>(
     }
 }
 
+/// Authorize, charge and create a symbolic link. Charged like a new file of
+/// `target.len()` bytes; `unlink_file` refunds it through the link's stat size.
+/// Never replaces: an existing name is `Io`.
+pub(crate) fn symlink_file<'a>(
+    vfs: &mut VfsManager,
+    caller: Caller,
+    path: &str,
+    target: &str,
+) -> wire::ipc::VfsResponse<'a> {
+    if crate::access::is_guest_disk_path(path) || !vfs.access.can_write(caller, path) {
+        return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+    }
+    let _lease = if path == "/srv" || path.starts_with("/srv/") {
+        let Ok(k) = crate::namespace::NamespaceKey::parse(path) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        let Ok(l) = vfs.ledger.acquire_transient(&k) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        Some(l)
+    } else {
+        None
+    };
+    if !vfs.healthy(path) || !matches!(vfs.stat(path), Ok(None)) {
+        return wire::ipc::VfsResponse::Err(VfsError::Io as u8);
+    }
+    let size = target.len() as u64;
+    if !vfs.quota.can_replace(caller.cell, path, 0, size) {
+        return wire::ipc::VfsResponse::Err(VfsError::Quota as u8);
+    }
+    match vfs.symlink(path, target) {
+        Ok(()) => {
+            vfs.quota.commit_replace(caller.cell, path, 0, size);
+            wire::ipc::VfsResponse::Ok
+        }
+        Err(error) => wire::ipc::VfsResponse::Err(error.wire()),
+    }
+}
+
 /// Authorize and perform a delete of an absolute path, refunding its bytes.
 ///
 /// Authorizes BEFORE `file_size`: an unauthorized caller must learn nothing, not

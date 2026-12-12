@@ -57,6 +57,8 @@ mod save;
 mod statfs_tests;
 mod subtree;
 #[cfg(test)]
+mod symlink_tests;
+#[cfg(test)]
 mod truncate_tests;
 
 use manager::VfsManager;

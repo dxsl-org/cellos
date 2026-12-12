@@ -241,6 +241,36 @@ impl VfsClient {
         }
     }
 
+    /// Create the symbolic link `path` storing `target` (never resolved).
+    pub fn symlink(&mut self, path: &str, target: &str) -> ViResult<()> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(&VfsRequest::Symlink { path, target }, &mut resp_buf)
+            .into_result()?
+        {
+            VfsResponse::Ok => Ok(()),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
+    /// The stored target of the symbolic link `path`.
+    pub fn read_link(&mut self, path: &str) -> ViResult<alloc::string::String> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(&VfsRequest::ReadLink(path), &mut resp_buf)
+            .into_result()?
+        {
+            VfsResponse::Data(data) => core::str::from_utf8(data)
+                .map(alloc::string::String::from)
+                .map_err(|_| ViError::IO),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
     /// List directory entries at `path`.
     ///
     /// Returns a newline-separated UTF-8 byte string of entry names.

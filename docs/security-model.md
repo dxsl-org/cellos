@@ -655,8 +655,12 @@ Bước 4: Kernel unsafe blocks
    `syscall_pin::the_syscall_list_is_pinned_and_grants_are_dev_sftp_only` pins both
    lists. `SETSTAT`/`FSETSTAT` change only the size, through one VFS `Truncate` request
    (cut, or grow with zeros; the VFS checks path policy, mutation authority and quota
-   as for a write); modes, owner and times are accepted and not stored. Links and extensions are
-   refused. Without the
+   as for a write); modes, owner and times are accepted and not stored. `SYMLINK` stores a
+   link on CellosFS through the VFS `Symlink` request, under the same write policy, mutation
+   authority and quota as a write, and never replaces an existing name. `READLINK` reads the
+   link's text. Nothing resolves a link: neither the VFS nor sshd follows one, so a link
+   cannot widen what a path rule allows. A target that names sshd's own store is still refused.
+   Extensions are refused. Without the
    feature a `subsystem` request is answered `CHANNEL_FAILURE`
    (`connection::tests::the_sftp_subsystem_is_a_dev_feature_with_raw_bytes`).
 

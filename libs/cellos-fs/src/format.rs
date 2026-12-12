@@ -34,6 +34,11 @@ pub const INODE_PAYLOAD_SIZE: usize = 428;
 pub const INODE_MODE_UNUSED: u16 = 0;
 pub const INODE_MODE_FILE: u16 = 1;
 pub const INODE_MODE_DIR: u16 = 2;
+/// Symbolic link: the target path is the inline payload (`size` =
+/// `inline_size` bytes, 1..=`INODE_PAYLOAD_SIZE`, no extents). Never followed
+/// by the engine. Engines before this mode refuse such a volume as `Corrupted`.
+pub const INODE_MODE_LINK: u16 = 3;
+// A directory entry's `file_type` equals its inode's mode (1, 2 or 3).
 
 /// Inode Flags.
 pub const INODE_FLAG_INLINE: u16 = 1 << 0;
@@ -378,6 +383,10 @@ impl InodeRecord {
 
     pub fn is_dir(&self) -> bool {
         self.mode == INODE_MODE_DIR
+    }
+
+    pub fn is_link(&self) -> bool {
+        self.mode == INODE_MODE_LINK
     }
 }
 

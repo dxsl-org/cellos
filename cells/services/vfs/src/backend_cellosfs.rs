@@ -4,7 +4,7 @@ use crate::blk_router::DeviceRef;
 use crate::disk_cellosfs::CellosPartitionDisk;
 use crate::fs_error::FsError as VfsFsError;
 use alloc::{format, string::String, vec::Vec};
-use cellos_fs::{disk::FsError, CellosFs, Expect};
+use cellos_fs::{disk::FsError, CellosFs, Expect, INODE_MODE_DIR, INODE_MODE_LINK};
 use ostd::prelude::Mutex;
 use wire::ipc::vfs_dir_page::EntryKind;
 use wire::ipc::{save_refusal, Observation, SaveExpect, SaveOutcome};
@@ -19,6 +19,7 @@ enum Operation {
     WriteAt,
     Append,
     Truncate,
+    Symlink,
     Mkdir,
     Rmdir,
     Unlink,
@@ -309,13 +310,14 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
     }
     fn list_page(&self, path: &str, start: u32, out: &mut [u8]) -> Result<ListPage, VfsFsError> {
         let rel = self.rel_path(path)?;
-        let entries = self.read(Operation::List, path, |fs| fs.list_dir(rel))?;
-        let entries = entries.iter().map(|(name, directory, _)| {
+        let entries = self.read(Operation::List, path, |fs| fs.list_entries(rel))?;
+        let entries = entries.iter().map(|(name, mode, _)| {
             Ok((
-                if *directory {
-                    EntryKind::Dir
-                } else {
-                    EntryKind::File
+                match *mode {
+                    INODE_MODE_DIR => EntryKind::Dir,
+                    // A link is neither: clients that know links ask `ReadLink`.
+                    INODE_MODE_LINK => EntryKind::Other,
+                    _ => EntryKind::File,
                 },
                 name.as_bytes(),
             ))
@@ -407,6 +409,16 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
         Self::check_range(len, 0)?;
         self.mutate(Operation::Truncate, path, |fs| fs.set_len(rel, len))
     }
+    fn symlink(&mut self, path: &str, target: &str) -> Result<(), VfsFsError> {
+        let rel = self.rel_path(path)?;
+        self.mutate(Operation::Symlink, path, |fs| {
+            fs.create_symlink(rel, target).map(|_| ())
+        })
+    }
+    fn read_link(&self, path: &str) -> Result<String, VfsFsError> {
+        let rel = self.rel_path(path)?;
+        self.read(Operation::Stat, path, |fs| fs.read_link(rel))
+    }
     fn mkdir(&mut self, path: &str) -> Result<(), VfsFsError> {
         let rel = self.rel_path(path)?;
         self.read(Operation::Mkdir, path, |fs| match fs.lookup(rel) {
@@ -433,10 +445,11 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
     fn unlink(&mut self, path: &str) -> Result<(), VfsFsError> {
         let rel = self.rel_path(path)?;
         self.read(Operation::Unlink, path, |fs| {
-            if fs.lookup(rel)?.is_file() {
-                Ok(())
-            } else {
+            // A file or a link (the link goes, never its target).
+            if fs.lookup(rel)?.is_dir() {
                 Err(FsError::IsADirectory)
+            } else {
+                Ok(())
             }
         })?;
         self.mutate(Operation::Unlink, path, |fs| fs.unlink(rel))

@@ -8,6 +8,8 @@ use alloc::collections::BTreeMap;
 struct MemFs {
     files: BTreeMap<String, Vec<u8>>,
     dirs: Vec<String>,
+    /// Symbolic links: path → stored target.
+    links: BTreeMap<String, String>,
     /// Paths the "VFS policy" refuses.
     denied: Vec<&'static str>,
     released: Vec<String>,
@@ -52,14 +54,18 @@ impl MemFs {
 impl Fs for MemFs {
     fn stat(&mut self, path: &str) -> Result<Stat, FsError> {
         if self.dirs.iter().any(|d| d == path) {
-            return Ok(Stat { size: 0, dir: true });
+            return Ok(Stat::dir());
+        }
+        if let Some(target) = self.links.get(path) {
+            return Ok(Stat {
+                size: target.len() as u64,
+                dir: false,
+                link: true,
+            });
         }
         self.files
             .get(path)
-            .map(|f| Stat {
-                size: f.len() as u64,
-                dir: false,
-            })
+            .map(|f| Stat::file(f.len() as u64))
             .ok_or(FsError::NotFound)
     }
     fn read(&mut self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
@@ -117,6 +123,7 @@ impl Fs for MemFs {
             .dirs
             .iter()
             .chain(self.files.keys())
+            .chain(self.links.keys())
             .filter_map(|p| p.strip_prefix(&prefix))
             .filter(|rest| !rest.is_empty() && !rest.contains('/'))
             .map(String::from)
@@ -139,7 +146,24 @@ impl Fs for MemFs {
     }
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
         self.check(path)?;
+        if self.links.remove(path).is_some() {
+            return Ok(());
+        }
         self.files.remove(path).map(drop).ok_or(FsError::NotFound)
+    }
+    fn symlink(&mut self, path: &str, target: &str) -> Result<(), FsError> {
+        self.check(path)?;
+        if !path.starts_with("/data/") {
+            return Err(FsError::Unsupported);
+        }
+        if self.stat(path).is_ok() {
+            return Err(FsError::Failure);
+        }
+        self.links.insert(path.into(), target.into());
+        Ok(())
+    }
+    fn read_link(&mut self, path: &str) -> Result<String, FsError> {
+        self.links.get(path).cloned().ok_or(FsError::NotFound)
     }
     fn rmdir(&mut self, path: &str) -> Result<(), FsError> {
         self.check(path)?;
@@ -291,6 +315,95 @@ fn handle_req(kind: u8, id: u32, handle: &[u8], body: impl FnOnce(&mut Out)) -> 
         w.string(handle);
         body(w);
     })
+}
+
+/// SYMLINK as OpenSSH sends it: the target first, then the link path.
+fn symlink_req(id: u32, target: &str, link: &str) -> Vec<u8> {
+    frame(FXP_SYMLINK, id, |w| {
+        w.string(target.as_bytes());
+        w.string(link.as_bytes());
+    })
+}
+
+#[test]
+fn links_are_stored_read_back_and_never_followed() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    assert_eq!(
+        call(&mut s, &mut fs, symlink_req(1, "hello.txt", "/data/l")),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.links["/data/l"], "hello.txt");
+    // READLINK answers the stored text.
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(FXP_READLINK, 2, "/data/l")),
+        R::Names(vec![("hello.txt".into(), 0, false)])
+    );
+    // LSTAT and STAT both describe the link: size of the target text, link mode.
+    for (id, kind) in [(3, FXP_LSTAT), (4, FXP_STAT)] {
+        s.feed(&path_req(kind, id, "/data/l"));
+        let reply = s.step(&mut fs, usize::MAX).unwrap();
+        assert_eq!(reply[4], FXP_ATTRS);
+        let mut c = Cursor { rest: &reply[9..] };
+        assert_eq!(c.u32(), Some(ATTR_SIZE | ATTR_PERMISSIONS));
+        assert_eq!(c.u64(), Some(9));
+        assert_eq!(c.u32(), Some(0o120_777));
+    }
+    // Opening a link is refused: it is never followed.
+    assert_eq!(
+        call(&mut s, &mut fs, open_req(5, "/data/l", PF_READ)),
+        R::Status(FX_FAILURE)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, open_req(6, "/data/l", PF_WRITE | PF_TRUNC)),
+        R::Status(FX_FAILURE)
+    );
+    assert_eq!(fs.files["/data/hello.txt"], b"hello world");
+    // An existing name; sshd's store as a target, absolute or relative.
+    assert_eq!(
+        call(&mut s, &mut fs, symlink_req(7, "x", "/data/l")),
+        R::Status(FX_FAILURE)
+    );
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            symlink_req(8, "/srv/sshd/authorized_keys", "/data/k")
+        ),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+    assert_eq!(
+        call(&mut s, &mut fs, symlink_req(9, "../srv/sshd", "/data/k")),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+    assert!(!fs.links.contains_key("/data/k"));
+    // A path that is not a link.
+    assert_eq!(
+        call(
+            &mut s,
+            &mut fs,
+            path_req(FXP_READLINK, 10, "/data/hello.txt")
+        ),
+        R::Status(FX_NO_SUCH_FILE)
+    );
+    // A link lists with its own mode; REMOVE takes the link, not the target.
+    let R::Handle(dir) = call(&mut s, &mut fs, path_req(FXP_OPENDIR, 11, "/data")) else {
+        panic!("no dir handle");
+    };
+    s.feed(&handle_req(FXP_READDIR, 12, &dir, |_| {}));
+    let listing = s.step(&mut fs, usize::MAX).unwrap();
+    assert!(listing.windows(10).any(|w| w == b"lrwxrwxrwx"));
+    assert_eq!(
+        call(&mut s, &mut fs, path_req(FXP_REMOVE, 13, "/data/l")),
+        R::Status(FX_OK)
+    );
+    assert!(fs.links.is_empty());
+    assert_eq!(fs.files["/data/hello.txt"], b"hello world");
+    // A store without links says so.
+    assert_eq!(
+        call(&mut s, &mut fs, symlink_req(14, "a", "/srv/l")),
+        R::Status(FX_OP_UNSUPPORTED)
+    );
 }
 
 #[test]
@@ -542,7 +655,8 @@ fn the_vfs_verdict_and_unsupported_operations_become_status_codes() {
         ),
         R::Status(FX_FAILURE)
     );
-    // Reading through a write handle, a stale handle, SETSTAT without changes, SYMLINK.
+    // Reading through a write handle, a stale handle, SETSTAT without changes, an
+    // unknown request.
     let read_w = handle_req(FXP_READ, 8, &h, |w| {
         w.u64(0);
         w.u32(10);
@@ -563,7 +677,7 @@ fn the_vfs_verdict_and_unsupported_operations_become_status_codes() {
     });
     assert_eq!(call(&mut s, &mut fs, setstat), R::Status(FX_OK));
     assert_eq!(
-        call(&mut s, &mut fs, path_req(20, 13, "/data/l")),
+        call(&mut s, &mut fs, path_req(99, 13, "/data/l")),
         R::Status(FX_OP_UNSUPPORTED)
     );
     // A truncated request is a bad message, the session goes on.

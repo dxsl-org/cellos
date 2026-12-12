@@ -99,7 +99,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Đã sửa (2026-12-10, anh duyệt đổi ABI): VFS có request `Truncate { path, len }` (`0x2f`, cần quyền mutate, quota
   tính như ghi thay cả file); CellosFS `set_len` giải phóng block đuôi/về inline, FAT `File::truncate`, RamFS `/tmp`.
   SFTP `SETSTAT`/`FSETSTAT` size = một lần truncate, bỏ đường vòng `<name>.~t` và trần 1 MiB khi nới.
-  Còn mở: symlink.
+  Xong a1 (2026-12-12): symlink chỉ lưu link (CellosFS mode 3, VFS `Symlink`/`ReadLink`, SFTP SYMLINK/READLINK/LSTAT;
+  không đi theo link), ABI §36.
   Đã sửa (2026-12-10): httpd `/api/files` khi chạy từ shell (bị seal, có cwd grant) đi `OpenDir` từ grant rồi `ListAt`,
   thay vì `ListDir` theo path (bị từ chối sau seal → luôn rỗng); path ngoài cwd trả 404.
   Đã sửa (2026-12-10): VFS path `Rename` nhận cả `/data/` (trước đó `Denied` → SFTP rename trên `/data` hỏng cả với file);
@@ -127,7 +128,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `write_at`, ghi theo offset có sẵn qua handle (`WriteHandleGrant`, ≤64 KiB/lần, có quota).
   Xong (2026-12-09): `cmd_fs::vfs_write_chunked` (cp, redirect `>`/`>>`, tee, pkg) dùng chunk ≤3 KiB vừa khung
   4 KiB thay vì 400 byte (ít IPC hơn ~8 lần), có test encode. Còn mở: `ostd::fs::File` vẫn 400 byte (buffer 512);
-  chmod/symlink cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau). setstat size đã có (`Truncate`).
+  chmod cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau); symlink xong (a1). setstat size đã có (`Truncate`).
   Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
   `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
   có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Smoke QEMU: `sftp reput`

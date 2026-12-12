@@ -326,6 +326,27 @@ impl VfsManager {
         result
     }
 
+    /// Create a symbolic link (see [`FsBackend::symlink`]).
+    pub fn symlink(&mut self, path: &str, target: &str) -> Result<(), FsError> {
+        let result = self
+            .mounts
+            .backend_mut(path)
+            .map_or(Err(FsError::Unavailable), |b| b.symlink(path, target));
+        self.mark_binding(path);
+        result
+    }
+
+    /// The stored target of a symbolic link (see [`FsBackend::read_link`]).
+    pub fn read_link(&self, path: &str) -> Result<alloc::string::String, FsError> {
+        if !self.healthy(path) {
+            return Err(FsError::Unavailable);
+        }
+        self.mounts
+            .backend(path)
+            .ok_or(FsError::Unavailable)?
+            .read_link(path)
+    }
+
     pub fn mkdir(&mut self, path: &str) -> Result<(), FsError> {
         let created = self.first_created_dir(path);
         let result = self

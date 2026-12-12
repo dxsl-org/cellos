@@ -7,8 +7,8 @@ use crate::disk::{BlockDevice, FsError};
 use crate::format::{
     DirEntryRecord, Extent, InodeRecord, Superblock, BLOCK_SIZE, FIRST_USABLE_BLOCK,
     INODES_PER_BLOCK, INODE_FLAG_DIR_BLOCKS, INODE_FLAG_EXTENT_BLOCKS, INODE_FLAG_INLINE,
-    INODE_MODE_DIR, INODE_MODE_FILE, INODE_PAYLOAD_SIZE, INODE_SIZE, SUPERBLOCK_A_BLOCK,
-    SUPERBLOCK_B_BLOCK,
+    INODE_MODE_DIR, INODE_MODE_FILE, INODE_MODE_LINK, INODE_PAYLOAD_SIZE, INODE_SIZE,
+    SUPERBLOCK_A_BLOCK, SUPERBLOCK_B_BLOCK,
 };
 #[cfg(all(feature = "g2-cow-experiment", not(target_os = "none")))]
 use crate::format::{InodeRecord, Superblock, BLOCK_SIZE, INODE_MODE_DIR, INODE_MODE_FILE};
@@ -160,11 +160,11 @@ impl<D: BlockDevice> CellosFs<D> {
             usize::try_from(self.active_sb.next_inode_num).map_err(|_| FsError::Corrupted)?;
         let mut referenced = alloc::vec![false; limit];
         referenced[1] = true;
-        let mut pending = alloc::vec![(1u64, true)];
+        let mut pending = alloc::vec![(1u64, INODE_MODE_DIR)];
         let mut claimed: Vec<(u64, u64)> = Vec::new();
-        while let Some((num, expect_dir)) = pending.pop() {
+        while let Some((num, expect_mode)) = pending.pop() {
             let inode = self.get_inode(num)?;
-            if inode.is_dir() != expect_dir {
+            if inode.mode != expect_mode {
                 return Err(FsError::Corrupted);
             }
             if inode.is_dir() {
@@ -176,7 +176,7 @@ impl<D: BlockDevice> CellosFs<D> {
                         return Err(FsError::Corrupted);
                     }
                     *child = true;
-                    pending.push((entry.inode_num, entry.file_type == 2));
+                    pending.push((entry.inode_num, u16::from(entry.file_type)));
                 }
             }
             if !inode.is_inline() {
@@ -296,6 +296,19 @@ impl<D: BlockDevice> CellosFs<D> {
                 }
                 self.check_extents(inode, &Self::payload_extents(inode)?, &[])?;
             }
+        } else if inode.is_link() {
+            // The target lives in the payload; a link owns no blocks.
+            let len = inode.size as usize;
+            if inode.flags != INODE_FLAG_INLINE
+                || inode.size == 0
+                || inode.size > INODE_PAYLOAD_SIZE as u64
+                || inode.inline_size as u64 != inode.size
+                || inode.extent_count != 0
+                || core::str::from_utf8(&inode.payload[..len]).is_err()
+                || inode.payload[..len].contains(&0)
+            {
+                return Err(FsError::Corrupted);
+            }
         } else {
             return Err(FsError::Corrupted);
         }
@@ -335,7 +348,7 @@ impl<D: BlockDevice> CellosFs<D> {
                 .dir_find(&current_inode, component)?
                 .ok_or(FsError::NotFound)?;
             current_inode = self.get_inode(entry.inode_num)?;
-            if (entry.file_type == 2) != current_inode.is_dir() {
+            if u16::from(entry.file_type) != current_inode.mode {
                 return Err(FsError::Corrupted);
             }
         }
@@ -351,6 +364,35 @@ impl<D: BlockDevice> CellosFs<D> {
     /// Create a directory at `path`.
     pub fn create_dir(&mut self, path: &str) -> Result<InodeRecord, FsError> {
         self.create_entry(path, INODE_MODE_DIR)
+    }
+
+    /// Create a symbolic link at `path` whose stored target is `target`
+    /// (1..=`INODE_PAYLOAD_SIZE` bytes, no NUL). Only the text is kept: the
+    /// engine never resolves a link, and `lookup` through one as a directory
+    /// is `NotADirectory`.
+    pub fn create_symlink(&mut self, path: &str, target: &str) -> Result<InodeRecord, FsError> {
+        if target.is_empty() || target.len() > INODE_PAYLOAD_SIZE || target.contains('\0') {
+            return Err(FsError::InvalidName);
+        }
+        let mut link = self.create_entry(path, INODE_MODE_LINK)?;
+        link.payload[..target.len()].copy_from_slice(target.as_bytes());
+        link.size = target.len() as u64;
+        link.inline_size = target.len() as u32;
+        self.put_inode(link);
+        self.get_inode(link.inode_num)
+    }
+
+    /// The stored target of the symbolic link at `path`; `InvalidName` when
+    /// `path` is not a link.
+    pub fn read_link(&mut self, path: &str) -> Result<String, FsError> {
+        let inode = self.lookup(path)?;
+        if !inode.is_link() {
+            return Err(FsError::InvalidName);
+        }
+        let target = &inode.payload[..inode.size as usize];
+        core::str::from_utf8(target)
+            .map(String::from)
+            .map_err(|_| FsError::Corrupted)
     }
 
     fn create_entry(&mut self, path: &str, mode: u16) -> Result<InodeRecord, FsError> {
@@ -387,7 +429,7 @@ impl<D: BlockDevice> CellosFs<D> {
                 (num, 0, next)
             }
         };
-        let file_type = if mode == INODE_MODE_DIR { 2 } else { 1 };
+        let file_type = mode as u8;
         let dir_entry =
             DirEntryRecord::new(new_inode_num, file_type, leaf_name).ok_or(FsError::InvalidName)?;
 
@@ -705,7 +747,18 @@ impl<D: BlockDevice> CellosFs<D> {
     }
 
     /// List directory contents: returns vector of `(entry_name, is_dir, size)`.
+    /// A symbolic link lists as a non-directory (see [`Self::list_entries`]).
     pub fn list_dir(&mut self, path: &str) -> Result<Vec<(String, bool, u64)>, FsError> {
+        Ok(self
+            .list_entries(path)?
+            .into_iter()
+            .map(|(name, mode, size)| (name, mode == INODE_MODE_DIR, size))
+            .collect())
+    }
+
+    /// List directory contents with each entry's inode mode:
+    /// `(entry_name, mode, size)`.
+    pub fn list_entries(&mut self, path: &str) -> Result<Vec<(String, u16, u64)>, FsError> {
         let inode = self.lookup(path)?;
         if !inode.is_dir() {
             return Err(FsError::NotADirectory);
@@ -715,18 +768,21 @@ impl<D: BlockDevice> CellosFs<D> {
         let mut res = Vec::new();
 
         for e in entries {
-            let is_dir = e.file_type == 2;
             let child_inode = self.get_inode(e.inode_num)?;
-            if is_dir != child_inode.is_dir() {
+            if u16::from(e.file_type) != child_inode.mode {
                 return Err(FsError::Corrupted);
             }
-            res.push((e.name_as_str().to_string(), is_dir, child_inode.size));
+            res.push((
+                e.name_as_str().to_string(),
+                child_inode.mode,
+                child_inode.size,
+            ));
         }
 
         Ok(res)
     }
 
-    /// Unlink (delete) a regular file.
+    /// Unlink (delete) a regular file or a symbolic link.
     pub fn unlink(&mut self, path: &str) -> Result<(), FsError> {
         self.ensure_mutable()?;
         let trimmed = path.trim_matches('/');
@@ -818,7 +874,7 @@ impl<D: BlockDevice> CellosFs<D> {
         if old_inode.is_dir() && new_parts.starts_with(&old_parts) {
             return Err(FsError::InvalidName);
         }
-        let file_type = if old_inode.is_dir() { 2 } else { 1 };
+        let file_type = old_inode.mode as u8;
 
         // Check target does not exist
         match self.lookup(new_trimmed) {
@@ -1124,6 +1180,29 @@ impl<D: BlockDevice> CellosFs<D> {
     }
     pub fn list_dir(&mut self, path: &str) -> Result<Vec<(String, bool, u64)>, FsError> {
         self.inner.list_dir(path)
+    }
+    pub fn list_entries(&mut self, path: &str) -> Result<Vec<(String, u16, u64)>, FsError> {
+        Ok(self
+            .inner
+            .list_dir(path)?
+            .into_iter()
+            .map(|(name, dir, size)| {
+                (
+                    name,
+                    if dir { INODE_MODE_DIR } else { INODE_MODE_FILE },
+                    size,
+                )
+            })
+            .collect())
+    }
+    /// The experiment's layout has no link mode: refused before any change.
+    pub fn create_symlink(&mut self, _path: &str, _target: &str) -> Result<InodeRecord, FsError> {
+        Err(FsError::InvalidName)
+    }
+    /// No entry of the experiment is a link.
+    pub fn read_link(&mut self, path: &str) -> Result<String, FsError> {
+        self.inner.lookup(path)?;
+        Err(FsError::InvalidName)
     }
     pub fn unlink(&mut self, path: &str) -> Result<(), FsError> {
         self.inner.remove(path, false)

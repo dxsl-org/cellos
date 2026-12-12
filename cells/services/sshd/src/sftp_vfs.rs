@@ -89,7 +89,17 @@ impl VfsFs {
 impl Fs for VfsFs {
     fn stat(&mut self, path: &str) -> Result<Stat, FsError> {
         match self.vfs.stat(path) {
-            Ok((size, dir)) => Ok(Stat { size, dir }),
+            Ok((size, true)) => Ok(Stat {
+                size,
+                dir: true,
+                link: false,
+            }),
+            // The VFS stat does not tell a link from a file; only a link has a target.
+            Ok((size, false)) => Ok(Stat {
+                size,
+                dir: false,
+                link: self.vfs.read_link(path).is_ok(),
+            }),
             // The VFS answers a missing path with `IO`.
             Err(ViError::IO) => Err(FsError::NotFound),
             Err(e) => Err(error(e)),
@@ -139,7 +149,7 @@ impl Fs for VfsFs {
 
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError> {
         let dir = self.vfs.open_root_dir(path).map_err(error)?;
-        let mut names: Vec<(String, bool)> = Vec::new();
+        let mut names: Vec<(String, EntryKind)> = Vec::new();
         let mut page_buf = alloc::vec![0u8; VFS_DIR_PAGE_MAX];
         let mut cursor = 0;
         let listed = loop {
@@ -149,7 +159,7 @@ impl Fs for VfsFs {
             };
             for entry in page.entries() {
                 if names.len() < MAX_ENTRIES {
-                    names.push((String::from(entry.name), entry.kind == EntryKind::Dir));
+                    names.push((String::from(entry.name), entry.kind));
                 }
             }
             if page.complete || names.len() >= MAX_ENTRIES {
@@ -162,15 +172,24 @@ impl Fs for VfsFs {
         let base = if path == "/" { "" } else { path };
         Ok(names
             .into_iter()
-            .map(|(name, dir)| {
-                let size = if dir {
-                    0
-                } else {
-                    self.vfs
-                        .stat(&alloc::format!("{base}/{name}"))
-                        .map_or(0, |(size, _)| size)
+            .map(|(name, kind)| {
+                let child = alloc::format!("{base}/{name}");
+                let stat = match kind {
+                    EntryKind::Dir | EntryKind::Mount => Stat::dir(),
+                    // CellosFS lists a link as `Other`; its size is the target's length.
+                    EntryKind::Other => match self.vfs.read_link(&child) {
+                        Ok(target) => Stat {
+                            size: target.len() as u64,
+                            dir: false,
+                            link: true,
+                        },
+                        Err(_) => Stat::file(0),
+                    },
+                    EntryKind::File => {
+                        Stat::file(self.vfs.stat(&child).map_or(0, |(size, _)| size))
+                    }
                 };
-                (name, Stat { size, dir })
+                (name, stat)
             })
             .collect())
     }
@@ -198,6 +217,19 @@ impl Fs for VfsFs {
             self.drop_open();
         }
         self.vfs.rename(from, to).map_err(error)
+    }
+
+    fn symlink(&mut self, path: &str, target: &str) -> Result<(), FsError> {
+        self.vfs.symlink(path, target).map_err(error)
+    }
+
+    fn read_link(&mut self, path: &str) -> Result<String, FsError> {
+        match self.vfs.read_link(path) {
+            Ok(target) => Ok(target),
+            // A missing path and a path that is not a link both answer `IO`.
+            Err(ViError::IO) => Err(FsError::NotFound),
+            Err(e) => Err(error(e)),
+        }
     }
 
     fn release(&mut self, path: &str) {

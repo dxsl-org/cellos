@@ -141,6 +141,20 @@ pub trait FsBackend: Send {
         Err(FsError::Unsupported)
     }
 
+    /// Create the symbolic link `path` storing `target` verbatim; nothing is
+    /// resolved. Default `Unsupported` (only CellosFS keeps links).
+    fn symlink(&mut self, path: &str, target: &str) -> Result<(), FsError> {
+        let _ = (path, target);
+        Err(FsError::Unsupported)
+    }
+
+    /// The stored target of the symbolic link `path`; `InvalidPath` when it
+    /// is not a link. Default `Unsupported`.
+    fn read_link(&self, path: &str) -> Result<alloc::string::String, FsError> {
+        let _ = path;
+        Err(FsError::Unsupported)
+    }
+
     /// Capacity of the volume holding `path`: `(block_size, total_blocks,
     /// free_blocks)`, counted in the backend's own allocation unit. The default
     /// is `Unsupported` (a mount with no fixed capacity, such as `/bin`).

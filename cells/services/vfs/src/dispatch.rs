@@ -114,6 +114,20 @@ pub fn handle_request<'a>(
             };
             wire::ipc::VfsResponse::Data(&resp_buf[..n])
         }
+        // The stored text only: the VFS never resolves a link.
+        wire::ipc::VfsRequest::ReadLink(p) => {
+            if !vfs.access.can_read(caller, p) {
+                return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+            }
+            match vfs.read_link(p) {
+                Ok(target) if target.len() <= resp_buf.len() => {
+                    resp_buf[..target.len()].copy_from_slice(target.as_bytes());
+                    wire::ipc::VfsResponse::Data(&resp_buf[..target.len()])
+                }
+                Ok(_) => wire::ipc::VfsResponse::Err(VfsError::Io as u8),
+                Err(error) => wire::ipc::VfsResponse::Err(error.wire()),
+            }
+        }
         wire::ipc::VfsRequest::ReadAsync { path } => {
             // Authorize BEFORE reading: the read happens now (the disk backend is
             // still blocking) and `Poll` only hands over what was already read, so

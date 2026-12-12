@@ -122,7 +122,7 @@ impl<D: BlockDevice> CellosFs<D> {
         for entry in entries {
             if entry.inode_num == 0
                 || entry.inode_num >= self.active_sb.next_inode_num
-                || !matches!(entry.file_type, 1 | 2)
+                || !matches!(entry.file_type, 1..=3)
                 || entry.name_len == 0
                 || core::str::from_utf8(&entry.name[..entry.name_len as usize]).is_err()
                 || entry.name_as_str().contains('/')

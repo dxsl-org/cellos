@@ -20,7 +20,11 @@
 //!   up to [`GAP_MAX`]. Permissions, owner
 //!   and times are accepted and not kept: the store has no modes or times, and
 //!   `stat` always reports `0644`/`0755`. Extended attributes are `OP_UNSUPPORTED`.
-//!   Links and extensions are `OP_UNSUPPORTED`.
+//! - `SYMLINK` stores a link (OpenSSH order: target, then link path) and `READLINK`
+//!   returns its text; neither the VFS nor this server ever follows one, so `STAT`
+//!   and `LSTAT` both describe the link itself (`0777` link mode) and opening one is
+//!   refused. Only CellosFS mounts keep links (elsewhere `OP_UNSUPPORTED`). A target
+//!   naming sshd's own store is refused. Extensions are `OP_UNSUPPORTED`.
 //! - One message is at most [`MAX_MESSAGE`] bytes; a larger length, a message before
 //!   `INIT` or a second `INIT` ends the subsystem ([`Fatal`]).
 
@@ -67,6 +71,8 @@ const FXP_FSETSTAT: u8 = 10;
 const FXP_REALPATH: u8 = 16;
 const FXP_STAT: u8 = 17;
 const FXP_RENAME: u8 = 18;
+const FXP_READLINK: u8 = 19;
+const FXP_SYMLINK: u8 = 20;
 const FXP_STATUS: u8 = 101;
 const FXP_HANDLE: u8 = 102;
 const FXP_DATA: u8 = 103;
@@ -103,15 +109,34 @@ pub enum FsError {
     Failure,
 }
 
-/// Size and kind of a path.
+/// Size and kind of a path. A link is never followed: `size` is its target's length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stat {
     pub size: u64,
     pub dir: bool,
+    pub link: bool,
+}
+
+impl Stat {
+    pub const fn file(size: u64) -> Self {
+        Self {
+            size,
+            dir: false,
+            link: false,
+        }
+    }
+    pub const fn dir() -> Self {
+        Self {
+            size: 0,
+            dir: true,
+            link: false,
+        }
+    }
 }
 
 /// The file system the server works on.
 pub trait Fs {
+    /// The path itself; a link is described, not followed.
     fn stat(&mut self, path: &str) -> Result<Stat, FsError>;
     /// Up to `buf.len()` bytes at `offset`; 0 at the end of the file.
     fn read(&mut self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError>;
@@ -130,6 +155,10 @@ pub trait Fs {
     fn rmdir(&mut self, path: &str) -> Result<(), FsError>;
     /// Fails when `to` exists (SFTP v3 rename semantics).
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
+    /// Create the link `path` storing `target` verbatim; fails when `path` exists.
+    fn symlink(&mut self, path: &str, target: &str) -> Result<(), FsError>;
+    /// The stored target of the link `path`.
+    fn read_link(&mut self, path: &str) -> Result<String, FsError>;
     /// A read handle on `path` closed: any state kept for it may go.
     fn release(&mut self, path: &str);
 }
@@ -287,7 +316,11 @@ impl Out {
             Some(stat) => {
                 self.u32(ATTR_SIZE | ATTR_PERMISSIONS);
                 self.u64(stat.size);
-                self.u32(if stat.dir { 0o040_755 } else { 0o100_644 });
+                self.u32(match (stat.link, stat.dir) {
+                    (true, _) => 0o120_777,
+                    (false, true) => 0o040_755,
+                    (false, false) => 0o100_644,
+                });
             }
             None => self.u32(0),
         }
@@ -296,7 +329,11 @@ impl Out {
 
 /// `ls -l` style line OpenSSH `sftp` prints for `ls -l`.
 fn long_name(name: &str, stat: Stat) -> String {
-    let mode = if stat.dir { "drwxr-xr-x" } else { "-rw-r--r--" };
+    let mode = match (stat.link, stat.dir) {
+        (true, _) => "lrwxrwxrwx",
+        (false, true) => "drwxr-xr-x",
+        (false, false) => "-rw-r--r--",
+    };
     format!(
         "{mode}    1 cellos   cellos   {:>10} Jan  1  1970 {name}",
         stat.size
@@ -583,10 +620,7 @@ impl Server {
                 let attrs = r.attrs().ok_or(BAD)?;
                 match &mut self.handles[index] {
                     Some(Handle::Writer { path, size, .. }) => {
-                        let stat = Stat {
-                            size: *size,
-                            dir: false,
-                        };
+                        let stat = Stat::file(*size);
                         *size = set_size(fs, path, stat, &attrs)?;
                         Ok(OK)
                     }
@@ -599,7 +633,33 @@ impl Server {
                     _ => Ok(OK),
                 }
             }
-            // READLINK/SYMLINK (no links), EXTENDED (none advertised) and anything else.
+            // OpenSSH sends the target first, then the new link's path (the reverse
+            // of the v3 draft). The target is stored as given, never normalised.
+            FXP_SYMLINK => {
+                let raw = r.string().ok_or(BAD)?;
+                let link = Self::path(r)?;
+                let target =
+                    core::str::from_utf8(raw).map_err(|_| (FX_FAILURE, "target is not UTF-8"))?;
+                if target.is_empty() || target.len() > MAX_PATH || target.contains('\0') {
+                    return Err((FX_FAILURE, "target too long or invalid"));
+                }
+                let resolved = if target.starts_with('/') {
+                    normalize(target)
+                } else {
+                    let parent = link.rfind('/').map_or("/", |at| &link[..at.max(1)]);
+                    normalize(&format!("{parent}/{target}"))
+                };
+                if protected(&resolved) {
+                    return Err((FX_PERMISSION_DENIED, "sshd's own store is not served"));
+                }
+                fs.symlink(&link, target).map(|()| OK).map_err(fs_status)
+            }
+            FXP_READLINK => {
+                let path = Self::path(r)?;
+                let target = fs.read_link(&path).map_err(fs_status)?;
+                Ok(Reply::Name(vec![(target.clone(), target, None)]))
+            }
+            // EXTENDED (none advertised) and anything else.
             _ => Err((FX_OP_UNSUPPORTED, "operation not supported")),
         }
     }
@@ -614,6 +674,9 @@ impl Server {
             if stat.dir {
                 return Err((FX_FAILURE, "is a directory"));
             }
+            if stat.link {
+                return Err((FX_FAILURE, "is a symbolic link (links are not followed)"));
+            }
             return self.insert(Handle::Reader { path });
         }
         if flags & (PF_WRITE | PF_APPEND) == 0 {
@@ -626,6 +689,9 @@ impl Server {
         };
         if existing.is_some_and(|stat| stat.dir) {
             return Err((FX_FAILURE, "is a directory"));
+        }
+        if existing.is_some_and(|stat| stat.link) {
+            return Err((FX_FAILURE, "is a symbolic link (links are not followed)"));
         }
         if existing.is_some() && flags & PF_EXCL != 0 {
             return Err((FX_FAILURE, "file exists"));
@@ -657,6 +723,9 @@ fn set_size<F: Fs>(fs: &mut F, path: &str, stat: Stat, attrs: &Attrs) -> Result<
     };
     if stat.dir {
         return Err((FX_FAILURE, "is a directory"));
+    }
+    if stat.link {
+        return Err((FX_FAILURE, "is a symbolic link"));
     }
     if want == stat.size {
         return Ok(want);

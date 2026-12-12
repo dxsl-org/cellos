@@ -91,6 +91,11 @@ path, so run `bash scripts/gen-disk-ci.sh` (or `gen_disk.ps1`) again before othe
 them. A volume that has grown past inode 256 no longer opens on a kernel built before that
 limit (it reports the volume as corrupted).
 
+On CellosFS mounts (`/srv`, `/data`), `sftp` `ln -s TARGET LINK`, `ls -l` and readlink all work.
+A link only keeps its target text. Nothing follows a link, so `get` or `open` on one fails.
+On other mounts (`/tmp`, FAT), `ln -s` reports "not supported". A volume that holds a link no longer
+opens on a kernel built before links existed.
+
 ## 4. Iterate
 
 `pkg install` over an existing name keeps the old image as `NAME.prev`; `pkg list`, `pkg info

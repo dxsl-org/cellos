@@ -14,6 +14,8 @@
 //! - File extents inline up to 26, then in index blocks
 //!   (`INODE_FLAG_EXTENT_BLOCKS`, 256 extents per block, up to 53 blocks).
 //!   Engines before that flag refuse such a file as corrupted.
+//! - Symbolic links (`INODE_MODE_LINK`): the target text inline, never
+//!   followed. Engines before that mode refuse such a volume as corrupted.
 //! - Extent-based B-tree allocation for NVMe and SSD speed with low tree depth.
 //! - Strict partition bounds enforcement (`BoundedDisk`).
 //! - SAS Grant zero-copy compatibility.
@@ -44,5 +46,5 @@ pub use engine::{CellosFs, DurabilityUnavailable, Expect};
 pub use format::{
     DirEntryRecord, Extent, InodeRecord, Superblock, BLOCK_SIZE, FORMAT_VERSION,
     INODE_FLAG_DIR_BLOCKS, INODE_FLAG_EXTENT_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR,
-    INODE_MODE_FILE, INODE_SIZE, INODE_TABLE_SLOTS, MAGIC,
+    INODE_MODE_FILE, INODE_MODE_LINK, INODE_SIZE, INODE_TABLE_SLOTS, MAGIC,
 };

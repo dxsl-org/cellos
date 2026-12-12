@@ -302,6 +302,15 @@ pub enum VfsRequest<'a> {
     /// Set the length of the existing regular file `path` to `len`: bytes past
     /// `len` are dropped, growth reads back as zeros. `Ok`, or `Err`.
     Truncate { path: &'a str, len: u64 },
+
+    // ── Symbolic links (sftp SYMLINK/READLINK). Appended; never reorder. ─────
+    /// Create the symbolic link `path` storing `target` verbatim (never
+    /// resolved by the VFS). `Ok`, or `Err`; `Unsupported` on a backend
+    /// without links.
+    Symlink { path: &'a str, target: &'a str },
+    /// The stored target of the symbolic link `path`: `Data(target bytes)`,
+    /// or `Err` (also when `path` is not a link).
+    ReadLink(&'a str),
 }
 
 /// Largest `SaveChunk` payload.
@@ -436,7 +445,9 @@ impl VfsRequest<'_> {
             | Self::OpenRootDir { .. }
             | Self::Rename { .. }
             | Self::StatFs(_)
-            | Self::Truncate { .. } => true,
+            | Self::Truncate { .. }
+            | Self::Symlink { .. }
+            | Self::ReadLink(_) => true,
             // `Poll`, `ReadGrant` and `WriteGrant` carry a handle the service
             // issued, not a path. They stay reachable so a sealed cell can drain
             // work it started before sealing; the path recorded against the
@@ -505,11 +516,13 @@ impl VfsRequest<'_> {
             | Self::MkdirAt { .. }
             | Self::RmdirAt { .. }
             | Self::RenameAt { .. }
-            | Self::Truncate { .. } => true,
+            | Self::Truncate { .. }
+            | Self::Symlink { .. } => true,
 
             Self::ListDir(_)
             | Self::Stat(_)
             | Self::StatFs(_)
+            | Self::ReadLink(_)
             | Self::ReadAsync { .. }
             | Self::Poll { .. }
             | Self::ReadGrant { .. }
@@ -1348,6 +1361,20 @@ mod session_wire_tests {
             encode(&reply, &mut out).unwrap(),
             b"\x10\x80\x20\xac\x02\x02"
         );
+    }
+
+    #[test]
+    fn symlink_and_read_link_append_after_truncate() {
+        let mut out = [0; 32];
+        let link = VfsRequest::Symlink {
+            path: "/data/l",
+            target: "f",
+        };
+        assert_eq!(encode(&link, &mut out).unwrap(), b"\x30\x07/data/l\x01f");
+        assert!(link.is_path_addressed() && link.requires_mutation_authority());
+        let read = VfsRequest::ReadLink("/data/l");
+        assert_eq!(encode(&read, &mut out).unwrap(), b"\x31\x07/data/l");
+        assert!(read.is_path_addressed() && !read.requires_mutation_authority());
     }
 
     #[test]
