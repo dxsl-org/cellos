@@ -106,16 +106,94 @@ fn vfs_req_ok(req: &wire::ipc::VfsRequest<'_>) -> bool {
 
 // ─── wc ───────────────────────────────────────────────────────────────────────
 
-/// `wc [file]` — print line, word, and byte counts.
+/// `wc` columns, in the fixed order they print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WcCols {
+    lines: bool,
+    words: bool,
+    bytes: bool,
+}
+
+/// `[-l] [-w] [-c] [-lwc…] [file]` → (columns, file operand or `""` for stdin). No
+/// column flag means all three. A flag outside `lwc` is `Err` with the letter.
+fn wc_args<'a>(words: impl IntoIterator<Item = &'a str>) -> Result<(WcCols, &'a str), char> {
+    let mut cols = WcCols {
+        lines: false,
+        words: false,
+        bytes: false,
+    };
+    let mut path = "";
+    for word in words {
+        match word.strip_prefix('-') {
+            Some(letters) if !letters.is_empty() && path.is_empty() => {
+                for c in letters.chars() {
+                    match c {
+                        'l' => cols.lines = true,
+                        'w' => cols.words = true,
+                        'c' => cols.bytes = true,
+                        _ => return Err(c),
+                    }
+                }
+            }
+            _ if path.is_empty() => path = word,
+            _ => {}
+        }
+    }
+    if !(cols.lines || cols.words || cols.bytes) {
+        cols = WcCols {
+            lines: true,
+            words: true,
+            bytes: true,
+        };
+    }
+    Ok((cols, path))
+}
+
+/// The `wc` output line for `data`: the selected counts, then the label (a file
+/// name, empty for stdin), space separated.
+fn wc_line(data: &[u8], cols: WcCols, label: &str) -> String {
+    let mut out = String::new();
+    if cols.lines {
+        out.push_str(&alloc::format!(
+            "{} ",
+            data.iter().filter(|&&b| b == b'\n').count()
+        ));
+    }
+    if cols.words {
+        let words = data
+            .split(|b| b == &b' ' || b == &b'\n' || b == &b'\t')
+            .filter(|w| !w.is_empty())
+            .count();
+        out.push_str(&alloc::format!("{} ", words));
+    }
+    if cols.bytes {
+        out.push_str(&alloc::format!("{} ", data.len()));
+    }
+    out.push_str(label);
+    out.push('\n');
+    out
+}
+
+/// `wc [-l] [-w] [-c] [file]` — print line, word and byte counts (all three when no
+/// flag picks some).
 ///
 /// When called without a file (in a pipeline), reads from `shell_stdin()`.
-pub fn cmd_wc(mut args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let path = args.next().unwrap_or("");
+pub fn cmd_wc(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
+    let (cols, path) = match wc_args(args) {
+        Ok(parsed) => parsed,
+        Err(flag) => {
+            crate::executor::shell_stderrln(&alloc::format!(
+                "wc: invalid option -- '{}' (usage: wc [-l] [-w] [-c] [file])",
+                flag
+            ));
+            return Err(ViError::InvalidInput);
+        }
+    };
     let owned;
     let data: &[u8] = if path.is_empty() {
         owned = crate::executor::shell_stdin();
         if owned.is_empty() {
-            crate::executor::shell_println("Usage: wc [file]");
+            crate::executor::shell_println("Usage: wc [-l] [-w] [-c] [file]");
             return Ok(());
         }
         &owned
@@ -128,14 +206,7 @@ pub fn cmd_wc(mut args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()
         })?;
         &owned
     };
-    let bytes = data.len();
-    let lines = data.iter().filter(|&&b| b == b'\n').count();
-    let words = data
-        .split(|b| b == &b' ' || b == &b'\n' || b == &b'\t')
-        .filter(|w| !w.is_empty())
-        .count();
-    let label = if path.is_empty() { "" } else { path };
-    crate::executor::shell_print(&alloc::format!("{} {} {} {}\n", lines, words, bytes, label));
+    crate::executor::shell_print(&wc_line(data, cols, path));
     Ok(())
 }
 
@@ -1050,65 +1121,170 @@ pub(crate) fn vfs_list_dir(dir: &str) -> Option<alloc::vec::Vec<alloc::string::S
 }
 // ─── uniq ─────────────────────────────────────────────────────────────────────
 
-/// `uniq [file]` — filter adjacent duplicate lines.
+/// Read a `uniq`/`sort` input: a file operand, else the pipe stdin. `Ok(None)` means
+/// neither was there and the usage line was printed.
+fn filter_input(name: &str, path: &str, usage: &str) -> ViResult<Option<Vec<u8>>> {
+    if path.is_empty() {
+        let stdin = crate::executor::shell_stdin();
+        if stdin.is_empty() {
+            crate::executor::shell_println(usage);
+            return Ok(None);
+        }
+        return Ok(Some(stdin));
+    }
+    read_file_bytes(path).map(Some).map_err(|_| {
+        crate::executor::shell_stderrln(&alloc::format!("{}: cannot open '{}'", name, path));
+        ViError::NotFound
+    })
+}
+
+/// Single-letter flags then an optional file: `-c -d` and `-cd` both work. A letter
+/// outside `allowed` is `Err` with it; words after the file are ignored.
+fn letter_flags<'a>(
+    words: impl IntoIterator<Item = &'a str>,
+    allowed: &str,
+) -> Result<(String, &'a str), char> {
+    let mut flags = String::new();
+    for word in words {
+        match word.strip_prefix('-') {
+            Some(letters) if !letters.is_empty() => {
+                for c in letters.chars() {
+                    if !allowed.contains(c) {
+                        return Err(c);
+                    }
+                    flags.push(c);
+                }
+            }
+            _ => return Ok((flags, word)),
+        }
+    }
+    Ok((flags, ""))
+}
+
+/// Report a bad flag of `name` with its usage line; status 1.
+fn bad_flag(name: &str, flag: char, usage: &str) -> ViResult<()> {
+    crate::executor::shell_stderrln(&alloc::format!(
+        "{}: invalid option -- '{}' ({})",
+        name,
+        flag,
+        usage
+    ));
+    Err(ViError::InvalidInput)
+}
+
+/// `uniq` over `lines`: runs of equal adjacent lines collapse to one. `count`
+/// prefixes each with its run length (`%7d `), `dups` keeps only runs longer than one,
+/// `uniques` only runs of one.
+fn uniq_lines(lines: &[&str], count: bool, dups: bool, uniques: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let mut j = i + 1;
+        while j < lines.len() && lines[j] == lines[i] {
+            j += 1;
+        }
+        let run = j - i;
+        if !(dups && run == 1 || uniques && run > 1) {
+            out.push(if count {
+                alloc::format!("{:>7} {}", run, lines[i])
+            } else {
+                String::from(lines[i])
+            });
+        }
+        i = j;
+    }
+    out
+}
+
+const UNIQ_USAGE: &str = "usage: uniq [-c] [-d] [-u] [file]";
+
+/// `uniq [-c] [-d] [-u] [file]` — filter adjacent duplicate lines.
 ///
 /// When called without a file (in a pipeline), reads from `shell_stdin()`.
-pub fn cmd_uniq(mut args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let path = args.next().unwrap_or("");
-    let owned;
-    let data: &[u8] = if path.is_empty() {
-        owned = crate::executor::shell_stdin();
-        if owned.is_empty() {
-            crate::executor::shell_println("Usage: uniq [file]");
-            return Ok(());
-        }
-        &owned
-    } else {
-        owned = read_file_bytes(path).map_err(|_| {
-            crate::executor::shell_stderr("uniq: cannot open '");
-            crate::executor::shell_stderr(path);
-            crate::executor::shell_stderrln("'");
-            ViError::NotFound
-        })?;
-        &owned
+pub fn cmd_uniq(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
+    let (flags, path) = match letter_flags(args, "cdu") {
+        Ok(parsed) => parsed,
+        Err(flag) => return bad_flag("uniq", flag, UNIQ_USAGE),
     };
-    let text = core::str::from_utf8(data).unwrap_or("");
-    let mut prev = "";
-    for line in text.lines() {
-        if line != prev {
-            crate::executor::shell_println(line);
-            prev = line;
-        }
+    let Some(data) = filter_input("uniq", path, "Usage: uniq [-c] [-d] [-u] [file]")? else {
+        return Ok(());
+    };
+    let lines = collect_lines(&data);
+    for line in uniq_lines(
+        &lines,
+        flags.contains('c'),
+        flags.contains('d'),
+        flags.contains('u'),
+    ) {
+        crate::executor::shell_println(&line);
     }
     Ok(())
 }
 
 // ─── sort (stdin-aware) ───────────────────────────────────────────────────────
 
-/// `sort [file]` — sort lines lexicographically.
+/// The leading number of `line` for `sort -n`: optional blanks, an optional `-`,
+/// digits and one optional fraction; no number sorts as 0, like GNU sort.
+fn numeric_key(line: &str) -> f64 {
+    let t = line.trim_start();
+    let mut end = 0;
+    let bytes = t.as_bytes();
+    if bytes.first() == Some(&b'-') {
+        end = 1;
+    }
+    let mut seen_dot = false;
+    while end < bytes.len() {
+        match bytes[end] {
+            b'0'..=b'9' => {}
+            b'.' if !seen_dot => seen_dot = true,
+            _ => break,
+        }
+        end += 1;
+    }
+    t[..end].parse().unwrap_or(0.0)
+}
+
+/// `sort` over `lines`: byte order, or by leading number with `numeric` (ties in byte
+/// order), reversed with `reverse`, then equal neighbours dropped with `unique`.
+fn sort_lines(mut lines: Vec<&str>, numeric: bool, reverse: bool, unique: bool) -> Vec<&str> {
+    if numeric {
+        lines.sort_by(|a, b| {
+            numeric_key(a)
+                .partial_cmp(&numeric_key(b))
+                .unwrap_or(core::cmp::Ordering::Equal)
+                .then_with(|| a.cmp(b))
+        });
+    } else {
+        lines.sort_unstable();
+    }
+    if reverse {
+        lines.reverse();
+    }
+    if unique {
+        lines.dedup();
+    }
+    lines
+}
+
+const SORT_USAGE: &str = "usage: sort [-n] [-r] [-u] [file]";
+
+/// `sort [-n] [-r] [-u] [file]` — sort lines (byte order, or numeric with `-n`).
 ///
 /// When called without a file (in a pipeline), reads from `shell_stdin()`.
-pub fn cmd_sort(mut args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let path = args.next().unwrap_or("");
-    let owned;
-    let data: &[u8] = if path.is_empty() {
-        owned = crate::executor::shell_stdin();
-        if owned.is_empty() {
-            crate::executor::shell_println("Usage: sort [file]");
-            return Ok(());
-        }
-        &owned
-    } else {
-        owned = read_file_bytes(path).map_err(|_| {
-            crate::executor::shell_stderr("sort: cannot open '");
-            crate::executor::shell_stderr(path);
-            crate::executor::shell_stderrln("'");
-            ViError::NotFound
-        })?;
-        &owned
+pub fn cmd_sort(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
+    let (flags, path) = match letter_flags(args, "nru") {
+        Ok(parsed) => parsed,
+        Err(flag) => return bad_flag("sort", flag, SORT_USAGE),
     };
-    let mut lines = collect_lines(data);
-    lines.sort_unstable();
+    let Some(data) = filter_input("sort", path, "Usage: sort [-n] [-r] [-u] [file]")? else {
+        return Ok(());
+    };
+    let lines = sort_lines(
+        collect_lines(&data),
+        flags.contains('n'),
+        flags.contains('r'),
+        flags.contains('u'),
+    );
     for line in lines {
         crate::executor::shell_println(line);
     }
@@ -1298,6 +1474,82 @@ mod head_tail_tests {
         assert_eq!(first_lines(lines(), 9), ["a", "b", "c"]);
         assert_eq!(last_lines(lines(), 9), ["a", "b", "c"]);
         assert!(last_lines(lines(), 0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod filter_flag_tests {
+    use super::*;
+
+    #[test]
+    fn wc_flags_pick_columns_in_fixed_order() {
+        let all = WcCols {
+            lines: true,
+            words: true,
+            bytes: true,
+        };
+        assert_eq!(wc_args([]), Ok((all, "")));
+        assert_eq!(wc_args(["f"]), Ok((all, "f")));
+        let l = WcCols {
+            lines: true,
+            words: false,
+            bytes: false,
+        };
+        assert_eq!(wc_args(["-l"]), Ok((l, "")));
+        assert_eq!(wc_args(["-l", "f"]), Ok((l, "f")));
+        let lc = WcCols {
+            lines: true,
+            words: false,
+            bytes: true,
+        };
+        assert_eq!(wc_args(["-cl"]), Ok((lc, "")));
+        assert_eq!(wc_args(["-x"]), Err('x'));
+        assert_eq!(wc_line(b"a b\nc\n", l, ""), "2 \n");
+        assert_eq!(wc_line(b"a b\nc\n", all, "f"), "2 3 6 f\n");
+        assert_eq!(wc_line(b"a b\nc\n", lc, ""), "2 6 \n");
+    }
+
+    #[test]
+    fn letter_flags_combine_and_stop_at_the_file() {
+        assert_eq!(
+            letter_flags(["-nr", "f"], "nru"),
+            Ok((String::from("nr"), "f"))
+        );
+        assert_eq!(
+            letter_flags(["-n", "-u"], "nru"),
+            Ok((String::from("nu"), ""))
+        );
+        assert_eq!(letter_flags(["-k"], "nru"), Err('k'));
+        assert_eq!(letter_flags(["-"], "nru"), Ok((String::new(), "-")));
+    }
+
+    #[test]
+    fn sort_numeric_reverse_and_unique() {
+        let lines = || alloc::vec!["10", "9", "b", "-2", "9", "1.5x"];
+        assert_eq!(
+            sort_lines(lines(), false, false, false),
+            ["-2", "1.5x", "10", "9", "9", "b"]
+        );
+        assert_eq!(
+            sort_lines(lines(), true, false, false),
+            ["-2", "b", "1.5x", "9", "9", "10"]
+        );
+        assert_eq!(
+            sort_lines(lines(), true, true, true),
+            ["10", "9", "1.5x", "b", "-2"]
+        );
+    }
+
+    #[test]
+    fn uniq_counts_and_selects_runs() {
+        let lines = ["a", "a", "b", "c", "c", "c"];
+        assert_eq!(uniq_lines(&lines, false, false, false), ["a", "b", "c"]);
+        assert_eq!(
+            uniq_lines(&lines, true, false, false),
+            ["      2 a", "      1 b", "      3 c"]
+        );
+        assert_eq!(uniq_lines(&lines, false, true, false), ["a", "c"]);
+        assert_eq!(uniq_lines(&lines, false, false, true), ["b"]);
     }
 }
 
