@@ -122,7 +122,7 @@
 <a href=#122 id=122 data-nosnippet>122</a>        <span class="kw">for </span>entry <span class="kw">in </span>entries {
 <a href=#123 id=123 data-nosnippet>123</a>            <span class="kw">if </span>entry.inode_num == <span class="number">0
 <a href=#124 id=124 data-nosnippet>124</a>                </span>|| entry.inode_num &gt;= <span class="self">self</span>.active_sb.next_inode_num
-<a href=#125 id=125 data-nosnippet>125</a>                || !<span class="macro">matches!</span>(entry.file_type, <span class="number">1 </span>| <span class="number">2</span>)
+<a href=#125 id=125 data-nosnippet>125</a>                || !<span class="macro">matches!</span>(entry.file_type, <span class="number">1</span>..=<span class="number">3</span>)
 <a href=#126 id=126 data-nosnippet>126</a>                || entry.name_len == <span class="number">0
 <a href=#127 id=127 data-nosnippet>127</a>                </span>|| core::str::from_utf8(<span class="kw-2">&amp;</span>entry.name[..entry.name_len <span class="kw">as </span>usize]).is_err()
 <a href=#128 id=128 data-nosnippet>128</a>                || entry.name_as_str().contains(<span class="string">'/'</span>)
