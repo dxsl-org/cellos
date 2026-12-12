@@ -207,7 +207,8 @@ pub(super) fn hypervisor_edge() -> Option<CapSet> {
 
 /// The child ceiling of every reviewed edge that hosts the interactive shell
 /// `/bin/cellbox`: `LEGACY` plus `config_write`, which service-config bounds to
-/// the shell key namespace (Phase 01 CP1, D-Q5). Must equal the init boot row
+/// the shell key namespace (Phase 01 CP1, D-Q5), plus `spawn` (2026-12-12: the
+/// shell stops what it runs on Ctrl-C). Must equal the init boot row
 /// `boot_ceiling("/bin/cellbox")`. Its hosts are a shell host
 /// (`gui::role_profile`), the private Phase04 driver and, in a dev image, sshd.
 #[cfg(any(
@@ -216,6 +217,7 @@ pub(super) fn hypervisor_edge() -> Option<CapSet> {
     feature = "dev-sshd-shell"
 ))]
 pub(super) const SHELL_EDGE: CapSet = CapSet {
+    spawn: true,
     config_write: true,
     ..LEGACY
 };

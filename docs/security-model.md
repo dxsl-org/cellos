@@ -90,6 +90,18 @@ on physical hardware. The plan's evidence reports are in
   profile authority. This is narrower than giving the shell `SpawnCap`, which would also
   open those calls and kill every non-system Cell.
   `syscall::tests::lifecycle_control_without_spawn_cap_is_limited_to_own_children` checks it.
+- **Shell SpawnCap (2026-12-12, owner decision).** `/bin/cellbox` now holds `SpawnCap` on
+  every image, canonical and release included: the catalog row requests it and its boot
+  row and `SHELL_EDGE` (GUI terminal, sshd, Phase04 driver) carry it; the signed
+  `DEV_POLICY` row grants it. The manifest still declares `spawn = false`, because the same
+  ELF also runs from sandbox paths. Consequences, accepted: the shell may `ForceExit` and
+  `NotifyOnExit` any non-system Cell (block-I/O, network and Frozen targets stay refused),
+  call `SpawnSetDirs`, `CapRevoke` within its gates, `RegisterService` on a private id it
+  owns (well-known ids stay init/Supervisor only), read block routes, and take launch
+  edges marked `requires_lifecycle_authority`. Its own launch edges are unchanged, so it
+  still cannot start an unreviewed binary; children get their edge ceiling, not the
+  shell's SpawnCap. `/bin/cellbox-ssh` gets nothing from this. The own-child rule above
+  stays for other Cells.
 - **PCI handout.** Holding `PcieDriverCap` is not enough to claim a function: 418/424 refuse an ID
   or class outside the caller program's row in `catalog::PCI_DRIVERS` (`catalog.rs:762`,
   `pci_class_allowed`/`pci_id_allowed` at `catalog.rs:812,820`).

@@ -1671,10 +1671,12 @@ fn every_pre_annex_boot_row_keeps_observe_mutate() {
                 ..CapSet::EMPTY
             },
         ),
-        // Phase 01 CP1 (D-Q5): the boot shell row additionally carries Q.
+        // Phase 01 CP1 (D-Q5): the boot shell row additionally carries Q, and
+        // SpawnCap since 2026-12-12.
         (
             "/bin/cellbox",
             CapSet {
+                spawn: true,
                 config_write: true,
                 ..CapSet::EMPTY
             },
@@ -1793,8 +1795,10 @@ fn elf_route_ignores_only_the_legacy_rights() {
     }
 }
 
-/// The shell-hosting ceiling of Phase 01 CP1 (D-Q5): X/M/W plus Q.
+/// The shell-hosting ceiling of Phase 01 CP1 (D-Q5): X/M/W plus Q, plus the
+/// shell's SpawnCap (2026-12-12).
 const SHELL_EDGE_Q: CapSet = CapSet {
+    spawn: true,
     config_write: true,
     ..LEGACY
 };
@@ -1881,6 +1885,7 @@ fn config_write_is_held_only_by_the_shell_edges() {
     assert_eq!(
         SHELL_EDGE_Q.without_observe_mutate(),
         CapSet {
+            spawn: true,
             config_write: true,
             ..CapSet::EMPTY
         }

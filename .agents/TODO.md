@@ -155,6 +155,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   key event của input service + UART ring, scrub phím khác); smoke QEMU `nc -l 5556 > /data/nc.out` + `^C` → 130.
   Lệnh ngoài trần (2026-12-11): shell giữ focus, `NotifyOnExit` + poll console, ^C → `ForceExit` → 130; kernel cho
   ForceExit/NotifyOnExit trên root do chính cell gọi launch (hẹp hơn cấp SpawnCap, ghi security-model).
+  2026-12-12: theo quyết định chủ dự án, `/bin/cellbox` giữ SpawnCap trên mọi image (catalog row, SHELL_EDGE,
+  DEV_POLICY, selftest; security-model "Shell SpawnCap").
   Đã sửa (2026-12-12): lệnh không tồn tại trả 127 (launch `Denied` + VFS báo không có file → "command not found").
   Còn mở: builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi).
   `push` đã smoke trên image dev (`scripts/build-dev-sshd-image.sh`): push hello-pkg rồi `ssh … hello-pkg` PASS;

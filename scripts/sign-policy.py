@@ -170,9 +170,9 @@ DEV_POLICY = [
     ("/bin/activator",   0, 0, 1, 0, 0, 0,     0, 0, 0),
     ("/bin/fixture-launcher", 0, 0, 1, 0, 0, 0, 0, 0, 0),
     ("/bin/hypervisor",  0, 0, 0, 1, 0, 0,     0, 0, 0, 0, 0, *NET_L2),
-    # Shell holds no ambient lifecycle authority; exact child launch ceilings
-    # are reviewed in kernel/src/loader/launch_profile.rs.
-    ("/bin/cellbox",     0, 0, 0, 0, 0, 0,     0, 0, 0),
+    # Shell: SpawnCap since 2026-12-12 (Ctrl-C stops any non-system Cell it
+    # runs); exact child launch ceilings stay in kernel/src/loader/launch_profile.
+    ("/bin/cellbox",     0, 0, 1, 0, 0, 0,     0, 0, 0),
     # Phase 09 D79-9: the same cellbox ELF at its ssh install path; outbound
     # client rights only, no direct NIC access.
     ("/bin/cellbox-ssh", 0, 0, 0, 0, 0, 0,     0, 0, 0, 0, 0, *NET_CLIENT),

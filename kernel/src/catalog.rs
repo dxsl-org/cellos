@@ -343,16 +343,21 @@ pub const CELLS: &[Cell] = &[
         ))),
         ..ROW
     },
-    // Interactive shell: no ambient lifecycle authority (its exact launch edges
-    // are in `loader::launch_profile`). Q (Phase 01 CP1, D-Q5): `export` may
-    // write the shell key namespace of service-config.
+    // Interactive shell. Its launch edges stay exact (`loader::launch_profile`),
+    // but since 2026-12-12 it holds SpawnCap so Ctrl-C and job control can stop
+    // any non-system Cell (owner decision, `docs/security-model.md`). Requested
+    // here, not in the manifest: the same ELF runs from sandbox paths, where a
+    // privileged manifest is refused. Q (Phase 01 CP1, D-Q5): `export` may write
+    // the shell key namespace of service-config.
     Cell {
         path: "/bin/cellbox",
         request: CapSet {
+            spawn: true,
             config_write: true,
             ..CapSet::EMPTY
         },
         boot: Some(legacy_with(CapSet {
+            spawn: true,
             config_write: true,
             ..CapSet::EMPTY
         })),

@@ -9,8 +9,10 @@
 extern crate alloc;
 extern crate ostd;
 
-// `cellbox sh` carries no ambient launch or lifecycle authority. Exact reviewed
-// launch edges are enforced in-kernel (`loader::launch_profile`) per
+// `cellbox sh` holds SpawnCap at `/bin/cellbox` (kernel catalog row, 2026-12-12) so
+// Ctrl-C can stop what it runs; the manifest does not declare it because the same ELF
+// also runs from sandbox paths, where a privileged manifest is refused. Exact reviewed
+// launch edges are still enforced in-kernel (`loader::launch_profile`) per
 // `(caller= cellbox, route, target path)`.
 abi::declare_manifest!(
     block_io = false,
@@ -22,10 +24,9 @@ abi::declare_manifest!(
 );
 
 // Narrow syscall allowlist — kernel enforces this at dispatch (Phase 27).
-// ForceExit is always-permitted at the allowlist layer; the kernel launch-edge
-// split now denies cellbox lifecycle actions at dispatch, except on a root the
-// shell launched itself (`NotifyOnExit`/`ForceExit` for Ctrl-C, see
-// `executor::wait_foreground`).
+// ForceExit is always-permitted at the allowlist layer; the kernel gates it on
+// SpawnCap (held at `/bin/cellbox`) or a root the caller launched itself
+// (`NotifyOnExit`/`ForceExit` for Ctrl-C, see `executor::wait_foreground`).
 // This list is the retired `/bin/shell` ceiling plus `GetRandom` (Phase 09 D79-9 as
 // revised): the one cellbox ELF is also installed at `/bin/cellbox-ssh`, whose ssh
 // client needs kernel entropy for KEX. Entropy grants no authority; the network

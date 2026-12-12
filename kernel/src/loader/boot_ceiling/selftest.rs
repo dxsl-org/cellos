@@ -54,10 +54,7 @@ pub fn run() -> bool {
             "/bin/cellbox holds network",
             !boot_ceiling("/bin/cellbox").network,
         ),
-        (
-            "/bin/cellbox holds spawn",
-            !boot_ceiling("/bin/cellbox").spawn,
-        ),
+        ("/bin/sshd holds spawn", !boot_ceiling("/bin/sshd").spawn),
         (
             "/bin/cellbox holds block_regions",
             boot_ceiling("/bin/cellbox").block_regions == 0,
@@ -235,7 +232,16 @@ pub fn run() -> bool {
     }
 
     // Q (Phase 01 CP1, D-Q5): the boot shell keeps `config_write` after
-    // request ∩ ceiling; no other boot-started Cell receives it.
+    // request ∩ ceiling; no other boot-started Cell receives it. The shell also
+    // keeps SpawnCap (2026-12-12, Ctrl-C stops what it runs).
+    if !CapSet::EMPTY
+        .with_path_caps("/bin/cellbox")
+        .intersect(boot_ceiling("/bin/cellbox"))
+        .spawn
+    {
+        ok = false;
+        log::error!("[selftest] boot-ceiling: /bin/cellbox would lose spawn");
+    }
     for (path, want) in [
         ("/bin/cellbox", true),
         ("/bin/config", false),
