@@ -50,7 +50,7 @@ Source anchors: `gui/libs/lipos/src/signal.rs`, `node.rs`, `app_runner.rs`, and
 `lipos` depends on no OS crate. A platform supplies the following:
 - a `lipos::PixelTarget`, which is a CPU pixel buffer plus damage reporting;
 - `lipos::event::Event`s;
-- the session palette, through `lipos::theme::set_system`.
+- the session appearance (palette, accent, contrast, motion, text size), through `lipos::theme::set_system_appearance`.
 
 | Crate | Role |
 |---|---|

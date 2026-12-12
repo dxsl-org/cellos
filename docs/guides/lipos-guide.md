@@ -73,6 +73,8 @@ fonts.draw_run(pixels, (width, height, stride), (x, y), &run, bgra, clip);
 
 `lipos::theme::system()` is the session theme, set from the compositor's palette (`SystemPalette`: Light, Dark, Paper) by `appearance::sync`. Widgets read semantic colours from it, so an app that sets no colour follows the session. The palettes' contrast ratios are checked by tests in `gui/libs/lipos/src/theme.rs`.
 
+Besides colours, a `Theme` carries design tokens that widgets read in layout and paint: `shape()` (control and panel corner radii, outline width), `metrics()` (button padding and minimum height, checkbox/radio/switch row height, indicator size, slider, scroll bar, list and menu row sizes), `state_layer()` (hover and pressed tint), `focus_ring()` and `elevation()` (popup and dialog shadows). The defaults reproduce the compact desktop look; `KioskTheme` overrides `metrics()` for touch-sized controls. The compositor and the shell apps still draw with `lipos_raster::CONTROL_RADIUS` / `PANEL_RADIUS`: the compositor clips window corners to the panel radius.
+
 ## Running on the desktop
 
 The same tree runs in a desktop window through `lipos-winit` (winit + softbuffer, std):
@@ -82,6 +84,8 @@ cargo run --manifest-path gui/libs/lipos-winit/Cargo.toml --example counter
 ```
 
 Lengths are logical pixels there; the window's DPI scale is applied for you. On Cellos surfaces the scale is 1.
+
+On the desktop, `lipos-winit` also follows the OS's light or dark mode, accent colour, contrast, reduced motion and text size, and `run` draws with the OS's UI font (see `gui/libs/lipos-winit/README.md`). On Cellos only the palette comes from the compositor.
 
 ## Further reading
 
