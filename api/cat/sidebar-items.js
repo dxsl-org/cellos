@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["cell_main","emit","main"]};
+window.SIDEBAR_ITEMS = {"constant":["CANCELLED","IS_A_DIRECTORY","OUTSIDE_CWD"],"fn":["cat_path","cell_main","components","copy_stdin","emit","main","read_below","read_file","reason","stdin_endpoint","usage","vfs_cat"]};
