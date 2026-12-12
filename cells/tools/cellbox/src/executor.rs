@@ -1106,8 +1106,9 @@ pub fn shell_stdin() -> Vec<u8> {
     state::stdin_bytes()
 }
 
-/// All recognized shell built-in names, used by tab completion.
-#[cfg(not(feature = "shell_test"))] // reason: tab completion only exists in the interactive REPL
+/// All recognized shell built-in names, used by tab completion (and by the host tests
+/// that keep `man`, the ledger and the one-shot table equal to it).
+#[cfg(any(test, not(feature = "shell_test")))] // reason: tab completion only exists in the interactive REPL
 pub const BUILTINS: &[&str] = &[
     "alias",
     "awk",
@@ -2005,8 +2006,9 @@ fn exec_bytes(plan: &BytePlan, cmds: &[Cmd], stages: &[StageIn], jobs: &mut Jobs
 }
 
 /// Bytes entering the external stages of a byte pipeline, then the stages
-/// themselves. The externals are started first, so an unknown program or an
-/// oversized launch fails before a built-in head runs or a file is read.
+/// themselves, then the built-ins consuming their output. The externals are started
+/// first, so an unknown program or an oversized launch fails before a built-in head
+/// runs or a file is read.
 fn run_bytes(
     plan: &BytePlan,
     cmds: &[Cmd],
@@ -2015,7 +2017,7 @@ fn run_bytes(
     members: &mut [(String, i32)],
 ) -> i32 {
     let first = plan.prefix;
-    let mut run = match ExtRun::start(&stages[first..], first > 0, &job_latch()) {
+    let mut run = match ExtRun::start(&stages[first..plan.externals_end], first > 0, &job_latch()) {
         Ok(run) => run,
         Err(failed) => return fail_member(members, first + failed.stage, failed.status),
     };
@@ -2054,8 +2056,40 @@ fn run_bytes(
             bytes
         }
     };
-    let driven = drive_external_sink(&mut run, feed, plan.output.as_ref());
-    settle_external_segment(run, driven, members, first, plan.output.as_ref())
+    if plan.externals_end >= cmds.len() {
+        let driven = drive_external_sink(&mut run, feed, plan.output.as_ref());
+        return settle_external_segment(run, driven, members, first, plan.output.as_ref());
+    }
+    // Built-ins consume the external run's stdout: collect it (bounded by
+    // `MAX_SINK_BYTES`, never shown), then run them like any captured chain.
+    let mut driven = drive_external_sink_as(&mut run, feed, true);
+    let bytes = match &mut driven {
+        Ok(bytes) => core::mem::take(bytes),
+        Err(_) => Vec::new(),
+    };
+    let stopped = driven.is_err() || run.interrupted();
+    let status = settle_external_segment(run, driven, members, first, None);
+    if stopped {
+        return status;
+    }
+    let end = plan.externals_end;
+    if status != 0 {
+        if let Some(member) = members.get(end - 1) {
+            shell_stderrln(&alloc::format!(
+                "shell: {} exited with status {}",
+                member.0,
+                status
+            ));
+        }
+    }
+    let mut statuses = Vec::new();
+    let code = run_byte_chain(&cmds[end..], bytes, jobs, &mut statuses);
+    for (offset, stage_status) in statuses.iter().enumerate() {
+        if let Some(member) = members.get_mut(end + offset) {
+            member.1 = *stage_status;
+        }
+    }
+    code
 }
 
 /// Bytes feeding the leading `from` of a byte-headed typed pipeline, plus the
@@ -5575,8 +5609,18 @@ fn drive_external_sink(
     bytes: Vec<u8>,
     redirect: Option<&(String, bool)>,
 ) -> Result<Vec<u8>, StreamStop> {
+    drive_external_sink_as(run, bytes, redirect.is_some())
+}
+
+/// [`drive_external_sink`] with `collect` = return the output (bounded) instead of
+/// showing it: a redirect target, or built-ins that consume it.
+fn drive_external_sink_as(
+    run: &mut ExtRun,
+    bytes: Vec<u8>,
+    collect: bool,
+) -> Result<Vec<u8>, StreamStop> {
     run.set_feed(bytes);
-    let redirected = redirect.is_some();
+    let redirected = collect;
     let live = !redirected && serial_active() && state::capture_depth() <= 1;
     let mut collected = Vec::new();
     let mut total = 0usize;

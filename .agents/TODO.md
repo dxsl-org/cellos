@@ -117,6 +117,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   đọc đủ stored/fixed/dynamic, kiểm CRC, ≤ 2 MiB); `less`/`more` (`pager.rs`, TUI vitui ở terminal tương tác, chép
   thẳng khi bị pipe/redirect/one-shot; `cmd | less` chạy được); `man`/`man -k` (`man.rs`, trang nhúng, test ép
   phủ đúng mọi builtin).
+  Bổ sung (2026-12-13): builtin đọc được output của một chuỗi lệnh ngoài (`/bin/echo x | grep x | wc`,
+  `ext | less`): output gom tối đa 4 MiB rồi chạy builtin như stage capture; chuỗi lệnh ngoài thứ hai sau đó bị từ
+  chối (2). Build `--features shell_test` không còn lỗi E0425 (`BUILTINS` có trong test).
 - [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay

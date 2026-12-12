@@ -322,13 +322,19 @@ pub enum ByteHead {
     Capture,
 }
 
-/// A byte pipeline (no typed stage) whose tail is made of external commands.
+/// A byte pipeline (no typed stage) with one run of external commands in it:
+/// built-ins `..prefix`, externals `prefix..externals_end`, built-ins after that.
 #[derive(Debug)]
 pub struct BytePlan {
     pub head: ByteHead,
-    /// Number of leading built-in stages; the external stages are `prefix..`.
+    /// Number of leading built-in stages; the external stages start here.
     pub prefix: usize,
-    /// `(path, append)` of the final stage's stdout redirect; `None` shows the output.
+    /// End of the external run. Stages `externals_end..` are built-ins that consume
+    /// the externals' collected stdout (bounded by [`MAX_SINK_BYTES`]) like any
+    /// captured stage; equal to the stage count when the pipeline ends in an external.
+    pub externals_end: usize,
+    /// `(path, append)` of the final stage's stdout redirect when that stage is
+    /// external; `None` shows the output (a final built-in applies its own redirect).
     pub output: Option<(String, bool)>,
 }
 
@@ -777,19 +783,25 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
 }
 
 /// Byte pipeline (no typed stage) with external commands: optional built-in
-/// producers, then only external commands. `classes` holds no stateful, function
-/// or session stage (the caller refused those).
+/// producers, one run of external commands, then optional built-in consumers of
+/// their output. `classes` holds no stateful, function or session stage (the caller
+/// refused those).
 fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, String> {
     let n = stages.len();
     let prefix = classes.iter().position(is_external).unwrap_or(n);
-    for i in prefix..n {
-        if !is_external(&classes[i]) {
-            return reject(format!(
-                "`{}` cannot consume the output of an external command; only external commands may follow one",
-                stages[i].argv[0]
-            ));
-        }
-        check_external(&stages[i])?;
+    let externals_end = prefix
+        + classes[prefix..]
+            .iter()
+            .take_while(|class| is_external(class))
+            .count();
+    for stage in &stages[prefix..externals_end] {
+        check_external(stage)?;
+    }
+    if let Some(i) = (externals_end..n).find(|&i| is_external(&classes[i])) {
+        return reject(format!(
+            "external command `{}` cannot follow built-ins that consume an external command's output; a pipeline holds one run of external commands",
+            stages[i].argv[0]
+        ));
     }
     let head = match (prefix, classes.first()) {
         (0, _) => ByteHead::None,
@@ -821,7 +833,11 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
                     if output.is_some() {
                         return reject("more than one output redirect on the final stage");
                     }
-                    output = Some((redirect.path.clone(), redirect.kind == RedirKind::Append));
+                    let target = (redirect.path.clone(), redirect.kind == RedirKind::Append);
+                    // A final built-in writes its own redirect when it runs.
+                    if externals_end == n {
+                        output = Some(target);
+                    }
                 }
             }
         }
@@ -829,6 +845,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
     Ok(Admission::Bytes(BytePlan {
         head,
         prefix,
+        externals_end,
         output,
     }))
 }
@@ -2438,13 +2455,55 @@ mod tests {
             other => panic!("{:?}", other),
         };
         assert_eq!((plan.head, plan.prefix), (ByteHead::Capture, 2));
-        // A built-in never consumes an external stage's output.
-        assert!(rejected(&[stage(&["/bin/echo", "x"]), stage(&["wc"])]).contains("external"));
-        rejected(&[
+        // Built-ins may consume the output of an external run.
+        let plan = match admit(&[stage(&["/bin/echo", "x"]), stage(&["wc"])]) {
+            Admission::Bytes(plan) => plan,
+            other => panic!("{:?}", other),
+        };
+        assert_eq!(
+            (plan.head, plan.prefix, plan.externals_end, plan.output),
+            (ByteHead::None, 0, 1, None)
+        );
+        let plan = match admit(&[
+            stage(&["echo", "x"]),
             stage(&["/bin/cat"]),
             stage(&["/bin/cat"]),
             stage(&["grep", "x"]),
+            with(stage(&["wc", "-l"]), RedirKind::Out, "/tmp/n"),
+        ]) {
+            Admission::Bytes(plan) => plan,
+            other => panic!("{:?}", other),
+        };
+        // The final built-in applies its own redirect.
+        assert_eq!(
+            (plan.head, plan.prefix, plan.externals_end, plan.output),
+            (ByteHead::Capture, 1, 3, None)
+        );
+        assert_eq!(
+            match admit(&[stage(&["/bin/cat"]), stage(&["/bin/cat"])]) {
+                Admission::Bytes(plan) => plan.externals_end,
+                other => panic!("{:?}", other),
+            },
+            2
+        );
+        // One run of externals only; consumers take no `<` and no `2>`.
+        assert!(rejected(&[
+            stage(&["/bin/cat"]),
+            stage(&["grep", "x"]),
+            stage(&["/bin/cat"]),
+        ])
+        .contains("one run of external commands"));
+        rejected(&[
+            stage(&["/bin/cat"]),
+            with(stage(&["wc"]), RedirKind::In, "/tmp/i"),
         ]);
+        rejected(&[
+            stage(&["/bin/cat"]),
+            with(stage(&["wc"]), RedirKind::Err, "/tmp/e"),
+        ]);
+        // Session and state-changing built-ins still never consume one.
+        rejected(&[stage(&["/bin/cat"]), stage(&["edit"])]);
+        rejected(&[stage(&["/bin/cat"]), stage(&["cd", "/"])]);
         // A single external stage keeps today's foreground launch, unless its stdout is
         // redirected: then it is a one-stage byte pipeline into the file.
         assert!(matches!(admit(&[stage(&["/bin/cat"])]), Admission::Legacy));
@@ -2614,8 +2673,14 @@ mod tests {
                 Admission::Reject(_)
             ));
         }
-        // A built-in cannot consume the output of an external, ssh included.
-        assert!(rejected(&[stage_of(&exec), stage(&["grep", "x"])]).contains("cannot consume"));
+        // A built-in may consume the output of an external, ssh included.
+        assert!(matches!(
+            admit(&[stage_of(&exec), stage(&["grep", "x"])]),
+            Admission::Bytes(BytePlan {
+                externals_end: 1,
+                ..
+            })
+        ));
         // Without a terminal session the external stage is refused before anything runs.
         assert!(
             rejected_legacy(&[stage(&["cat", "/tmp/blob"]), stage_of(&exec)])
