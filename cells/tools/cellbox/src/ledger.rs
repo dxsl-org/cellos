@@ -143,6 +143,12 @@ pub const LEDGER: &[Entry] = &[
     e(Builtin, "readlink", InSuite),
     e(Builtin, "chmod", InSuite),
     e(Builtin, "tar", InSuite),
+    e(Builtin, "gzip", InSuite),
+    e(Builtin, "gunzip", InSuite),
+    e(Builtin, "zcat", InSuite),
+    e(Builtin, "less", InSuite),
+    e(Builtin, "more", InSuite),
+    e(Builtin, "man", InSuite),
     // sys-tools (`cells/tools/sys-tools/Cargo.toml` [[bin]]): every one stays a separate ELF.
     e(SysTool, "ls", RetainedWorker),
     e(SysTool, "cat", RetainedWorker),
@@ -249,8 +255,9 @@ mod tests {
         // `completion` (Phase 09 S9-6, the `cellbox.ssh.completion` record) and `machine`
         // (ADR-0029 §3, the init machine-pin client) and `pkg` (B2, the /data/bin sandbox
         // installer), plus the twelve B4 text/path tools (`cmd_text`), `df`/`du`/`xargs` and the
-        // `cmd_files` tools `ln`/`readlink`/`chmod`/`tar`.
-        assert_eq!(names_of(Builtin).len(), 81);
+        // `cmd_files` tools `ln`/`readlink`/`chmod`/`tar`/`gzip`/`gunzip`/`zcat`, the pager
+        // `less`/`more` and `man`.
+        assert_eq!(names_of(Builtin).len(), 87);
         assert_eq!(names_of(SysTool).len(), 11);
         assert_eq!(names_of(NetTool).len(), 6);
     }

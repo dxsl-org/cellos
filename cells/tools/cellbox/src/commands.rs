@@ -6,10 +6,10 @@ use ostd::syscall;
 pub fn cmd_help() -> ViResult<()> {
     crate::executor::shell_println("Cellos Shell v0.2.1 — built-in commands:");
     crate::executor::shell_println(
-        "  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit",
+        "  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  ln  readlink  chmod  tar  gzip  gunzip  zcat  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit",
     );
     crate::executor::shell_println(
-        "  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  xargs  true  false",
+        "  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  xargs  true  false  less  more",
     );
     crate::executor::shell_println(
         "  System:  ps  top  pwd  uname  free  df  du  env  uptime  sleep  clear  exec  (power off: /bin/shutdown)",
@@ -18,7 +18,7 @@ pub fn cmd_help() -> ViResult<()> {
         "  Install: pkg install FILE [NAME] | remove NAME | list | info   (user programs in /data/bin)",
     );
     crate::executor::shell_println(
-        "  Shell:   help  history  echo  export  alias  unalias  jobs  source  .",
+        "  Shell:   help  man  history  echo  export  alias  unalias  jobs  source  .",
     );
     crate::executor::shell_println(
         "  Tier 3:  hv              start the hypervisor cell + guest on demand",

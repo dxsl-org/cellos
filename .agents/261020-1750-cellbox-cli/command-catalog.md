@@ -239,6 +239,12 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `readlink` | InSuite |
 | builtin | `chmod` | InSuite |
 | builtin | `tar` | InSuite |
+| builtin | `gzip` | InSuite |
+| builtin | `gunzip` | InSuite |
+| builtin | `zcat` | InSuite |
+| builtin | `less` | InSuite |
+| builtin | `more` | InSuite |
+| builtin | `man` | InSuite |
 | sys-tool | `ls` | RetainedWorker |
 | sys-tool | `cat` | RetainedWorker |
 | sys-tool | `echo` | RetainedWorker |
@@ -344,6 +350,12 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `readlink` | Run |
 | `chmod` | Run |
 | `tar` | Run |
+| `gzip` | Run (reads stdin) |
+| `gunzip` | Run (reads stdin) |
+| `zcat` | Run (reads stdin) |
+| `less` | Run (reads stdin) |
+| `more` | Run (reads stdin) |
+| `man` | Run |
 | `alias` | Refused 2: shell state |
 | `unalias` | Refused 2: shell state |
 | `cd` | Refused 2: shell state |

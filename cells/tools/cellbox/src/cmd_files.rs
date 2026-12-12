@@ -1,4 +1,4 @@
-//! File tools (B4 round 2): `ln -s`, `readlink`, `chmod`, `tar`.
+//! File tools (B4): `ln -s`, `readlink`, `chmod`, `tar`, `gzip`/`gunzip`/`zcat`.
 //!
 //! Links are the VFS's stored-only symbolic links (ABI §36): `ln -s` stores the target
 //! text, `readlink` prints it, and nothing here follows one. Only CellosFS mounts (`/srv`,
@@ -8,9 +8,12 @@
 //! bits (authority is capabilities and VFS path policy), the same rule SFTP `SETSTAT`
 //! follows. Files list as `0644`, directories as `0755`.
 //!
-//! `tar` reads and writes POSIX ustar archives (`c`, `x`, `t`, `v`, `f`, `-C`), with no
-//! compression. Members are files, directories and symbolic links; the whole archive is
-//! held in memory, bounded by [`TAR_MAX`]. Extraction refuses absolute and `..` names.
+//! `tar` reads and writes POSIX ustar archives (`c`, `x`, `t`, `v`, `f`, `-C`, `z`).
+//! Members are files, directories and symbolic links; the whole archive is held in
+//! memory, bounded by [`TAR_MAX`]. Extraction refuses absolute and `..` names. `z`
+//! gzips a created archive; a gzip archive is recognised on read with or without `z`.
+//!
+//! `gzip`, `gunzip` and `zcat` use [`crate::deflate`], bounded by [`GZ_MAX`] both ways.
 //!
 //! The archive format and the argument parsing are pure functions, host-tested in
 //! `cmd_files/tests.rs`; the `cmd_*` adapters do the VFS I/O.
@@ -29,6 +32,8 @@ const TAR_MAX_DEPTH: usize = 16;
 /// Most members one archive may hold.
 pub const TAR_MAX_MEMBERS: usize = 4096;
 const BLOCK: usize = 512;
+/// Largest input or output of `gzip`/`gunzip`/`zcat` (held in memory).
+pub const GZ_MAX: usize = 2 * 1024 * 1024;
 
 // ── tar: the ustar format ────────────────────────────────────────────────────
 
@@ -299,6 +304,8 @@ pub enum TarMode {
 pub struct TarPlan {
     pub mode: TarMode,
     pub verbose: bool,
+    /// `z`: gzip the archive on create (reads detect gzip by itself).
+    pub gzip: bool,
     /// The archive path; `-` is stdin/stdout.
     pub file: String,
     /// `-C DIR`: where members are read from or extracted to.
@@ -306,7 +313,7 @@ pub struct TarPlan {
     pub operands: Vec<String>,
 }
 
-const TAR_USAGE: &str = "Usage: tar -c|-x|-t [-v] -f ARCHIVE [-C DIR] [PATH...]";
+const TAR_USAGE: &str = "Usage: tar -c|-x|-t [-v] [-z] -f ARCHIVE [-C DIR] [PATH...]";
 
 /// Parse `tar` arguments: a bundled first word with or without `-` (`cvf`, `-xf`), or
 /// separate flags; `f` and `C` take the next word.
@@ -316,6 +323,7 @@ const TAR_USAGE: &str = "Usage: tar -c|-x|-t [-v] -f ARCHIVE [-C DIR] [PATH...]"
 pub fn parse_tar(args: &[String]) -> Result<TarPlan, String> {
     let mut mode = None;
     let mut verbose = false;
+    let mut gzip = false;
     let mut file = None;
     let mut dir = None;
     let mut operands = Vec::new();
@@ -344,7 +352,10 @@ pub fn parse_tar(args: &[String]) -> Result<TarPlan, String> {
                 'v' => verbose = true,
                 'f' => file = Some(words.next().ok_or(TAR_USAGE)?.clone()),
                 'C' => dir = Some(words.next().ok_or(TAR_USAGE)?.clone()),
-                'z' | 'j' | 'J' => return Err(String::from("tar: compression is not supported")),
+                'z' => gzip = true,
+                'j' | 'J' => {
+                    return Err(String::from("tar: only gzip (z) compression is supported"))
+                }
                 _ => return Err(String::from(TAR_USAGE)),
             }
         }
@@ -357,10 +368,90 @@ pub fn parse_tar(args: &[String]) -> Result<TarPlan, String> {
     Ok(TarPlan {
         mode,
         verbose,
+        gzip,
         file,
         dir,
         operands,
     })
+}
+
+// ── gzip ─────────────────────────────────────────────────────────────────────
+
+/// A parsed `gzip` / `gunzip` / `zcat` command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GzPlan {
+    pub decompress: bool,
+    /// `-c`: write to stdout, keep the input.
+    pub stdout: bool,
+    /// `-k`: keep the input file.
+    pub keep: bool,
+    /// `-f`: overwrite an existing output file.
+    pub force: bool,
+    /// No operand (or `-`) means stdin to stdout.
+    pub files: Vec<String>,
+}
+
+const GZ_USAGE: &str = "Usage: gzip [-d] [-c] [-k] [-f] [FILE...]";
+
+/// Parse the arguments of `prog` (`gzip`, `gunzip` or `zcat`).
+///
+/// # Errors
+/// The usage text for an unknown option.
+pub fn parse_gzip(prog: &str, args: &[String]) -> Result<GzPlan, String> {
+    let mut plan = GzPlan {
+        decompress: prog != "gzip",
+        stdout: prog == "zcat",
+        keep: false,
+        force: false,
+        files: Vec::new(),
+    };
+    let mut options = true;
+    for arg in args {
+        match arg.strip_prefix('-') {
+            Some("-") if options => options = false,
+            Some(flags) if options && !flags.is_empty() => {
+                for flag in flags.chars() {
+                    match flag {
+                        'd' => plan.decompress = true,
+                        'c' => plan.stdout = true,
+                        'k' => plan.keep = true,
+                        'f' => plan.force = true,
+                        // Levels and verbosity are accepted; there is one level.
+                        '1'..='9' | 'n' | 'N' | 'q' => {}
+                        _ => return Err(String::from(GZ_USAGE)),
+                    }
+                }
+            }
+            _ => plan.files.push(arg.clone()),
+        }
+    }
+    if plan.files.iter().all(|f| f == "-") {
+        plan.stdout = true;
+    }
+    Ok(plan)
+}
+
+/// The output name for `file`: `file.gz`, or the name without `.gz` / `.tgz` (→ `.tar`).
+///
+/// # Errors
+/// Decompressing a name without a known suffix.
+pub fn gz_output_name(file: &str, decompress: bool) -> Result<String, String> {
+    if !decompress {
+        return Ok(format!("{file}.gz"));
+    }
+    if let Some(stem) = file
+        .strip_suffix(".gz")
+        .filter(|s| !s.is_empty() && !s.ends_with('/'))
+    {
+        return Ok(String::from(stem));
+    }
+    if let Some(stem) = file
+        .strip_suffix(".tgz")
+        .filter(|s| !s.is_empty() && !s.ends_with('/'))
+    {
+        return Ok(format!("{stem}.tar"));
+    }
+    Err(format!("gzip: {file}: unknown suffix -- ignored"))
 }
 
 // ── chmod ────────────────────────────────────────────────────────────────────
@@ -623,7 +714,17 @@ mod io {
         Ok(())
     }
 
+    /// The archive bytes, gunzipped when they are gzip data.
     fn read_archive(file: &str) -> Result<Vec<u8>, String> {
+        let raw = read_archive_raw(file)?;
+        if crate::deflate::is_gzip(&raw) {
+            return crate::deflate::gunzip(&raw, TAR_MAX)
+                .map_err(|why| format!("tar: {file}: {why}"));
+        }
+        Ok(raw)
+    }
+
+    fn read_archive_raw(file: &str) -> Result<Vec<u8>, String> {
         if file == "-" {
             return Ok(crate::executor::shell_stdin());
         }
@@ -714,6 +815,7 @@ mod io {
                     }
                 }
                 let archive = match tar_pack(&members) {
+                    Ok(archive) if plan.gzip => crate::deflate::gzip(&archive, None),
                     Ok(archive) => archive,
                     Err(why) => return fail(&why, 1),
                 };
@@ -750,9 +852,117 @@ mod io {
             }
         }
     }
+
+    /// Read one gzip input (`-` = stdin), bounded by [`GZ_MAX`].
+    fn read_input(file: &str) -> Result<Vec<u8>, String> {
+        if file == "-" {
+            let data = crate::executor::shell_stdin();
+            if data.len() > GZ_MAX {
+                return Err(format!("gzip: stdin: larger than {GZ_MAX} bytes"));
+            }
+            return Ok(data);
+        }
+        let path = resolve_shell_path(file);
+        match stat_file_vfs(&path) {
+            None => Err(format!("gzip: {file}: No such file or directory")),
+            Some((_, true)) => Err(format!("gzip: {file} is a directory -- ignored")),
+            Some((len, _)) if len > GZ_MAX => {
+                Err(format!("gzip: {file}: larger than {GZ_MAX} bytes"))
+            }
+            Some((0, _)) => Ok(Vec::new()),
+            Some(_) => crate::cmd_fs::read_file_vfs_owned(&path, GZ_MAX)
+                .map_err(|_| format!("gzip: {file}: Read error")),
+        }
+    }
+
+    fn base_name(file: &str) -> &str {
+        file.rsplit('/').next().unwrap_or(file)
+    }
+
+    /// `gzip`, `gunzip` and `zcat` (`prog` selects the defaults).
+    pub fn cmd_gzip_as(prog: &str, args: &[String]) -> i32 {
+        let plan = match parse_gzip(prog, args) {
+            Ok(plan) => plan,
+            Err(usage) => return fail(&usage, USAGE),
+        };
+        let files = if plan.files.is_empty() {
+            alloc::vec![String::from("-")]
+        } else {
+            plan.files.clone()
+        };
+        let mut vfs = ostd::clients::VfsClient::new();
+        let mut status = 0;
+        for file in &files {
+            let to_stdout = plan.stdout || file == "-";
+            let target = if to_stdout {
+                None
+            } else {
+                match gz_output_name(file, plan.decompress) {
+                    Ok(name) => Some(resolve_shell_path(&name)),
+                    Err(why) => {
+                        status = fail(&why, 1);
+                        continue;
+                    }
+                }
+            };
+            if let Some(out) = &target {
+                if !plan.force && stat_file_vfs(out).is_some() {
+                    status = fail(
+                        &format!("gzip: {out} already exists; use -f to overwrite"),
+                        1,
+                    );
+                    continue;
+                }
+            }
+            let input = match read_input(file) {
+                Ok(input) => input,
+                Err(why) => {
+                    status = fail(&why, 1);
+                    continue;
+                }
+            };
+            let output = if plan.decompress {
+                match crate::deflate::gunzip(&input, GZ_MAX) {
+                    Ok(data) => data,
+                    Err(why) => {
+                        status = fail(&format!("gzip: {file}: {why}"), 1);
+                        continue;
+                    }
+                }
+            } else {
+                let name = (file != "-").then(|| base_name(file));
+                crate::deflate::gzip(&input, name)
+            };
+            match target {
+                None => crate::shell_state::write_out_bytes(&output),
+                Some(out) => {
+                    if !crate::cmd_fs::vfs_write_chunked(&out, &output, false) {
+                        status = fail(&format!("gzip: {out}: Cannot write"), 1);
+                        continue;
+                    }
+                    if !plan.keep {
+                        let _ = vfs.unlink(&resolve_shell_path(file));
+                    }
+                }
+            }
+        }
+        status
+    }
+
+    pub fn cmd_gzip(args: &[String]) -> i32 {
+        cmd_gzip_as("gzip", args)
+    }
+
+    pub fn cmd_gunzip(args: &[String]) -> i32 {
+        cmd_gzip_as("gunzip", args)
+    }
+
+    pub fn cmd_zcat(args: &[String]) -> i32 {
+        cmd_gzip_as("zcat", args)
+    }
 }
 
-pub use io::{cmd_chmod, cmd_ln, cmd_readlink, cmd_tar};
+pub use io::{cmd_chmod, cmd_gunzip, cmd_gzip, cmd_ln, cmd_readlink, cmd_tar, cmd_zcat};
 
 #[cfg(test)]
 mod tests;

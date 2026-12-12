@@ -106,14 +106,17 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Đã sửa (2026-12-10): VFS path `Rename` nhận cả `/data/` (trước đó `Denied` → SFTP rename trên `/data` hỏng cả với file);
   CellosFS `rename` đổi tên/chuyển thư mục kèm cây con (một lần lật superblock, từ chối chuyển vào chính nó), `mv` trong
   `/data` dùng rename thay copy+xóa. `/srv` vẫn chỉ đổi tên file (ledger chỉ khóa 2 tên, không khóa cây con).
-- [ ] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
+- [x] **B4 lệnh còn thiếu trong cellbox:** đợt 1 xong (`cmd_text.rs`, 12 lệnh có host test): `diff -u`, `cut`, `tr`,
   `stat`, `printf`, `seq`, `true`/`false`, `basename`/`dirname`, `which`, `hexdump -C`. Đợt 2 xong: `df`/`du`
   (`cmd_disk.rs`, VFS có request `StatFs` mới), `xargs` (`xargs.rs`, chạy lệnh con qua dispatch của shell; one-shot
   từ chối như `exec`). Ghi ở `docs/cellbox-cli.md`.
   Đợt 3 xong (2026-12-12, `cmd_files.rs`): `ln -s`/`readlink` (link chỉ lưu, ABI §36), `chmod` (kiểm mode, không đổi gì:
   Cellos không có mode bit), `tar` ustar c/x/t (không nén, ≤ 2 MiB, chặn `..`). `nosuchcmd` giờ trả 127 (lệnh bị
   launch từ chối mà VFS báo không có file).
-  Còn mở: `less`/`more` (cần terminal raw), `gzip`, `man`.
+  Đợt 4 xong (2026-12-13): `gzip`/`gunzip`/`zcat` + `tar -z` (`deflate.rs` tự viết: LZ77 + Huffman cố định khi nén,
+  đọc đủ stored/fixed/dynamic, kiểm CRC, ≤ 2 MiB); `less`/`more` (`pager.rs`, TUI vitui ở terminal tương tác, chép
+  thẳng khi bị pipe/redirect/one-shot; `cmd | less` chạy được); `man`/`man -k` (`man.rs`, trang nhúng, test ép
+  phủ đúng mọi builtin).
 - [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay

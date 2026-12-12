@@ -1,0 +1,341 @@
+//! `man [-k KEYWORD] [NAME...]`: the built-in manual of the cellbox commands.
+//!
+//! Every page is compiled in ([`PAGES`]): one row per builtin, semantic alias and typed
+//! stage, so the manual can never name a command the shell lacks (a host test checks the
+//! table against `executor::BUILTINS`). `man NAME` shows the page through the pager
+//! ([`crate::pager`]) at an interactive terminal and prints it anywhere else; `man -k
+//! WORD` (`apropos`) lists the pages whose name or summary contains WORD, ignoring case.
+//! Status: 0 every page found, 16 a page was missing (as man-db), 2 usage.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// One manual page: name, one-line summary, synopsis, description lines.
+pub struct Page {
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub synopsis: &'static str,
+    pub description: &'static [&'static str],
+}
+
+const fn p(
+    name: &'static str,
+    summary: &'static str,
+    synopsis: &'static str,
+    description: &'static [&'static str],
+) -> Page {
+    Page {
+        name,
+        summary,
+        synopsis,
+        description,
+    }
+}
+
+pub const USAGE: &str = "usage: man NAME... | man -k KEYWORD";
+const USAGE_STATUS: i32 = 2;
+/// A requested page does not exist (man-db's status).
+pub const NOT_FOUND: i32 = 16;
+
+/// Pages, sorted by name.
+pub const PAGES: &[Page] = &[
+    p(".", "run a script in the current shell", ". PATH", &["Same as source."]),
+    p("[", "evaluate a condition", "[ EXPRESSION ]", &["Same as test; the closing ] is optional."]),
+    p("alias", "define or list command aliases", "alias [NAME=VALUE]", &[
+        "Without an operand, lists the aliases. NAME=VALUE makes NAME expand to VALUE",
+        "as the first word of a command; outer quotes are stripped.",
+    ]),
+    p("awk", "pattern scanning and field processing", "awk [-F SEP] PROGRAM [FILE]", &[
+        "Runs a bounded awk program over one UTF-8 file or stdin. Status 0, 2 on error.",
+    ]),
+    p("basename", "strip directory and suffix from a path", "basename PATH [SUFFIX]", &[]),
+    p("bg", "resume a job in the background (not supported)", "bg [%JOB]", &[
+        "Cellos has no suspend/resume; prints a notice. Start background jobs with &.",
+    ]),
+    p("blktest", "check that raw block access is denied", "blktest", &[
+        "Attempts a raw sector read and reports `denied` (expected) or `ALLOWED (BUG)`.",
+    ]),
+    p("break", "leave the innermost loop", "break", &[]),
+    p("cat", "print files", "cat [FILE...]", &[
+        "Prints each FILE (or stdin, or `-`) exactly, at most 1 MiB per file.",
+    ]),
+    p("cd", "change the working directory", "cd DIR", &[]),
+    p("chmod", "check a file mode (Cellos keeps no mode bits)", "chmod [-R] MODE FILE...", &[
+        "Validates MODE (octal or symbolic) and that each FILE exists, then changes",
+        "nothing: authority comes from capabilities and VFS path policy.",
+    ]),
+    p("clear", "clear the terminal screen", "clear", &[]),
+    p("completion", "show the last ssh completion record", "completion", &[]),
+    p("continue", "start the next loop iteration", "continue", &[]),
+    p("cp", "copy files and directories", "cp [-r] SOURCE... TARGET", &[]),
+    p("cut", "select bytes, characters or fields of each line", "cut -b LIST | -c LIST | -f LIST [-d DELIM] [-s] [FILE...]", &[]),
+    p("date", "print the date and time (UTC)", "date", &[
+        "Without a real-time clock, prints the uptime instead.",
+    ]),
+    p("df", "report volume space", "df [-h] [PATH...]", &[
+        "Without an operand lists /tmp, /data, /srv, /mnt/sd and each /mnt/disk/*.",
+        "-h prints human units.",
+    ]),
+    p("diff", "compare two files line by line", "diff [-u] FILE1 FILE2", &[
+        "-u prints a unified diff. Status 0 same, 1 different, 2 trouble.",
+    ]),
+    p("dirname", "strip the last component of a path", "dirname PATH...", &[]),
+    p("du", "estimate file space usage", "du [-a | -s] [-h] [PATH...]", &[
+        "Apparent sizes rounded up to 1 KiB, at most 16 levels and 4096 entries.",
+    ]),
+    p("echo", "print arguments", "echo [-n] [-e] [ARG...]", &[
+        "-n omits the newline; -e interprets \\n \\t \\\\ \\r.",
+    ]),
+    p("edit", "full-screen text editor", "edit [PATH]", &[
+        "Ctrl-S save, Ctrl-O save as, Ctrl-Q quit, Ctrl-H help. Saves publish only",
+        "when the file is unchanged since it was read. Needs an interactive terminal.",
+    ]),
+    p("env", "print the environment", "env", &["Shows the effective PATH search order."]),
+    p("exec", "run a program and wait for it", "exec PATH [ARG...]", &[
+        "Spawn-and-wait, not process replacement.",
+    ]),
+    p("exit", "leave the shell", "exit [STATUS]", &[]),
+    p("export", "set a Config key", "export NAME=VALUE", &[
+        "Writes a shared Config key. PATH and OS are immutable system keys: set PATH",
+        "as a shell variable instead (PATH=/data/bin:/home/u/bin).",
+    ]),
+    p("false", "do nothing, unsuccessfully", "false", &[]),
+    p("fg", "bring a job to the foreground (not supported)", "fg [%JOB]", &[
+        "Cellos has no suspend/resume; prints a notice.",
+    ]),
+    p("find", "search for files by name", "find [DIR] [-name PATTERN]", &[
+        "Lists files below DIR (default .) whose name contains PATTERN, 16 levels deep.",
+    ]),
+    p("free", "show physical memory", "free", &[]),
+    p("from", "typed stage: parse JSON input into records", "... | from json|jsonl [--typed]", &[]),
+    p("grep", "print lines that match a pattern", "grep [-E|-F] [-i] [-v] [-n] [-c] [-q] [-x] [-r] [-e PAT | -f FILE] PATTERN [FILE...]", &[
+        "Status 0 a line matched, 1 none, 2 error.",
+    ]),
+    p("gunzip", "decompress .gz files", "gunzip [-c] [-k] [-f] [FILE...]", &["Same as gzip -d."]),
+    p("gzip", "compress or decompress files", "gzip [-d] [-c] [-k] [-f] [-1..-9] [FILE...]", &[
+        "Replaces FILE with FILE.gz (-d: the reverse; .tgz becomes .tar). -c writes to",
+        "stdout, -k keeps the input, -f overwrites. Without FILE, filters stdin to",
+        "stdout. Input and output are held in memory, at most 2 MiB each.",
+    ]),
+    p("head", "print the first lines of a file", "head [-n N] FILE", &[]),
+    p("help", "list the built-in commands", "help", &["See also man -k."]),
+    p("hexdump", "show bytes in hexadecimal", "hexdump [-C] [FILE...]", &[
+        "-C adds the canonical ASCII column.",
+    ]),
+    p("history", "show or clear the command history", "history [-c] [N]", &[]),
+    p("hv", "start the hypervisor cell", "hv [start]", &[]),
+    p("ifconfig", "show the network address", "ifconfig", &["Same as ip."]),
+    p("ip", "show the network address", "ip", &[]),
+    p("jobs", "list background jobs", "jobs", &[]),
+    p("kill", "stop background jobs", "kill %JOB...", &[
+        "Only the shell's own background jobs; other Cells need lifecycle authority.",
+    ]),
+    p("less", "page through text", "less [FILE...]", &[
+        "Shows FILE (or piped input) full screen: q quit, Space/b page, j/k line,",
+        "g/G start/end, /PATTERN search, n/N next/previous match, h help. When the",
+        "output is not the terminal (a pipe, a redirect) the text is copied through.",
+    ]),
+    p("ln", "make symbolic links", "ln -s [-f] TARGET [LINK]  |  ln -s TARGET... DIR", &[
+        "Stores a link on CellosFS mounts (/srv, /data). Links are never followed;",
+        "hard links do not exist.",
+    ]),
+    p("ls", "list directory contents", "ls [-a] [-l] [-F] [PATH]", &[
+        "--records emits typed rows for the typed stages.",
+    ]),
+    p("machine", "pin this machine's identity", "machine pin [--confirm]", &[]),
+    p("man", "show manual pages", "man NAME...  |  man -k KEYWORD", &[
+        "-k lists the pages whose name or summary contains KEYWORD (any case).",
+        "Status 16 when a page is missing.",
+    ]),
+    p("mkdir", "make directories", "mkdir [-p] [-v] DIR...", &[]),
+    p("more", "page through text", "more [FILE...]", &["Same as less."]),
+    p("mv", "move or rename files", "mv SOURCE... TARGET", &[]),
+    p("pkg", "install user programs into /data/bin", "pkg install FILE [NAME] | pkg remove NAME | pkg list | pkg info NAME|FILE", &[
+        "Installed programs run with an empty capability ceiling.",
+    ]),
+    p("printf", "format and print data", "printf FORMAT [ARG...]", &[]),
+    p("ps", "list tasks", "ps [-p TID] [-s] [--records]", &[]),
+    p("pwd", "print the working directory", "pwd", &[]),
+    p("read", "read a line into a variable", "read [-s] [VAR]", &["-s does not echo."]),
+    p("readlink", "print the target of symbolic links", "readlink PATH...", &[]),
+    p("rg", "search files recursively (ripgrep)", "rg [OPTIONS] PATTERN [PATH...]", &[
+        "See rg --help for every option. Rows are typed search records; --text prints",
+        "PATH:LINE:TEXT when not at the terminal.",
+    ]),
+    p("rm", "remove files", "rm [-r] [-f] [-i] PATH...", &["Recursive removal only below /data/."]),
+    p("rmdir", "remove empty directories", "rmdir [-p] [-v] DIR...", &[]),
+    p("sed", "stream editor", "sed [-n] SCRIPT [FILE]", &[
+        "One command: s/RE/REPL/[g][p], Np, /RE/p or /RE/d.",
+    ]),
+    p("select", "typed stage: keep some fields", "... | select FIELD...", &[]),
+    p("seq", "print a sequence of numbers", "seq [FIRST [INCR]] LAST", &[]),
+    p("shutdown", "power off (use /bin/shutdown)", "shutdown", &[]),
+    p("sleep", "wait for some seconds", "sleep SECONDS", &[]),
+    p("snapshot", "save a whole-machine snapshot", "snapshot", &[]),
+    p("sort", "sort lines", "sort [FILE]", &[]),
+    p("sort-by", "typed stage: order records", "... | sort-by [--reverse] FIELD", &[]),
+    p("source", "run a script in the current shell", "source PATH", &[]),
+    p("ssh", "outbound SSH client", "ssh --user USER --auth password|publickey [--identity KEY_ID] [-p PORT] HOST [--command COMMAND]", &[]),
+    p("stat", "show file status", "stat PATH...", &[]),
+    p("tail", "print the last lines of a file", "tail [-n N] FILE", &[]),
+    p("take", "typed stage: keep the first N records", "... | take N", &[]),
+    p("tar", "create, extract or list archives", "tar -c|-x|-t [-v] [-z] -f ARCHIVE [-C DIR] [PATH...]", &[
+        "POSIX ustar with files, directories and symbolic links; -f - is stdin/stdout.",
+        "-z gzips a created archive; a gzip archive is read with or without -z. At most",
+        "2 MiB, 4096 members, 16 levels. Extraction refuses absolute and .. names.",
+    ]),
+    p("tee", "copy stdin to a file and stdout", "tee [-a] PATH", &[]),
+    p("test", "evaluate a condition", "test -f|-d|-e PATH  |  test -z|-n STRING  |  test A = B | A != B", &[
+        "Status 0 true, 1 false.",
+    ]),
+    p("to", "typed stage: encode records", "... | to json|jsonl [--typed]  |  to text [--field NAME]", &[]),
+    p("top", "live task and cell monitor", "top [-a] [-b] [-n COUNT] [-d SECS] [-o FIELD] [--tasks | --cell ID:GEN]", &[
+        "-b prints text frames instead of the full-screen view; q quits.",
+    ]),
+    p("touch", "create empty files", "touch PATH...", &["An existing file is left unchanged."]),
+    p("tr", "translate or delete characters", "tr [-d] [-s] SET1 [SET2]", &[]),
+    p("true", "do nothing, successfully", "true", &[]),
+    p("unalias", "remove an alias", "unalias NAME", &[]),
+    p("uname", "print system information", "uname [-a]", &[]),
+    p("uniq", "drop repeated adjacent lines", "uniq [FILE]", &[]),
+    p("unset", "remove shell variables", "unset NAME...", &[]),
+    p("uptime", "show how long the system has run", "uptime", &[]),
+    p("vappend", "append text to a file", "vappend PATH TEXT...", &[]),
+    p("vcat", "print a file through the VFS", "vcat PATH", &[]),
+    p("vwrite", "write text to a file", "vwrite PATH TEXT...", &[]),
+    p("wc", "count lines, words and bytes", "wc [FILE]", &[]),
+    p("where", "typed stage: keep matching records", "... | where FIELD OP VALUE", &[
+        "OP is ==, !=, <, <=, > or >=.",
+    ]),
+    p("which", "show where a command comes from", "which NAME...", &[]),
+    p("xargs", "build and run commands from stdin", "xargs [-0] [-r] [-n MAX] [COMMAND [ARG...]]", &[
+        "Status 123 a run failed, 124 a run was 255, 126/127 stop.",
+    ]),
+    p("zcat", "print decompressed .gz files", "zcat [FILE...]", &["Same as gzip -dc."]),
+];
+
+/// The page called `name`.
+pub fn find(name: &str) -> Option<&'static Page> {
+    PAGES.iter().find(|page| page.name == name)
+}
+
+/// The text of `page`.
+pub fn render(page: &Page) -> String {
+    let mut text = format!(
+        "NAME\n    {} - {}\n\nSYNOPSIS\n    {}\n",
+        page.name, page.summary, page.synopsis
+    );
+    if !page.description.is_empty() {
+        text.push_str("\nDESCRIPTION\n");
+        for line in page.description {
+            text.push_str("    ");
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    text
+}
+
+/// `man -k`: pages whose name or summary contains `keyword`, ignoring ASCII case.
+pub fn apropos(keyword: &str) -> Vec<&'static Page> {
+    let keyword = keyword.to_ascii_lowercase();
+    PAGES
+        .iter()
+        .filter(|page| {
+            page.name.to_ascii_lowercase().contains(&keyword)
+                || page.summary.to_ascii_lowercase().contains(&keyword)
+        })
+        .collect()
+}
+
+/// What one `man` invocation asks for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request<'a> {
+    Help,
+    Apropos(&'a str),
+    Pages(Vec<&'a str>),
+}
+
+/// Parse `man` arguments.
+///
+/// # Errors
+/// The usage text.
+pub fn parse(args: &[String]) -> Result<Request<'_>, &'static str> {
+    match args {
+        [only] if only == "-h" || only == "--help" => Ok(Request::Help),
+        [flag, keyword] if flag == "-k" => Ok(Request::Apropos(keyword)),
+        [] => Err(USAGE),
+        names
+            if names
+                .iter()
+                .all(|n| !n.starts_with('-') || n == "-" || n == "--") =>
+        {
+            Ok(Request::Pages(
+                names
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|n| *n != "--")
+                    .collect(),
+            ))
+        }
+        _ => Err(USAGE),
+    }
+}
+
+/// `man` and `apropos`.
+pub fn cmd_man(args: &[String]) -> i32 {
+    let request = match parse(args) {
+        Ok(request) => request,
+        Err(usage) => {
+            crate::executor::shell_stderrln(usage);
+            return USAGE_STATUS;
+        }
+    };
+    match request {
+        Request::Help => {
+            crate::executor::shell_println(USAGE);
+            0
+        }
+        Request::Apropos(keyword) => {
+            let hits = apropos(keyword);
+            if hits.is_empty() {
+                crate::executor::shell_stderrln(&format!("{keyword}: nothing appropriate."));
+                return NOT_FOUND;
+            }
+            for page in hits {
+                crate::executor::shell_println(&format!("{:<10} - {}", page.name, page.summary));
+            }
+            0
+        }
+        Request::Pages(names) => {
+            let mut text = String::new();
+            let mut status = 0;
+            for name in &names {
+                match find(name) {
+                    Some(page) => {
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&render(page));
+                    }
+                    None => {
+                        crate::executor::shell_stderrln(&format!("No manual entry for {name}"));
+                        status = NOT_FOUND;
+                    }
+                }
+            }
+            if text.is_empty() {
+                return status;
+            }
+            let title = format!("man {}", names.join(" "));
+            match crate::pager::page_or_print(text.into_bytes(), &title) {
+                0 => status,
+                other => other,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

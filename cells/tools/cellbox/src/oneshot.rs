@@ -116,6 +116,13 @@ pub const TABLE: &[(&str, Class)] = &[
     ("readlink", Class::Run),
     ("chmod", Class::Run),
     ("tar", Class::Run),
+    ("gzip", Class::Run),
+    ("gunzip", Class::Run),
+    ("zcat", Class::Run),
+    // Not a terminal in a one-shot: the pager copies its input through.
+    ("less", Class::Run),
+    ("more", Class::Run),
+    ("man", Class::Run),
     ("alias", Class::State),
     ("unalias", Class::State),
     ("cd", Class::State),
@@ -158,7 +165,7 @@ pub fn class_of(name: &str) -> Option<Class> {
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const STDIN_CONSUMERS: &[&str] = &[
     "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg", "cut", "tr",
-    "hexdump", "diff",
+    "hexdump", "diff", "gzip", "gunzip", "zcat", "less", "more",
 ];
 
 /// True when `name`'s row may read the Stdin grant.
@@ -512,7 +519,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 89);
+        assert_eq!(TABLE.len(), 95);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -523,7 +530,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [62, 16, 1, 3, 1, 6]
+            [68, 16, 1, 3, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));
@@ -671,7 +678,7 @@ mod tests {
             .collect();
         let expected: BTreeSet<&str> = [
             "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg", "cut",
-            "tr", "hexdump", "diff",
+            "tr", "hexdump", "diff", "gzip", "gunzip", "zcat", "less", "more",
         ]
         .into_iter()
         .collect();

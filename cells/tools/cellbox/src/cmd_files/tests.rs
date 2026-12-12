@@ -73,7 +73,7 @@ fn tar_refuses_what_it_cannot_hold_or_trust() {
 #[test]
 fn tar_reads_gnu_and_pax_long_names() {
     let name = "p".repeat(150);
-    for flag in [b'L', b'x'] {
+    for flag in *b"Lx" {
         let payload = if flag == b'L' {
             let mut v = name.clone().into_bytes();
             v.push(0);
@@ -125,10 +125,39 @@ fn tar_arguments_parse_like_gnu_tar() {
     assert!(parse_tar(&s(&["cf", "a.tar"])).is_err(), "empty archive");
     assert!(parse_tar(&s(&["-ct", "-f", "a", "b"])).is_err());
     assert!(parse_tar(&s(&["-c", "b"])).is_err(), "no -f");
+    assert!(parse_tar(&s(&["czf", "a.tgz", "b"])).unwrap().gzip);
+    assert!(!parse_tar(&s(&["cf", "a.tar", "b"])).unwrap().gzip);
     assert_eq!(
-        parse_tar(&s(&["czf", "a.tgz", "b"])).unwrap_err(),
-        "tar: compression is not supported"
+        parse_tar(&s(&["cjf", "a.tbz", "b"])).unwrap_err(),
+        "tar: only gzip (z) compression is supported"
     );
+}
+
+#[test]
+fn gzip_arguments_and_output_names() {
+    let gz = parse_gzip("gzip", &s(&["-k9", "a", "b"])).unwrap();
+    assert!(!gz.decompress && gz.keep && !gz.stdout);
+    assert_eq!(gz.files, s(&["a", "b"]));
+    assert!(parse_gzip("gunzip", &s(&["x.gz"])).unwrap().decompress);
+    let z = parse_gzip("zcat", &s(&["x.gz"])).unwrap();
+    assert!(z.decompress && z.stdout);
+    assert!(
+        parse_gzip("gzip", &[]).unwrap().stdout,
+        "stdin goes to stdout"
+    );
+    assert!(
+        parse_gzip("gzip", &s(&["-dc", "--", "-odd"]))
+            .unwrap()
+            .files
+            == s(&["-odd"])
+    );
+    assert!(parse_gzip("gzip", &s(&["-x"])).is_err());
+
+    assert_eq!(gz_output_name("a.txt", false).unwrap(), "a.txt.gz");
+    assert_eq!(gz_output_name("d/a.txt.gz", true).unwrap(), "d/a.txt");
+    assert_eq!(gz_output_name("a.tgz", true).unwrap(), "a.tar");
+    assert!(gz_output_name("a.txt", true).is_err());
+    assert!(gz_output_name(".gz", true).is_err());
 }
 
 #[test]

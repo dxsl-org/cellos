@@ -1190,6 +1190,12 @@ pub const BUILTINS: &[&str] = &[
     "readlink",
     "chmod",
     "tar",
+    "gzip",
+    "gunzip",
+    "zcat",
+    "less",
+    "more",
+    "man",
 ];
 
 // ── Shell-global state ────────────────────────────────────────────────────────
@@ -2696,6 +2702,11 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "readlink" => Status(crate::cmd_files::cmd_readlink),
         "chmod" => Status(crate::cmd_files::cmd_chmod),
         "tar" => Status(crate::cmd_files::cmd_tar),
+        "gzip" => Status(crate::cmd_files::cmd_gzip),
+        "gunzip" => Status(crate::cmd_files::cmd_gunzip),
+        "zcat" => Status(crate::cmd_files::cmd_zcat),
+        "less" | "more" => Status(crate::pager::cmd_less),
+        "man" => Status(crate::man::cmd_man),
         "help" => Status(|_| crate::commands::cmd_help().map(|_| 0).unwrap_or(1)),
         "test" => Status(|args| {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();

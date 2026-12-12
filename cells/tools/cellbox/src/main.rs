@@ -92,9 +92,12 @@ mod cmd_sys;
 mod cmd_text;
 mod commands;
 mod context_session;
+mod deflate;
 mod edit;
 mod executor;
 mod jobs;
+mod man;
+mod pager;
 // Command disposition ledger: plain data, consumed only by host tests (S2-lite).
 #[allow(dead_code)]
 // reason: production code never reads the ledger; host tests diff it against the registries
@@ -206,7 +209,11 @@ fn run_frontend_shell(
                 ));
             }
             let result = match command {
-                Some(line) => run_command_line(line),
+                Some(line) => {
+                    // One command line (an SSH `exec`): nobody reads a pager screen.
+                    pager::set_passthrough();
+                    run_command_line(line)
+                }
                 None => run_session_loop(),
             };
             if let Err(status) = result {
