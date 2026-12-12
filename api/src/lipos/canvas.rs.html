@@ -158,34 +158,38 @@
 <a href=#158 id=158 data-nosnippet>158</a>    <span class="doccomment">/// A 1 px line from `a` to `b`, both ends included.
 <a href=#159 id=159 data-nosnippet>159</a>    </span><span class="kw">fn </span>draw_line(<span class="kw-2">&amp;mut </span><span class="self">self</span>, a: Point, b: Point, color: Color);
 <a href=#160 id=160 data-nosnippet>160</a>
-<a href=#161 id=161 data-nosnippet>161</a>    <span class="doccomment">/// Draw `run` (from [`Fonts::shape`]) with its line's top-left at
-<a href=#162 id=162 data-nosnippet>162</a>    /// `origin`. `fonts` holds the font data its glyph ids refer to.
-<a href=#163 id=163 data-nosnippet>163</a>    </span><span class="kw">fn </span>draw_text_run(<span class="kw-2">&amp;mut </span><span class="self">self</span>, origin: Point, run: <span class="kw-2">&amp;</span>TextRun, color: Color, fonts: <span class="kw-2">&amp;</span>Fonts);
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="doccomment">/// A line `width` pixels wide from `a` to `b` with round ends, for short
+<a href=#162 id=162 data-nosnippet>162</a>    /// strokes such as check marks.
+<a href=#163 id=163 data-nosnippet>163</a>    </span><span class="kw">fn </span>stroke_line(<span class="kw-2">&amp;mut </span><span class="self">self</span>, a: Point, b: Point, width: f32, color: Color);
 <a href=#164 id=164 data-nosnippet>164</a>
-<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Draw `bitmap` scaled to `dest`, filtered (interpolated when enlarged,
-<a href=#166 id=166 data-nosnippet>166</a>    /// averaged when shrunk); at its own size it is copied pixel for pixel.
-<a href=#167 id=167 data-nosnippet>167</a>    </span><span class="kw">fn </span>draw_bitmap(<span class="kw-2">&amp;mut </span><span class="self">self</span>, dest: Rect, bitmap: <span class="kw-2">&amp;</span>Bitmap);
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Draw `run` (from [`Fonts::shape`]) with its line's top-left at
+<a href=#166 id=166 data-nosnippet>166</a>    /// `origin`. `fonts` holds the font data its glyph ids refer to.
+<a href=#167 id=167 data-nosnippet>167</a>    </span><span class="kw">fn </span>draw_text_run(<span class="kw-2">&amp;mut </span><span class="self">self</span>, origin: Point, run: <span class="kw-2">&amp;</span>TextRun, color: Color, fonts: <span class="kw-2">&amp;</span>Fonts);
 <a href=#168 id=168 data-nosnippet>168</a>
-<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// Draw `shadow` cast by the box `rect` with `radii`, before the box
-<a href=#170 id=170 data-nosnippet>170</a>    /// itself. It may reach [`BoxShadow::REACH`] past `rect`.
-<a href=#171 id=171 data-nosnippet>171</a>    </span><span class="kw">fn </span>draw_shadow(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, shadow: <span class="kw-2">&amp;</span>BoxShadow);
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// Draw `bitmap` scaled to `dest`, filtered (interpolated when enlarged,
+<a href=#170 id=170 data-nosnippet>170</a>    /// averaged when shrunk); at its own size it is copied pixel for pixel.
+<a href=#171 id=171 data-nosnippet>171</a>    </span><span class="kw">fn </span>draw_bitmap(<span class="kw-2">&amp;mut </span><span class="self">self</span>, dest: Rect, bitmap: <span class="kw-2">&amp;</span>Bitmap);
 <a href=#172 id=172 data-nosnippet>172</a>
-<a href=#173 id=173 data-nosnippet>173</a>    <span class="doccomment">/// Clip further drawing to `rect` with rounded corners (intersected with
-<a href=#174 id=174 data-nosnippet>174</a>    /// the active clip) until the matching [`pop_clip`](Self::pop_clip).
-<a href=#175 id=175 data-nosnippet>175</a>    </span><span class="kw">fn </span>push_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii);
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="doccomment">/// Draw `shadow` cast by the box `rect` with `radii`, before the box
+<a href=#174 id=174 data-nosnippet>174</a>    /// itself. It may reach [`BoxShadow::REACH`] past `rect`.
+<a href=#175 id=175 data-nosnippet>175</a>    </span><span class="kw">fn </span>draw_shadow(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, shadow: <span class="kw-2">&amp;</span>BoxShadow);
 <a href=#176 id=176 data-nosnippet>176</a>
-<a href=#177 id=177 data-nosnippet>177</a>    <span class="doccomment">/// End the most recent [`push_clip`](Self::push_clip).
-<a href=#178 id=178 data-nosnippet>178</a>    </span><span class="kw">fn </span>pop_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
-<a href=#179 id=179 data-nosnippet>179</a>
-<a href=#180 id=180 data-nosnippet>180</a>    <span class="doccomment">/// The active clip's bounding rectangle.
-<a href=#181 id=181 data-nosnippet>181</a>    </span><span class="kw">fn </span>clip_rect(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt;;
-<a href=#182 id=182 data-nosnippet>182</a>
-<a href=#183 id=183 data-nosnippet>183</a>    <span class="doccomment">/// Draw what follows, until the matching
-<a href=#184 id=184 data-nosnippet>184</a>    /// [`pop_opacity`](Self::pop_opacity), as one group with `alpha`
-<a href=#185 id=185 data-nosnippet>185</a>    /// (0 transparent to 1 opaque) applied to the whole group.
-<a href=#186 id=186 data-nosnippet>186</a>    </span><span class="kw">fn </span>push_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>, alpha: f32);
-<a href=#187 id=187 data-nosnippet>187</a>
-<a href=#188 id=188 data-nosnippet>188</a>    <span class="doccomment">/// End the most recent [`push_opacity`](Self::push_opacity).
-<a href=#189 id=189 data-nosnippet>189</a>    </span><span class="kw">fn </span>pop_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
-<a href=#190 id=190 data-nosnippet>190</a>}
+<a href=#177 id=177 data-nosnippet>177</a>    <span class="doccomment">/// Clip further drawing to `rect` with rounded corners (intersected with
+<a href=#178 id=178 data-nosnippet>178</a>    /// the active clip) until the matching [`pop_clip`](Self::pop_clip).
+<a href=#179 id=179 data-nosnippet>179</a>    </span><span class="kw">fn </span>push_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii);
+<a href=#180 id=180 data-nosnippet>180</a>
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="doccomment">/// End the most recent [`push_clip`](Self::push_clip).
+<a href=#182 id=182 data-nosnippet>182</a>    </span><span class="kw">fn </span>pop_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
+<a href=#183 id=183 data-nosnippet>183</a>
+<a href=#184 id=184 data-nosnippet>184</a>    <span class="doccomment">/// The active clip's bounding rectangle.
+<a href=#185 id=185 data-nosnippet>185</a>    </span><span class="kw">fn </span>clip_rect(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt;;
+<a href=#186 id=186 data-nosnippet>186</a>
+<a href=#187 id=187 data-nosnippet>187</a>    <span class="doccomment">/// Draw what follows, until the matching
+<a href=#188 id=188 data-nosnippet>188</a>    /// [`pop_opacity`](Self::pop_opacity), as one group with `alpha`
+<a href=#189 id=189 data-nosnippet>189</a>    /// (0 transparent to 1 opaque) applied to the whole group.
+<a href=#190 id=190 data-nosnippet>190</a>    </span><span class="kw">fn </span>push_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>, alpha: f32);
+<a href=#191 id=191 data-nosnippet>191</a>
+<a href=#192 id=192 data-nosnippet>192</a>    <span class="doccomment">/// End the most recent [`push_opacity`](Self::push_opacity).
+<a href=#193 id=193 data-nosnippet>193</a>    </span><span class="kw">fn </span>pop_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
+<a href=#194 id=194 data-nosnippet>194</a>}
 </code></pre></div></section></main></body></html>
