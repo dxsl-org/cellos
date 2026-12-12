@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["CHUNKS_PER_TURN","KILL_REASON","MAX_JOBS","RELAY_PERIOD_NS"],"fn":["active","cmd_kill","done_line","finish","kill","parse_job_spec","prompt_deadline","relay","report","shutdown","start"],"static":["JOBS"],"struct":["BgJob","LineState"]};
+window.SIDEBAR_ITEMS = {"constant":["CHUNKS_PER_TURN","KILL_REASON","MAX_JOBS","RELAY_PERIOD_NS"],"fn":["active","cmd_kill","done_line","finish","job_record","kill","parse_job_spec","prompt_deadline","relay","report","shutdown","start"],"static":["JOBS"],"struct":["BgJob","BgStage","LineState"]};
