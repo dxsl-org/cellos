@@ -1936,10 +1936,15 @@ fn poll_legacy_interrupt() -> bool {
 /// The interrupt latch of one job (D74-1): every poller of the session queue —
 /// the streamed terminal sink, each external segment's pump and a working
 /// producer (`rg`) — reads Ctrl-C through it, so an interrupt one of them
-/// consumed is never lost to the others.
+/// consumed is never lost to the others. Each poll also gives background jobs a
+/// (throttled) relay turn, so their output keeps flowing while this job runs.
 pub(crate) fn job_latch() -> Rc<InterruptLatch> {
     let mut enabled = true;
-    InterruptLatch::new(Box::new(move || poll_session_interrupt(&mut enabled)))
+    InterruptLatch::new(Box::new(move || {
+        let seen = poll_session_interrupt(&mut enabled);
+        crate::bgjobs::relay_during_foreground();
+        seen
+    }))
 }
 
 /// A one-shot's stdout as the sink of a streamed typed segment (S10-0.5): each slice is

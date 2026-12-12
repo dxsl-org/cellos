@@ -5,8 +5,9 @@
 //! each stage feeds the next, and the last stage's stdout plus every stage's stderr are
 //! streams the shell reads. No stage gets input authorization, so a job can never own the
 //! terminal or read the keyboard. The shell relays what the job writes while it sits at
-//! the prompt ([`relay`]): to the terminal, or appended to the job's `>`/`>>` file. It
-//! records the job's exit (the last stage's status) once the kernel holds the terminal
+//! the prompt ([`relay`]) and while a foreground command polls for Ctrl-C
+//! ([`relay_during_foreground`]): to the terminal, or appended to the job's `>`/`>>` file.
+//! It records the job's exit (the last stage's status) once the kernel holds the terminal
 //! record of every stage. `kill %N` cancels the job's own Operation, which is authority
 //! the shell already holds; it never reaches another Cell.
 
@@ -80,6 +81,9 @@ impl BgJob {
 }
 
 static JOBS: ostd::sync::Mutex<Vec<BgJob>> = ostd::sync::Mutex::new(Vec::new());
+
+/// Monotonic time of the last foreground relay turn ([`relay_during_foreground`]).
+static LAST_FOREGROUND_RELAY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// True while at least one background job is running or unreported.
 pub fn active() -> bool {
@@ -273,13 +277,43 @@ impl LineState {
     }
 }
 
+/// Whether a foreground relay turn is due: at most one per [`RELAY_PERIOD_NS`] (`now`
+/// and `last` in monotonic ns). Pure so it can be tested.
+fn foreground_turn_due(now: u64, last: u64) -> bool {
+    now.saturating_sub(last) >= RELAY_PERIOD_NS
+}
+
+/// Relay background output while a foreground command runs, from the shell's Ctrl-C
+/// poll ([`crate::executor::job_latch`]), so a job never stays blocked on a full stream
+/// until the next prompt. Throttled to one turn per relay period; completion notices
+/// wait for the prompt, as in other shells. Delivery failures are dropped: the poll has
+/// no one to report them to, and the next prompt turn reports the job anyway.
+pub fn relay_during_foreground() {
+    use core::sync::atomic::Ordering;
+    if !active() {
+        return;
+    }
+    let Ok(now) = ostd::session::monotonic_ns() else {
+        return;
+    };
+    if !foreground_turn_due(now, LAST_FOREGROUND_RELAY.load(Ordering::Relaxed)) {
+        return;
+    }
+    LAST_FOREGROUND_RELAY.store(now, Ordering::Relaxed);
+    let _ = relay_turn(false, false);
+}
+
 /// One relay turn over every job: drain what each wrote (bounded), and reap (and
 /// announce) the ones whose child has a terminal record and whose streams have ended.
 /// `at_prompt` clears the prompt line before the first relayed byte. Returns `Ok(true)`
 /// when anything was printed, so the caller redraws its prompt; the output then always
-/// ends a line. Output of a job is only relayed here: while a foreground command runs,
-/// a chatty job blocks on its full stream until the next prompt.
+/// ends a line.
 pub fn relay(at_prompt: bool) -> Result<bool, Status> {
+    relay_turn(at_prompt, true)
+}
+
+/// [`relay`], with reaping (and its notices) only when `reap`.
+fn relay_turn(at_prompt: bool, reap: bool) -> Result<bool, Status> {
     let mut chunk = ostd::session::Scrub::<512>::new();
     let mut line = LineState::default();
     let mut jobs = JOBS.lock();
@@ -339,6 +373,9 @@ pub fn relay(at_prompt: bool) -> Result<bool, Status> {
                 line.feed(notice.as_bytes());
             }
             ostd::session::zeroize_vec(&mut pending);
+        }
+        if !reap {
+            continue;
         }
         match job_record(job) {
             Ok(Some((exit_code, reason))) => {
@@ -541,6 +578,18 @@ mod tests {
         );
         line.feed(b"partial");
         assert!(!line.at_line_start);
+    }
+
+    #[test]
+    fn foreground_turns_are_one_relay_period_apart() {
+        assert!(foreground_turn_due(RELAY_PERIOD_NS, 0));
+        assert!(!foreground_turn_due(RELAY_PERIOD_NS, 1));
+        assert!(foreground_turn_due(
+            5 * RELAY_PERIOD_NS,
+            2 * RELAY_PERIOD_NS
+        ));
+        // A clock that went backwards never relays early.
+        assert!(!foreground_turn_due(0, RELAY_PERIOD_NS));
     }
 
     #[test]
