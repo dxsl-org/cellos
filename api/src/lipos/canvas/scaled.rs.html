@@ -4,7 +4,7 @@
 <a href=#4 id=4 data-nosnippet>4</a>
 <a href=#5 id=5 data-nosnippet>5</a></span><span class="kw">extern crate </span>alloc;
 <a href=#6 id=6 data-nosnippet>6</a>
-<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use super</span>::{Bitmap, Canvas, Color, Paint, Radii};
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use super</span>::{Bitmap, BoxShadow, Canvas, Color, Paint, Radii};
 <a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">crate</span>::layout::{Point, Rect};
 <a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::text::{Fonts, TextRun};
 <a href=#10 id=10 data-nosnippet>10</a>
@@ -119,33 +119,45 @@
 <a href=#119 id=119 data-nosnippet>119</a>        <span class="self">self</span>.inner.draw_bitmap(r, bitmap);
 <a href=#120 id=120 data-nosnippet>120</a>    }
 <a href=#121 id=121 data-nosnippet>121</a>
-<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">fn </span>push_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii) {
-<a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">let </span>(r, radii) = (<span class="self">self</span>.rect(rect), <span class="self">self</span>.radii(radii));
-<a href=#124 id=124 data-nosnippet>124</a>        <span class="self">self</span>.inner.push_clip(r, radii);
-<a href=#125 id=125 data-nosnippet>125</a>    }
-<a href=#126 id=126 data-nosnippet>126</a>
-<a href=#127 id=127 data-nosnippet>127</a>    <span class="kw">fn </span>pop_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#128 id=128 data-nosnippet>128</a>        <span class="self">self</span>.inner.pop_clip();
-<a href=#129 id=129 data-nosnippet>129</a>    }
-<a href=#130 id=130 data-nosnippet>130</a>
-<a href=#131 id=131 data-nosnippet>131</a>    <span class="doccomment">/// The active clip in logical pixels.
-<a href=#132 id=132 data-nosnippet>132</a>    </span><span class="kw">fn </span>clip_rect(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
-<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">let </span>s = <span class="self">self</span>.scale;
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="self">self</span>.inner
-<a href=#135 id=135 data-nosnippet>135</a>            .clip_rect()
-<a href=#136 id=136 data-nosnippet>136</a>            .map(|r| Rect::new(r.x / s, r.y / s, r.w / s, r.h / s))
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">fn </span>draw_shadow(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, shadow: <span class="kw-2">&amp;</span>BoxShadow) {
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">let </span>s = shadow.clamped();
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="kw">let </span>scaled = BoxShadow {
+<a href=#125 id=125 data-nosnippet>125</a>            color: s.color,
+<a href=#126 id=126 data-nosnippet>126</a>            blur: <span class="self">self</span>.len(s.blur),
+<a href=#127 id=127 data-nosnippet>127</a>            offset_x: <span class="self">self</span>.len(s.offset_x),
+<a href=#128 id=128 data-nosnippet>128</a>            offset_y: <span class="self">self</span>.len(s.offset_y),
+<a href=#129 id=129 data-nosnippet>129</a>        };
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="kw">let </span>(r, radii) = (<span class="self">self</span>.rect(rect), <span class="self">self</span>.radii(radii));
+<a href=#131 id=131 data-nosnippet>131</a>        <span class="self">self</span>.inner.draw_shadow(r, radii, <span class="kw-2">&amp;</span>scaled);
+<a href=#132 id=132 data-nosnippet>132</a>    }
+<a href=#133 id=133 data-nosnippet>133</a>
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">fn </span>push_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii) {
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="kw">let </span>(r, radii) = (<span class="self">self</span>.rect(rect), <span class="self">self</span>.radii(radii));
+<a href=#136 id=136 data-nosnippet>136</a>        <span class="self">self</span>.inner.push_clip(r, radii);
 <a href=#137 id=137 data-nosnippet>137</a>    }
 <a href=#138 id=138 data-nosnippet>138</a>
-<a href=#139 id=139 data-nosnippet>139</a>    <span class="kw">fn </span>push_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>, alpha: f32) {
-<a href=#140 id=140 data-nosnippet>140</a>        <span class="self">self</span>.inner.push_opacity(alpha);
+<a href=#139 id=139 data-nosnippet>139</a>    <span class="kw">fn </span>pop_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="self">self</span>.inner.pop_clip();
 <a href=#141 id=141 data-nosnippet>141</a>    }
 <a href=#142 id=142 data-nosnippet>142</a>
-<a href=#143 id=143 data-nosnippet>143</a>    <span class="kw">fn </span>pop_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#144 id=144 data-nosnippet>144</a>        <span class="self">self</span>.inner.pop_opacity();
-<a href=#145 id=145 data-nosnippet>145</a>    }
-<a href=#146 id=146 data-nosnippet>146</a>}
-<a href=#147 id=147 data-nosnippet>147</a>
-<a href=#148 id=148 data-nosnippet>148</a><span class="attr">#[cfg(test)]
-<a href=#149 id=149 data-nosnippet>149</a>#[path = <span class="string">"scaled_tests.rs"</span>]
-<a href=#150 id=150 data-nosnippet>150</a></span><span class="kw">mod </span>tests;
+<a href=#143 id=143 data-nosnippet>143</a>    <span class="doccomment">/// The active clip in logical pixels.
+<a href=#144 id=144 data-nosnippet>144</a>    </span><span class="kw">fn </span>clip_rect(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
+<a href=#145 id=145 data-nosnippet>145</a>        <span class="kw">let </span>s = <span class="self">self</span>.scale;
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="self">self</span>.inner
+<a href=#147 id=147 data-nosnippet>147</a>            .clip_rect()
+<a href=#148 id=148 data-nosnippet>148</a>            .map(|r| Rect::new(r.x / s, r.y / s, r.w / s, r.h / s))
+<a href=#149 id=149 data-nosnippet>149</a>    }
+<a href=#150 id=150 data-nosnippet>150</a>
+<a href=#151 id=151 data-nosnippet>151</a>    <span class="kw">fn </span>push_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>, alpha: f32) {
+<a href=#152 id=152 data-nosnippet>152</a>        <span class="self">self</span>.inner.push_opacity(alpha);
+<a href=#153 id=153 data-nosnippet>153</a>    }
+<a href=#154 id=154 data-nosnippet>154</a>
+<a href=#155 id=155 data-nosnippet>155</a>    <span class="kw">fn </span>pop_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="self">self</span>.inner.pop_opacity();
+<a href=#157 id=157 data-nosnippet>157</a>    }
+<a href=#158 id=158 data-nosnippet>158</a>}
+<a href=#159 id=159 data-nosnippet>159</a>
+<a href=#160 id=160 data-nosnippet>160</a><span class="attr">#[cfg(test)]
+<a href=#161 id=161 data-nosnippet>161</a>#[path = <span class="string">"scaled_tests.rs"</span>]
+<a href=#162 id=162 data-nosnippet>162</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

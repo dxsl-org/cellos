@@ -109,4 +109,12 @@
 <a href=#109 id=109 data-nosnippet>109</a>    <span class="kw">let </span><span class="kw-2">mut </span>path = Vec::new();
 <a href=#110 id=110 data-nosnippet>110</a>    walk(node, pos, <span class="kw-2">&amp;mut </span>path).then_some(path)
 <a href=#111 id=111 data-nosnippet>111</a>}
+<a href=#112 id=112 data-nosnippet>112</a>
+<a href=#113 id=113 data-nosnippet>113</a><span class="doccomment">/// The largest [`Node::paint_overflow`] in the tree below and including `node`.
+<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>paint_overflow(node: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Node) -&gt; f32 {
+<a href=#115 id=115 data-nosnippet>115</a>    (<span class="number">0</span>..node.child_count())
+<a href=#116 id=116 data-nosnippet>116</a>        .filter_map(|slot| node.child(slot))
+<a href=#117 id=117 data-nosnippet>117</a>        .map(paint_overflow)
+<a href=#118 id=118 data-nosnippet>118</a>        .fold(node.paint_overflow(), f32::max)
+<a href=#119 id=119 data-nosnippet>119</a>}
 </code></pre></div></section></main></body></html>
