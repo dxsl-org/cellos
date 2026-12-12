@@ -118,7 +118,9 @@ pub const PAGES: &[Page] = &[
         "stdout, -k keeps the input, -f overwrites. Without FILE, filters stdin to",
         "stdout. Input and output are held in memory, at most 2 MiB each.",
     ]),
-    p("head", "print the first lines of a file", "head [-n N] FILE", &[]),
+    p("head", "print the first lines of a file", "head [-n N] [FILE]", &[
+        "N defaults to 10; -nN and -N also work. Without FILE, reads stdin.",
+    ]),
     p("help", "list the built-in commands", "help", &["See also man -k."]),
     p("hexdump", "show bytes in hexadecimal", "hexdump [-C] [FILE...]", &[
         "-C adds the canonical ASCII column.",
@@ -178,7 +180,9 @@ pub const PAGES: &[Page] = &[
     p("source", "run a script in the current shell", "source PATH", &[]),
     p("ssh", "outbound SSH client", "ssh --user USER --auth password|publickey [--identity KEY_ID] [-p PORT] HOST [--command COMMAND]", &[]),
     p("stat", "show file status", "stat PATH...", &[]),
-    p("tail", "print the last lines of a file", "tail [-n N] FILE", &[]),
+    p("tail", "print the last lines of a file", "tail [-n N] [FILE]", &[
+        "N defaults to 10; -nN and -N also work. Without FILE, reads stdin.",
+    ]),
     p("take", "typed stage: keep the first N records", "... | take N", &[]),
     p("tar", "create, extract or list archives", "tar -c|-x|-t [-v] [-z] -f ARCHIVE [-C DIR] [PATH...]", &[
         "POSIX ustar with files, directories and symbolic links; -f - is stdin/stdout.",

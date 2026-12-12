@@ -139,79 +139,87 @@ pub fn cmd_wc(mut args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()
     Ok(())
 }
 
-// ─── head ─────────────────────────────────────────────────────────────────────
+// ─── head / tail ──────────────────────────────────────────────────────────────
 
-/// `head [-n N] <file>` — print first N lines (default 10).
-pub fn cmd_head(mut args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let mut n: usize = 10;
-    let mut path = "";
-    // Simple arg parsing: if first arg is "-n", consume the count.
-    loop {
-        match args.next() {
-            Some("-n") => {
-                if let Some(num) = args.next() {
-                    n = num.parse().unwrap_or(10);
-                }
-            }
-            Some(p) => {
-                path = p;
-                break;
-            }
-            None => break,
+/// Default line count of `head` and `tail`.
+const HEAD_TAIL_LINES: usize = 10;
+
+/// `[-n N | -nN | -N] [file]` → (line count, file operand or `""` for stdin).
+/// A count that does not parse is `Err` with the offending word.
+fn head_tail_args<'a>(
+    words: impl IntoIterator<Item = &'a str>,
+) -> Result<(usize, &'a str), &'a str> {
+    let mut n = HEAD_TAIL_LINES;
+    let mut words = words.into_iter();
+    while let Some(word) = words.next() {
+        let count = match word {
+            "-n" => words.next().ok_or(word)?,
+            _ if word.starts_with("-n") => &word[2..],
+            _ if word.len() > 1 && word.starts_with('-') => &word[1..],
+            _ => return Ok((n, word)),
+        };
+        n = count.parse().map_err(|_| count)?;
+    }
+    Ok((n, ""))
+}
+
+/// Shared body of `head` and `tail`: a file operand, else the pipe stdin.
+fn head_tail(
+    name: &str,
+    args: crate::text_engine::args::LegacyArgs<'_>,
+    pick: fn(Vec<&str>, usize) -> Vec<&str>,
+) -> ViResult<()> {
+    let (n, path) = match head_tail_args(args) {
+        Ok(parsed) => parsed,
+        Err(word) => {
+            crate::executor::shell_stderrln(&alloc::format!(
+                "{}: invalid number of lines: '{}'",
+                name,
+                word
+            ));
+            return Err(ViError::InvalidInput);
         }
-    }
-    if path.is_empty() {
-        crate::executor::shell_println("Usage: head [-n N] <file>");
-        return Ok(());
-    }
-    let data = read_file_bytes(path).map_err(|_| {
-        crate::executor::shell_stderr("head: cannot open '");
-        crate::executor::shell_stderr(path);
-        crate::executor::shell_stderrln("'");
-        ViError::NotFound
-    })?;
-    for line in collect_lines(&data).into_iter().take(n) {
+    };
+    let data = if path.is_empty() {
+        let stdin = crate::executor::shell_stdin();
+        if stdin.is_empty() {
+            crate::executor::shell_println(&alloc::format!("Usage: {} [-n N] [file]", name));
+            return Ok(());
+        }
+        stdin
+    } else {
+        read_file_bytes(path).map_err(|_| {
+            crate::executor::shell_stderrln(&alloc::format!("{}: cannot open '{}'", name, path));
+            ViError::NotFound
+        })?
+    };
+    for line in pick(collect_lines(&data), n) {
         crate::executor::shell_println(line);
     }
     Ok(())
 }
 
-// ─── tail ─────────────────────────────────────────────────────────────────────
+/// The first `n` of `lines`.
+fn first_lines(mut lines: Vec<&str>, n: usize) -> Vec<&str> {
+    lines.truncate(n);
+    lines
+}
 
-/// `tail [-n N] <file>` — print last N lines (default 10).
-pub fn cmd_tail(mut args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let mut n: usize = 10;
-    let mut path = "";
-    loop {
-        match args.next() {
-            Some("-n") => {
-                if let Some(num) = args.next() {
-                    n = num.parse().unwrap_or(10);
-                }
-            }
-            Some(p) => {
-                path = p;
-                break;
-            }
-            None => break,
-        }
-    }
-    if path.is_empty() {
-        crate::executor::shell_println("Usage: tail [-n N] <file>");
-        return Ok(());
-    }
-    let data = read_file_bytes(path).map_err(|_| {
-        crate::executor::shell_stderr("tail: cannot open '");
-        crate::executor::shell_stderr(path);
-        crate::executor::shell_stderrln("'");
-        ViError::NotFound
-    })?;
-    let lines = collect_lines(&data);
+/// The last `n` of `lines`.
+fn last_lines(mut lines: Vec<&str>, n: usize) -> Vec<&str> {
     let start = lines.len().saturating_sub(n);
-    for line in &lines[start..] {
-        crate::executor::shell_println(line);
-    }
-    Ok(())
+    lines.drain(..start);
+    lines
+}
+
+/// `head [-n N] [file]` — print the first N lines (default 10) of a file or the pipe.
+pub fn cmd_head(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
+    head_tail("head", args, first_lines)
+}
+
+/// `tail [-n N] [file]` — print the last N lines (default 10) of a file or the pipe.
+pub fn cmd_tail(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
+    head_tail("tail", args, last_lines)
 }
 
 // ─── Path Resolution ──────────────────────────────────────────────────────────
@@ -1264,6 +1272,33 @@ pub fn cmd_awk<'a>(mut args: core::str::SplitWhitespace<'a>) -> ViResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod head_tail_tests {
+    use super::*;
+
+    #[test]
+    fn counts_come_in_three_spellings_and_the_file_is_optional() {
+        assert_eq!(head_tail_args([]), Ok((10, "")));
+        assert_eq!(head_tail_args(["-n", "3"]), Ok((3, "")));
+        assert_eq!(head_tail_args(["-n3", "f.txt"]), Ok((3, "f.txt")));
+        assert_eq!(head_tail_args(["-5", "f.txt"]), Ok((5, "f.txt")));
+        assert_eq!(head_tail_args(["f.txt", "-n", "2"]), Ok((10, "f.txt")));
+        assert_eq!(head_tail_args(["-n", "x"]), Err("x"));
+        assert_eq!(head_tail_args(["-n"]), Err("-n"));
+        assert_eq!(head_tail_args(["-l"]), Err("l"));
+    }
+
+    #[test]
+    fn first_and_last_lines_clamp_to_what_exists() {
+        let lines = || collect_lines(b"a\nb\nc\n");
+        assert_eq!(first_lines(lines(), 2), ["a", "b"]);
+        assert_eq!(last_lines(lines(), 2), ["b", "c"]);
+        assert_eq!(first_lines(lines(), 9), ["a", "b", "c"]);
+        assert_eq!(last_lines(lines(), 9), ["a", "b", "c"]);
+        assert!(last_lines(lines(), 0).is_empty());
+    }
 }
 
 #[cfg(test)]
