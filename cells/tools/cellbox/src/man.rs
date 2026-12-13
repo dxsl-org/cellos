@@ -239,8 +239,12 @@ pub const PAGES: &[Page] = &[
     ]),
     p("rm", "remove files", "rm [-r] [-f] [-i] PATH...", &["Recursive removal only below /data/."]),
     p("rmdir", "remove empty directories", "rmdir [-p] [-v] DIR...", &[]),
-    p("sed", "stream editor", "sed [-n] SCRIPT [FILE]", &[
-        "One command: s/RE/REPL/[g][p], Np, /RE/p or /RE/d.",
+    p("sed", "stream editor", "sed [-n] [-E] [-s] [-i[SUFFIX]] (-e SCRIPT | -f FILE)... | SCRIPT [FILE...]", &[
+        "Commands, separated by ; or newlines: s/RE/REPL/[g][p][N][I] (\\1-\\9, &),",
+        "p d = y/abc/xyz/ a/i/c TEXT q/Q [CODE] h H g G x n and { ... } blocks.",
+        "Addresses: N, $, /RE/[I], ADDR1,ADDR2, ADDR,+N, and ! to negate.",
+        "-i edits each FILE in place (FILE+SUFFIX keeps the original). Regexes are",
+        "ERE-lite: groups are ( ), not \\( \\).",
     ]),
     p("select", "typed stage: keep some fields", "... | select FIELD...", &[]),
     p("seq", "print a sequence of numbers", "seq [FIRST [INCR]] LAST", &[]),

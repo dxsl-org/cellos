@@ -10,6 +10,8 @@ pub struct Replacement {
 enum ReplacementPart {
     Literal(String),
     Match,
+    /// `\\1`…`\\9`.
+    Group(usize),
 }
 
 impl Replacement {
@@ -27,6 +29,12 @@ impl Replacement {
                 let next = chars.next().ok_or(SedError::Parse("unterminated escape"))?;
                 match next {
                     value if value == delim || value == '\\' || value == '&' => literal.push(value),
+                    'n' => literal.push('\n'),
+                    't' => literal.push('\t'),
+                    digit @ '1'..='9' => {
+                        flush_literal(&mut parts, &mut literal);
+                        parts.push(ReplacementPart::Group(digit as usize - '0' as usize));
+                    }
                     value => {
                         literal.push('\\');
                         literal.push(value);
@@ -40,12 +48,26 @@ impl Replacement {
         Ok(Self { parts })
     }
 
-    pub fn expand(&self, matched: &str) -> String {
+    /// The highest `\\N` used (0 when none).
+    pub fn max_group(&self) -> usize {
+        self.parts
+            .iter()
+            .filter_map(|part| match part {
+                ReplacementPart::Group(n) => Some(*n),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// `groups[0]` is `\\1`; a group that did not take part is empty.
+    pub fn expand(&self, matched: &str, groups: &[&str]) -> String {
         let mut out = String::new();
         for part in &self.parts {
             match part {
                 ReplacementPart::Literal(literal) => out.push_str(literal),
                 ReplacementPart::Match => out.push_str(matched),
+                ReplacementPart::Group(n) => out.push_str(groups.get(n - 1).copied().unwrap_or("")),
             }
         }
         out
@@ -65,6 +87,6 @@ mod tests {
     #[test]
     fn decodes_escaped_delimiter_backslash_and_match() {
         let replacement = Replacement::compile(r"left\|\\\&-&", '|').expect("replacement parses");
-        assert_eq!(replacement.expand("MID"), r"left|\&-MID");
+        assert_eq!(replacement.expand("MID", &[]), r"left|\&-MID");
     }
 }

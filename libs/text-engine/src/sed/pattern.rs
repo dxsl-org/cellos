@@ -18,7 +18,9 @@ pub enum SedPattern {
 }
 
 impl SedPattern {
-    pub fn compile(raw: &str, delim: char) -> Result<Self, SedError> {
+    /// Compile an ERE-lite `raw` (the text between delimiters); `insensitive` is the
+    /// `I` flag.
+    pub fn compile(raw: &str, delim: char, insensitive: bool) -> Result<Self, SedError> {
         let pattern = normalize(raw, delim);
         if pattern.is_empty() {
             return Err(SedError::Parse("empty pattern"));
@@ -27,14 +29,14 @@ impl SedPattern {
             return Err(SedError::Parse("pattern exceeds 256-byte limit"));
         }
         let syntax_cfg = syntax::Config::new()
-            .case_insensitive(false)
+            .case_insensitive(insensitive)
             .unicode(false)
             .utf8(false)
             .nest_limit(MAX_AST_DEPTH);
         let hir = syntax::parse_with(&pattern, &syntax_cfg)
             .map_err(|_| SedError::Parse("invalid pattern"))?;
         validate_hir(&hir)?;
-        if looks_literal(&hir) && !pattern.contains('\\') {
+        if !insensitive && looks_literal(&hir) && !pattern.contains('\\') {
             return Ok(Self::Literal(pattern));
         }
         let nfa = NFA::compiler()
@@ -61,15 +63,27 @@ impl SedPattern {
         }
     }
 
+    /// Capture groups the pattern defines (`\\1`… may refer to them).
+    pub fn groups(&self) -> usize {
+        match self {
+            Self::Literal(_) => 0,
+            Self::Regex(regex) => regex.captures_len().saturating_sub(1),
+        }
+    }
+
+    /// Replace the `occurrence`-th match (1-based), and with `global` every later one.
     pub fn replace(
         &self,
         line: &str,
         replacement: &Replacement,
         global: bool,
+        occurrence: usize,
     ) -> Result<(String, bool), SedError> {
         match self {
-            Self::Literal(pattern) => replace_literal(line, pattern, replacement, global),
-            Self::Regex(regex) => replace_regex(line, regex, replacement, global),
+            Self::Literal(pattern) => {
+                replace_literal(line, pattern, replacement, global, occurrence)
+            }
+            Self::Regex(regex) => replace_regex(line, regex, replacement, global, occurrence),
         }
     }
 }
@@ -108,29 +122,32 @@ fn replace_literal(
     pattern: &str,
     replacement: &Replacement,
     global: bool,
+    occurrence: usize,
 ) -> Result<(String, bool), SedError> {
     let mut out = String::new();
-    let mut rest = line;
+    let mut last = 0usize;
+    let mut seen = 0usize;
     let mut changed = false;
-    while let Some(index) = rest.find(pattern) {
+    for (index, matched) in line.match_indices(pattern) {
+        seen += 1;
+        if seen < occurrence {
+            continue;
+        }
         changed = true;
-        out.push_str(&rest[..index]);
-        out.push_str(&replacement.expand(pattern));
+        out.push_str(&line[last..index]);
+        out.push_str(&replacement.expand(matched, &[]));
         validate_output_len(&out)?;
-        rest = &rest[index + pattern.len()..];
+        last = index + matched.len();
         if !global {
-            out.push_str(rest);
-            validate_output_len(&out)?;
-            return Ok((out, true));
+            break;
         }
     }
-    if changed {
-        out.push_str(rest);
-        validate_output_len(&out)?;
-        Ok((out, true))
-    } else {
-        Ok((String::from(line), false))
+    if !changed {
+        return Ok((String::from(line), false));
     }
+    out.push_str(&line[last..]);
+    validate_output_len(&out)?;
+    Ok((out, true))
 }
 
 fn replace_regex(
@@ -138,15 +155,30 @@ fn replace_regex(
     regex: &Regex,
     replacement: &Replacement,
     global: bool,
+    occurrence: usize,
 ) -> Result<(String, bool), SedError> {
     let mut out = String::new();
     let mut last = 0usize;
+    let mut seen = 0usize;
     let mut changed = false;
-    for matched in regex.find_iter(line.as_bytes()) {
+    for caps in regex.captures_iter(line.as_bytes()) {
+        let Some(whole) = caps.get_match() else {
+            continue;
+        };
+        seen += 1;
+        if seen < occurrence {
+            continue;
+        }
         changed = true;
-        let range = matched.start()..matched.end();
+        let range = whole.start()..whole.end();
+        let groups: alloc::vec::Vec<&str> = (1..caps.group_len())
+            .map(|g| {
+                caps.get_group(g)
+                    .map_or("", |span| &line[span.start..span.end])
+            })
+            .collect();
         out.push_str(&line[last..range.start]);
-        out.push_str(&replacement.expand(&line[range.clone()]));
+        out.push_str(&replacement.expand(&line[range.clone()], &groups));
         validate_output_len(&out)?;
         last = range.end;
         if !global {

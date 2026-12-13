@@ -4396,35 +4396,139 @@ fn cmd_grep_args(args: &[String]) -> i32 {
     crate::text_tools::grep::run(args)
 }
 
+/// `sed [-n] [-E|-r] [-s] [-i[SUFFIX]] (-e SCRIPT | -f FILE)... | SCRIPT [FILE...]`.
+/// Several files form one stream (line numbers go on, `$` is the last line of the
+/// last file) unless `-s` or `-i`; `-i` rewrites each file (keeping FILE+SUFFIX as a
+/// backup when SUFFIX is given). Patterns are always ERE-lite, so `-E`/`-r` change
+/// nothing. Status: 0, the `q N` code, or 2 on an error.
 fn cmd_sed_args(args: &[String]) -> i32 {
-    let mut cursor = ArgCursor::new(args);
+    let usage =
+        "Usage: sed [-n] [-E] [-s] [-i[SUFFIX]] (-e SCRIPT | -f FILE)... | SCRIPT [FILE...]";
     let mut suppress = false;
-    let expr = loop {
-        match cursor.next() {
-            Some("-n") => suppress = true,
-            Some(arg) => break String::from(arg),
-            None => return UtilityStatus::Error.exit_code(),
+    let mut separate = false;
+    let mut in_place: Option<String> = None;
+    let mut scripts: Vec<String> = Vec::new();
+    let mut files: Vec<&String> = Vec::new();
+    let mut flags_done = false;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if flags_done || arg == "-" || !arg.starts_with('-') {
+            files.push(arg);
+            continue;
         }
-    };
-    let path = cursor.next_owned();
-    if cursor.next().is_some() {
-        shell_println("sed: only one input file is supported");
-        return UtilityStatus::Error.exit_code();
+        match arg.as_str() {
+            "--" => flags_done = true,
+            "-n" | "--quiet" | "--silent" => suppress = true,
+            "-E" | "-r" | "--regexp-extended" => {}
+            "-s" | "--separate" => separate = true,
+            "-e" | "-f" => {
+                let Some(value) = it.next() else {
+                    return crate::cmd_text::fail(usage, 2);
+                };
+                if arg == "-e" {
+                    scripts.push(value.clone());
+                } else {
+                    match read_utility_text("sed", Some(&crate::cmd_fs::resolve_shell_path(value)))
+                    {
+                        Ok(text) => scripts.push(text),
+                        Err(code) => return code,
+                    }
+                }
+            }
+            a if a.starts_with("--expression=") => scripts.push(String::from(&a[13..])),
+            a if a.starts_with("-i") => in_place = Some(String::from(&a[2..])),
+            a if a.starts_with("--in-place") => {
+                in_place = Some(String::from(a.strip_prefix("--in-place=").unwrap_or("")));
+            }
+            a if a.starts_with("-e") => scripts.push(String::from(&a[2..])),
+            // `-ne`, `-nE`, `-ns`: clustered single-letter flags.
+            a if a.len() > 2
+                && a[1..]
+                    .bytes()
+                    .all(|b| matches!(b, b'n' | b'E' | b'r' | b's')) =>
+            {
+                suppress |= a.contains('n');
+                separate |= a.contains('s');
+            }
+            _ => return crate::cmd_text::fail(usage, 2),
+        }
     }
-    let text = match read_utility_text("sed", path.as_deref()) {
-        Ok(text) => text,
-        Err(code) => return code,
-    };
-    let output = match sed::execute(&expr, suppress, &text) {
-        Ok(output) => output,
-        Err(err) => {
-            shell_print("sed: ");
-            shell_println(err.message());
-            return UtilityStatus::Error.exit_code();
+    if scripts.is_empty() {
+        if files.is_empty() {
+            return crate::cmd_text::fail(usage, 2);
         }
+        scripts.push(files.remove(0).clone());
+    }
+    let script = match sed::compile(&scripts.join("\n")) {
+        Ok(script) => script,
+        Err(err) => return crate::cmd_text::fail(&alloc::format!("sed: {}", err.message()), 2),
     };
-    for line in output {
-        shell_println(&line);
+    if in_place.is_some() && files.is_empty() {
+        return crate::cmd_text::fail("sed: -i needs a FILE", 2);
+    }
+    let mut texts = Vec::new();
+    for file in &files {
+        let path = (file.as_str() != "-").then(|| crate::cmd_fs::resolve_shell_path(file));
+        match read_utility_text("sed", path.as_deref()) {
+            Ok(text) => texts.push((path, text)),
+            Err(code) => return code,
+        }
+    }
+    if files.is_empty() {
+        match read_utility_text("sed", None) {
+            Ok(text) => texts.push((None, text)),
+            Err(code) => return code,
+        }
+    }
+    let fail_run =
+        |err: sed::SedError| crate::cmd_text::fail(&alloc::format!("sed: {}", err.message()), 2);
+    if let Some(suffix) = in_place {
+        let mut status = 0;
+        for (path, text) in &texts {
+            let Some(path) = path else { continue };
+            let out = match sed::run(&script, suppress, &[text], &mut sed::SedState::default()) {
+                Ok(out) => out,
+                Err(err) => return fail_run(err),
+            };
+            let mut bytes = out.lines.join("\n").into_bytes();
+            if !out.lines.is_empty() {
+                bytes.push(b'\n');
+            }
+            let backup_ok = suffix.is_empty()
+                || crate::cmd_fs::write_file(&alloc::format!("{path}{suffix}"), text.as_bytes());
+            if !backup_ok || !crate::cmd_fs::write_file(path, &bytes) {
+                status = crate::cmd_text::fail(&alloc::format!("sed: cannot write '{path}'"), 4);
+                continue;
+            }
+            if out.quit {
+                return out.exit_code;
+            }
+        }
+        return status;
+    }
+    let groups: Vec<Vec<&str>> = if separate {
+        texts
+            .iter()
+            .map(|(_, text)| alloc::vec![text.as_str()])
+            .collect()
+    } else {
+        alloc::vec![texts.iter().map(|(_, text)| text.as_str()).collect()]
+    };
+    let mut state = sed::SedState::default();
+    for group in groups {
+        if separate {
+            state = sed::SedState::default();
+        }
+        let out = match sed::run(&script, suppress, &group, &mut state) {
+            Ok(out) => out,
+            Err(err) => return fail_run(err),
+        };
+        for line in &out.lines {
+            shell_println(line);
+        }
+        if out.quit {
+            return out.exit_code;
+        }
     }
     UtilityStatus::Selected.exit_code()
 }

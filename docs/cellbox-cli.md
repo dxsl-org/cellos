@@ -148,6 +148,8 @@ GUI Terminal attaches to the real shell/foreground session, interprets output an
 
 **grep flags (P3, 2026-12-14).** `-A/-B/-C N` (≤1024, groups split by `--`, context lines marked `-`), `-o` (each non-empty match on its own line), `-w` (a match touched by no `[A-Za-z0-9_]`; checked by the engine since the matcher refuses `\b`), `-l`/`-L` (`-L` exits 0 when it lists a file), `-m N`, `-h`/`-H` (stdin is `(standard input)`), `-R`, `-s`/`-I` accepted, GNU long options, and for `-r` walks `--include=GLOB`, `--exclude=GLOB`, `--exclude-dir=GLOB` (base-name globs). The 64 KiB aggregate input bound stays; `rg` remains the tool for large trees.
 
+**sed scripts (P3, 2026-12-14).** `sed` now runs whole scripts: commands separated by `;` or newlines, `{ … }` blocks, `#` comments; `s/RE/REPL/[g][p][N][I]` with `\1`–`\9`, `&`, `\n`, `\t`; `p d = y a i c q Q h H g G x n`; addresses `N`, `$`, `/RE/[I]`, `\cREc`, `A1,A2`, `A,+N` and `!`. Several `-e`/`-f` join into one script; several files are one stream unless `-s`; `-i[SUFFIX]` rewrites each file (backup when SUFFIX is given; written whole through VFS `Write`); `-E`/`-r` are accepted (patterns are always ERE-lite, so `\(…\)` is a literal and groups are `( )`); `q N` sets the status. Bounds: 8 KiB script, 256 commands, the 64 KiB/4096-record input limits.
+
 **Ctrl-C and builtin `cat` of disk files (Phase 10 S10-3b).**
 - **Ctrl-C:**
   - Builtin `sleep`, `top -b` and the wait between `top --records` frames end on Ctrl-C with `^C` and status 130.
