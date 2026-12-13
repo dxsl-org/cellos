@@ -245,6 +245,11 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `less` | InSuite |
 | builtin | `more` | InSuite |
 | builtin | `man` | InSuite |
+| builtin | `sh` | InSuite |
+| builtin | `set` | InSuite |
+| builtin | `shift` | InSuite |
+| builtin | `local` | InSuite |
+| builtin | `return` | InSuite |
 | sys-tool | `ls` | RetainedWorker |
 | sys-tool | `cat` | RetainedWorker |
 | sys-tool | `echo` | RetainedWorker |
@@ -372,10 +377,15 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `break` | Refused 2: shell state |
 | `continue` | Refused 2: shell state |
 | `completion` | Refused 2: shell state |
+| `set` | Refused 2: shell state |
+| `shift` | Refused 2: shell state |
+| `local` | Refused 2: shell state |
+| `return` | Refused 2: shell state |
 | `clear` | Refused 2: needs a terminal |
 | `exec` | Refused 2: launches a Cell |
 | `hv` | Refused 2: launches a Cell |
 | `xargs` | Refused 2: launches a Cell |
+| `sh` | Refused 2: launches a Cell |
 | `ssh` | ssh client child entry |
 | `select` | Refused 2: pipeline stage |
 | `where` | Refused 2: pipeline stage |

@@ -142,6 +142,9 @@ pub const PAGES: &[Page] = &[
         "Stores a link on CellosFS mounts (/srv, /data). Links are never followed;",
         "hard links do not exist.",
     ]),
+    p("local", "make a function variable local", "local NAME[=VALUE]...", &[
+        "The variable gets its previous value back when the function returns.",
+    ]),
     p("ls", "list directory contents", "ls [-a] [-l] [-F] [PATH]", &[
         "--records emits typed rows for the typed stages.",
     ]),
@@ -161,6 +164,9 @@ pub const PAGES: &[Page] = &[
     p("pwd", "print the working directory", "pwd", &[]),
     p("read", "read a line into a variable", "read [-s] [VAR]", &["-s does not echo."]),
     p("readlink", "print the target of symbolic links", "readlink PATH...", &[]),
+    p("return", "end a function, script or sourced file", "return [N]", &[
+        "N defaults to the last status.",
+    ]),
     p("rg", "search files recursively (ripgrep)", "rg [OPTIONS] PATTERN [PATH...]", &[
         "See rg --help for every option. Rows are typed search records; --text prints",
         "PATH:LINE:TEXT when not at the terminal.",
@@ -172,12 +178,25 @@ pub const PAGES: &[Page] = &[
     ]),
     p("select", "typed stage: keep some fields", "... | select FIELD...", &[]),
     p("seq", "print a sequence of numbers", "seq [FIRST [INCR]] LAST", &[]),
+    p("set", "shell options and positional parameters", "set [-e|+e] [-x|+x] [-- ARG...]", &[
+        "-e ends a script at the first failing command outside a condition; -x prints",
+        "each command (+ argv) on stderr. `set --` replaces $1 ...; `set` alone lists",
+        "the variables.",
+    ]),
+    p("sh", "run a shell script", "sh [-e] [-x] FILE [ARG...]  |  sh -c COMMAND [NAME [ARG...]]", &[
+        "The script gets its own variables, functions, $0 and $@; the working directory",
+        "is shared. exit N ends only the script. ./FILE runs a script whose first line is",
+        "#!/bin/sh or #!/bin/cellbox (or that has no #! line) the same way.",
+    ]),
+    p("shift", "drop positional parameters", "shift [N]", &[]),
     p("shutdown", "power off (use /bin/shutdown)", "shutdown", &[]),
     p("sleep", "wait for some seconds", "sleep SECONDS", &[]),
     p("snapshot", "save a whole-machine snapshot", "snapshot", &[]),
     p("sort", "sort lines", "sort [-n] [-r] [-u] [FILE]", &[]),
     p("sort-by", "typed stage: order records", "... | sort-by [--reverse] FIELD", &[]),
-    p("source", "run a script in the current shell", "source PATH", &[]),
+    p("source", "run a script in the current shell", "source PATH", &[
+        "Variables, functions and cd stay; return N ends the file. Also `. PATH`.",
+    ]),
     p("ssh", "outbound SSH client", "ssh --user USER --auth password|publickey [--identity KEY_ID] [-p PORT] HOST [--command COMMAND]", &[]),
     p("stat", "show file status", "stat PATH...", &[]),
     p("tail", "print the last lines of a file", "tail [-n N] [FILE]", &[

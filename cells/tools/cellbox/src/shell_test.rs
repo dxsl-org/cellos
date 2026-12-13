@@ -177,6 +177,77 @@ fn test_expansions(jobs: &mut Jobs) {
     );
 }
 
+fn test_scripts(jobs: &mut Jobs) {
+    exec(
+        jobs,
+        "cat <<'EOF' > /tmp/st_script.sh\n#!/bin/sh\n# comment\ncount() {\n  local n=0\n  for x in \"$@\"; do\n    n=$((n + 1))\n  done\n  echo $n\n}\necho $0 $# $1\nshift\ncount \"$@\"\ncase $1 in\n  *.rs|*.toml) echo rust ;;\n  *) echo other ;;\nesac\nif [ \"$2\" = q ]; then\n  exit 3\nfi\nSCRIPT_VAR=leak\necho tail\nEOF",
+    );
+    assert_equals(
+        jobs,
+        "sh runs a script with its own parameters",
+        "sh /tmp/st_script.sh a b.rs 'c d'",
+        "/tmp/st_script.sh 3 a\n2\nrust\ntail\n",
+    );
+    assert_equals(
+        jobs,
+        "script variables stay in the script",
+        "echo [$SCRIPT_VAR]",
+        "[]\n",
+    );
+    assert_equals(
+        jobs,
+        "exit ends only the script with its status",
+        "sh /tmp/st_script.sh a b.rs q ; echo $?",
+        "/tmp/st_script.sh 3 a\n2\nrust\n3\n",
+    );
+    assert_equals(
+        jobs,
+        "./FILE runs a #!/bin/sh script",
+        "/tmp/st_script.sh x y.c",
+        "/tmp/st_script.sh 2 x\n1\nother\ntail\n",
+    );
+    assert_equals(
+        jobs,
+        "set -e stops at the first failure outside a condition",
+        "sh -e -c 'if false; then :; fi; false || echo ok; false; echo never' ; echo $?",
+        "ok\n1\n",
+    );
+    assert_equals(
+        jobs,
+        "functions return and nest",
+        "f() { if [ $1 = 0 ]; then return 7; fi; f 0; }; f 1; echo $?",
+        "7\n",
+    );
+    assert_equals(
+        jobs,
+        "while with break and an inner loop",
+        "i=0; while true; do i=$((i+1)); for j in a b; do continue; done; if [ $i = 3 ]; then break; fi; done; echo $i",
+        "3\n",
+    );
+    assert_equals(
+        jobs,
+        "local restores the caller's value",
+        "LV=out; g() { local LV=in; echo $LV; }; g; echo $LV",
+        "in\nout\n",
+    );
+    exec(
+        jobs,
+        "printf 'SRC=1\\nreturn 4\\nSRC=2\\n' > /tmp/st_src.sh",
+    );
+    assert_equals(
+        jobs,
+        "source keeps variables and honours return",
+        "source /tmp/st_src.sh; echo $? $SRC",
+        "4 1\n",
+    );
+    assert_status(
+        jobs,
+        "a script syntax error runs nothing",
+        "sh -c 'echo x; fi'",
+        2,
+    );
+}
+
 fn test_stderr_redirect(jobs: &mut Jobs) {
     // Phase 1: 2> routes output to file (single-channel shell, stderr==stdout).
     exec(jobs, "echo STDERR_OUT 2> /tmp/st_stderr.txt");
@@ -1374,6 +1445,7 @@ pub fn run() {
     test_append_redirect(&mut jobs);
     test_heredoc(&mut jobs);
     test_expansions(&mut jobs);
+    test_scripts(&mut jobs);
     test_stderr_redirect(&mut jobs);
     test_pipe_grep(&mut jobs);
     test_grep_extended_flags(&mut jobs);

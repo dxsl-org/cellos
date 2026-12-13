@@ -12,6 +12,7 @@
 
 extern crate alloc;
 
+use crate::parser::Ast;
 use abi::cell_session::Status;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -21,12 +22,11 @@ use ostd::sync::Mutex;
 
 /// Variable slots. Setting a 65th variable is silently dropped.
 const MAX_VARS: usize = 64;
-/// Shell function slots. Defining a 9th function is silently dropped, as before.
-const MAX_FUNS: usize = 8;
+/// Shell function slots (P2.5: scripts define many). A 65th definition is refused.
+pub const MAX_FUNS: usize = 64;
 const KEY_LIMIT: usize = 31;
 /// Longest variable value kept (room for a `PATH` or a colored `PS1`).
 const VALUE_LIMIT: usize = 1023;
-const BODY_LIMIT: usize = 479;
 
 /// Stack of in-flight output captures; empty means "write to the console".
 ///
@@ -36,9 +36,25 @@ static SINK: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 /// Bytes a pipe made available on stdin for the command currently dispatching.
 static STDIN: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static VARS: Mutex<Vec<(Vec<u8>, Vec<u8>)>> = Mutex::new(Vec::new());
-static FUNS: Mutex<Vec<(Vec<u8>, Vec<u8>)>> = Mutex::new(Vec::new());
+/// Shell functions with their parsed bodies (P2.5).
+static FUNS: Mutex<Vec<(String, Ast)>> = Mutex::new(Vec::new());
 static EXIT_REQUEST: Mutex<Option<i32>> = Mutex::new(None);
 static LOOP_SIGNAL: Mutex<LoopSignal> = Mutex::new(LoopSignal::None);
+/// A pending `return N` (P2.5), consumed by the function / script / `source` it ends.
+static RETURN_REQUEST: Mutex<Option<i32>> = Mutex::new(None);
+/// `$1 …` of the running function or script (`$@`, `$#`, `shift`, `set --`).
+static POSITIONAL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// `$0`: the script name (empty: the interactive shell, shown as `sh`).
+static ARG0: Mutex<String> = Mutex::new(String::new());
+/// One frame per running function: the values `local` replaced, restored on return.
+static LOCALS: Mutex<Vec<LocalFrame>> = Mutex::new(Vec::new());
+
+/// The variables one function call made `local`, with the values to restore.
+type LocalFrame = Vec<(String, Option<String>)>;
+/// `set -e`: a failing command outside a condition ends the script.
+static ERREXIT: AtomicBool = AtomicBool::new(false);
+/// `set -x`: each command is printed (`+ argv`) on stderr before it runs.
+static XTRACE: AtomicBool = AtomicBool::new(false);
 static BG_SPAWN: AtomicBool = AtomicBool::new(false);
 /// Stack of stderr routes of the built-ins being dispatched (`2>`, `2>&1`); empty
 /// means diagnostics go to the terminal.
@@ -349,31 +365,171 @@ pub fn set_status(code: i32) {
     set_var("?", &alloc::format!("{}", code));
 }
 
+/// Every variable as `(name, value)`, sorted by name (`set` without operands).
+pub fn variables() -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = VARS
+        .lock()
+        .iter()
+        .filter_map(|(k, v)| Some((slot_str(k)?, slot_str(v)?)))
+        .collect();
+    list.sort();
+    list
+}
+
+// ── Positional parameters and `local` (P2.5) ─────────────────────────────────
+
+/// A copy of `$1 …`.
+pub fn positional() -> Vec<String> {
+    POSITIONAL.lock().clone()
+}
+
+/// Replace `$1 …`, returning the previous list (a caller restores it).
+pub fn replace_positional(args: Vec<String>) -> Vec<String> {
+    core::mem::replace(&mut POSITIONAL.lock(), args)
+}
+
+/// `shift N`: drop the first `n` parameters; `false` (nothing dropped) when fewer remain.
+pub fn shift_positional(n: usize) -> bool {
+    let mut args = POSITIONAL.lock();
+    if n > args.len() {
+        return false;
+    }
+    args.drain(..n);
+    true
+}
+
+/// `$0`: the running script's name, `sh` at the prompt.
+pub fn arg0() -> String {
+    let name = ARG0.lock().clone();
+    if name.is_empty() {
+        String::from("sh")
+    } else {
+        name
+    }
+}
+
+/// Open a `local` frame for a function call.
+pub fn push_local_frame() {
+    LOCALS.lock().push(Vec::new());
+}
+
+/// Close the innermost frame: every variable `local` touched gets its old value back.
+pub fn pop_local_frame() {
+    let frame = LOCALS.lock().pop().unwrap_or_default();
+    for (name, old) in frame.into_iter().rev() {
+        match old {
+            Some(value) => set_var(&name, &value),
+            None => unset_var(&name),
+        }
+    }
+}
+
+/// `local NAME`: remember NAME's value for the innermost frame (once). `false` outside
+/// a function.
+pub fn make_local(name: &str) -> bool {
+    let old = get_var(name);
+    let mut frames = LOCALS.lock();
+    let Some(frame) = frames.last_mut() else {
+        return false;
+    };
+    if !frame.iter().any(|(saved, _)| saved == name) {
+        frame.push((String::from(name), old));
+    }
+    true
+}
+
+// ── Options (P2.5) ───────────────────────────────────────────────────────────
+
+pub fn set_errexit(on: bool) {
+    ERREXIT.store(on, Ordering::SeqCst);
+}
+
+pub fn errexit() -> bool {
+    ERREXIT.load(Ordering::SeqCst)
+}
+
+pub fn set_xtrace(on: bool) {
+    XTRACE.store(on, Ordering::SeqCst);
+}
+
+pub fn xtrace() -> bool {
+    XTRACE.load(Ordering::SeqCst)
+}
+
+// ── Script contexts (P2.5) ───────────────────────────────────────────────────
+
+/// What a script run (`sh FILE`, `./FILE`) must not leak into its caller: it runs on
+/// copies of the variables and functions, with its own parameters, `$0`, options and
+/// `local` frames, and all of it is put back afterwards. The cwd is shared.
+pub struct Context {
+    vars: Vec<(Vec<u8>, Vec<u8>)>,
+    funs: Vec<(String, Ast)>,
+    positional: Vec<String>,
+    arg0: String,
+    locals: Vec<LocalFrame>,
+    errexit: bool,
+    xtrace: bool,
+}
+
+/// Enter a script context: the caller's state is saved (the script continues on
+/// copies of the variables and functions) and `$@`/`$0` become `args`/`name`.
+pub fn enter_script(name: &str, args: Vec<String>) -> Context {
+    Context {
+        vars: VARS.lock().clone(),
+        funs: FUNS.lock().clone(),
+        positional: replace_positional(args),
+        arg0: core::mem::replace(&mut ARG0.lock(), String::from(name)),
+        locals: core::mem::take(&mut *LOCALS.lock()),
+        errexit: errexit(),
+        xtrace: xtrace(),
+    }
+}
+
+/// Leave a script context: pending control flow is dropped and the caller's state
+/// comes back exactly as it was.
+pub fn leave_script(context: Context) {
+    reset_flow();
+    EXIT_REQUEST.lock().take();
+    *VARS.lock() = context.vars;
+    *FUNS.lock() = context.funs;
+    *POSITIONAL.lock() = context.positional;
+    *ARG0.lock() = context.arg0;
+    *LOCALS.lock() = context.locals;
+    set_errexit(context.errexit);
+    set_xtrace(context.xtrace);
+}
+
 // ── Shell functions ──────────────────────────────────────────────────────────
 
-pub fn define_function(name: &str, body: &str) {
-    put(
-        &mut FUNS.lock(),
-        slot_bytes(name, KEY_LIMIT),
-        slot_bytes(body, BODY_LIMIT),
-        MAX_FUNS,
-    );
+/// Define (or redefine) `name`; `false` when [`MAX_FUNS`] functions already exist.
+pub fn define_function(name: &str, body: &Ast) -> bool {
+    let mut funs = FUNS.lock();
+    if let Some(slot) = funs.iter_mut().find(|(k, _)| k == name) {
+        slot.1 = body.clone();
+        return true;
+    }
+    if funs.len() >= MAX_FUNS {
+        return false;
+    }
+    funs.push((String::from(name), body.clone()));
+    true
 }
 
 /// Names of the defined shell functions (Tab completion).
 pub fn function_names() -> Vec<String> {
-    FUNS.lock()
-        .iter()
-        .filter_map(|(name, _)| slot_str(name))
-        .collect()
+    FUNS.lock().iter().map(|(name, _)| name.clone()).collect()
 }
 
-pub fn get_function(name: &str) -> Option<String> {
-    let name = slot_bytes(name, KEY_LIMIT);
-    let funs = FUNS.lock();
-    funs.iter()
-        .find(|(k, _)| *k == name)
-        .and_then(|(_, b)| slot_str(b))
+pub fn has_function(name: &str) -> bool {
+    FUNS.lock().iter().any(|(k, _)| k == name)
+}
+
+/// A copy of `name`'s body (the call runs without holding the table).
+pub fn get_function(name: &str) -> Option<Ast> {
+    FUNS.lock()
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, body)| body.clone())
 }
 
 // ── Control signals ──────────────────────────────────────────────────────────
@@ -399,10 +555,32 @@ pub fn request_exit(code: i32) {
     *EXIT_REQUEST.lock() = Some(code);
 }
 
-/// Read and clear a pending `exit` request.
-#[cfg(not(feature = "shell_test"))] // reason: only the REPL loop can honour an exit request
+/// Read and clear a pending `exit` request (the REPL, a script run, `$(…)`).
 pub fn take_exit_request() -> Option<i32> {
     EXIT_REQUEST.lock().take()
+}
+
+pub fn request_return(code: i32) {
+    *RETURN_REQUEST.lock() = Some(code);
+}
+
+/// Read and clear a pending `return`.
+pub fn take_return() -> Option<i32> {
+    RETURN_REQUEST.lock().take()
+}
+
+/// True while `break`, `continue`, `return` or `exit` is unwinding: the rest of a
+/// command list is skipped.
+pub fn flow_pending() -> bool {
+    *LOOP_SIGNAL.lock() != LoopSignal::None
+        || RETURN_REQUEST.lock().is_some()
+        || EXIT_REQUEST.lock().is_some()
+}
+
+/// Drop a `break`/`continue`/`return` nothing consumed (a new prompt line starts clean).
+pub fn reset_flow() {
+    *LOOP_SIGNAL.lock() = LoopSignal::None;
+    RETURN_REQUEST.lock().take();
 }
 
 /// True while executing the command of an `Ast::Background` (`cmd &`).

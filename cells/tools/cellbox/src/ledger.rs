@@ -149,6 +149,11 @@ pub const LEDGER: &[Entry] = &[
     e(Builtin, "less", InSuite),
     e(Builtin, "more", InSuite),
     e(Builtin, "man", InSuite),
+    e(Builtin, "sh", InSuite),
+    e(Builtin, "set", InSuite),
+    e(Builtin, "shift", InSuite),
+    e(Builtin, "local", InSuite),
+    e(Builtin, "return", InSuite),
     // sys-tools (`cells/tools/sys-tools/Cargo.toml` [[bin]]): every one stays a separate ELF.
     e(SysTool, "ls", RetainedWorker),
     e(SysTool, "cat", RetainedWorker),
@@ -257,7 +262,7 @@ mod tests {
         // installer), plus the twelve B4 text/path tools (`cmd_text`), `df`/`du`/`xargs` and the
         // `cmd_files` tools `ln`/`readlink`/`chmod`/`tar`/`gzip`/`gunzip`/`zcat`, the pager
         // `less`/`more` and `man`.
-        assert_eq!(names_of(Builtin).len(), 87);
+        assert_eq!(names_of(Builtin).len(), 92);
         assert_eq!(names_of(SysTool).len(), 11);
         assert_eq!(names_of(NetTool).len(), 6);
     }

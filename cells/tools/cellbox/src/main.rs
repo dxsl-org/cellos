@@ -322,20 +322,32 @@ fn run_session_loop() -> Result<(), abi::cell_session::Status> {
             continue;
         }
         crate::history::record_history(&line);
-        // A heredoc (`cat <<EOF`) reads its body from the next lines, at a `> ` prompt.
-        for (delimiter, strip) in parser::heredoc_delimiters(&line) {
-            loop {
-                let Some(mut body) = executor::terminal_read_line("> ", &[])? else {
-                    break;
-                };
-                line.push('\n');
-                line.push_str(&body);
-                let closed = parser::closes_heredoc(&body, &delimiter, strip);
-                ostd::session::zeroize_string(&mut body);
-                if closed {
-                    break;
+        // A heredoc (`cat <<EOF`) reads its body from the next lines, and an unclosed
+        // construct (`if …`, `for …`, a trailing `|` or `\`) its continuation, at a `> `
+        // prompt. End of input there runs what was typed (the parser reports it).
+        let mut latest = line.clone();
+        loop {
+            for (delimiter, strip) in parser::heredoc_delimiters(&latest) {
+                while let Some(mut body) = executor::terminal_read_line("> ", &[])? {
+                    line.push('\n');
+                    line.push_str(&body);
+                    let closed = parser::closes_heredoc(&body, &delimiter, strip);
+                    ostd::session::zeroize_string(&mut body);
+                    if closed {
+                        break;
+                    }
                 }
             }
+            ostd::session::zeroize_string(&mut latest);
+            if !parser::needs_more(&line) {
+                break;
+            }
+            let Some(next) = executor::terminal_read_line("> ", &[])? else {
+                break;
+            };
+            line.push('\n');
+            line.push_str(&next);
+            latest = next;
         }
         run_line(&mut shell, &mut line)?;
         if let Some(code) = executor::take_exit_request() {

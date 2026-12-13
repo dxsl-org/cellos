@@ -1249,6 +1249,11 @@ pub const BUILTINS: &[&str] = &[
     "less",
     "more",
     "man",
+    "sh",
+    "set",
+    "shift",
+    "local",
+    "return",
 ];
 
 // ── Shell-global state ────────────────────────────────────────────────────────
@@ -1257,9 +1262,7 @@ pub const BUILTINS: &[&str] = &[
 // `shell_state` behind locks. These aliases keep the call sites in this module
 // short and mark which of them the rest of the crate may use.
 
-#[cfg(not(feature = "shell_test"))] // reason: only the REPL loop can honour an exit request
-pub use crate::shell_state::take_exit_request;
-pub use crate::shell_state::{define_function, request_exit};
+pub use crate::shell_state::{define_function, request_exit, take_exit_request};
 use crate::shell_state::{
     get_function, get_var, set_loop_signal, set_var, take_loop_signal, unset_var,
 };
@@ -1307,6 +1310,8 @@ fn run_capture(inner: &str) -> Result<String, SubstFailed> {
     let mut jobs = Jobs::new();
     let capture = CaptureGuard::new();
     let status = execute(&ast, &mut jobs);
+    // `$(exit N)` ends the substitution, not the shell.
+    let status = take_exit_request().unwrap_or(status);
     let bytes = capture.finish();
     SUBST_DEPTH.fetch_sub(1, Ordering::Relaxed);
     if interactive_top && status != 0 {
@@ -1458,6 +1463,17 @@ fn expand_token(s: &str) -> Result<String, SubstFailed> {
                         Some(name) => (true, name),
                         None => (false, inner),
                     };
+                    if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+                        // `${10}`, `${#1}`: a positional parameter.
+                        let value = positional_parameter(name);
+                        if length {
+                            result.push_str(&alloc::format!("{}", value.chars().count()));
+                        } else {
+                            result.push_str(&value);
+                        }
+                        i += close + 3;
+                        continue;
+                    }
                     if is_var_name(name) {
                         let mut value = get_var(name).unwrap_or_default();
                         if length {
@@ -1493,27 +1509,21 @@ fn expand_token(s: &str) -> Result<String, SubstFailed> {
             }
             if next == b'#' {
                 // $# — positional argument count.
-                if let Some(v) = get_var("#") {
-                    result.push_str(&v);
-                }
+                result.push_str(&alloc::format!("{}", state::positional().len()));
                 i += 2;
                 continue;
             }
-            if next == b'@' {
-                // $@ — all positional arguments joined with spaces.
-                if let Some(v) = get_var("@") {
-                    result.push_str(&v);
-                }
+            if next == b'@' || next == b'*' {
+                // $@ / $* — all positional arguments joined with spaces (a lone `"$@"`
+                // word expands to one word each, see `expand_args`).
+                result.push_str(&state::positional().join(" "));
                 i += 2;
                 continue;
             }
-            if next.is_ascii_digit() && next != b'0' {
-                // $1..$9 — single-digit positional parameter.
-                // Guarded by `next.is_ascii_digit()` above.
+            if next.is_ascii_digit() {
+                // $0 — the script name; $1..$9 — a single-digit positional parameter.
                 let key = core::str::from_utf8(&bytes[i + 1..i + 2]).unwrap_or("");
-                if let Some(v) = get_var(key) {
-                    result.push_str(&v);
-                }
+                result.push_str(&positional_parameter(key));
                 i += 2;
                 continue;
             }
@@ -1538,6 +1548,18 @@ fn expand_token(s: &str) -> Result<String, SubstFailed> {
         i += 1;
     }
     Ok(result)
+}
+
+/// `$0` (the script name) or `$N` (empty when unset).
+fn positional_parameter(digits: &str) -> String {
+    match digits.parse::<usize>() {
+        Ok(0) => state::arg0(),
+        Ok(n) => state::positional()
+            .into_iter()
+            .nth(n - 1)
+            .unwrap_or_default(),
+        Err(_) => String::new(),
+    }
 }
 
 /// A shell variable name: an ASCII letter or `_`, then letters, digits or `_`.
@@ -1618,6 +1640,13 @@ fn is_assignment_word(word: &Word) -> bool {
 fn expand_args(words: &[Word]) -> Result<Vec<String>, SubstFailed> {
     let mut argv = Vec::with_capacity(words.len());
     for word in words {
+        // `"$@"` (or a bare `$@`): one word per positional parameter, none when empty.
+        if let [segment] = word.segments.as_slice() {
+            if segment.text == "$@" && segment.quote != QuoteStyle::Single {
+                argv.extend(state::positional());
+                continue;
+            }
+        }
         let (plain, pattern) = expand_word_pattern(word)?;
         if is_assignment_word(word) || !crate::glob::has_glob(&pattern) {
             argv.push(plain);
@@ -1666,8 +1695,16 @@ pub fn capture_line(line: &str, jobs: &mut Jobs) -> Vec<u8> {
 pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
     match ast {
         Ast::Empty => 0,
-        Ast::Simple(cmd) => exec_simple(cmd, jobs),
-        Ast::Pipeline(cmds) => exec_pipeline(cmds, jobs),
+        Ast::Simple(cmd) => {
+            let code = exec_simple(cmd, jobs);
+            check_errexit(code);
+            code
+        }
+        Ast::Pipeline(cmds) => {
+            let code = exec_pipeline(cmds, jobs);
+            check_errexit(code);
+            code
+        }
         Ast::Invalid(reason) => reject_line(reason),
         Ast::BackgroundPipeline(cmds) => exec_background_line(cmds, jobs),
         Ast::Background(cmd) => {
@@ -1709,92 +1746,151 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
         Ast::Sequence(sub) => {
             let mut last = 0;
             for s in sub {
+                if state::flow_pending() {
+                    break;
+                }
                 last = execute(s, jobs);
             }
             last
         }
         Ast::Case { expr, arms } => {
-            let value = match expand_token(expr) {
+            let value = match expand_word(expr) {
                 Ok(value) => value,
-                Err(failed) => return failed.0,
+                Err(failed) => return failed.abort(),
             };
-            for (pattern, body) in arms {
-                if case_matches(pattern, &value) {
-                    execute(body, jobs);
-                    break;
+            for (patterns, body) in arms {
+                for pattern in patterns {
+                    let pattern = match expand_token(pattern) {
+                        Ok(pattern) => pattern,
+                        Err(failed) => return failed.abort(),
+                    };
+                    if crate::glob::matches_text(&pattern, &value) {
+                        return execute(body, jobs);
+                    }
                 }
             }
             0
         }
         Ast::FuncDef { name, body } => {
-            define_function(name, body);
-            0
+            if define_function(name, body) {
+                0
+            } else {
+                shell_stderrln(&alloc::format!(
+                    "shell: {name}: more than {} functions; not defined",
+                    state::MAX_FUNS
+                ));
+                state::set_status(1);
+                1
+            }
+        }
+        Ast::Not(inner) => {
+            let code = in_condition(|| execute(inner, jobs));
+            let code = i32::from(code == 0);
+            state::set_status(code);
+            code
         }
         Ast::And(left, right) => {
-            let code = execute(left, jobs);
-            if code == 0 {
+            let code = in_condition(|| execute(left, jobs));
+            if code == 0 && !state::flow_pending() {
                 execute(right, jobs)
             } else {
                 code
             }
         }
         Ast::Or(left, right) => {
-            let code = execute(left, jobs);
-            if code != 0 {
+            let code = in_condition(|| execute(left, jobs));
+            if code != 0 && !state::flow_pending() {
                 execute(right, jobs)
             } else {
                 code
             }
         }
         Ast::While { cond, body } => {
+            let mut last = 0;
             loop {
-                if execute(cond, jobs) != 0 {
+                let code = in_condition(|| execute(cond, jobs));
+                if code != 0 || state::flow_pending() {
                     break;
                 }
-                execute(body, jobs);
+                last = execute(body, jobs);
                 match take_loop_signal() {
                     LoopSignal::Break => break,
-                    LoopSignal::Continue => continue,
-                    LoopSignal::None => {}
+                    LoopSignal::Continue | LoopSignal::None => {}
+                }
+                if state::flow_pending() {
+                    break;
                 }
             }
-            0
+            state::set_status(last);
+            last
         }
         Ast::For { var, words, body } => {
-            let mut items: Vec<String> = Vec::new();
-            for word in words {
-                let plain = crate::glob::unescape(word);
-                if crate::glob::has_glob(word) {
-                    glob_into(word, plain, &mut items);
-                } else {
-                    items.push(plain);
-                }
-            }
-            'for_loop: for word in &items {
+            let items = match expand_args(words) {
+                Ok(items) => items,
+                Err(failed) => return failed.abort(),
+            };
+            let mut last = 0;
+            for word in &items {
                 set_var(var, word);
-                execute(body, jobs);
+                last = execute(body, jobs);
                 match take_loop_signal() {
-                    LoopSignal::Break => break 'for_loop,
-                    LoopSignal::Continue => continue 'for_loop,
-                    LoopSignal::None => {}
+                    LoopSignal::Break => break,
+                    LoopSignal::Continue | LoopSignal::None => {}
+                }
+                if state::flow_pending() {
+                    break;
                 }
             }
-            0
+            state::set_status(last);
+            last
         }
         Ast::If {
             cond,
             then_b,
             else_b,
         } => {
-            let code = execute(cond, jobs);
-            if code == 0 {
+            let code = in_condition(|| execute(cond, jobs));
+            if state::flow_pending() {
+                code
+            } else if code == 0 {
                 execute(then_b, jobs)
             } else if let Some(eb) = else_b {
                 execute(eb, jobs)
             } else {
+                state::set_status(0);
                 0
             }
         }
+    }
+}
+
+/// Nesting of condition contexts (`if`/`while` conditions, the left of `&&`/`||`,
+/// `!`): a failure there never triggers `set -e`.
+static CONDITION_DEPTH: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Run `f` as a condition (exempt from `set -e`).
+fn in_condition(f: impl FnOnce() -> i32) -> i32 {
+    CONDITION_DEPTH.fetch_add(1, Ordering::Relaxed);
+    let code = f();
+    CONDITION_DEPTH.fetch_sub(1, Ordering::Relaxed);
+    code
+}
+
+/// `set -e`: a command that failed outside a condition ends the script (or the shell).
+fn check_errexit(code: i32) {
+    if code != 0
+        && state::errexit()
+        && CONDITION_DEPTH.load(Ordering::Relaxed) == 0
+        && !state::flow_pending()
+    {
+        request_exit(code);
+    }
+}
+
+/// `set -x`: `+ argv` on stderr before a command runs.
+fn trace(argv: &[String]) {
+    if state::xtrace() {
+        shell_stderrln(&alloc::format!("+ {}", argv.join(" ")));
     }
 }
 
@@ -1929,6 +2025,8 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
                 // A publickey exec is an external byte stage: with its stdout redirected it is
                 // a one-stage pipeline (every other ssh keeps the foreground launch).
                 && typed::is_ssh_stage(&cmd.argv.iter().map(|word| word.text.clone()).collect::<Vec<String>>())));
+        // A shell script (`./build.sh > log`) runs in this shell, never as a Cell.
+        let redirected_external = redirected_external && script_text(&first.text).is_none();
         if typed::might_be_typed(&first.text, &args) || redirected_external {
             let stage = match stage_input(cmd) {
                 Ok(stage) => stage,
@@ -1938,6 +2036,7 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
                 Ok(stage) => stage,
                 Err(code) => return code,
             };
+            trace(&stage.argv);
             let admission = if captured && cmd.redirects.is_empty() {
                 typed::admit_captured_external(&stage)
             } else {
@@ -2728,6 +2827,7 @@ fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
         Ok(expanded) => expanded,
         Err(code) => return code,
     };
+    trace(&expanded);
     let prog: &str = &expanded[0];
     let args: Vec<String> = expanded[1..].to_vec();
 
@@ -2964,45 +3064,6 @@ fn run_builtin_redirected(
         }
     }
     status
-}
-
-/// Match a case pattern against a value.
-///
-/// `*` is a catch-all; everything else is exact string equality.
-fn case_matches(pattern: &str, value: &str) -> bool {
-    pattern == "*" || pattern == value
-}
-
-/// Convert a small positional-arg index (1-9) to an owned `String` key.
-///
-/// Avoids `i32_to_str` which writes to a single shared static buffer —
-/// calling it twice invalidates the first result while the second is alive.
-fn usize_key(n: usize) -> String {
-    let digit = b'0' + (n as u8).min(9);
-    // SAFETY: `digit` is always a valid ASCII byte.
-    String::from(digit as char) // `digit` is b'0'..=b'9', so this is ASCII
-}
-
-/// Convert a small non-negative integer to a &str backed by a fixed buffer.
-///
-/// Returns "0" for 0, the decimal string for 1-127, and "1" for anything else.
-/// Used only for the bounded positional-argument count, never command statuses.
-fn i32_to_str(n: i32) -> &'static str {
-    // Use a 'static lookup table for the most common exit codes (0–9).
-    match n {
-        0 => "0",
-        1 => "1",
-        2 => "2",
-        3 => "3",
-        4 => "4",
-        5 => "5",
-        6 => "6",
-        7 => "7",
-        8 => "8",
-        9 => "9",
-        127 => "127",
-        _ => "1",
-    }
 }
 
 /// One catalog command's implementation: a legacy `ViResult` helper (Ok → 0, Err → 1)
@@ -3260,7 +3321,12 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
             ));
             2
         }
-        "source" | "." => cmd_source(args, jobs).map(|_| 0).unwrap_or(1),
+        "source" | "." => cmd_source(args, jobs),
+        "sh" => cmd_sh(args, jobs),
+        "set" => cmd_set(args),
+        "shift" => cmd_shift(args),
+        "local" => cmd_local(args),
+        "return" => cmd_return(args),
         "break" => {
             set_loop_signal(LoopSignal::Break);
             0
@@ -3274,12 +3340,13 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
             cmd_read(&refs).map(|_| 0).unwrap_or(1)
         }
         "exit" => {
+            // `exit` alone keeps the last status (`false; exit` ends with 1).
             let code = args
                 .first()
                 .and_then(|s| s.parse::<i32>().ok())
-                .unwrap_or(0);
+                .unwrap_or_else(last_status);
             request_exit(code);
-            0
+            code
         }
         "unset" => {
             for name in args {
@@ -3289,41 +3356,294 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
         }
         _ => {
             if let Some(body) = get_function(prog) {
-                let nargs = args.len().min(9);
-                let mut saved: Vec<(String, Option<String>)> = Vec::with_capacity(nargs + 2);
-                for i in 1..=nargs {
-                    let key = usize_key(i);
-                    saved.push((key.clone(), get_var(&key)));
-                }
-                saved.push((String::from("#"), get_var("#")));
-                saved.push((String::from("@"), get_var("@")));
-                for i in 1..=nargs {
-                    set_var(&usize_key(i), &args[i - 1]);
-                }
-                set_var("#", i32_to_str(nargs as i32));
-                set_var("@", &args.join(" "));
-                let mut buf = [0u8; 480];
-                let bb = body.as_bytes();
-                let blen = bb.len().min(479);
-                buf[..blen].copy_from_slice(&bb[..blen]);
-                let result = if let Ok(s) = core::str::from_utf8(&buf[..blen]) {
-                    let ast = crate::parser::parse(s);
-                    execute(&ast, jobs)
-                } else {
-                    1
-                };
-                for (k, v) in &saved {
-                    match v {
-                        Some(old) => set_var(k, old),
-                        None => unset_var(k),
-                    }
-                }
-                result
+                call_function(prog, &body, args, jobs)
+            } else if let Some(text) = script_text(prog) {
+                run_script(prog, &text, args.to_vec(), jobs)
             } else {
                 spawn_external(prog, args)
             }
         }
     }
+}
+
+/// `$?` as a number.
+fn last_status() -> i32 {
+    get_var("?").and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+/// Deepest function call nesting (each level recurses through the executor).
+const MAX_CALL_DEPTH: usize = 32;
+/// Deepest script nesting (`sh` running `sh`, a script sourcing itself).
+const MAX_SCRIPT_DEPTH: usize = 8;
+/// Largest script `sh`, `./FILE` and `source` read.
+const SCRIPT_MAX: usize = 256 * 1024;
+
+/// Function calls, scripts and `source` files running: `return` is valid inside one.
+static RETURN_SCOPE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static CALL_DEPTH: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static SCRIPT_DEPTH: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Run a shell function: `$1 …` become `args`, `local` gets a frame, `return N` ends it.
+fn call_function(name: &str, body: &Ast, args: &[String], jobs: &mut Jobs) -> i32 {
+    if CALL_DEPTH.load(Ordering::Relaxed) >= MAX_CALL_DEPTH {
+        shell_stderrln(&alloc::format!(
+            "shell: {name}: functions nested deeper than {MAX_CALL_DEPTH}"
+        ));
+        return 1;
+    }
+    CALL_DEPTH.fetch_add(1, Ordering::Relaxed);
+    RETURN_SCOPE.fetch_add(1, Ordering::Relaxed);
+    let saved = state::replace_positional(args.to_vec());
+    state::push_local_frame();
+    let mut code = execute(body, jobs);
+    state::pop_local_frame();
+    state::replace_positional(saved);
+    if let Some(returned) = state::take_return() {
+        code = returned;
+    }
+    RETURN_SCOPE.fetch_sub(1, Ordering::Relaxed);
+    CALL_DEPTH.fetch_sub(1, Ordering::Relaxed);
+    code
+}
+
+/// The text of the shell script `prog` names, or `None` when `prog` is not one: only a
+/// path (it has a `/`) to a readable file of at most [`SCRIPT_MAX`] bytes that is not
+/// an ELF image and either starts with `#!` naming `sh`/`cellbox` (directly or through
+/// `env`) or has no `#!` line at all (POSIX runs those with the shell). Any other
+/// interpreter is left to the external launch.
+fn script_text(prog: &str) -> Option<String> {
+    if !prog.contains('/') || cfg!(test) {
+        return None;
+    }
+    let path = crate::cmd_fs::resolve_shell_path(prog);
+    match crate::cmd_fs::stat_file_vfs(&path) {
+        Some((size, false)) if size <= SCRIPT_MAX => {}
+        _ => return None,
+    }
+    let bytes = crate::cmd_fs::read_file_vfs_owned(&path, SCRIPT_MAX).ok()?;
+    if bytes.starts_with(b"\x7fELF") || !shell_shebang(&bytes) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// True when `text` has no `#!` line or one that names the shell.
+fn shell_shebang(text: &[u8]) -> bool {
+    let Some(line) = text.strip_prefix(b"#!") else {
+        return true;
+    };
+    let line = line.split(|&b| b == b'\n').next().unwrap_or(&[]);
+    let line = core::str::from_utf8(line).unwrap_or("");
+    let mut words = line.split_whitespace();
+    let mut program = words.next().unwrap_or("");
+    if program.rsplit('/').next() == Some("env") {
+        program = words.next().unwrap_or("");
+    }
+    matches!(program.rsplit('/').next(), Some("sh" | "cellbox"))
+}
+
+/// Run script `text` as `name` in a script context ([`state::enter_script`]): its own
+/// variables (copies), functions, `$0 $@`, options; `exit N` ends only the script and
+/// is its status. The cwd is shared.
+fn run_script(name: &str, text: &str, args: Vec<String>, jobs: &mut Jobs) -> i32 {
+    run_script_with(name, text, args, &[], jobs)
+}
+
+fn run_script_with(
+    name: &str,
+    text: &str,
+    args: Vec<String>,
+    options: &[char],
+    jobs: &mut Jobs,
+) -> i32 {
+    if SCRIPT_DEPTH.load(Ordering::Relaxed) >= MAX_SCRIPT_DEPTH {
+        shell_stderrln(&alloc::format!(
+            "sh: {name}: scripts nested deeper than {MAX_SCRIPT_DEPTH}"
+        ));
+        return 2;
+    }
+    let ast = match crate::parser::parse(text) {
+        Ast::Invalid(reason) => {
+            shell_stderrln(&alloc::format!("sh: {name}: {reason}; nothing was run"));
+            return 2;
+        }
+        ast => ast,
+    };
+    SCRIPT_DEPTH.fetch_add(1, Ordering::Relaxed);
+    RETURN_SCOPE.fetch_add(1, Ordering::Relaxed);
+    let context = state::enter_script(name, args);
+    for option in options {
+        match option {
+            'e' => state::set_errexit(true),
+            'x' => state::set_xtrace(true),
+            _ => {}
+        }
+    }
+    // Conditions of the caller do not exempt the script from its own `set -e`.
+    let outer_conditions = CONDITION_DEPTH.swap(0, Ordering::Relaxed);
+    let mut code = execute(&ast, jobs);
+    if let Some(returned) = state::take_return() {
+        code = returned;
+    }
+    if let Some(exit) = take_exit_request() {
+        code = exit;
+    }
+    CONDITION_DEPTH.store(outer_conditions, Ordering::Relaxed);
+    state::leave_script(context);
+    RETURN_SCOPE.fetch_sub(1, Ordering::Relaxed);
+    SCRIPT_DEPTH.fetch_sub(1, Ordering::Relaxed);
+    state::set_status(code);
+    code
+}
+
+/// `sh [-e] [-x] FILE [ARG…]` / `sh -c LINE [NAME [ARG…]]` — run a script in a script
+/// context. `sh` alone does not nest a second interactive shell.
+fn cmd_sh(args: &[String], jobs: &mut Jobs) -> i32 {
+    let mut options = Vec::new();
+    let mut rest = args;
+    let mut command = false;
+    while let Some((first, tail)) = rest.split_first() {
+        let Some(flags) = first.strip_prefix('-').filter(|f| !f.is_empty()) else {
+            break;
+        };
+        if flags == "-" {
+            rest = tail;
+            break;
+        }
+        if !flags.chars().all(|c| matches!(c, 'e' | 'x' | 'c')) {
+            shell_stderrln("Usage: sh [-e] [-x] FILE [ARG...]  |  sh -c COMMAND [NAME [ARG...]]");
+            return 2;
+        }
+        command |= flags.contains('c');
+        options.extend(flags.chars().filter(|&c| c != 'c'));
+        rest = tail;
+    }
+    let Some((first, tail)) = rest.split_first() else {
+        shell_stderr(crate::oneshot::SHELL_DOES_NOT_NEST);
+        return 2;
+    };
+    if command {
+        let (name, args) = match tail.split_first() {
+            Some((name, args)) => (name.as_str(), args.to_vec()),
+            None => ("sh", Vec::new()),
+        };
+        return run_script_with(name, first, args, &options, jobs);
+    }
+    let path = crate::cmd_fs::resolve_shell_path(first);
+    let bytes = match crate::cmd_fs::read_file_vfs_owned(&path, SCRIPT_MAX) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            shell_stderrln(&alloc::format!(
+                "sh: {first}: cannot read (missing, a directory or over {} KiB)",
+                SCRIPT_MAX / 1024
+            ));
+            return 127;
+        }
+    };
+    let Ok(text) = core::str::from_utf8(&bytes) else {
+        shell_stderrln(&alloc::format!("sh: {first}: not a text file"));
+        return 126;
+    };
+    run_script_with(first, text, tail.to_vec(), &options, jobs)
+}
+
+/// `set` — list variables; `set -e/+e/-x/+x` toggle the options; `set -- ARG…` (or
+/// operands after the options) replace the positional parameters.
+fn cmd_set(args: &[String]) -> i32 {
+    if args.is_empty() {
+        for (name, value) in state::variables() {
+            shell_println(&alloc::format!("{name}={value}"));
+        }
+        return 0;
+    }
+    let mut rest = args;
+    while let Some((first, tail)) = rest.split_first() {
+        if first == "--" {
+            state::replace_positional(tail.to_vec());
+            return 0;
+        }
+        let (on, flags) = match (first.strip_prefix('-'), first.strip_prefix('+')) {
+            (Some(flags), _) if !flags.is_empty() => (true, flags),
+            (_, Some(flags)) if !flags.is_empty() => (false, flags),
+            _ => break,
+        };
+        for flag in flags.chars() {
+            match flag {
+                'e' => state::set_errexit(on),
+                'x' => state::set_xtrace(on),
+                _ => {
+                    shell_stderrln(&alloc::format!(
+                        "set: -{flag}: unsupported option (supported: -e, -x, --)"
+                    ));
+                    return 2;
+                }
+            }
+        }
+        rest = tail;
+    }
+    if !rest.is_empty() {
+        state::replace_positional(rest.to_vec());
+    }
+    0
+}
+
+/// `shift [N]` — drop the first N (default 1) positional parameters.
+fn cmd_shift(args: &[String]) -> i32 {
+    let n = match args.first().map(|n| n.parse::<usize>()) {
+        None => 1,
+        Some(Ok(n)) => n,
+        Some(Err(_)) => {
+            shell_stderrln("shift: N must be a non-negative number");
+            return 2;
+        }
+    };
+    if state::shift_positional(n) {
+        0
+    } else {
+        shell_stderrln("shift: shift count out of range");
+        1
+    }
+}
+
+/// `local NAME[=VALUE]…` — the variable gets its old value back when the function returns.
+fn cmd_local(args: &[String]) -> i32 {
+    for arg in args {
+        let (name, value) = match arg.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (arg.as_str(), None),
+        };
+        if !is_var_name(name) {
+            shell_stderrln(&alloc::format!("local: `{arg}`: not a valid name"));
+            return 2;
+        }
+        if !state::make_local(name) {
+            shell_stderrln("local: can only be used in a function");
+            return 1;
+        }
+        if let Some(value) = value {
+            set_var(name, value);
+        }
+    }
+    0
+}
+
+/// `return [N]` — end the running function, script or `source` file with status N
+/// (default `$?`).
+fn cmd_return(args: &[String]) -> i32 {
+    let code = match args.first().map(|n| n.parse::<i32>()) {
+        None => last_status(),
+        Some(Ok(n)) => n,
+        Some(Err(_)) => {
+            shell_stderrln("return: N must be a number");
+            return 2;
+        }
+    };
+    if RETURN_SCOPE.load(Ordering::Relaxed) == 0 {
+        shell_stderrln("return: can only be used in a function, a script or a sourced file");
+        return 1;
+    }
+    state::request_return(code);
+    code
 }
 
 /// Print all jobs: id, state, name, and for finished pipelines the whole-job
@@ -3470,30 +3790,43 @@ fn cmd_read(args: &[&str]) -> ViResult<()> {
     Ok(())
 }
 
-/// `source <path>` — read a shell script from VFS and execute each line.
-///
-/// Lines starting with `#` and blank lines are skipped. The script runs in the
-/// current shell's Jobs context, so spawns from the script are tracked normally.
-/// Maximum script size is 4096 bytes (same limit as VFS OP_READ reply).
-fn cmd_source(args: &[String], jobs: &mut Jobs) -> ViResult<()> {
-    let path = match args.first() {
-        Some(p) => p.as_str(),
-        None => {
-            shell_stderrln("Usage: source <path>");
-            return Ok(());
-        }
+/// `source PATH` / `. PATH` — run a script in the current shell (its variables,
+/// functions and `cd` stay). The whole file is parsed first (a syntax error runs
+/// nothing); `return N` ends it with status N. At most [`SCRIPT_MAX`] bytes.
+fn cmd_source(args: &[String], jobs: &mut Jobs) -> i32 {
+    let Some(path) = args.first() else {
+        shell_stderrln("Usage: source <path>");
+        return 2;
     };
-    let bytes = crate::cmd_fs::read_file_vfs_owned(path, 4096).inspect_err(|_| {
+    let resolved = crate::cmd_fs::resolve_shell_path(path);
+    let Ok(bytes) = crate::cmd_fs::read_file_vfs_owned(&resolved, SCRIPT_MAX) else {
         shell_stderr("source: cannot open '");
         shell_stderr(path);
         shell_stderrln("'");
-    })?;
-    let content = core::str::from_utf8(&bytes).unwrap_or("");
-    for unit in crate::parser::group_lines(content) {
-        let ast = crate::parser::parse(&unit);
-        execute(&ast, jobs);
+        return 1;
+    };
+    let ast = match crate::parser::parse(&String::from_utf8_lossy(&bytes)) {
+        Ast::Invalid(reason) => {
+            shell_stderrln(&alloc::format!("source: {path}: {reason}; nothing was run"));
+            return 2;
+        }
+        ast => ast,
+    };
+    if SCRIPT_DEPTH.load(Ordering::Relaxed) >= MAX_SCRIPT_DEPTH {
+        shell_stderrln(&alloc::format!(
+            "source: {path}: scripts nested deeper than {MAX_SCRIPT_DEPTH}"
+        ));
+        return 2;
     }
-    Ok(())
+    SCRIPT_DEPTH.fetch_add(1, Ordering::Relaxed);
+    RETURN_SCOPE.fetch_add(1, Ordering::Relaxed);
+    let mut code = execute(&ast, jobs);
+    if let Some(returned) = state::take_return() {
+        code = returned;
+    }
+    RETURN_SCOPE.fetch_sub(1, Ordering::Relaxed);
+    SCRIPT_DEPTH.fetch_sub(1, Ordering::Relaxed);
+    code
 }
 
 /// Wait for the foreground child `tid` of the legacy shell (no terminal session)
@@ -3945,6 +4278,42 @@ mod tests {
             parse("echo $((1/0))"),
             Ast::Simple(cmd) if expand_word(&cmd.argv[1]).is_err()
         ));
+    }
+
+    #[test]
+    fn shebangs_that_name_the_shell_run_in_the_shell() {
+        use super::shell_shebang;
+        assert!(shell_shebang(b"echo hi\n"));
+        assert!(shell_shebang(b"#!/bin/sh\necho"));
+        assert!(shell_shebang(b"#!/bin/cellbox\n"));
+        assert!(shell_shebang(b"#! /usr/bin/env sh\n"));
+        assert!(!shell_shebang(b"#!/bin/python\nprint(1)"));
+        assert!(!shell_shebang(b"#!/usr/bin/env lua\n"));
+    }
+
+    #[test]
+    fn positional_parameters_expand() {
+        let saved = crate::shell_state::replace_positional(
+            ["a", "b c", "d", "e", "f", "g", "h", "i", "j", "ten"]
+                .map(alloc::string::String::from)
+                .to_vec(),
+        );
+        assert_eq!(expanded_arg("echo $#"), "10");
+        assert_eq!(expanded_arg("echo $2"), "b c");
+        assert_eq!(expanded_arg("echo ${10}"), "ten");
+        assert_eq!(expanded_arg("echo $10"), "a0");
+        assert_eq!(expanded_arg("echo $0"), "sh");
+        assert_eq!(expanded_arg("echo ${#2}"), "3");
+        let Ast::Simple(cmd) = parse("echo \"$@\" x") else {
+            panic!("expected simple");
+        };
+        let argv = super::expand_args(&cmd.argv).expect("expands");
+        assert_eq!(argv.len(), 12);
+        assert_eq!(argv[2], "b c");
+        assert!(crate::shell_state::shift_positional(9));
+        assert_eq!(expanded_arg("echo $1"), "ten");
+        assert!(!crate::shell_state::shift_positional(2));
+        crate::shell_state::replace_positional(saved);
     }
 
     #[test]

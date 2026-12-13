@@ -179,7 +179,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [x] **P1 dòng lệnh:** `line_edit.rs` (con trỏ, phím readline, Ctrl-R, Tab lệnh/path), lịch sử bền
   `/data/.cellbox_history` + `HISTFILE` (D5), `PS1` (mặc định vẫn `Cellos > `), `cd`/`cd -`/`~` → `/data`,
   `/data/.cellboxrc` (D6), biến shell 64 × 1023 B, output job giữ lại khi đang mở `less`/`edit`/`top`.
-- [ ] P2 ngôn ngữ shell · P3 lệnh + cờ · P4 mtime (D1) · P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
+- [ ] **P2 ngôn ngữ shell:** xong P2.1 glob, P2.2 redirect fd, P2.3 heredoc, P2.4 `$(( ))`/`${VAR…}`/`$()` lồng,
+  P2.5 script (parser đệ quy: `if/elif/while/until/for/case/{}`/hàm lồng nhiều dòng, prompt `> ` đọc tiếp;
+  `sh FILE`/`sh -c`/`./FILE` ngữ cảnh riêng, `$0 ${10} "$@" shift set -e/-x/-- local return`); còn P2.6 env, P2.7.
+- [ ] P3 lệnh + cờ · P4 mtime (D1) · P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
   shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap

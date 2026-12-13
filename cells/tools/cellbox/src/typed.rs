@@ -197,7 +197,7 @@ pub enum CmdClass {
 
 const STATEFUL: &[&str] = &[
     "cd", "alias", "unalias", "export", "unset", "read", "source", ".", "exit", "break",
-    "continue", "fg", "bg", "exec",
+    "continue", "fg", "bg", "exec", "set", "shift", "local", "return",
 ];
 
 const BUILTINS: &[&str] = &[
@@ -207,7 +207,7 @@ const BUILTINS: &[&str] = &[
     "sed", "awk", "snapshot", "hv", "shutdown", "clear", "help", "jobs", "test", "[", "machine",
     "pkg", "basename", "cut", "diff", "dirname", "false", "hexdump", "printf", "seq", "stat", "tr",
     "true", "which", "df", "du", "xargs", "ln", "readlink", "chmod", "tar", "gzip", "gunzip",
-    "zcat", "less", "more", "man",
+    "zcat", "less", "more", "man", "sh",
 ];
 
 fn is_assignment(argv: &[String]) -> bool {
@@ -262,7 +262,7 @@ pub fn classify_command(argv: &[String]) -> CmdClass {
     if BUILTINS.contains(&prog) {
         return CmdClass::Builtin;
     }
-    if crate::shell_state::get_function(prog).is_some() {
+    if crate::shell_state::has_function(prog) {
         return CmdClass::Function;
     }
     CmdClass::External

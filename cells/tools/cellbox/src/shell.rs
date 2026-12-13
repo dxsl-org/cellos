@@ -167,6 +167,8 @@ impl<'a> ViShell<'a> {
 
         // ── Parse + execute ───────────────────────────────────────────────
         let ast = parser::parse(effective);
+        // A `break`/`return` typed at the prompt unwinds nothing into the next line.
+        crate::shell_state::reset_flow();
         // Finished background jobs show as Done in `jobs` once, then are dropped below.
         crate::bgjobs::report(&mut self.jobs);
         executor::execute(&ast, &mut self.jobs);

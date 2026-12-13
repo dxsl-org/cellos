@@ -9,10 +9,15 @@
 //!   - Background: `sleep 10 &`
 //!   - Sequence: `echo a ; echo b`
 //!
-//! Intentionally simple: no subshells, no quoting beyond `"..."`, no globs.
+//!   - Lists over lines, `&&`, `||`, `!`, `{ …; }`, nested and multi-line `if`/`elif`/
+//!     `else`, `while`, `until`, `for`, `case` (glob patterns), `name() { … }` (P2.5)
+//!   - `\` at the end of a line continues it; a quoted string may span lines
+//!
+//! No subshells `( … )`, no backslash escapes inside a line, no field splitting.
 
 extern crate alloc;
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -123,7 +128,7 @@ impl Cmd {
     }
 }
 
-/// Top-level abstract syntax tree for one shell line.
+/// Top-level abstract syntax tree for one shell line or script.
 #[derive(Debug, Clone)]
 pub enum Ast {
     /// Empty input.
@@ -139,54 +144,40 @@ pub enum Ast {
     /// `cmd &` — run in background.
     Background(Cmd),
     /// Syntax the grammar rejects (misplaced `&`, empty pipeline stage, redirect
-    /// without a target). Carries the one-line reason; executes nothing.
+    /// without a target, an unclosed compound command). Carries the one-line reason;
+    /// executes nothing.
     Invalid(&'static str),
-    /// `cmd1 ; cmd2` — sequential execution.
+    /// `cmd1 ; cmd2` (or one per line) — sequential execution.
     Sequence(Vec<Ast>),
     /// `cmd1 && cmd2` — run cmd2 only if cmd1 exits 0 (success).
-    And(alloc::boxed::Box<Ast>, alloc::boxed::Box<Ast>),
+    And(Box<Ast>, Box<Ast>),
     /// `cmd1 || cmd2` — run cmd2 only if cmd1 exits non-zero (failure).
-    Or(alloc::boxed::Box<Ast>, alloc::boxed::Box<Ast>),
-    /// `while COND; do BODY; done` — loop while COND exits 0.
-    While {
-        cond: alloc::boxed::Box<Ast>,
-        body: alloc::boxed::Box<Ast>,
-    },
-    /// `name() { body; }` — define a shell function.
-    ///
-    /// The body is stored as a reconstructed string; the executor registers it
-    /// in the function table so later invocations of `name` run the body.
-    FuncDef {
-        name: alloc::string::String,
-        body: alloc::string::String,
-    },
-    /// `case EXPR in pattern) BODY ;; … esac` — pattern-match dispatch.
-    ///
-    /// `expr` is the unexpanded word after `case`; expansion happens at
-    /// execute time.  Patterns are exact strings or `*` (wildcard).
-    /// Note: the whole statement must be on a single line or in a single
-    /// `source`-script line; mixing with `;`-sequences on the same line is
-    /// not supported (the outer `;` split would fragment the `;;` markers).
+    Or(Box<Ast>, Box<Ast>),
+    /// `! pipeline` — invert the status (0 becomes 1, anything else 0).
+    Not(Box<Ast>),
+    /// `while COND; do BODY; done` — loop while COND exits 0 (`until` is `while !`).
+    While { cond: Box<Ast>, body: Box<Ast> },
+    /// `name() { body; }` — define a shell function; the body is kept parsed.
+    FuncDef { name: String, body: Box<Ast> },
+    /// `case WORD in PAT|PAT) BODY ;; … esac` — the first arm whose glob pattern
+    /// matches the expanded word runs. Patterns are glob text with quoted parts
+    /// escaped ([`crate::glob::escape`]); `$` in them expands at run time.
     Case {
-        expr: alloc::string::String,
-        arms: alloc::vec::Vec<(alloc::string::String, alloc::boxed::Box<Ast>)>,
+        expr: Word,
+        arms: Vec<(Vec<String>, Box<Ast>)>,
     },
-    /// `for VAR in word1 word2 …; do BODY; done` — iterate over a word list.
-    ///
-    /// Sets `$VAR` to each word in order, runs BODY, then advances. `$VAR`
-    /// expansion in BODY uses the same static var store as `VAR=value`.
+    /// `for VAR in WORD…; do BODY; done` — iterate over the expanded words
+    /// (`for VAR; do` iterates `"$@"`).
     For {
-        var: alloc::string::String,
-        words: alloc::vec::Vec<alloc::string::String>,
-        body: alloc::boxed::Box<Ast>,
+        var: String,
+        words: Vec<Word>,
+        body: Box<Ast>,
     },
-    /// `if COND; then BODY; fi` — conditional execution.
-    ///
-    /// `cond` exit-code 0 → run `then_b`; non-zero → run `else_b` if present.
+    /// `if COND; then BODY; [elif …;] [else BODY;] fi` — `elif` nests in `else_b`.
     If {
-        cond: alloc::boxed::Box<Ast>,
-        then_b: alloc::boxed::Box<Ast>,
-        else_b: Option<alloc::boxed::Box<Ast>>,
+        cond: Box<Ast>,
+        then_b: Box<Ast>,
+        else_b: Option<Box<Ast>>,
     },
 }
 
@@ -212,34 +203,24 @@ enum Tok {
     And,                    // &&  (short-circuit AND)
     Or,                     // ||  (short-circuit OR)
     Semicolon,              // ;
-    LBrace,                 // {  (function body open)
-    RBrace,                 // }  (function body close)
-    // ── Conditional keywords ─────────────────────────────────────────────────
-    // These variants are NEVER emitted by the tokenizer — `if`/`then`/`else`/`fi`
-    // always remain as Word tokens.  parse_if_stmt detects them by string
-    // comparison so they never silently disappear from external command arguments
-    // (e.g. `lua -e "if x then ... end"` must reach Lua intact).
-    #[allow(dead_code)] // reserved — kept for exhaustive match arms in parse_cmd
-    If,
-    #[allow(dead_code)] // reserved
-    Then,
-    #[allow(dead_code)] // reserved
-    Else,
-    #[allow(dead_code)] // reserved
-    Fi,
+    DoubleSemicolon,        // ;;  (ends a `case` arm)
+    Newline,                // end of a script line
+    LBrace,                 // {  (a word of its own: group / function body open)
+    RBrace,                 // }  (a word of its own: group close)
 }
 
-/// Tokenize a shell input line.
+/// Tokenize one shell line. The flag is true when the line ends inside a quote (the
+/// caller joins the next line and tries again).
 ///
-/// Handles:
-/// - Whitespace separation
-/// - Simple `"..."` double-quoted strings (no escape sequences)
-/// - Single-character operators: `|`, `<`, `>`, `&`, `;`
-/// - Two-character operators: `>>`, `2>`
-fn tokenize(line: &str) -> Vec<Tok> {
+/// Keywords (`if`, `do`, `done`, …) stay `Word`s: the parser recognizes them only in
+/// command position, so they survive as arguments (`lua -e "if x then … end"`,
+/// `echo done`). `#` at the start of a word starts a comment. `{` and `}` are
+/// operators only as words of their own (`{}` and `a{b}` are literal text).
+fn tokenize(line: &str) -> (Vec<Tok>, bool) {
     let mut tokens = Vec::new();
     let mut chars = line.chars().peekable();
     let mut current: Vec<WordSegment> = Vec::new();
+    let mut unclosed = false;
 
     fn append_segment(current: &mut Vec<WordSegment>, text: String, quote: QuoteStyle) {
         if let Some(last) = current.last_mut() {
@@ -263,16 +244,31 @@ fn tokenize(line: &str) -> Vec<Tok> {
         [ahead.next().unwrap_or('\0'), ahead.next().unwrap_or('\0')]
     }
 
-    fn read_quoted(chars: &mut core::iter::Peekable<core::str::Chars<'_>>, end: char) -> String {
+    /// The quoted text up to `end`; `None` when the line ends first.
+    fn read_quoted(
+        chars: &mut core::iter::Peekable<core::str::Chars<'_>>,
+        end: char,
+    ) -> Option<String> {
         let mut text = String::new();
         loop {
             match chars.next() {
-                Some(ch) if ch == end => break,
+                Some(ch) if ch == end => return Some(text),
                 Some(ch) => text.push(ch),
-                None => break,
+                None => return None,
             }
         }
-        text
+    }
+
+    /// True when the next character ends a word (`}` then stands alone).
+    fn word_ends(next: Option<&char>) -> bool {
+        matches!(
+            next,
+            None | Some(' ' | '\t' | '\n' | ';' | '|' | '&' | ')' | '<' | '>')
+        )
+    }
+
+    fn ends_with_parens(current: &[WordSegment]) -> bool {
+        matches!(current.last(), Some(last) if last.quote == QuoteStyle::None && last.text.ends_with("()"))
     }
 
     macro_rules! flush {
@@ -283,17 +279,23 @@ fn tokenize(line: &str) -> Vec<Tok> {
 
     while let Some(c) = chars.next() {
         match c {
-            ' ' | '\t' => {
+            ' ' | '\t' | '\r' | '\n' => {
                 flush!();
             }
+            '#' if current.is_empty() => break,
             '"' | '\'' => {
                 let quote = if c == '"' {
                     QuoteStyle::Double
                 } else {
                     QuoteStyle::Single
                 };
-                let quoted = read_quoted(&mut chars, c);
-                append_segment(&mut current, quoted, quote);
+                match read_quoted(&mut chars, c) {
+                    Some(quoted) => append_segment(&mut current, quoted, quote),
+                    None => {
+                        unclosed = true;
+                        break;
+                    }
+                }
             }
             '|' => {
                 flush!();
@@ -323,7 +325,12 @@ fn tokenize(line: &str) -> Vec<Tok> {
             }
             ';' => {
                 flush!();
-                tokens.push(Tok::Semicolon);
+                if chars.peek() == Some(&';') {
+                    chars.next();
+                    tokens.push(Tok::DoubleSemicolon);
+                } else {
+                    tokens.push(Tok::Semicolon);
+                }
             }
             // `${NAME}` / `${#NAME}` — braced parameter expansion stays inside the word
             // (expanded later by the executor); an unclosed `${` is kept literally.
@@ -338,12 +345,13 @@ fn tokenize(line: &str) -> Vec<Tok> {
                 }
                 append_segment(&mut current, parameter, QuoteStyle::None);
             }
-            '{' => {
+            '{' if (current.is_empty() && word_ends(chars.peek()))
+                || ends_with_parens(&current) =>
+            {
                 flush!();
                 tokens.push(Tok::LBrace);
             }
-            '}' => {
-                flush!();
+            '}' if current.is_empty() && word_ends(chars.peek()) => {
                 tokens.push(Tok::RBrace);
             }
             '<' => {
@@ -438,42 +446,96 @@ fn tokenize(line: &str) -> Vec<Tok> {
         }
     }
     flush!();
-    // All tokens remain as their natural type — no keyword conversion.
-    // The if-statement parser detects `if`/`then`/`else`/`fi` by string
-    // comparison on Word tokens so they are never eaten from command arguments.
-    tokens
+    (tokens, unclosed)
 }
 
 // ─── Parser ───────────────────────────────────────────────────────────────────
 
-/// Parse a shell line into an `Ast`.
+/// Why text did not parse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Syntax {
+    /// The text stops inside a construct (an open quote, `do` without `done`, a
+    /// trailing `|` or `&&`): an interactive shell reads another line.
+    Incomplete(&'static str),
+    /// The text can never parse.
+    Bad(&'static str),
+}
+
+/// Parse shell text (one line or a whole script) into an `Ast`.
 ///
-/// Returns `Ast::Empty` for blank input.
+/// Returns `Ast::Empty` for blank input and `Ast::Invalid` for a syntax error.
 pub fn parse(input: &str) -> Ast {
-    // Each line is one command line; a heredoc takes its body from the lines after
-    // it, and any further line runs after it as if separated by `;`.
-    let mut asts = Vec::new();
+    match parse_script(input) {
+        Ok(ast) => ast,
+        Err(Syntax::Incomplete(reason) | Syntax::Bad(reason)) => Ast::Invalid(reason),
+    }
+}
+
+/// True when `input` stops inside a construct — an open quote, a compound command
+/// without its closing word, a trailing `|`, `&&`, `||` or `\` — so an interactive
+/// shell reads another line (prompt `> `) and parses the lines together.
+#[cfg_attr(feature = "shell_test", allow(dead_code))] // reason: the REPL and rc loader only
+pub fn needs_more(input: &str) -> bool {
+    matches!(parse_script(input), Err(Syntax::Incomplete(_)))
+}
+
+/// Tokenize `input` line by line — joining `\`-continued lines and lines inside an
+/// open quote, attaching heredoc bodies — then parse the token stream.
+fn parse_script(input: &str) -> Result<Ast, Syntax> {
+    let mut tokens = Vec::new();
     let mut lines = input.lines();
     while let Some(raw) = lines.next() {
-        let head = raw.trim();
-        if head.is_empty() || head.starts_with('#') {
-            continue;
-        }
-        let mut tokens = tokenize(head);
-        attach_heredocs(&mut tokens, &mut lines);
-        asts.push(parse_line(tokens));
+        let mut text = String::from(raw);
+        let mut line_tokens = loop {
+            if ends_with_continuation(&text) {
+                text.pop();
+                match lines.next() {
+                    Some(next) => {
+                        text.push_str(next);
+                        continue;
+                    }
+                    None => return Err(Syntax::Incomplete("line ends with `\\`")),
+                }
+            }
+            let (line_tokens, unclosed) = tokenize(&text);
+            if !unclosed {
+                break line_tokens;
+            }
+            match lines.next() {
+                Some(next) => {
+                    text.push('\n');
+                    text.push_str(next);
+                }
+                None => return Err(Syntax::Incomplete("unterminated quote")),
+            }
+        };
+        attach_heredocs(&mut line_tokens, &mut lines);
+        tokens.extend(line_tokens);
+        tokens.push(Tok::Newline);
     }
-    match asts.len() {
-        0 => Ast::Empty,
-        1 => asts.pop().unwrap_or(Ast::Empty),
-        _ => Ast::Sequence(asts),
+    let mut parser = Parser {
+        tokens: &tokens,
+        pos: 0,
+        braces: 0,
+        depth: 0,
+    };
+    let ast = parser.list()?;
+    match parser.peek() {
+        None => Ok(ast),
+        Some(_) => Err(Syntax::Bad(parser.unexpected())),
     }
+}
+
+/// An odd number of trailing backslashes: the line continues on the next one.
+fn ends_with_continuation(text: &str) -> bool {
+    text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
 /// The heredocs a command line opens, in order: `(delimiter, strip_tabs)`. A shell
 /// reading interactively keeps reading lines until each delimiter closes.
+#[cfg_attr(feature = "shell_test", allow(dead_code))] // reason: the REPL and rc loader only
 pub fn heredoc_delimiters(line: &str) -> Vec<(String, bool)> {
-    let tokens = tokenize(line.trim());
+    let (tokens, _) = tokenize(line.trim());
     tokens
         .windows(2)
         .filter_map(|pair| match pair {
@@ -495,18 +557,28 @@ pub fn closes_heredoc(line: &str, delimiter: &str, strip: bool) -> bool {
     line == delimiter
 }
 
-/// Group script text into command units: one per non-blank, non-comment line, with
-/// the body lines of the heredocs it opens attached (`source`, the rc file).
+/// Group script text into complete command units (the rc file, which runs unit by
+/// unit through the prompt's dispatcher): a unit is one line, plus the body lines of
+/// the heredocs it opens, plus the following lines while it [`needs_more`] (a
+/// multi-line `if`, `for`, function, quoted string). Blank and comment lines between
+/// units are dropped.
+#[cfg_attr(feature = "shell_test", allow(dead_code))] // reason: the rc loader only
 pub fn group_lines(text: &str) -> Vec<String> {
     let mut units = Vec::new();
     let mut lines = text.lines();
+    let mut unit = String::new();
     while let Some(raw) = lines.next() {
-        let head = raw.trim();
-        if head.is_empty() || head.starts_with('#') {
-            continue;
+        if unit.is_empty() {
+            let head = raw.trim();
+            if head.is_empty() || head.starts_with('#') {
+                continue;
+            }
+            unit.push_str(head);
+        } else {
+            unit.push('\n');
+            unit.push_str(raw);
         }
-        let mut unit = String::from(head);
-        for (delimiter, strip) in heredoc_delimiters(head) {
+        for (delimiter, strip) in heredoc_delimiters(raw) {
             for line in lines.by_ref() {
                 unit.push('\n');
                 unit.push_str(line);
@@ -515,6 +587,11 @@ pub fn group_lines(text: &str) -> Vec<String> {
                 }
             }
         }
+        if !needs_more(&unit) {
+            units.push(core::mem::take(&mut unit));
+        }
+    }
+    if !unit.is_empty() {
         units.push(unit);
     }
     units
@@ -551,114 +628,458 @@ fn attach_heredocs(tokens: &mut Vec<Tok>, lines: &mut core::str::Lines<'_>) {
     }
 }
 
-/// Parse one tokenized command line.
-fn parse_line(tokens: Vec<Tok>) -> Ast {
-    if tokens.is_empty() {
-        return Ast::Empty;
+/// Words that end a command list in command position.
+const LIST_ENDS: [&str; 7] = ["then", "else", "elif", "fi", "do", "done", "esac"];
+
+/// Deepest compound-command nesting parsed (the parser and executor recurse).
+const MAX_NESTING: usize = 64;
+
+/// Recursive-descent parser over one token stream:
+///
+/// ```text
+/// list     := and_or ((';' | NEWLINE) and_or)*
+/// and_or   := pipeline (('&&' | '||') NEWLINE* pipeline)*
+/// pipeline := '!' pipeline | compound | funcdef | simple ('|' NEWLINE* simple)* ['&']
+/// compound := if | while | until | for | case | '{' list '}'
+/// ```
+///
+/// A compound command stands alone: it cannot feed a pipeline, be redirected or run
+/// in the background (refused with a reason, never silently dropped).
+struct Parser<'a> {
+    tokens: &'a [Tok],
+    pos: usize,
+    /// Open `{` groups: a `}` closes the innermost one.
+    braces: usize,
+    /// Current compound nesting.
+    depth: usize,
+}
+
+impl Parser<'_> {
+    fn peek(&self) -> Option<&Tok> {
+        self.tokens.get(self.pos)
     }
 
-    // `if...then...fi` must be parsed BEFORE semicolon splitting, because the
-    // semicolons inside an if-statement are structural (not sequence separators).
-    // Keywords remain as Word tokens (not converted) so they survive in external
-    // command argument strings (e.g. `lua -e "if x then ... end"`).
-    // `name() { body; }` — function definition.
-    // name() is a single Word token ending with "()" (no spaces inside).
-    if let Some(Tok::Word(w)) = tokens.first() {
-        if w.is_unquoted()
-            && w.text.ends_with("()")
-            && tokens.get(1) == Some(&Tok::LBrace)
-            && tokens.last() == Some(&Tok::RBrace)
-        {
-            let name = String::from(&w.text[..w.text.len() - 2]);
-            let body = tokens_to_string(&tokens[2..tokens.len() - 1]);
-            return Ast::FuncDef { name, body };
+    /// The current token is the unquoted word `kw`.
+    fn at_kw(&self, kw: &str) -> bool {
+        matches!(self.peek(), Some(tok) if is_kw(tok, kw))
+    }
+
+    fn skip_newlines(&mut self) {
+        while self.peek() == Some(&Tok::Newline) {
+            self.pos += 1;
         }
     }
 
-    if is_kw_token(tokens.first(), "if") {
-        return parse_if_stmt(&tokens);
-    }
-    if is_kw_token(tokens.first(), "while") {
-        return parse_while_stmt(&tokens);
-    }
-    if is_kw_token(tokens.first(), "for") {
-        return parse_for_stmt(&tokens);
-    }
-    // `case` must be parsed before semicolon splitting because `;;` arm
-    // separators are also Semicolon tokens and would fragment the statement.
-    if is_kw_token(tokens.first(), "case") {
-        return parse_case_stmt(&tokens);
+    fn skip_separators(&mut self) {
+        while matches!(self.peek(), Some(Tok::Newline | Tok::Semicolon)) {
+            self.pos += 1;
+        }
     }
 
-    // Split on `;` into sub-sequences first.
-    let segments: Vec<&[Tok]> = split_on(&tokens, |t| t == &Tok::Semicolon);
-    if segments.len() > 1 {
-        let seq: Vec<Ast> = segments.iter().map(|seg| parse_pipeline(seg)).collect();
-        return Ast::Sequence(seq);
+    /// The one-line reason for the token at `pos`.
+    fn unexpected(&self) -> &'static str {
+        match self.peek() {
+            Some(Tok::Word(word)) => match word.text.as_str() {
+                "then" => "syntax error near unexpected `then`",
+                "else" => "syntax error near unexpected `else`",
+                "elif" => "syntax error near unexpected `elif`",
+                "fi" => "syntax error near unexpected `fi`",
+                "do" => "syntax error near unexpected `do`",
+                "done" => "syntax error near unexpected `done`",
+                "esac" => "syntax error near unexpected `esac`",
+                _ => "syntax error near an unexpected word",
+            },
+            Some(Tok::RBrace) => "syntax error near unexpected `}`",
+            Some(Tok::DoubleSemicolon) => "syntax error near unexpected `;;`",
+            Some(Tok::Pipe) => "syntax error near unexpected `|`",
+            Some(Tok::And | Tok::Or) => "syntax error near unexpected `&&` or `||`",
+            Some(Tok::Ampersand) => "`&` is only valid as the final token of a command",
+            Some(_) => "syntax error near an unexpected operator",
+            None => "unexpected end of input",
+        }
     }
 
-    parse_pipeline(&tokens)
-}
-
-/// Parse a token sub-slice that may contain `;`-separated commands.
-///
-/// Equivalent to the main `parse()` body but operating on a pre-tokenized
-/// slice — used by `parse_if_stmt` to parse condition and body sections.
-fn parse_tokens(tokens: &[Tok]) -> Ast {
-    // Strip leading/trailing semicolons that linger from the structural split.
-    let start = tokens
-        .iter()
-        .position(|t| t != &Tok::Semicolon)
-        .unwrap_or(tokens.len());
-    let end = tokens
-        .iter()
-        .rposition(|t| t != &Tok::Semicolon)
-        .map(|i| i + 1)
-        .unwrap_or(0);
-    let tokens = &tokens[start..end];
-    if tokens.is_empty() {
-        return Ast::Empty;
+    /// Consume the keyword `kw`, or fail: incomplete at the end of input.
+    fn expect_kw(&mut self, kw: &str, missing: &'static str) -> Result<(), Syntax> {
+        if self.at_kw(kw) {
+            self.pos += 1;
+            Ok(())
+        } else if self.peek().is_none() {
+            Err(Syntax::Incomplete(missing))
+        } else {
+            Err(Syntax::Bad(missing))
+        }
     }
-    let segments: Vec<&[Tok]> = split_on(tokens, |t| t == &Tok::Semicolon);
-    if segments.len() > 1 {
-        let seq: Vec<Ast> = segments.iter().map(|seg| parse_pipeline(seg)).collect();
-        return Ast::Sequence(seq);
-    }
-    parse_pipeline(tokens)
-}
 
-/// Parse `if COND; then BODY; fi` or `if COND; then BODY; else BODY; fi`.
-///
-/// Handles any number of semicolons around the keywords — the structure is
-/// determined by the `Then`, `Else`, and `Fi` token positions.
-/// Serialize a token slice back to a space-separated shell line.
-///
-/// Used by function definition to store the body as a re-parseable string.
-fn tokens_to_string(tokens: &[Tok]) -> String {
-    let parts: alloc::vec::Vec<&str> = tokens
-        .iter()
-        .map(|t| match t {
-            Tok::Word(w) => w.text.as_str(),
-            Tok::Pipe => "|",
-            Tok::And => "&&",
-            Tok::Or => "||",
-            Tok::Semicolon => ";",
-            Tok::Ampersand => "&",
-            Tok::RedirectOut => ">",
-            Tok::RedirectAppend => ">>",
-            Tok::RedirectIn => "<",
-            Tok::RedirectErr => "2>",
-            Tok::RedirectErrAppend => "2>>",
-            Tok::ErrToOut => "2>&1",
-            Tok::OutToErr => ">&2",
-            Tok::RedirectBoth => "&>",
-            Tok::RedirectBothAppend => "&>>",
-            Tok::LBrace => "{",
-            Tok::RBrace => "}",
-            _ => "",
+    fn list(&mut self) -> Result<Ast, Syntax> {
+        let mut items = Vec::new();
+        loop {
+            self.skip_separators();
+            match self.peek() {
+                None | Some(Tok::DoubleSemicolon) => break,
+                Some(Tok::RBrace) if self.braces > 0 => break,
+                Some(tok) if LIST_ENDS.iter().any(|kw| is_kw(tok, kw)) => break,
+                _ => {}
+            }
+            items.push(self.and_or()?);
+            match self.peek() {
+                None | Some(Tok::Newline | Tok::Semicolon | Tok::DoubleSemicolon) => {}
+                Some(Tok::RBrace) if self.braces > 0 => {}
+                Some(_) => return Err(Syntax::Bad(self.unexpected())),
+            }
+        }
+        Ok(match items.len() {
+            0 => Ast::Empty,
+            1 => items.pop().unwrap_or(Ast::Empty),
+            _ => Ast::Sequence(items),
         })
-        .collect();
-    parts.join(" ")
+    }
+
+    fn and_or(&mut self) -> Result<Ast, Syntax> {
+        let mut left = self.pipeline()?;
+        loop {
+            let and = match self.peek() {
+                Some(Tok::And) => true,
+                Some(Tok::Or) => false,
+                _ => return Ok(left),
+            };
+            self.pos += 1;
+            self.skip_newlines();
+            if self.peek().is_none() {
+                return Err(Syntax::Incomplete(
+                    "`&&` or `||` without a command after it",
+                ));
+            }
+            let right = Box::new(self.pipeline()?);
+            left = if and {
+                Ast::And(Box::new(left), right)
+            } else {
+                Ast::Or(Box::new(left), right)
+            };
+        }
+    }
+
+    fn pipeline(&mut self) -> Result<Ast, Syntax> {
+        if self.at_kw("!") {
+            self.pos += 1;
+            return Ok(Ast::Not(Box::new(self.pipeline()?)));
+        }
+        let compound = matches!(self.peek(), Some(Tok::LBrace))
+            || ["if", "while", "until", "for", "case"]
+                .iter()
+                .any(|kw| self.at_kw(kw));
+        let ast = if compound {
+            self.nested(Self::compound)?
+        } else if let Some(name) = self.function_name() {
+            self.skip_newlines();
+            let starts_body = matches!(self.peek(), Some(Tok::LBrace))
+                || ["if", "while", "until", "for", "case"]
+                    .iter()
+                    .any(|kw| self.at_kw(kw));
+            if !starts_body {
+                return Err(match self.peek() {
+                    None => Syntax::Incomplete("function definition without a body"),
+                    Some(_) => {
+                        Syntax::Bad("a function body must be a compound command: name() { …; }")
+                    }
+                });
+            }
+            let body = self.nested(Self::compound)?;
+            Ast::FuncDef {
+                name,
+                body: Box::new(body),
+            }
+        } else {
+            return self.simple();
+        };
+        match self.peek() {
+            Some(Tok::Pipe) => Err(Syntax::Bad("a compound command cannot feed a pipeline yet")),
+            Some(Tok::Ampersand) => Err(Syntax::Bad(
+                "a compound command cannot run in the background",
+            )),
+            Some(
+                Tok::RedirectOut
+                | Tok::RedirectAppend
+                | Tok::RedirectIn
+                | Tok::RedirectErr
+                | Tok::RedirectErrAppend
+                | Tok::ErrToOut
+                | Tok::OutToErr
+                | Tok::RedirectBoth
+                | Tok::RedirectBothAppend
+                | Tok::Heredoc(_)
+                | Tok::HereBody(..),
+            ) => Err(Syntax::Bad(
+                "redirecting a compound command is not supported yet",
+            )),
+            _ => Ok(ast),
+        }
+    }
+
+    /// `name()` or `name ()` at `pos`: consume it and return the name.
+    fn function_name(&mut self) -> Option<String> {
+        let Some(Tok::Word(word)) = self.peek() else {
+            return None;
+        };
+        if !word.is_unquoted() {
+            return None;
+        }
+        let (name, words) = match word.text.strip_suffix("()") {
+            Some(name) => (name, 1),
+            None => match self.tokens.get(self.pos + 1) {
+                Some(Tok::Word(parens)) if parens.is_unquoted() && parens.text == "()" => {
+                    (word.text.as_str(), 2)
+                }
+                _ => return None,
+            },
+        };
+        let valid = name
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.');
+        if !valid {
+            return None;
+        }
+        let name = String::from(name);
+        self.pos += words;
+        Some(name)
+    }
+
+    fn nested(&mut self, step: fn(&mut Self) -> Result<Ast, Syntax>) -> Result<Ast, Syntax> {
+        if self.depth >= MAX_NESTING {
+            return Err(Syntax::Bad("compound commands nested too deeply"));
+        }
+        self.depth += 1;
+        let ast = step(self);
+        self.depth -= 1;
+        ast
+    }
+
+    fn compound(&mut self) -> Result<Ast, Syntax> {
+        if self.peek() == Some(&Tok::LBrace) {
+            self.pos += 1;
+            self.braces += 1;
+            let body = self.list()?;
+            self.braces -= 1;
+            return match self.peek() {
+                Some(Tok::RBrace) => {
+                    self.pos += 1;
+                    Ok(body)
+                }
+                None => Err(Syntax::Incomplete("missing `}`")),
+                Some(_) => Err(Syntax::Bad(self.unexpected())),
+            };
+        }
+        if self.at_kw("if") {
+            self.pos += 1;
+            return self.if_rest();
+        }
+        if self.at_kw("while") || self.at_kw("until") {
+            let until = self.at_kw("until");
+            self.pos += 1;
+            let cond = self.list()?;
+            self.expect_kw("do", "missing `do`")?;
+            let body = self.list()?;
+            self.expect_kw("done", "missing `done`")?;
+            let cond = if until {
+                Ast::Not(Box::new(cond))
+            } else {
+                cond
+            };
+            return Ok(Ast::While {
+                cond: Box::new(cond),
+                body: Box::new(body),
+            });
+        }
+        if self.at_kw("for") {
+            return self.for_rest();
+        }
+        self.case_rest()
+    }
+
+    /// After `if` / `elif`: `COND then BODY [elif …|else BODY] fi`.
+    fn if_rest(&mut self) -> Result<Ast, Syntax> {
+        let cond = self.list()?;
+        self.expect_kw("then", "missing `then`")?;
+        let then_b = self.list()?;
+        let else_b = if self.at_kw("elif") {
+            self.pos += 1;
+            return Ok(Ast::If {
+                cond: Box::new(cond),
+                then_b: Box::new(then_b),
+                else_b: Some(Box::new(self.nested(Self::if_rest)?)),
+            });
+        } else if self.at_kw("else") {
+            self.pos += 1;
+            Some(Box::new(self.list()?))
+        } else {
+            None
+        };
+        self.expect_kw("fi", "missing `fi`")?;
+        Ok(Ast::If {
+            cond: Box::new(cond),
+            then_b: Box::new(then_b),
+            else_b,
+        })
+    }
+
+    fn for_rest(&mut self) -> Result<Ast, Syntax> {
+        self.pos += 1; // `for`
+        let var = match self.peek() {
+            Some(Tok::Word(word)) if word.is_unquoted() && is_name(&word.text) => word.text.clone(),
+            None => return Err(Syntax::Incomplete("`for` without a variable")),
+            Some(_) => return Err(Syntax::Bad("for: expected a variable name")),
+        };
+        self.pos += 1;
+        self.skip_newlines();
+        let words = if self.at_kw("in") {
+            self.pos += 1;
+            let mut words = Vec::new();
+            loop {
+                match self.peek() {
+                    Some(Tok::Word(word)) => words.push(word.clone()),
+                    Some(Tok::Semicolon | Tok::Newline) | None => break,
+                    Some(_) => {
+                        return Err(Syntax::Bad("for: unexpected operator in the word list"))
+                    }
+                }
+                self.pos += 1;
+            }
+            words
+        } else {
+            // `for VAR; do` / `for VAR do`: the positional parameters.
+            alloc::vec![Word::from_segments(alloc::vec![WordSegment {
+                text: String::from("$@"),
+                quote: QuoteStyle::Double,
+            }])]
+        };
+        self.skip_separators();
+        self.expect_kw("do", "missing `do`")?;
+        let body = self.list()?;
+        self.expect_kw("done", "missing `done`")?;
+        Ok(Ast::For {
+            var,
+            words,
+            body: Box::new(body),
+        })
+    }
+
+    fn case_rest(&mut self) -> Result<Ast, Syntax> {
+        self.pos += 1; // `case`
+        let expr = match self.peek() {
+            Some(Tok::Word(word)) => word.clone(),
+            None => return Err(Syntax::Incomplete("`case` without a word")),
+            Some(_) => return Err(Syntax::Bad("case: expected a word")),
+        };
+        self.pos += 1;
+        self.skip_newlines();
+        self.expect_kw("in", "case: missing `in`")?;
+        let mut arms = Vec::new();
+        loop {
+            self.skip_separators();
+            if self.at_kw("esac") {
+                self.pos += 1;
+                return Ok(Ast::Case { expr, arms });
+            }
+            let patterns = self.case_patterns()?;
+            let body = self.list()?;
+            arms.push((patterns, Box::new(body)));
+            match self.peek() {
+                Some(Tok::DoubleSemicolon) => self.pos += 1,
+                _ if self.at_kw("esac") => {}
+                None => return Err(Syntax::Incomplete("missing `esac`")),
+                Some(_) => return Err(Syntax::Bad(self.unexpected())),
+            }
+        }
+    }
+
+    /// `[(]PAT[|PAT…])` — each pattern as glob text, quoted parts escaped.
+    fn case_patterns(&mut self) -> Result<Vec<String>, Syntax> {
+        let mut patterns = Vec::new();
+        let mut first = true;
+        loop {
+            let word = match self.peek() {
+                Some(Tok::Word(word)) => word.clone(),
+                Some(Tok::Pipe) if !patterns.is_empty() => {
+                    self.pos += 1;
+                    continue;
+                }
+                None => return Err(Syntax::Incomplete("missing `esac`")),
+                Some(_) => return Err(Syntax::Bad("case: expected a pattern")),
+            };
+            self.pos += 1;
+            let mut segments = word.segments;
+            if first && segments.len() == 1 && segments[0].quote == QuoteStyle::None {
+                if segments[0].text == "(" {
+                    first = false;
+                    continue;
+                }
+                if let Some(rest) = segments[0].text.strip_prefix('(') {
+                    segments[0].text = String::from(rest);
+                }
+            }
+            first = false;
+            let closes = matches!(segments.last(), Some(last) if last.quote == QuoteStyle::None && last.text.ends_with(')'));
+            if let Some(last) = segments.last_mut().filter(|_| closes) {
+                last.text.pop();
+            }
+            let mut pattern = String::new();
+            for segment in &segments {
+                if segment.quote == QuoteStyle::None {
+                    pattern.push_str(&segment.text);
+                } else {
+                    crate::glob::escape(&segment.text, &mut pattern);
+                }
+            }
+            if !(closes && pattern.is_empty() && !patterns.is_empty()) {
+                patterns.push(pattern);
+            }
+            if closes {
+                return Ok(patterns);
+            }
+        }
+    }
+
+    /// A simple command or pipeline up to the next separator, parsed by
+    /// [`parse_pipeline`]. A `{`/`}` that is not a group is a literal word here.
+    fn simple(&mut self) -> Result<Ast, Syntax> {
+        let mut tokens = Vec::new();
+        while let Some(tok) = self.peek() {
+            match tok {
+                Tok::Semicolon | Tok::Newline | Tok::And | Tok::Or | Tok::DoubleSemicolon => break,
+                Tok::RBrace if self.braces > 0 => break,
+                Tok::LBrace | Tok::RBrace => {
+                    let text = if *tok == Tok::LBrace { "{" } else { "}" };
+                    tokens.push(Tok::Word(Word::from_segments(alloc::vec![WordSegment {
+                        text: String::from(text),
+                        quote: QuoteStyle::None,
+                    }])));
+                }
+                Tok::Pipe => {
+                    tokens.push(Tok::Pipe);
+                    self.pos += 1;
+                    self.skip_newlines();
+                    if self.peek().is_none() {
+                        return Err(Syntax::Incomplete("empty pipeline stage"));
+                    }
+                    continue;
+                }
+                other => tokens.push(other.clone()),
+            }
+            self.pos += 1;
+        }
+        Ok(parse_pipeline(&tokens))
+    }
+}
+
+/// A shell variable name: an ASCII letter or `_`, then letters, digits or `_`.
+fn is_name(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    matches!(bytes.next(), Some(b) if b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// Helper: returns true when a token is the keyword word `w`.
@@ -666,185 +1087,8 @@ fn is_kw(tok: &Tok, w: &str) -> bool {
     matches!(tok, Tok::Word(word) if word.is_unquoted() && word.text == w)
 }
 
-fn is_kw_token(tok: Option<&Tok>, w: &str) -> bool {
-    matches!(tok, Some(tok) if is_kw(tok, w))
-}
-
-/// Parse `while COND; do BODY; done`.
-///
-/// Keywords stay as `Word` tokens (no Tok variants) so `while`/`do`/`done`
-/// survive intact when used as external command arguments.  Malformed input
-/// (missing `do` or `done`) calls `parse_tokens` — NOT `parse()` — to avoid
-/// re-dispatching on the leading `while` and recursing infinitely.
-/// Parse `for VAR in word1 word2 …; do BODY; done`.
-///
-/// Keywords stay as `Word` tokens (same Phase N/O rule) so `for`/`in`/`do`/`done`
-/// survive as external command arguments.  Malformed input falls back to
-/// `parse_tokens` (not `parse()`) to prevent infinite recursion.
-fn parse_for_stmt(tokens: &[Tok]) -> Ast {
-    // tokens[1] = variable name; tokens[2] should be Word("in").
-    let var = match tokens.get(1) {
-        Some(Tok::Word(w)) if w.is_unquoted() && w.text != "in" => w.text.clone(),
-        _ => return parse_tokens(tokens),
-    };
-    let in_pos = match tokens.iter().position(|t| is_kw(t, "in")) {
-        Some(p) => p,
-        None => return parse_tokens(tokens),
-    };
-    let do_pos = tokens.iter().position(|t| is_kw(t, "do"));
-    let done_pos = tokens.iter().rposition(|t| is_kw(t, "done"));
-    let (dp, np) = match (do_pos, done_pos) {
-        (Some(d), Some(n)) if n > d => (d, n),
-        _ => return parse_tokens(tokens),
-    };
-    // Word list: tokens between `in` and `do`, stripping Semicolons. Quoted text is
-    // escaped so the executor's pathname expansion leaves it literal.
-    let words: alloc::vec::Vec<alloc::string::String> = tokens[in_pos + 1..dp]
-        .iter()
-        .filter_map(|t| {
-            if let Tok::Word(w) = t {
-                let mut text = String::new();
-                for segment in &w.segments {
-                    if segment.quote == QuoteStyle::None {
-                        text.push_str(&segment.text);
-                    } else {
-                        crate::glob::escape(&segment.text, &mut text);
-                    }
-                }
-                Some(text)
-            } else {
-                None
-            }
-        })
-        .collect();
-    let body = parse_tokens(&tokens[dp + 1..np]);
-    Ast::For {
-        var,
-        words,
-        body: alloc::boxed::Box::new(body),
-    }
-}
-
-/// Parse `case EXPR in pattern1) BODY ;; pattern2) BODY ;; esac`.
-///
-/// `;;` is two consecutive `Tok::Semicolon` tokens.  Patterns are the first
-/// token of each arm with a trailing `)` stripped.  `*` is a catch-all.
-/// Malformed input (missing `in` or `esac`) falls back to `parse_tokens`.
-fn parse_case_stmt(tokens: &[Tok]) -> Ast {
-    let in_pos = tokens.iter().position(|t| is_kw(t, "in"));
-    let esac_pos = tokens.iter().rposition(|t| is_kw(t, "esac"));
-    let (ip, ep) = match (in_pos, esac_pos) {
-        (Some(i), Some(e)) if e > i => (i, e),
-        _ => return parse_tokens(tokens),
-    };
-
-    // Expression: single word between `case` and `in`.
-    let expr = match tokens.get(1) {
-        Some(Tok::Word(w)) => w.text.clone(),
-        _ => String::new(),
-    };
-
-    // Arms: tokens[ip+1..ep] split on `;;` (two consecutive Semicolons).
-    let arm_tokens = &tokens[ip + 1..ep];
-    let mut arms: alloc::vec::Vec<(String, alloc::boxed::Box<Ast>)> = alloc::vec::Vec::new();
-    let mut start = 0;
-    let mut i = 0;
-    while i < arm_tokens.len() {
-        if i + 1 < arm_tokens.len()
-            && arm_tokens[i] == Tok::Semicolon
-            && arm_tokens[i + 1] == Tok::Semicolon
-        {
-            push_arm(&arm_tokens[start..i], &mut arms);
-            i += 2;
-            start = i;
-        } else {
-            i += 1;
-        }
-    }
-    push_arm(&arm_tokens[start..], &mut arms); // last arm (no trailing ;;)
-
-    Ast::Case { expr, arms }
-}
-
-fn push_arm(tokens: &[Tok], arms: &mut alloc::vec::Vec<(String, alloc::boxed::Box<Ast>)>) {
-    // Strip leading/trailing Semicolons left from the split.
-    let start = tokens
-        .iter()
-        .position(|t| t != &Tok::Semicolon)
-        .unwrap_or(tokens.len());
-    let tokens = &tokens[start..];
-    if let Some(Tok::Word(pat)) = tokens.first() {
-        let pattern = String::from(pat.text.trim_end_matches(')'));
-        let body = parse_tokens(&tokens[1..]);
-        arms.push((pattern, alloc::boxed::Box::new(body)));
-    }
-}
-
-fn parse_while_stmt(tokens: &[Tok]) -> Ast {
-    let do_pos = tokens.iter().position(|t| is_kw(t, "do"));
-    let done_pos = tokens.iter().rposition(|t| is_kw(t, "done"));
-    let (dp, np) = match (do_pos, done_pos) {
-        (Some(d), Some(n)) if n > d => (d, n),
-        _ => return parse_tokens(tokens), // malformed: fall back without infinite recursion
-    };
-    let cond = parse_tokens(&tokens[1..dp]);
-    let body = parse_tokens(&tokens[dp + 1..np]);
-    Ast::While {
-        cond: alloc::boxed::Box::new(cond),
-        body: alloc::boxed::Box::new(body),
-    }
-}
-
-fn parse_if_stmt(tokens: &[Tok]) -> Ast {
-    // Locate structural keywords after the leading `if` Word.
-    // Keywords are plain Word tokens — never converted — so they survive intact
-    // in external command argument strings.
-    let then_pos = tokens
-        .iter()
-        .position(|t| is_kw(t, "then"))
-        .unwrap_or(tokens.len());
-    let else_pos = tokens.iter().position(|t| is_kw(t, "else"));
-    let fi_pos = tokens
-        .iter()
-        .rposition(|t| is_kw(t, "fi"))
-        .unwrap_or(tokens.len());
-
-    // Condition: tokens[1..then_pos]   (skip leading `If`)
-    let cond_slice = &tokens[1..then_pos];
-    let cond = parse_tokens(cond_slice);
-
-    // Then body: tokens[then_pos+1..else_or_fi]
-    let then_end = else_pos.unwrap_or(fi_pos);
-    let then_slice = &tokens[then_pos + 1..then_end];
-    let then_b = parse_tokens(then_slice);
-
-    // Else body (optional): tokens[else_pos+1..fi_pos]
-    let else_b = else_pos.map(|ep| {
-        let slice = &tokens[ep + 1..fi_pos];
-        alloc::boxed::Box::new(parse_tokens(slice))
-    });
-
-    Ast::If {
-        cond: alloc::boxed::Box::new(cond),
-        then_b: alloc::boxed::Box::new(then_b),
-        else_b,
-    }
-}
-
+/// One pipeline of simple commands (no `;`, `&&`, `||`), with an optional final `&`.
 fn parse_pipeline(tokens: &[Tok]) -> Ast {
-    // `&&` / `||` have lower precedence than pipelines — check first.
-    // Split on the FIRST occurrence; right side is parsed recursively so
-    // `A && B && C` builds `And(A, And(B, C))` with left-to-right evaluation.
-    if let Some(pos) = tokens.iter().position(|t| t == &Tok::And || t == &Tok::Or) {
-        let left = parse_pipeline(&tokens[..pos]);
-        let right = parse_pipeline(&tokens[pos + 1..]);
-        return match &tokens[pos] {
-            Tok::And => Ast::And(alloc::boxed::Box::new(left), alloc::boxed::Box::new(right)),
-            Tok::Or => Ast::Or(alloc::boxed::Box::new(left), alloc::boxed::Box::new(right)),
-            _ => unreachable!(),
-        };
-    }
-
     // A background marker is only meaningful as the last token of the command.
     let background = tokens.last() == Some(&Tok::Ampersand);
     let body = if background {
@@ -1245,5 +1489,129 @@ mod typed_syntax_tests {
         };
         assert_eq!(cmds[1].argv.len(), 2);
         assert_eq!(cmds[1].redirects.len(), 1);
+    }
+
+    // ── P2.5: compound commands and scripts ──
+
+    #[test]
+    fn compound_commands_nest_across_lines() {
+        let script = "f() {\n  for x in a b; do\n    if [ $x = a ]; then\n      echo A\n    elif true; then echo B; else echo C; fi\n  done\n}\nf\n";
+        let Ast::Sequence(items) = parse(script) else {
+            panic!("expected a sequence");
+        };
+        assert_eq!(items.len(), 2);
+        let Ast::FuncDef { name, body } = &items[0] else {
+            panic!("expected a function");
+        };
+        assert_eq!(name, "f");
+        let Ast::For { var, words, body } = body.as_ref() else {
+            panic!("expected for");
+        };
+        assert_eq!(var, "x");
+        assert_eq!(words.len(), 2);
+        let Ast::If {
+            else_b: Some(elif), ..
+        } = body.as_ref()
+        else {
+            panic!("expected if/elif");
+        };
+        assert!(matches!(
+            elif.as_ref(),
+            Ast::If {
+                else_b: Some(_),
+                ..
+            }
+        ));
+        assert!(matches!(&items[1], Ast::Simple(cmd) if cmd.argv[0].text == "f"));
+    }
+
+    #[test]
+    fn one_line_forms_and_keywords_as_arguments() {
+        assert!(matches!(
+            parse("while true; do break; done"),
+            Ast::While { .. }
+        ));
+        assert!(matches!(
+            parse("until false; do break; done"),
+            Ast::While { cond, .. } if matches!(cond.as_ref(), Ast::Not(_))
+        ));
+        assert!(matches!(parse("{ echo a; echo b; }"), Ast::Sequence(_)));
+        assert!(matches!(parse("! false"), Ast::Not(_)));
+        // Keywords outside command position are plain words.
+        let Ast::Simple(cmd) = parse("echo done if then fi") else {
+            panic!("expected simple");
+        };
+        assert_eq!(cmd.argv.len(), 5);
+        // Braces that are not a group stay literal.
+        let Ast::Simple(cmd) = parse("echo {} a{b} }") else {
+            panic!("expected simple");
+        };
+        let words: Vec<&str> = cmd.argv.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, ["echo", "{}", "a{b}", "}"]);
+        assert!(matches!(
+            parse("f() { echo x; }; f"),
+            Ast::Sequence(items) if matches!(items[0], Ast::FuncDef { .. })
+        ));
+        assert!(matches!(parse("echo a # note"), Ast::Simple(cmd) if cmd.argv.len() == 2));
+    }
+
+    #[test]
+    fn case_arms_take_glob_alternatives() {
+        let Ast::Case { expr, arms } = parse(
+            "case $1 in\n  *.rs|*.toml) echo rust ;;\n  \"*\") echo star ;;\n  (x) echo x\nesac",
+        ) else {
+            panic!("expected case");
+        };
+        assert_eq!(expr.text, "$1");
+        assert_eq!(arms.len(), 3);
+        assert_eq!(arms[0].0, ["*.rs", "*.toml"]);
+        assert_eq!(arms[1].0, ["\\*"]);
+        assert_eq!(arms[2].0, ["x"]);
+    }
+
+    #[test]
+    fn unfinished_input_asks_for_more_and_bad_input_is_refused() {
+        for open in [
+            "if true; then",
+            "for x in a b",
+            "while true; do echo",
+            "f() {",
+            "echo a |",
+            "true &&",
+            "echo 'open",
+            "echo a \\",
+            "case x in",
+        ] {
+            assert!(needs_more(open), "{open}");
+            assert!(matches!(parse(open), Ast::Invalid(_)), "{open}");
+        }
+        for done in ["if true; then echo; fi", "echo 'a\nb'", "echo a \\\nb"] {
+            assert!(!needs_more(done), "{done}");
+        }
+        assert!(matches!(parse("echo 'a\nb'"), Ast::Simple(cmd) if cmd.argv[1].text == "a\nb"));
+        assert!(matches!(parse("echo a \\\nb"), Ast::Simple(cmd) if cmd.argv.len() == 3));
+        for bad in [
+            "fi",
+            "done",
+            "if true; fi",
+            "then",
+            "{ echo a; } | cat",
+            "if true; then :; fi &",
+        ] {
+            assert!(!needs_more(bad), "{bad}");
+            assert!(matches!(parse(bad), Ast::Invalid(_)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn group_lines_keeps_compound_units_whole() {
+        assert_eq!(
+            group_lines("# rc\nalias l=ls\nf() {\n  echo hi\n}\n\nif true; then\n  echo y\nfi\n"),
+            [
+                String::from("alias l=ls"),
+                String::from("f() {\n  echo hi\n}"),
+                String::from("if true; then\n  echo y\nfi"),
+            ]
+        );
     }
 }

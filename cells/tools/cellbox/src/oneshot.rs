@@ -52,7 +52,7 @@ pub enum Class {
 }
 
 /// The closed one-shot table: every `BUILTINS` name, `[`, `.` and the six stage words,
-/// each exactly once (64 + 6).
+/// each exactly once.
 pub const TABLE: &[(&str, Class)] = &[
     ("awk", Class::Run),
     ("blktest", Class::Run),
@@ -139,11 +139,17 @@ pub const TABLE: &[(&str, Class)] = &[
     ("break", Class::State),
     ("continue", Class::State),
     ("completion", Class::State),
+    ("set", Class::State),
+    ("shift", Class::State),
+    ("local", Class::State),
+    ("return", Class::State),
     ("clear", Class::Terminal),
     ("exec", Class::Launch),
     ("hv", Class::Launch),
     // Runs the commands it builds, which may be Cells.
     ("xargs", Class::Launch),
+    // Runs scripts, which may launch Cells (`cellbox sh` itself is the shell entry).
+    ("sh", Class::Launch),
     ("ssh", Class::Reserved),
     ("select", Class::Stage),
     ("where", Class::Stage),
@@ -519,7 +525,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 95);
+        assert_eq!(TABLE.len(), 100);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -530,7 +536,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [68, 16, 1, 3, 1, 6]
+            [68, 20, 1, 4, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));
@@ -622,6 +628,9 @@ mod tests {
         assert_eq!(classify(false, &["-h"]), Launch::Help);
         assert_eq!(classify(false, &["--help"]), Launch::Help);
         for (name, class) in TABLE {
+            if *name == "sh" {
+                continue; // the shell entry, checked above
+            }
             let expected = match class {
                 Class::Run => Launch::Run,
                 Class::Reserved => Launch::Ssh,
