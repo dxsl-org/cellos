@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["CursorIcon"],"struct":["LocalPlatform"],"trait":["Platform"]};
+window.SIDEBAR_ITEMS = {"enum":["CursorIcon","ResizeEdge","WindowState"],"struct":["LocalPlatform"],"trait":["Platform"]};

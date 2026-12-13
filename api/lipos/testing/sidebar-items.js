@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["render"],"struct":["Harness"]};
+window.SIDEBAR_ITEMS = {"fn":["diff","render"],"struct":["Harness"]};
