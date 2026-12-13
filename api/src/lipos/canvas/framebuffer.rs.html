@@ -301,5 +301,38 @@
 <a href=#301 id=301 data-nosnippet>301</a>            before.blend_back(<span class="self">self</span>.pixels, <span class="self">self</span>.stride <span class="kw">as </span>usize, alpha);
 <a href=#302 id=302 data-nosnippet>302</a>        }
 <a href=#303 id=303 data-nosnippet>303</a>    }
-<a href=#304 id=304 data-nosnippet>304</a>}
+<a href=#304 id=304 data-nosnippet>304</a>
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="kw">fn </span>scroll_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, dy: f32) -&gt; bool {
+<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw">let </span>whole = |v: f32| v.is_finite() &amp;&amp; v == libm::roundf(v);
+<a href=#307 id=307 data-nosnippet>307</a>        <span class="kw">if </span>![rect.x, rect.y, rect.w, rect.h, dy].into_iter().all(whole)
+<a href=#308 id=308 data-nosnippet>308</a>            || rect.x &lt; <span class="number">0.0
+<a href=#309 id=309 data-nosnippet>309</a>            </span>|| rect.y &lt; <span class="number">0.0
+<a href=#310 id=310 data-nosnippet>310</a>        </span>{
+<a href=#311 id=311 data-nosnippet>311</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#312 id=312 data-nosnippet>312</a>        }
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">let </span>(x, y) = (rect.x <span class="kw">as </span>usize, rect.y <span class="kw">as </span>usize);
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="kw">let </span>w = (rect.w <span class="kw">as </span>usize).min((<span class="self">self</span>.width <span class="kw">as </span>usize).saturating_sub(x));
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="kw">let </span>h = (rect.h <span class="kw">as </span>usize).min((<span class="self">self</span>.height <span class="kw">as </span>usize).saturating_sub(y));
+<a href=#316 id=316 data-nosnippet>316</a>        <span class="kw">let </span>shift = dy.abs() <span class="kw">as </span>usize;
+<a href=#317 id=317 data-nosnippet>317</a>        <span class="comment">// Clamped by the surface: the caller's strip would be wrong.
+<a href=#318 id=318 data-nosnippet>318</a>        </span><span class="kw">if </span>w != rect.w <span class="kw">as </span>usize || h != rect.h <span class="kw">as </span>usize || shift &gt;= h {
+<a href=#319 id=319 data-nosnippet>319</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#320 id=320 data-nosnippet>320</a>        }
+<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">let </span>(stride, bytes) = (<span class="self">self</span>.stride <span class="kw">as </span>usize, w * <span class="number">4</span>);
+<a href=#322 id=322 data-nosnippet>322</a>        <span class="kw">let </span>row = |r: usize| (y + r) * stride + x * <span class="number">4</span>;
+<a href=#323 id=323 data-nosnippet>323</a>        <span class="comment">// Copy in the direction that never reads a row already overwritten.
+<a href=#324 id=324 data-nosnippet>324</a>        </span><span class="kw">if </span>dy &gt; <span class="number">0.0 </span>{
+<a href=#325 id=325 data-nosnippet>325</a>            <span class="kw">for </span>r <span class="kw">in </span>(<span class="number">0</span>..h - shift).rev() {
+<a href=#326 id=326 data-nosnippet>326</a>                <span class="self">self</span>.pixels
+<a href=#327 id=327 data-nosnippet>327</a>                    .copy_within(row(r)..row(r) + bytes, row(r + shift));
+<a href=#328 id=328 data-nosnippet>328</a>            }
+<a href=#329 id=329 data-nosnippet>329</a>        } <span class="kw">else </span>{
+<a href=#330 id=330 data-nosnippet>330</a>            <span class="kw">for </span>r <span class="kw">in </span>shift..h {
+<a href=#331 id=331 data-nosnippet>331</a>                <span class="self">self</span>.pixels
+<a href=#332 id=332 data-nosnippet>332</a>                    .copy_within(row(r)..row(r) + bytes, row(r - shift));
+<a href=#333 id=333 data-nosnippet>333</a>            }
+<a href=#334 id=334 data-nosnippet>334</a>        }
+<a href=#335 id=335 data-nosnippet>335</a>        <span class="bool-val">true
+<a href=#336 id=336 data-nosnippet>336</a>    </span>}
+<a href=#337 id=337 data-nosnippet>337</a>}
 </code></pre></div></section></main></body></html>

@@ -183,52 +183,62 @@
 <a href=#183 id=183 data-nosnippet>183</a>        <span class="self">self</span>.bounds
 <a href=#184 id=184 data-nosnippet>184</a>    }
 <a href=#185 id=185 data-nosnippet>185</a>
-<a href=#186 id=186 data-nosnippet>186</a>    <span class="kw">fn </span>paint(<span class="kw-2">&amp;</span><span class="self">self</span>, cx: <span class="kw-2">&amp;mut </span>RenderCtx&lt;<span class="lifetime">'_</span>&gt;) {
-<a href=#187 id=187 data-nosnippet>187</a>        <span class="self">self</span>.child.paint(cx);
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">let </span>texts = <span class="self">self</span>.texts();
-<a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">let </span>fill = cx.theme.accent().with_alpha(<span class="number">90</span>);
-<a href=#190 id=190 data-nosnippet>190</a>        <span class="kw">let </span><span class="kw-2">mut </span>boxes = Vec::new();
-<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">for </span>(t, range) <span class="kw">in </span><span class="self">self</span>.ranges(<span class="kw-2">&amp;</span>texts) {
-<a href=#192 id=192 data-nosnippet>192</a>            t.selection_rects(range, <span class="kw-2">&amp;mut </span>boxes);
-<a href=#193 id=193 data-nosnippet>193</a>        }
-<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">for </span>b <span class="kw">in </span>boxes.into_iter().filter_map(|b| b.intersect(<span class="kw-2">&amp;</span><span class="self">self</span>.bounds)) {
-<a href=#195 id=195 data-nosnippet>195</a>            cx.canvas.fill_rect(b, fill);
-<a href=#196 id=196 data-nosnippet>196</a>        }
-<a href=#197 id=197 data-nosnippet>197</a>    }
-<a href=#198 id=198 data-nosnippet>198</a>
-<a href=#199 id=199 data-nosnippet>199</a>    <span class="kw">fn </span>event(<span class="kw-2">&amp;mut </span><span class="self">self</span>, event: <span class="kw-2">&amp;</span>Event, cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
-<a href=#200 id=200 data-nosnippet>200</a>        <span class="kw">if let </span>Event::KeyPress { key, modifiers } = event {
-<a href=#201 id=201 data-nosnippet>201</a>            <span class="kw">let </span>cmd = modifiers.ctrl || modifiers.logo;
-<a href=#202 id=202 data-nosnippet>202</a>            <span class="kw">if </span><span class="self">self</span>.child.event(event, cx) {
-<a href=#203 id=203 data-nosnippet>203</a>                <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#204 id=204 data-nosnippet>204</a>            }
-<a href=#205 id=205 data-nosnippet>205</a>            <span class="kw">return </span><span class="self">self</span>.key(<span class="kw-2">*</span>key, modifiers.shift, cmd, cx);
-<a href=#206 id=206 data-nosnippet>206</a>        }
-<a href=#207 id=207 data-nosnippet>207</a>        <span class="comment">// The content first: a press on a link is the link's.
-<a href=#208 id=208 data-nosnippet>208</a>        </span><span class="kw">if </span><span class="self">self</span>.child.event(event, cx) {
-<a href=#209 id=209 data-nosnippet>209</a>            <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#210 id=210 data-nosnippet>210</a>        }
-<a href=#211 id=211 data-nosnippet>211</a>        <span class="self">self</span>.pointer(event, cx)
-<a href=#212 id=212 data-nosnippet>212</a>    }
-<a href=#213 id=213 data-nosnippet>213</a>
-<a href=#214 id=214 data-nosnippet>214</a>    <span class="kw">fn </span>is_focusable(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#215 id=215 data-nosnippet>215</a>        <span class="bool-val">true
-<a href=#216 id=216 data-nosnippet>216</a>    </span>}
-<a href=#217 id=217 data-nosnippet>217</a>
-<a href=#218 id=218 data-nosnippet>218</a>    <span class="kw">fn </span>draws_focus_ring(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#219 id=219 data-nosnippet>219</a>        <span class="bool-val">false
-<a href=#220 id=220 data-nosnippet>220</a>    </span>}
-<a href=#221 id=221 data-nosnippet>221</a>
-<a href=#222 id=222 data-nosnippet>222</a>    <span class="kw">fn </span>child_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
-<a href=#223 id=223 data-nosnippet>223</a>        <span class="number">1
-<a href=#224 id=224 data-nosnippet>224</a>    </span>}
-<a href=#225 id=225 data-nosnippet>225</a>
-<a href=#226 id=226 data-nosnippet>226</a>    <span class="kw">fn </span>child(<span class="kw-2">&amp;</span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>Node&gt; {
-<a href=#227 id=227 data-nosnippet>227</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;*</span><span class="self">self</span>.child)
-<a href=#228 id=228 data-nosnippet>228</a>    }
-<a href=#229 id=229 data-nosnippet>229</a>
-<a href=#230 id=230 data-nosnippet>230</a>    <span class="kw">fn </span>child_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node&gt; {
-<a href=#231 id=231 data-nosnippet>231</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;mut *</span><span class="self">self</span>.child)
-<a href=#232 id=232 data-nosnippet>232</a>    }
-<a href=#233 id=233 data-nosnippet>233</a>}
+<a href=#186 id=186 data-nosnippet>186</a>    <span class="kw">fn </span>translate(<span class="kw-2">&amp;mut </span><span class="self">self</span>, d: <span class="kw">crate</span>::layout::Point) -&gt; bool {
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="self">self</span>.bounds = <span class="self">self</span>.bounds.offset(d.x, d.y);
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">crate</span>::node::translate_children(<span class="self">self</span>, d)
+<a href=#189 id=189 data-nosnippet>189</a>    }
+<a href=#190 id=190 data-nosnippet>190</a>
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="kw">fn </span>paint(<span class="kw-2">&amp;</span><span class="self">self</span>, cx: <span class="kw-2">&amp;mut </span>RenderCtx&lt;<span class="lifetime">'_</span>&gt;) {
+<a href=#192 id=192 data-nosnippet>192</a>        <span class="self">self</span>.child.paint(cx);
+<a href=#193 id=193 data-nosnippet>193</a>        <span class="kw">let </span>texts = <span class="self">self</span>.texts();
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">let </span>fill = cx.theme.accent().with_alpha(<span class="number">90</span>);
+<a href=#195 id=195 data-nosnippet>195</a>        <span class="kw">let </span><span class="kw-2">mut </span>boxes = Vec::new();
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">for </span>(t, range) <span class="kw">in </span><span class="self">self</span>.ranges(<span class="kw-2">&amp;</span>texts) {
+<a href=#197 id=197 data-nosnippet>197</a>            t.selection_rects(range, <span class="kw-2">&amp;mut </span>boxes);
+<a href=#198 id=198 data-nosnippet>198</a>        }
+<a href=#199 id=199 data-nosnippet>199</a>        <span class="kw">for </span>b <span class="kw">in </span>boxes.into_iter().filter_map(|b| b.intersect(<span class="kw-2">&amp;</span><span class="self">self</span>.bounds)) {
+<a href=#200 id=200 data-nosnippet>200</a>            cx.canvas.fill_rect(b, fill);
+<a href=#201 id=201 data-nosnippet>201</a>        }
+<a href=#202 id=202 data-nosnippet>202</a>    }
+<a href=#203 id=203 data-nosnippet>203</a>
+<a href=#204 id=204 data-nosnippet>204</a>    <span class="kw">fn </span>event(<span class="kw-2">&amp;mut </span><span class="self">self</span>, event: <span class="kw-2">&amp;</span>Event, cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">if let </span>Event::KeyPress { key, modifiers } = event {
+<a href=#206 id=206 data-nosnippet>206</a>            <span class="kw">let </span>cmd = modifiers.ctrl || modifiers.logo;
+<a href=#207 id=207 data-nosnippet>207</a>            <span class="kw">if </span><span class="self">self</span>.child.event(event, cx) {
+<a href=#208 id=208 data-nosnippet>208</a>                <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#209 id=209 data-nosnippet>209</a>            }
+<a href=#210 id=210 data-nosnippet>210</a>            <span class="kw">return </span><span class="self">self</span>.key(<span class="kw-2">*</span>key, modifiers.shift, cmd, cx);
+<a href=#211 id=211 data-nosnippet>211</a>        }
+<a href=#212 id=212 data-nosnippet>212</a>        <span class="comment">// The content first: a press on a link is the link's.
+<a href=#213 id=213 data-nosnippet>213</a>        </span><span class="kw">if </span><span class="self">self</span>.child.event(event, cx) {
+<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#215 id=215 data-nosnippet>215</a>        }
+<a href=#216 id=216 data-nosnippet>216</a>        <span class="self">self</span>.pointer(event, cx)
+<a href=#217 id=217 data-nosnippet>217</a>    }
+<a href=#218 id=218 data-nosnippet>218</a>
+<a href=#219 id=219 data-nosnippet>219</a>    <span class="kw">fn </span>is_focusable(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="bool-val">true
+<a href=#221 id=221 data-nosnippet>221</a>    </span>}
+<a href=#222 id=222 data-nosnippet>222</a>
+<a href=#223 id=223 data-nosnippet>223</a>    <span class="kw">fn </span>draws_focus_ring(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#224 id=224 data-nosnippet>224</a>        <span class="bool-val">false
+<a href=#225 id=225 data-nosnippet>225</a>    </span>}
+<a href=#226 id=226 data-nosnippet>226</a>
+<a href=#227 id=227 data-nosnippet>227</a>    <span class="doccomment">/// The highlight it paints over its content follows the text.
+<a href=#228 id=228 data-nosnippet>228</a>    </span><span class="kw">fn </span>paints_over_children(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#229 id=229 data-nosnippet>229</a>        <span class="bool-val">false
+<a href=#230 id=230 data-nosnippet>230</a>    </span>}
+<a href=#231 id=231 data-nosnippet>231</a>
+<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">fn </span>child_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
+<a href=#233 id=233 data-nosnippet>233</a>        <span class="number">1
+<a href=#234 id=234 data-nosnippet>234</a>    </span>}
+<a href=#235 id=235 data-nosnippet>235</a>
+<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">fn </span>child(<span class="kw-2">&amp;</span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>Node&gt; {
+<a href=#237 id=237 data-nosnippet>237</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;*</span><span class="self">self</span>.child)
+<a href=#238 id=238 data-nosnippet>238</a>    }
+<a href=#239 id=239 data-nosnippet>239</a>
+<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">fn </span>child_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node&gt; {
+<a href=#241 id=241 data-nosnippet>241</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;mut *</span><span class="self">self</span>.child)
+<a href=#242 id=242 data-nosnippet>242</a>    }
+<a href=#243 id=243 data-nosnippet>243</a>}
 </code></pre></div></section></main></body></html>

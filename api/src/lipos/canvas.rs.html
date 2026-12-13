@@ -191,5 +191,14 @@
 <a href=#191 id=191 data-nosnippet>191</a>
 <a href=#192 id=192 data-nosnippet>192</a>    <span class="doccomment">/// End the most recent [`push_opacity`](Self::push_opacity).
 <a href=#193 id=193 data-nosnippet>193</a>    </span><span class="kw">fn </span>pop_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
-<a href=#194 id=194 data-nosnippet>194</a>}
+<a href=#194 id=194 data-nosnippet>194</a>
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="doccomment">/// Move the pixels of `rect` down by `dy` pixels (up when negative),
+<a href=#196 id=196 data-nosnippet>196</a>    /// inside `rect`: what scrolls out is lost, the strip it uncovers keeps
+<a href=#197 id=197 data-nosnippet>197</a>    /// its old pixels for the caller to repaint. `false` (the default) when
+<a href=#198 id=198 data-nosnippet>198</a>    /// the canvas cannot (no pixels of its own, or `rect`/`dy` not on whole
+<a href=#199 id=199 data-nosnippet>199</a>    /// pixels): the caller repaints all of `rect`.
+<a href=#200 id=200 data-nosnippet>200</a>    </span><span class="kw">fn </span>scroll_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _rect: Rect, _dy: f32) -&gt; bool {
+<a href=#201 id=201 data-nosnippet>201</a>        <span class="bool-val">false
+<a href=#202 id=202 data-nosnippet>202</a>    </span>}
+<a href=#203 id=203 data-nosnippet>203</a>}
 </code></pre></div></section></main></body></html>
