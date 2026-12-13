@@ -73,56 +73,60 @@
 <a href=#73 id=73 data-nosnippet>73</a>}
 <a href=#74 id=74 data-nosnippet>74</a>
 <a href=#75 id=75 data-nosnippet>75</a><span class="doccomment">/// An entry of a [`Menu`]: a title, an optional shortcut shown on the right,
-<a href=#76 id=76 data-nosnippet>76</a>/// an optional check mark, and what it does.
-<a href=#77 id=77 data-nosnippet>77</a></span><span class="attr">#[derive(Clone)]
-<a href=#78 id=78 data-nosnippet>78</a></span><span class="kw">pub struct </span>MenuItem {
-<a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) title: String,
-<a href=#80 id=80 data-nosnippet>80</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) shortcut: String,
-<a href=#81 id=81 data-nosnippet>81</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) enabled: Rc&lt;Value&lt;bool&gt;&gt;,
-<a href=#82 id=82 data-nosnippet>82</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) checked: <span class="prelude-ty">Option</span>&lt;Rc&lt;Value&lt;bool&gt;&gt;&gt;,
-<a href=#83 id=83 data-nosnippet>83</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) on_activate: <span class="prelude-ty">Option</span>&lt;Rc&lt;<span class="kw">dyn </span>Fn()&gt;&gt;,
-<a href=#84 id=84 data-nosnippet>84</a>}
-<a href=#85 id=85 data-nosnippet>85</a>
-<a href=#86 id=86 data-nosnippet>86</a><span class="kw">impl </span>MenuItem {
-<a href=#87 id=87 data-nosnippet>87</a>    <span class="doccomment">/// An enabled item titled `title` that does nothing yet.
-<a href=#88 id=88 data-nosnippet>88</a>    </span><span class="kw">pub fn </span>new(title: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
-<a href=#89 id=89 data-nosnippet>89</a>        <span class="self">Self </span>{
-<a href=#90 id=90 data-nosnippet>90</a>            title: title.into(),
-<a href=#91 id=91 data-nosnippet>91</a>            shortcut: String::new(),
-<a href=#92 id=92 data-nosnippet>92</a>            enabled: Rc::new(Value::constant(<span class="bool-val">true</span>)),
-<a href=#93 id=93 data-nosnippet>93</a>            checked: <span class="prelude-val">None</span>,
-<a href=#94 id=94 data-nosnippet>94</a>            on_activate: <span class="prelude-val">None</span>,
-<a href=#95 id=95 data-nosnippet>95</a>        }
-<a href=#96 id=96 data-nosnippet>96</a>    }
-<a href=#97 id=97 data-nosnippet>97</a>
-<a href=#98 id=98 data-nosnippet>98</a>    <span class="doccomment">/// Show `keys` on the right (the app binds the keys itself, with a
-<a href=#99 id=99 data-nosnippet>99</a>    /// [`KeyArea`](crate::widgets::KeyArea)).
-<a href=#100 id=100 data-nosnippet>100</a>    </span><span class="kw">pub fn </span>shortcut(<span class="kw-2">mut </span><span class="self">self</span>, keys: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
-<a href=#101 id=101 data-nosnippet>101</a>        <span class="self">self</span>.shortcut = keys.into();
-<a href=#102 id=102 data-nosnippet>102</a>        <span class="self">self
-<a href=#103 id=103 data-nosnippet>103</a>    </span>}
-<a href=#104 id=104 data-nosnippet>104</a>
-<a href=#105 id=105 data-nosnippet>105</a>    <span class="doccomment">/// Whether the item can be chosen (default: yes); a disabled item is
-<a href=#106 id=106 data-nosnippet>106</a>    /// greyed and skipped by the arrow keys.
-<a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">pub fn </span>enabled(<span class="kw-2">mut </span><span class="self">self</span>, enabled: <span class="kw">impl </span>Into&lt;Value&lt;bool&gt;&gt;) -&gt; <span class="self">Self </span>{
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="self">self</span>.enabled = Rc::new(enabled.into());
-<a href=#109 id=109 data-nosnippet>109</a>        <span class="self">self
-<a href=#110 id=110 data-nosnippet>110</a>    </span>}
-<a href=#111 id=111 data-nosnippet>111</a>
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="doccomment">/// Show a check mark while `checked` holds.
-<a href=#113 id=113 data-nosnippet>113</a>    </span><span class="kw">pub fn </span>checked(<span class="kw-2">mut </span><span class="self">self</span>, checked: <span class="kw">impl </span>Into&lt;Value&lt;bool&gt;&gt;) -&gt; <span class="self">Self </span>{
-<a href=#114 id=114 data-nosnippet>114</a>        <span class="self">self</span>.checked = <span class="prelude-val">Some</span>(Rc::new(checked.into()));
-<a href=#115 id=115 data-nosnippet>115</a>        <span class="self">self
-<a href=#116 id=116 data-nosnippet>116</a>    </span>}
-<a href=#117 id=117 data-nosnippet>117</a>
-<a href=#118 id=118 data-nosnippet>118</a>    <span class="doccomment">/// Run `f` when the item is chosen; the menu then closes.
-<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="kw">pub fn </span>on_activated(<span class="kw-2">mut </span><span class="self">self</span>, f: <span class="kw">impl </span>Fn() + <span class="lifetime">'static</span>) -&gt; <span class="self">Self </span>{
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="self">self</span>.on_activate = <span class="prelude-val">Some</span>(Rc::new(f));
-<a href=#121 id=121 data-nosnippet>121</a>        <span class="self">self
-<a href=#122 id=122 data-nosnippet>122</a>    </span>}
-<a href=#123 id=123 data-nosnippet>123</a>}
-<a href=#124 id=124 data-nosnippet>124</a>
-<a href=#125 id=125 data-nosnippet>125</a><span class="attr">#[cfg(test)]
-<a href=#126 id=126 data-nosnippet>126</a>#[path = <span class="string">"menu_tests.rs"</span>]
-<a href=#127 id=127 data-nosnippet>127</a></span><span class="kw">mod </span>tests;
+<a href=#76 id=76 data-nosnippet>76</a>/// an optional check mark, and what it does. A `&amp;` in the title marks its
+<a href=#77 id=77 data-nosnippet>77</a>/// access key (`&amp;Open`: O, underlined; `&amp;&amp;` is a literal `&amp;`): typing it in
+<a href=#78 id=78 data-nosnippet>78</a>/// the open menu chooses the item.
+<a href=#79 id=79 data-nosnippet>79</a></span><span class="attr">#[derive(Clone)]
+<a href=#80 id=80 data-nosnippet>80</a></span><span class="kw">pub struct </span>MenuItem {
+<a href=#81 id=81 data-nosnippet>81</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) title: String,
+<a href=#82 id=82 data-nosnippet>82</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) shortcut: String,
+<a href=#83 id=83 data-nosnippet>83</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) enabled: Rc&lt;Value&lt;bool&gt;&gt;,
+<a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) checked: <span class="prelude-ty">Option</span>&lt;Rc&lt;Value&lt;bool&gt;&gt;&gt;,
+<a href=#85 id=85 data-nosnippet>85</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) on_activate: <span class="prelude-ty">Option</span>&lt;Rc&lt;<span class="kw">dyn </span>Fn()&gt;&gt;,
+<a href=#86 id=86 data-nosnippet>86</a>}
+<a href=#87 id=87 data-nosnippet>87</a>
+<a href=#88 id=88 data-nosnippet>88</a><span class="kw">impl </span>MenuItem {
+<a href=#89 id=89 data-nosnippet>89</a>    <span class="doccomment">/// An enabled item titled `title` that does nothing yet.
+<a href=#90 id=90 data-nosnippet>90</a>    </span><span class="kw">pub fn </span>new(title: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
+<a href=#91 id=91 data-nosnippet>91</a>        <span class="self">Self </span>{
+<a href=#92 id=92 data-nosnippet>92</a>            title: title.into(),
+<a href=#93 id=93 data-nosnippet>93</a>            shortcut: String::new(),
+<a href=#94 id=94 data-nosnippet>94</a>            enabled: Rc::new(Value::constant(<span class="bool-val">true</span>)),
+<a href=#95 id=95 data-nosnippet>95</a>            checked: <span class="prelude-val">None</span>,
+<a href=#96 id=96 data-nosnippet>96</a>            on_activate: <span class="prelude-val">None</span>,
+<a href=#97 id=97 data-nosnippet>97</a>        }
+<a href=#98 id=98 data-nosnippet>98</a>    }
+<a href=#99 id=99 data-nosnippet>99</a>
+<a href=#100 id=100 data-nosnippet>100</a>    <span class="doccomment">/// Show `keys` on the right (`Ctrl+S`, see
+<a href=#101 id=101 data-nosnippet>101</a>    /// [`KeyCombo::parse`](crate::shortcuts::KeyCombo::parse)). In a
+<a href=#102 id=102 data-nosnippet>102</a>    /// [`MenuBar`] the keys also run the item while the bar is in the tree,
+<a href=#103 id=103 data-nosnippet>103</a>    /// menu closed; elsewhere bind them yourself.
+<a href=#104 id=104 data-nosnippet>104</a>    </span><span class="kw">pub fn </span>shortcut(<span class="kw-2">mut </span><span class="self">self</span>, keys: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="self">self</span>.shortcut = keys.into();
+<a href=#106 id=106 data-nosnippet>106</a>        <span class="self">self
+<a href=#107 id=107 data-nosnippet>107</a>    </span>}
+<a href=#108 id=108 data-nosnippet>108</a>
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="doccomment">/// Whether the item can be chosen (default: yes); a disabled item is
+<a href=#110 id=110 data-nosnippet>110</a>    /// greyed and skipped by the arrow keys.
+<a href=#111 id=111 data-nosnippet>111</a>    </span><span class="kw">pub fn </span>enabled(<span class="kw-2">mut </span><span class="self">self</span>, enabled: <span class="kw">impl </span>Into&lt;Value&lt;bool&gt;&gt;) -&gt; <span class="self">Self </span>{
+<a href=#112 id=112 data-nosnippet>112</a>        <span class="self">self</span>.enabled = Rc::new(enabled.into());
+<a href=#113 id=113 data-nosnippet>113</a>        <span class="self">self
+<a href=#114 id=114 data-nosnippet>114</a>    </span>}
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a>    <span class="doccomment">/// Show a check mark while `checked` holds.
+<a href=#117 id=117 data-nosnippet>117</a>    </span><span class="kw">pub fn </span>checked(<span class="kw-2">mut </span><span class="self">self</span>, checked: <span class="kw">impl </span>Into&lt;Value&lt;bool&gt;&gt;) -&gt; <span class="self">Self </span>{
+<a href=#118 id=118 data-nosnippet>118</a>        <span class="self">self</span>.checked = <span class="prelude-val">Some</span>(Rc::new(checked.into()));
+<a href=#119 id=119 data-nosnippet>119</a>        <span class="self">self
+<a href=#120 id=120 data-nosnippet>120</a>    </span>}
+<a href=#121 id=121 data-nosnippet>121</a>
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="doccomment">/// Run `f` when the item is chosen; the menu then closes.
+<a href=#123 id=123 data-nosnippet>123</a>    </span><span class="kw">pub fn </span>on_activated(<span class="kw-2">mut </span><span class="self">self</span>, f: <span class="kw">impl </span>Fn() + <span class="lifetime">'static</span>) -&gt; <span class="self">Self </span>{
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="self">self</span>.on_activate = <span class="prelude-val">Some</span>(Rc::new(f));
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="self">self
+<a href=#126 id=126 data-nosnippet>126</a>    </span>}
+<a href=#127 id=127 data-nosnippet>127</a>}
+<a href=#128 id=128 data-nosnippet>128</a>
+<a href=#129 id=129 data-nosnippet>129</a><span class="attr">#[cfg(test)]
+<a href=#130 id=130 data-nosnippet>130</a>#[path = <span class="string">"menu_tests.rs"</span>]
+<a href=#131 id=131 data-nosnippet>131</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -145,14 +145,14 @@
 <a href=#145 id=145 data-nosnippet>145</a>                canvas,
 <a href=#146 id=146 data-nosnippet>146</a>                font,
 <a href=#147 id=147 data-nosnippet>147</a>                theme,
-<a href=#148 id=148 data-nosnippet>148</a>                cull_margin,
+<a href=#148 id=148 data-nosnippet>148</a>                frame,
 <a href=#149 id=149 data-nosnippet>149</a>            } = <span class="kw-2">&amp;mut *</span>cx;
 <a href=#150 id=150 data-nosnippet>150</a>            canvas.paint_layer(page.bounds(), <span class="kw-2">&amp;</span>style, <span class="kw-2">&amp;mut </span>|canvas| {
 <a href=#151 id=151 data-nosnippet>151</a>                page.paint(<span class="kw-2">&amp;mut </span>RenderCtx {
 <a href=#152 id=152 data-nosnippet>152</a>                    canvas,
 <a href=#153 id=153 data-nosnippet>153</a>                    font,
 <a href=#154 id=154 data-nosnippet>154</a>                    theme: <span class="kw-2">*</span>theme,
-<a href=#155 id=155 data-nosnippet>155</a>                    cull_margin: <span class="kw-2">*</span>cull_margin,
+<a href=#155 id=155 data-nosnippet>155</a>                    frame: <span class="kw-2">*</span>frame,
 <a href=#156 id=156 data-nosnippet>156</a>                });
 <a href=#157 id=157 data-nosnippet>157</a>            });
 <a href=#158 id=158 data-nosnippet>158</a>        }

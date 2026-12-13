@@ -4,7 +4,7 @@
     offset: usize,
     jobs: &amp;mut <a class="struct" href="../jobs/struct.Jobs.html" title="struct cellbox::jobs::Jobs">Jobs</a>,
     members: &amp;mut [(String, i32)],
-) -&gt; <a class="type" href="../../ostd/type.Result.html" title="type ostd::Result">Result</a>&lt;Vec&lt;u8&gt;, i32&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Run built-in byte stages <code>cmds</code> (pipeline members from <code>offset</code>) over <code>stdin</code> with
+) -&gt; Result&lt;Vec&lt;u8&gt;, i32&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Run built-in byte stages <code>cmds</code> (pipeline members from <code>offset</code>) over <code>stdin</code> with
 their output captured, never shown: each status lands in <code>members</code> (a nonzero one is
 reported on stderr). <code>Err(1)</code> when the output exceeds <a href="../typed/constant.MAX_SINK_BYTES.html" title="constant cellbox::typed::MAX_SINK_BYTES"><code>typed::MAX_SINK_BYTES</code></a>.</p>
 </div></details></section></div></main></body></html>
