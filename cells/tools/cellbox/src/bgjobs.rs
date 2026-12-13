@@ -7,6 +7,8 @@
 //! terminal or read the keyboard. The shell relays what the job writes while it sits at
 //! the prompt ([`relay`]) and while a foreground command polls for Ctrl-C
 //! ([`relay_during_foreground`]): to the terminal, or appended to the job's `>`/`>>` file.
+//! While a full-screen program (`less`, `edit`, `top`) owns the screen the output is
+//! held, bounded, and printed at the next prompt ([`relay_while_screen`]).
 //! It records the job's exit (the last stage's status) once the kernel holds the terminal
 //! record of every stage. `kill %N` cancels the job's own Operation, which is authority
 //! the shell already holds; it never reaches another Cell.
@@ -300,7 +302,77 @@ pub fn relay_during_foreground() {
         return;
     }
     LAST_FOREGROUND_RELAY.store(now, Ordering::Relaxed);
-    let _ = relay_turn(false, false);
+    let _ = relay_turn(Mode::Foreground, false);
+}
+
+/// Where a relay turn's terminal output goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// At the prompt: clear the prompt line first, reap and announce finished jobs.
+    Prompt,
+    /// Under a foreground command's Ctrl-C poll: print, never reap.
+    Foreground,
+    /// A full-screen program (`less`, `edit`, `top`) owns the screen and the session
+    /// lock: keep the output in [`HELD`] until the screen is restored, never reap.
+    Held,
+}
+
+/// Most bytes kept while a full-screen program runs. Past it the shell stops reading,
+/// so the job waits on its full stream instead of losing output.
+const HELD_MAX: usize = 64 * 1024;
+
+/// Job output (and `cannot write` notices) kept while a full-screen program ran, in
+/// order: `(diagnostic, bytes)`.
+static HELD: ostd::sync::Mutex<Vec<(bool, Vec<u8>)>> = ostd::sync::Mutex::new(Vec::new());
+
+/// Bytes kept in `held`.
+fn held_len(held: &[(bool, Vec<u8>)]) -> usize {
+    held.iter().map(|(_, bytes)| bytes.len()).sum()
+}
+
+/// Append to `held`, merging with the previous segment of the same stream.
+fn hold(held: &mut Vec<(bool, Vec<u8>)>, diagnostic: bool, bytes: &[u8]) {
+    match held.last_mut() {
+        Some((last, kept)) if *last == diagnostic => kept.extend_from_slice(bytes),
+        _ => held.push((diagnostic, Vec::from(bytes))),
+    }
+}
+
+/// The deadline a full-screen program waits for its next event with: `own` without
+/// background jobs, else at most one relay period from now, so [`relay_while_screen`]
+/// keeps the jobs' streams moving.
+pub fn screen_deadline(own: u64) -> u64 {
+    own.min(prompt_deadline())
+}
+
+/// Relay turn for a full-screen program's event loop (called while it holds the
+/// terminal session): drains the jobs' streams into a bounded buffer and appends to their
+/// `>` files; the screen is never written. The buffer is printed at the next prompt.
+pub fn relay_while_screen() {
+    if active() {
+        let _ = relay_turn(Mode::Held, false);
+    }
+}
+
+/// Write what was held while a full-screen program ran. `Ok(true)` when anything was.
+fn flush_held(at_prompt: bool, line: &mut LineState) -> Result<bool, Status> {
+    let held = core::mem::take(&mut *HELD.lock());
+    let mut printed = false;
+    for (diagnostic, mut bytes) in held {
+        if at_prompt && !line.printed {
+            terminal_stdout(b"\r\x1b[2K")?;
+        }
+        let written = if diagnostic {
+            terminal_stderr(&bytes)
+        } else {
+            terminal_stdout(&bytes)
+        };
+        line.feed(&bytes);
+        ostd::session::zeroize_vec(&mut bytes);
+        written?;
+        printed = true;
+    }
+    Ok(printed)
 }
 
 /// One relay turn over every job: drain what each wrote (bounded), and reap (and
@@ -309,13 +381,31 @@ pub fn relay_during_foreground() {
 /// when anything was printed, so the caller redraws its prompt; the output then always
 /// ends a line.
 pub fn relay(at_prompt: bool) -> Result<bool, Status> {
-    relay_turn(at_prompt, true)
+    relay_turn(
+        if at_prompt {
+            Mode::Prompt
+        } else {
+            Mode::Foreground
+        },
+        true,
+    )
 }
 
-/// [`relay`], with reaping (and its notices) only when `reap`.
-fn relay_turn(at_prompt: bool, reap: bool) -> Result<bool, Status> {
+/// [`relay`], with reaping (and its notices) only when `reap`; [`Mode::Held`] never
+/// writes the terminal.
+fn relay_turn(mode: Mode, reap: bool) -> Result<bool, Status> {
+    let at_prompt = mode == Mode::Prompt;
+    let held_mode = mode == Mode::Held;
     let mut chunk = ostd::session::Scrub::<512>::new();
     let mut line = LineState::default();
+    if !held_mode {
+        flush_held(at_prompt, &mut line)?;
+    }
+    // Locked only when held: printing takes the session lock, never with HELD.
+    let mut held = held_mode.then(|| HELD.lock());
+    let mut room = held
+        .as_deref()
+        .map_or(usize::MAX, |held| HELD_MAX.saturating_sub(held_len(held)));
     let mut jobs = JOBS.lock();
     for job in jobs.iter_mut().filter(|job| job.status.is_none()) {
         // Output bound for the job's file this turn, written in one go below.
@@ -329,12 +419,21 @@ fn relay_turn(at_prompt: bool, reap: bool) -> Result<bool, Status> {
             };
             for _ in 0..CHUNKS_PER_TURN {
                 let Some(reader) = *slot else { break };
+                // Held output stops at the buffer's bound; the job waits on its stream.
+                if held.is_some() && !to_file && room < chunk.len() {
+                    break;
+                }
                 match reader.read(&mut chunk, 0) {
                     Ok(0) => break,
                     Ok(count) => {
                         let bytes = &chunk[..count];
                         if to_file {
                             pending.extend_from_slice(bytes);
+                            continue;
+                        }
+                        if let Some(held) = held.as_deref_mut() {
+                            hold(held, diagnostic, bytes);
+                            room -= count;
                             continue;
                         }
                         if at_prompt && !line.printed {
@@ -363,14 +462,18 @@ fn relay_turn(at_prompt: bool, reap: bool) -> Result<bool, Status> {
                     let _ = reader.close();
                 }
                 job.sink_failed = true;
-                if at_prompt && !line.printed {
-                    terminal_stdout(b"\r\x1b[2K")?;
-                } else if line.printed && !line.at_line_start {
-                    terminal_stdout(b"\n")?;
-                }
                 let notice = alloc::format!("shell: [{}] cannot write '{}'\n", job.jid, path);
-                terminal_stderr(notice.as_bytes())?;
-                line.feed(notice.as_bytes());
+                if let Some(held) = held.as_deref_mut() {
+                    hold(held, true, notice.as_bytes());
+                } else {
+                    if at_prompt && !line.printed {
+                        terminal_stdout(b"\r\x1b[2K")?;
+                    } else if line.printed && !line.at_line_start {
+                        terminal_stdout(b"\n")?;
+                    }
+                    terminal_stderr(notice.as_bytes())?;
+                    line.feed(notice.as_bytes());
+                }
             }
             ostd::session::zeroize_vec(&mut pending);
         }
@@ -405,6 +508,7 @@ fn relay_turn(at_prompt: bool, reap: bool) -> Result<bool, Status> {
         }
     }
     drop(jobs);
+    drop(held);
     if line.printed && !line.at_line_start {
         terminal_stdout(b"\n")?;
     }
@@ -552,6 +656,24 @@ pub fn kill(specs: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_output_merges_by_stream_in_order() {
+        let mut held = Vec::new();
+        hold(&mut held, false, b"a");
+        hold(&mut held, false, b"b");
+        hold(&mut held, true, b"E");
+        hold(&mut held, false, b"c");
+        assert_eq!(
+            held,
+            alloc::vec![
+                (false, b"ab".to_vec()),
+                (true, b"E".to_vec()),
+                (false, b"c".to_vec())
+            ]
+        );
+        assert_eq!(held_len(&held), 4);
+    }
 
     #[test]
     fn job_specs_are_percent_and_a_positive_id() {

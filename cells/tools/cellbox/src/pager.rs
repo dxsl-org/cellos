@@ -499,7 +499,9 @@ mod io {
     ) -> Result<i32, String> {
         redraw(tui, pager, theme)?;
         loop {
-            match tui.next_event(u64::MAX) {
+            // Background jobs keep running under the pager: their output is held.
+            crate::bgjobs::relay_while_screen();
+            match tui.next_event(crate::bgjobs::screen_deadline(u64::MAX)) {
                 Ok(mut event) => {
                     let step = match &event {
                         Event::Resize { .. } => Step::Continue,

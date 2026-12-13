@@ -222,7 +222,8 @@ fn run_loop<W: vitui::backend::ByteSink>(
         let deadline = ostd::session::monotonic_ns()
             .map_err(|status| format!("clock unavailable: {status:?}"))?
             .saturating_add(1_000_000_000);
-        match tui.next_event(deadline) {
+        crate::bgjobs::relay_while_screen();
+        match tui.next_event(crate::bgjobs::screen_deadline(deadline)) {
             Ok(mut event) => {
                 let step = match &event {
                     Event::Resize { .. } => Step::Continue,

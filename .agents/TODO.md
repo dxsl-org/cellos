@@ -132,8 +132,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   file khi relay); vẫn từ chối `<`, `2>`, redirect ở stage giữa, builtin/typed/ssh trong job. Chú thích "refuses
   `&`" trong `aarch64-boot.rs` và `qemu-phase03-pipeline-test.sh` đã sửa (các ca đó vẫn chạy foreground có chủ
   đích). Output job giờ cũng relay trong lúc lệnh foreground chờ
-  Ctrl-C (`job_latch` → `bgjobs::relay_during_foreground`, tối đa 1 lượt/50 ms); còn mở: TUI (`less`/`edit`/`top`)
-  và lệnh ngoài trần tự đọc console không poll, job vẫn chờ tới prompt.
+  Ctrl-C (`job_latch` → `bgjobs::relay_during_foreground`, tối đa 1 lượt/50 ms); TUI (`less`/`edit`/`top`) giữ
+  output vào bộ đệm ≤64 KiB, in ở prompt sau (P1.6); còn mở: lệnh ngoài trần tự đọc console không poll.
 - [x] **B6 `PATH`:** giữ `PATH`/`OS` là key hệ thống bất biến của Config (D-Q2). Shell có biến `PATH` riêng
   (`pkg::resolve_in`): `/bin` luôn trước, rồi các thư mục tuyệt đối trong `PATH` (mặc định `/data/bin`, ≤16, bỏ `.`/tương
   đối); `env`, `which` và mọi launch ngoài dùng chung. `export PATH` vẫn 1 nhưng gợi ý cách gán. Ghi ở
@@ -174,6 +174,13 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `push` đã smoke trên image dev (`scripts/build-dev-sshd-image.sh`): push hello-pkg rồi `ssh … hello-pkg` PASS;
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
   trên Cellos, hộp dev Linux Tier 3.
+
+### Plan CLI dev-parity (`.agents/261213-1200-cli-dev-parity/plan.md`, duyệt 2026-12-13)
+- [x] **P1 dòng lệnh:** `line_edit.rs` (con trỏ, phím readline, Ctrl-R, Tab lệnh/path), lịch sử bền
+  `/data/.cellbox_history` + `HISTFILE` (D5), `PS1` (mặc định vẫn `Cellos > `), `cd`/`cd -`/`~` → `/data`,
+  `/data/.cellboxrc` (D6), biến shell 64 × 1023 B, output job giữ lại khi đang mở `less`/`edit`/`top`.
+- [ ] P2 ngôn ngữ shell · P3 lệnh + cờ · P4 mtime (D1) · P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
+  shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap
 

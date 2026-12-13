@@ -248,7 +248,8 @@ fn run_loop<W: vitui::backend::ByteSink>(
         Err(status) => return clock_failed(status),
     };
     loop {
-        let step = match tui.next_event(next) {
+        crate::bgjobs::relay_while_screen();
+        let step = match tui.next_event(crate::bgjobs::screen_deadline(next)) {
             Ok(mut event) => {
                 let step = match &event {
                     Event::Resize { .. } => Step::Redraw,
@@ -261,6 +262,12 @@ fn run_loop<W: vitui::backend::ByteSink>(
                 };
                 event.scrub();
                 step
+            }
+            // A relay wake-up before the refresh is due changes nothing on screen.
+            Err(SessionError::Session(Status::TimedOut | Status::WouldBlock))
+                if now().is_ok_and(|now| now < next) =>
+            {
+                Step::Idle
             }
             Err(SessionError::Session(Status::TimedOut)) => {
                 if remaining == Some(0) {
