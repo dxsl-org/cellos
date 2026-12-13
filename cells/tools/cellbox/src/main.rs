@@ -82,6 +82,7 @@ pub const HEAP_ARENA_BYTES: usize = 6 * 1024 * 1024;
 #[cfg(target_os = "none")]
 ostd::declare_custom_heap!(HEAP_ARENA_BYTES);
 
+mod arith;
 mod bgjobs;
 mod cmd_cwd;
 mod cmd_disk;

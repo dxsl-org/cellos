@@ -1277,62 +1277,122 @@ impl SubstFailed {
     }
 }
 
-/// Capture one supported command for `$(...)`.
-///
-/// A capture failure aborts the containing command so it cannot substitute
-/// fabricated output.
+/// Deepest `$(…)` nesting run; a deeper one fails the containing command.
+const MAX_SUBST_DEPTH: usize = 8;
+static SUBST_DEPTH: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Run the command line of a `$(...)` and return what it printed (P2.4: any command,
+/// nested substitutions included). Externals inside are collected through the byte
+/// pipeline, never shown. A status other than 0 is kept as `$?`; interactive `top`
+/// refusing (it needs the terminal) aborts the containing command.
 fn run_capture(inner: &str) -> Result<String, SubstFailed> {
-    let mut words = inner.split_whitespace();
-    let cmd = match words.next() {
-        Some(command) => command,
-        None => return Ok(String::new()),
+    use core::sync::atomic::Ordering;
+    if inner.is_empty() {
+        return Ok(String::new());
+    }
+    let depth = SUBST_DEPTH.fetch_add(1, Ordering::Relaxed);
+    if depth >= MAX_SUBST_DEPTH {
+        SUBST_DEPTH.fetch_sub(1, Ordering::Relaxed);
+        shell_stderrln(&alloc::format!(
+            "shell: command substitution nested deeper than {MAX_SUBST_DEPTH}"
+        ));
+        return Err(SubstFailed(2));
+    }
+    let interactive_top = {
+        let argv: Vec<String> = inner.split_whitespace().map(String::from).collect();
+        argv.first().map(String::as_str) == Some("top")
+            && typed::classify_command(&argv) == typed::CmdClass::Session
     };
-    let args: alloc::vec::Vec<&str> = words.collect();
-    let output = match cmd {
-        "echo" => {
-            let bytes = crate::commands::cmd_echo_to_vec(&args);
-            String::from(core::str::from_utf8(&bytes).unwrap_or(""))
-        }
-        "vcat" | "cat" => {
-            let Some(path) = args.first() else {
-                return Ok(String::new());
-            };
-            match crate::cmd_fs::read_file_vfs_owned(path, 4096) {
-                Ok(bytes) => String::from(core::str::from_utf8(&bytes).unwrap_or("")),
-                Err(_) => {
-                    shell_stderrln("shell: command substitution read failed");
-                    String::new()
-                }
-            }
-        }
-        "pwd" => {
-            let mut cwd = crate::cmd_cwd::get_shell_cwd().map_err(|_| SubstFailed(1))?;
-            cwd.push('\n');
-            cwd
-        }
-        "top" => {
-            let argv: Vec<String> = inner.split_whitespace().map(String::from).collect();
-            if typed::classify_command(&argv) != typed::CmdClass::Session {
-                // Batch forms are not substitutable, like every other unlisted command.
-                return Ok(String::new());
-            }
-            // A substitution is a capture, never the terminal: interactive `top` meets its
-            // runtime gate under this capture and refuses (status 2, a `-b` hint) before
-            // drawing anything (D64-9).
-            let capture = CaptureGuard::new();
-            let status = crate::commands::cmd_top(&argv[1..]);
-            let bytes = capture.finish();
-            if status != 0 {
-                return Err(SubstFailed(status));
-            }
-            String::from_utf8_lossy(&bytes).into_owned()
-        }
-        _ => String::new(),
-    };
-    Ok(output)
+    let ast = crate::parser::parse(inner);
+    let mut jobs = Jobs::new();
+    let capture = CaptureGuard::new();
+    let status = execute(&ast, &mut jobs);
+    let bytes = capture.finish();
+    SUBST_DEPTH.fetch_sub(1, Ordering::Relaxed);
+    if interactive_top && status != 0 {
+        return Err(SubstFailed(status));
+    }
+    state::set_status(status);
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Expand variable and single-level command substitutions in one token.
+/// Evaluate `$((EXPR))`: `$VAR`/`$(…)` inside expand first, bare names read variables.
+fn arithmetic(expr: &str) -> Result<i64, SubstFailed> {
+    let expanded = expand_token(expr)?;
+    crate::arith::eval(&expanded, &|name| get_var(name)).map_err(|reason| {
+        shell_stderrln(&alloc::format!("shell: $(({}): {reason}", expr.trim()));
+        SubstFailed(1)
+    })
+}
+
+/// `${NAME:-WORD}`, `${NAME-WORD}`, `${NAME:=WORD}`, `${NAME:+WORD}`, `${NAME%PAT}`,
+/// `${NAME%%PAT}`, `${NAME#PAT}`, `${NAME##PAT}` (P2.4). `None` when `inner` is not one
+/// of these (a plain `${NAME}` / `${#NAME}`, handled by the caller).
+fn parameter_operation(inner: &str) -> Result<Option<String>, SubstFailed> {
+    let name_len = inner
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    let (name, rest) = inner.split_at(name_len);
+    if !is_var_name(name) || rest.is_empty() {
+        return Ok(None);
+    }
+    let value = get_var(name);
+    let set = value.is_some();
+    let value = value.unwrap_or_default();
+    let (op, word) = ["##", "%%", ":-", ":=", ":+", "-", "=", "+", "#", "%"]
+        .iter()
+        .find_map(|op| rest.strip_prefix(*op).map(|word| (*op, word)))
+        .map_or((None, ""), |(op, word)| (Some(op), word));
+    let Some(op) = op else {
+        return Ok(None);
+    };
+    let null_counts = op.starts_with(':');
+    let use_default = !set || (null_counts && value.is_empty());
+    Ok(Some(match op {
+        ":-" | "-" if use_default => expand_token(word)?,
+        ":=" | "=" if use_default => {
+            let word = expand_token(word)?;
+            set_var(name, &word);
+            word
+        }
+        ":+" | "+" if !use_default => expand_token(word)?,
+        ":+" | "+" => String::new(),
+        "%" | "%%" | "#" | "##" => {
+            let pattern = expand_token(word)?;
+            String::from(trim_pattern(&value, &pattern, op))
+        }
+        _ => value,
+    }))
+}
+
+/// `value` without the prefix (`#` shortest, `##` longest) or suffix (`%`, `%%`)
+/// matching the glob `pattern`; unchanged when nothing matches.
+fn trim_pattern<'a>(value: &'a str, pattern: &str, op: &str) -> &'a str {
+    let mut cuts: Vec<usize> = value.char_indices().map(|(at, _)| at).collect();
+    cuts.push(value.len());
+    let suffix = op.starts_with('%');
+    let longest = op.len() == 2;
+    // Prefixes grow with the cut, suffixes shrink: order the candidates shortest first.
+    if suffix {
+        cuts.reverse();
+    }
+    if longest {
+        cuts.reverse();
+    }
+    for cut in cuts {
+        let (head, tail) = value.split_at(cut);
+        if suffix && crate::glob::matches_text(pattern, tail) {
+            return head;
+        }
+        if !suffix && crate::glob::matches_text(pattern, head) {
+            return tail;
+        }
+    }
+    value
+}
+
+/// Expand variables, `$((…))` and (nested) command substitutions in one token.
 ///
 /// A failed capture propagates so the containing command ends with its status.
 fn expand_token(s: &str) -> Result<String, SubstFailed> {
@@ -1363,18 +1423,21 @@ fn expand_token(s: &str) -> Result<String, SubstFailed> {
                     j += 1;
                 }
                 if depth == 0 {
-                    // bytes[inner_start..j] is a run of shell token chars, which the
-                    // parser guarantees are ASCII — the checked decode cannot fail.
                     let inner = core::str::from_utf8(&bytes[inner_start..j]).unwrap_or("");
-                    // Reject nested $(...) — pass $(  literally so the user can see the issue.
-                    if !inner.contains("$(") {
+                    if inner.len() >= 2 && inner.starts_with('(') && inner.ends_with(')') {
+                        // `$((EXPR))`: integer arithmetic (P2.4).
+                        result.push_str(&alloc::format!(
+                            "{}",
+                            arithmetic(&inner[1..inner.len() - 1])?
+                        ));
+                    } else {
                         let captured = run_capture(inner.trim())?;
                         result.push_str(captured.trim_end_matches('\n'));
-                        i = j + 1;
-                        continue;
                     }
+                    i = j + 1;
+                    continue;
                 }
-                // Unmatched paren or nested: emit '$(' literally and continue.
+                // Unmatched paren: emit '$(' literally and continue.
                 result.push('$');
                 i += 1;
                 continue;
@@ -1386,6 +1449,11 @@ fn expand_token(s: &str) -> Result<String, SubstFailed> {
                 let inner =
                     close.and_then(|close| core::str::from_utf8(&bytes[i + 2..i + 2 + close]).ok());
                 if let (Some(close), Some(inner)) = (close, inner) {
+                    if let Some(value) = parameter_operation(inner)? {
+                        result.push_str(&value);
+                        i += close + 3;
+                        continue;
+                    }
                     let (length, name) = match inner.strip_prefix('#') {
                         Some(name) => (true, name),
                         None => (false, inner),
@@ -1850,7 +1918,10 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
             .collect();
         // Admitted with or without a terminal session: without one, admission refuses the
         // redirect (the spawned Cell would write the console, not the file).
-        let redirected_external = !cmd.redirects.is_empty()
+        // Inside `$(…)` (a capture besides the REPL's own) an external's output is
+        // collected through the byte pipeline instead of reaching the terminal.
+        let captured = state::capture_depth() > 1 && serial_active();
+        let redirected_external = (!cmd.redirects.is_empty() || captured)
             && (matches!(
                 typed::classify_command(core::slice::from_ref(&first.text)),
                 typed::CmdClass::External
@@ -1867,7 +1938,12 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
                 Ok(stage) => stage,
                 Err(code) => return code,
             };
-            match typed::admit(core::slice::from_ref(&stage), externals_available()) {
+            let admission = if captured && cmd.redirects.is_empty() {
+                typed::admit_captured_external(&stage)
+            } else {
+                typed::admit(core::slice::from_ref(&stage), externals_available())
+            };
+            match admission {
                 Admission::Legacy => {}
                 Admission::Reject(reason) => return reject_line(&reason),
                 Admission::Typed(plan) => {
@@ -3838,6 +3914,37 @@ mod tests {
             Ast::Simple(cmd) => expand_word(&cmd.argv[1]).expect("expansion succeeds"),
             _ => panic!("expected Simple"),
         }
+    }
+
+    #[test]
+    fn parameter_operations_follow_the_shell() {
+        set_var("P24", "src/lib/main.rs");
+        set_var("P24E", "");
+        for (line, want) in [
+            ("echo ${P24%.rs}", "src/lib/main"),
+            ("echo ${P24%/*}", "src/lib"),
+            ("echo ${P24%%/*}", "src"),
+            ("echo ${P24#*/}", "lib/main.rs"),
+            ("echo ${P24##*/}", "main.rs"),
+            ("echo ${P24%.c}", "src/lib/main.rs"),
+            ("echo ${P24_UNSET:-dflt}", "dflt"),
+            ("echo ${P24E:-dflt}", "dflt"),
+            ("echo ${P24E-dflt}", ""),
+            ("echo ${P24:+alt}", "alt"),
+            ("echo ${P24_UNSET:+alt}", ""),
+            ("echo ${P24_UNSET:-$P24E}", ""),
+            ("echo ${#P24}", "15"),
+            ("echo $((2 + 3 * 4))", "14"),
+            ("echo $(( ${#P24} * 2 ))", "30"),
+        ] {
+            assert_eq!(expanded_arg(line), want, "{line}");
+        }
+        assert_eq!(expanded_arg("echo ${P24_SET:=v}"), "v");
+        assert_eq!(crate::shell_state::get_var("P24_SET").as_deref(), Some("v"));
+        assert!(matches!(
+            parse("echo $((1/0))"),
+            Ast::Simple(cmd) if expand_word(&cmd.argv[1]).is_err()
+        ));
     }
 
     #[test]

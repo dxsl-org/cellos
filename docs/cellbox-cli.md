@@ -134,6 +134,8 @@ GUI Terminal attaches to the real shell/foreground session, interprets output an
 
 **Heredocs (P2.3).** `cmd <<DELIM` feeds the following lines, up to a line that is exactly `DELIM`, to the command's stdin (built-ins, externals, the first stage of a pipeline: `cat <<EOF > src/main.rs`, `cat <<EOF | wc -l`). `<<-DELIM` strips leading tabs from the body and the closing line; a quoted delimiter (`<<'EOF'`, `<<"EOF"`) keeps `$VAR`/`$(…)` literal, an unquoted one expands them (no globbing or splitting). At the prompt the body is read at a `> ` prompt; in `source` files and `.cellboxrc` the body lines follow the command. An unclosed body runs to the end of the input. A body is held in memory like `< FILE` input (≤ 4 MiB).
 
+**Expansions (P2.4).** `$((EXPR))` evaluates 64-bit integer arithmetic (wrapping): `+ - * / %`, `== != < <= > >=`, `&& || !`, unary `-`/`+`, parentheses, decimal or `0x` numbers; a bare name reads a variable (unset/empty is 0), `$VAR`/`$(…)` expand first; division by zero or a syntax error prints one diagnostic and the command does not run (status 1). `$(…)` now runs any command line — built-ins, pipelines, externals (collected through a byte stream, never shown) and nested `$(…)` up to 8 levels; its status becomes `$?`. Parameter forms: `${V:-w}` `${V-w}` `${V:=w}` `${V:+w}` `${V%pat}` `${V%%pat}` `${V#pat}` `${V##pat}` (glob patterns, `*` crosses `/`), alongside `${V}` and `${#V}`.
+
 **Ctrl-C and builtin `cat` of disk files (Phase 10 S10-3b).**
 - **Ctrl-C:**
   - Builtin `sleep`, `top -b` and the wait between `top --records` frames end on Ctrl-C with `^C` and status 130.

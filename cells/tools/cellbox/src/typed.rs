@@ -487,6 +487,19 @@ pub fn admit(stages: &[StageIn], externals: bool) -> Admission {
     }
 }
 
+/// Admission of one external command whose output an enclosing capture (`$(…)`)
+/// collects (P2.4): a one-stage byte pipeline, so the output is never shown.
+pub fn admit_captured_external(stage: &StageIn) -> Admission {
+    let classes = [classify_stage(&stage.argv)];
+    if !is_external(&classes[0]) {
+        return admit(core::slice::from_ref(stage), true);
+    }
+    match admit_bytes(core::slice::from_ref(stage), &classes) {
+        Ok(admission) => admission,
+        Err(message) => Admission::Reject(message),
+    }
+}
+
 /// Admission of a one-shot command (`/bin/cellbox <command>`, S10-0): one stage, no
 /// redirects, no external stage, and a leading `rg -` searches the one-shot's stdin
 /// ([`Head::Stdin`]) instead of needing `< FILE`.

@@ -130,6 +130,53 @@ fn test_heredoc(jobs: &mut Jobs) {
     );
 }
 
+fn test_expansions(jobs: &mut Jobs) {
+    assert_equals(
+        jobs,
+        "nested command substitution",
+        "echo [$(echo $(echo in))]",
+        "[in]\n",
+    );
+    assert_equals(
+        jobs,
+        "substitution runs a pipeline",
+        "echo $(echo a b c | wc -w)",
+        "3\n",
+    );
+    exec(jobs, "N=4");
+    assert_equals(
+        jobs,
+        "arithmetic with variables",
+        "echo $(( N * (N + 1) / 2 ))",
+        "10\n",
+    );
+    assert_equals(
+        jobs,
+        "arithmetic comparison",
+        "echo $((N > 3 && N % 2 == 0))",
+        "1\n",
+    );
+    exec(jobs, "F=dir/name.txt");
+    assert_equals(
+        jobs,
+        "suffix and prefix trimming",
+        "echo ${F%.txt} ${F##*/}",
+        "dir/name name.txt\n",
+    );
+    assert_equals(
+        jobs,
+        "default for an unset variable",
+        "echo ${NOPE_P24:-fallback}",
+        "fallback\n",
+    );
+    assert_status(
+        jobs,
+        "division by zero fails the command",
+        "echo $((1 / 0))",
+        1,
+    );
+}
+
 fn test_stderr_redirect(jobs: &mut Jobs) {
     // Phase 1: 2> routes output to file (single-channel shell, stderr==stdout).
     exec(jobs, "echo STDERR_OUT 2> /tmp/st_stderr.txt");
@@ -1326,6 +1373,7 @@ pub fn run() {
     test_stdout_redirect(&mut jobs);
     test_append_redirect(&mut jobs);
     test_heredoc(&mut jobs);
+    test_expansions(&mut jobs);
     test_stderr_redirect(&mut jobs);
     test_pipe_grep(&mut jobs);
     test_grep_extended_flags(&mut jobs);

@@ -66,6 +66,14 @@ pub fn matches(pattern: &str, name: &str) -> bool {
     match_from(&p, &n)
 }
 
+/// Whether the whole of `text` matches `pattern` with no path rules (`*` matches `/`
+/// and a leading `.`): `${VAR%PAT}` and `case`.
+pub fn matches_text(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = text.chars().collect();
+    match_from(&p, &n)
+}
+
 fn match_from(p: &[char], n: &[char]) -> bool {
     // Iterative with one backtrack point for the last `*` (linear in practice).
     let (mut pi, mut ni) = (0, 0);
