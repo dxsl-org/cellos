@@ -10,7 +10,7 @@
 <a href=#10 id=10 data-nosnippet>10</a>
 <a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span>lipos::render::Color;
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span>lipos::surface::LineIcon;
-<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>lipos::theme::{<span class="self">self</span>, Theme};
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>lipos::theme::Theme;
 <a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>lipos_cellos::chrome::{
 <a href=#15 id=15 data-nosnippet>15</a>    GridItemDef, GridView, ListView, ListViewItemDef, PlacesItemDef, PlacesSidebar,
 <a href=#16 id=16 data-nosnippet>16</a>    SegmentedControl, StatusBar, Toolbar,
@@ -32,7 +32,7 @@
 <a href=#32 id=32 data-nosnippet>32</a>    </span><span class="kw">pub fn </span>render(<span class="kw-2">&amp;</span><span class="self">self</span>, surf: <span class="kw-2">&amp;mut </span>Surface, fonts: <span class="kw-2">&amp;mut </span>Fonts) {
 <a href=#33 id=33 data-nosnippet>33</a>        <span class="kw">let </span>sw = <span class="self">self</span>.width;
 <a href=#34 id=34 data-nosnippet>34</a>        <span class="kw">let </span>sh = <span class="self">self</span>.height;
-<a href=#35 id=35 data-nosnippet>35</a>        <span class="kw">let </span>theme = theme::system();
+<a href=#35 id=35 data-nosnippet>35</a>        <span class="kw">let </span>theme: <span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme = <span class="kw-2">&amp;</span>lipos_cellos::design::theme();
 <a href=#36 id=36 data-nosnippet>36</a>
 <a href=#37 id=37 data-nosnippet>37</a>        <span class="kw">let </span>path_title = <span class="macro">format!</span>(<span class="string">"Files: {}"</span>, <span class="self">self</span>.current_path);
 <a href=#38 id=38 data-nosnippet>38</a>        Toolbar::render(

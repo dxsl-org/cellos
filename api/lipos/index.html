@@ -68,7 +68,10 @@ colours and design tokens: <code>shape()</code> (corner radii, outline width), <
 and heights, indicator, slider, scroll bar and row sizes), <code>state_layer()</code> (hover and pressed
 tint), <code>focus_ring()</code>, <code>elevation()</code> (popup and dialog shadows) and <code>window_backdrop()</code> (Mica,
 Acrylic, vibrancy; drawn as their solid fallback colours until an adapter can show them). The defaults are the compact
-desktop look; <code>KioskTheme</code> shows touch-sized controls.</li>
+desktop look; <code>KioskTheme</code> shows touch-sized controls. A theme’s <code>look()</code> (<code>theme::Look</code>) paints the
+chrome of the standard controls (the focus ring per <code>ControlKind</code>, within <code>FOCUS_RING_REACH</code> of
+the widget); a <code>theme::Design</code> groups a light and a dark theme with one look,
+and <code>App::set_design</code> / <code>App::follow_design</code> draw an app in it (see <code>lipos-designs</code>).</li>
 <li>Optional features, off by default: <code>image-decode</code> (<code>Bitmap::decode</code> for PNG and JPEG, and
 <code>image_url("..")</code> in <code>.lipos</code>), <code>svg</code> (the <code>Svg</code> widget: icons drawn sharp at any size, tintable),
 <code>qr</code> (the <code>QrCode</code> widget). Without them nothing is added to the build.</li>

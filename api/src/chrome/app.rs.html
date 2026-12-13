@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `cells/apps/chrome/src/app.rs`."><title>app.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="chrome" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">chrome/</div>app.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! The Chrome window: guest start, event loop, status text.
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span>display_proto::{PixelFormat, Rect};
-<a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>lipos::theme;
+<a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>lipos::theme::Theme;
 <a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>lipos_cellos::window_lifecycle::{ClosePolicy, WindowEvent, WindowLifecycle};
 <a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>lipos_text::fonts::{FontId, Fonts};
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>ostd::display::ViSurface;
@@ -21,7 +21,7 @@
 <a href=#21 id=21 data-nosnippet>21</a>
 <a href=#22 id=22 data-nosnippet>22</a><span class="doccomment">/// Fill the window with the system background.
 <a href=#23 id=23 data-nosnippet>23</a></span><span class="kw">fn </span>clear(surface: <span class="kw-2">&amp;mut </span>ViSurface) {
-<a href=#24 id=24 data-nosnippet>24</a>    <span class="kw">let </span>bg = theme::system().bg();
+<a href=#24 id=24 data-nosnippet>24</a>    <span class="kw">let </span>bg = lipos_cellos::design::theme().bg();
 <a href=#25 id=25 data-nosnippet>25</a>    <span class="kw">let </span>fill = [bg.b(), bg.g(), bg.r(), bg.a()];
 <a href=#26 id=26 data-nosnippet>26</a>    <span class="kw">for </span>pixel <span class="kw">in </span>surface.pixels_mut().as_chunks_mut::&lt;<span class="number">4</span>&gt;().<span class="number">0 </span>{
 <a href=#27 id=27 data-nosnippet>27</a>        pixel.copy_from_slice(<span class="kw-2">&amp;</span>fill);
@@ -31,7 +31,7 @@
 <a href=#31 id=31 data-nosnippet>31</a><span class="doccomment">/// What the window shows when no guest frame is on screen.
 <a href=#32 id=32 data-nosnippet>32</a></span><span class="kw">fn </span>paint_status(surface: <span class="kw-2">&amp;mut </span>ViSurface, fonts: <span class="kw-2">&amp;mut </span>Fonts, text: <span class="kw-2">&amp;</span>str) {
 <a href=#33 id=33 data-nosnippet>33</a>    clear(surface);
-<a href=#34 id=34 data-nosnippet>34</a>    <span class="kw">let </span>palette = theme::system();
+<a href=#34 id=34 data-nosnippet>34</a>    <span class="kw">let </span>palette = lipos_cellos::design::theme();
 <a href=#35 id=35 data-nosnippet>35</a>    <span class="kw">let </span>(width, height, stride) = (surface.width(), surface.height(), surface.stride());
 <a href=#36 id=36 data-nosnippet>36</a>    <span class="kw">let </span>fg = palette.text_secondary();
 <a href=#37 id=37 data-nosnippet>37</a>    <span class="kw">let </span>run = fonts.shape(text, FontId::UI, <span class="number">14.0</span>);
