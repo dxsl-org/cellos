@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["ceil","floor","round"]};
+window.SIDEBAR_ITEMS = {"fn":["ceil","floor","round"],"struct":["Affine"]};

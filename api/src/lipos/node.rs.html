@@ -67,236 +67,256 @@
 <a href=#67 id=67 data-nosnippet>67</a>    /// first layout.
 <a href=#68 id=68 data-nosnippet>68</a>    </span><span class="kw">fn </span>bounds(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Rect;
 <a href=#69 id=69 data-nosnippet>69</a>
-<a href=#70 id=70 data-nosnippet>70</a>    <span class="doccomment">/// How far this node itself paints outside [`bounds`](Self::bounds), in
-<a href=#71 id=71 data-nosnippet>71</a>    /// pixels (a drop shadow); its children answer for themselves.
-<a href=#72 id=72 data-nosnippet>72</a>    </span><span class="kw">fn </span>paint_overflow(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; f32 {
-<a href=#73 id=73 data-nosnippet>73</a>        <span class="number">0.0
-<a href=#74 id=74 data-nosnippet>74</a>    </span>}
-<a href=#75 id=75 data-nosnippet>75</a>
-<a href=#76 id=76 data-nosnippet>76</a>    <span class="doccomment">/// Paint into `cx` using the cached bounds.
-<a href=#77 id=77 data-nosnippet>77</a>    ///
-<a href=#78 id=78 data-nosnippet>78</a>    /// `cx` carries both the draw surface (`canvas`) and the scalable font
-<a href=#79 id=79 data-nosnippet>79</a>    /// state (`font`). Containers must forward `cx` to children via
-<a href=#80 id=80 data-nosnippet>80</a>    /// `cx.reborrow()` or by passing each child a disjoint sub-borrow.
-<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">fn </span>paint(<span class="kw-2">&amp;</span><span class="self">self</span>, cx: <span class="kw-2">&amp;mut </span>RenderCtx&lt;<span class="lifetime">'_</span>&gt;);
-<a href=#82 id=82 data-nosnippet>82</a>
-<a href=#83 id=83 data-nosnippet>83</a>    <span class="doccomment">/// Handle an input event. Returns `true` to stop it reaching other widgets.
-<a href=#84 id=84 data-nosnippet>84</a>    ///
-<a href=#85 id=85 data-nosnippet>85</a>    /// Consuming implies no repaint: a widget whose look changed calls
-<a href=#86 id=86 data-nosnippet>86</a>    /// `cx.repaint(..)`, one whose size or children changed `cx.relayout()`.
-<a href=#87 id=87 data-nosnippet>87</a>    /// Containers forward pointer events and `cx` to their children. Keys
-<a href=#88 id=88 data-nosnippet>88</a>    /// and characters never travel down the tree: `App` sends them to the
-<a href=#89 id=89 data-nosnippet>89</a>    /// focused node only.
-<a href=#90 id=90 data-nosnippet>90</a>    </span><span class="kw">fn </span>event(<span class="kw-2">&amp;mut </span><span class="self">self</span>, event: <span class="kw-2">&amp;</span>Event, cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool;
-<a href=#91 id=91 data-nosnippet>91</a>
-<a href=#92 id=92 data-nosnippet>92</a>    <span class="doccomment">/// Subscribe this node's own `Signal`s to mark `region` dirty when they change.
-<a href=#93 id=93 data-nosnippet>93</a>    ///
-<a href=#94 id=94 data-nosnippet>94</a>    /// Called by `App` after each layout pass for every node in the tree
-<a href=#95 id=95 data-nosnippet>95</a>    /// (children are visited through [`child_mut`](Self::child_mut), never by
-<a href=#96 id=96 data-nosnippet>96</a>    /// this method). The returned handles keep the subscriptions alive; `App`
-<a href=#97 id=97 data-nosnippet>97</a>    /// drops them before the next layout so closures capture fresh bounds.
-<a href=#98 id=98 data-nosnippet>98</a>    </span><span class="kw">fn </span>collect_dirty_handles(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _region: DirtyRegion) -&gt; Vec&lt;SubscriptionHandle&gt; {
-<a href=#99 id=99 data-nosnippet>99</a>        Vec::new()
-<a href=#100 id=100 data-nosnippet>100</a>    }
-<a href=#101 id=101 data-nosnippet>101</a>
-<a href=#102 id=102 data-nosnippet>102</a>    <span class="doccomment">/// Finish a change that moves content inside this node without changing
-<a href=#103 id=103 data-nosnippet>103</a>    /// its size (a scroll): if this node asked for it through
-<a href=#104 id=104 data-nosnippet>104</a>    /// [`EventCx::relayout_in_place`], lay it out again with its last
-<a href=#105 id=105 data-nosnippet>105</a>    /// constraints and return `true`. Nodes that return `false` have their
-<a href=#106 id=106 data-nosnippet>106</a>    /// children asked instead; the rest of the tree keeps its layout.
-<a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">fn </span>layout_in_place(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="bool-val">false
-<a href=#109 id=109 data-nosnippet>109</a>    </span>}
-<a href=#110 id=110 data-nosnippet>110</a>
-<a href=#111 id=111 data-nosnippet>111</a>    <span class="doccomment">/// Number of child slots.
-<a href=#112 id=112 data-nosnippet>112</a>    ///
-<a href=#113 id=113 data-nosnippet>113</a>    /// Containers override this together with [`child`](Self::child) and
-<a href=#114 id=114 data-nosnippet>114</a>    /// [`child_mut`](Self::child_mut); the tree walks (signal subscriptions,
-<a href=#115 id=115 data-nosnippet>115</a>    /// focus order, focus hit-testing, keyboard routing) see children only
-<a href=#116 id=116 data-nosnippet>116</a>    /// through these. A slot may be empty, and slot `i` must name the same
-<a href=#117 id=117 data-nosnippet>117</a>    /// child between layouts so a focus path stays valid. Hidden children
-<a href=#118 id=118 data-nosnippet>118</a>    /// (an inactive tab) are not exposed.
-<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="kw">fn </span>child_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="number">0
-<a href=#121 id=121 data-nosnippet>121</a>    </span>}
-<a href=#122 id=122 data-nosnippet>122</a>
-<a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// Child in slot `index`, if the slot exists and is filled.
-<a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">fn </span>child(<span class="kw-2">&amp;</span><span class="self">self</span>, _index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>Node&gt; {
-<a href=#125 id=125 data-nosnippet>125</a>        <span class="prelude-val">None
-<a href=#126 id=126 data-nosnippet>126</a>    </span>}
-<a href=#127 id=127 data-nosnippet>127</a>
-<a href=#128 id=128 data-nosnippet>128</a>    <span class="doccomment">/// Mutable child in slot `index`, if the slot exists and is filled.
-<a href=#129 id=129 data-nosnippet>129</a>    </span><span class="kw">fn </span>child_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node&gt; {
-<a href=#130 id=130 data-nosnippet>130</a>        <span class="prelude-val">None
-<a href=#131 id=131 data-nosnippet>131</a>    </span>}
-<a href=#132 id=132 data-nosnippet>132</a>
-<a href=#133 id=133 data-nosnippet>133</a>    <span class="doccomment">/// Lay the subtree out again with the constraints of its last layout,
-<a href=#134 id=134 data-nosnippet>134</a>    /// because content inside changed size; `true` if this node kept its
-<a href=#135 id=135 data-nosnippet>135</a>    /// size, so nothing outside it moves (a relayout boundary). `false`
-<a href=#136 id=136 data-nosnippet>136</a>    /// (the default): not a boundary, or its size changed — an ancestor or
-<a href=#137 id=137 data-nosnippet>137</a>    /// the whole tree is laid out instead.
-<a href=#138 id=138 data-nosnippet>138</a>    </span><span class="kw">fn </span>relayout_inside(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
-<a href=#139 id=139 data-nosnippet>139</a>        <span class="bool-val">false
-<a href=#140 id=140 data-nosnippet>140</a>    </span>}
-<a href=#141 id=141 data-nosnippet>141</a>
-<a href=#142 id=142 data-nosnippet>142</a>    <span class="doccomment">/// Whether this node paints anything after or around its children (a
-<a href=#143 id=143 data-nosnippet>143</a>    /// border, a clip's rounded corners, a selection or scrim over them): a
-<a href=#144 id=144 data-nosnippet>144</a>    /// scroll inside it then cannot just move the drawn pixels. `true` (the
-<a href=#145 id=145 data-nosnippet>145</a>    /// default) for safety; plain containers return `false`.
-<a href=#146 id=146 data-nosnippet>146</a>    </span><span class="kw">fn </span>paints_over_children(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#147 id=147 data-nosnippet>147</a>        <span class="bool-val">true
-<a href=#148 id=148 data-nosnippet>148</a>    </span>}
-<a href=#149 id=149 data-nosnippet>149</a>
-<a href=#150 id=150 data-nosnippet>150</a>    <span class="doccomment">/// Move this node and everything under it by `d` without laying out
-<a href=#151 id=151 data-nosnippet>151</a>    /// again (a scroll area scrolled): its bounds and any position it keeps.
-<a href=#152 id=152 data-nosnippet>152</a>    /// `false` (the default) when it cannot; the caller then lays the subtree
-<a href=#153 id=153 data-nosnippet>153</a>    /// out again, which also overwrites whatever did move.
-<a href=#154 id=154 data-nosnippet>154</a>    </span><span class="kw">fn </span>translate(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _d: Point) -&gt; bool {
-<a href=#155 id=155 data-nosnippet>155</a>        <span class="bool-val">false
-<a href=#156 id=156 data-nosnippet>156</a>    </span>}
-<a href=#157 id=157 data-nosnippet>157</a>
-<a href=#158 id=158 data-nosnippet>158</a>    <span class="doccomment">/// Read-only text a [`SelectableArea`](crate::widgets::SelectableArea)
-<a href=#159 id=159 data-nosnippet>159</a>    /// around the widget can select; `None` (the default) for widgets
-<a href=#160 id=160 data-nosnippet>160</a>    /// without any. The area does not look inside a widget that has some.
-<a href=#161 id=161 data-nosnippet>161</a>    </span><span class="kw">fn </span>selectable_text(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span><span class="kw">crate</span>::widgets::SelectableText&gt; {
-<a href=#162 id=162 data-nosnippet>162</a>        <span class="prelude-val">None
-<a href=#163 id=163 data-nosnippet>163</a>    </span>}
-<a href=#164 id=164 data-nosnippet>164</a>
-<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Whether the widget takes no slot in its parent's layout right now: a
-<a href=#166 id=166 data-nosnippet>166</a>    /// flex container gives it no size and no gap. Read live, before layout.
-<a href=#167 id=167 data-nosnippet>167</a>    </span><span class="kw">fn </span>is_collapsed(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#168 id=168 data-nosnippet>168</a>        <span class="bool-val">false
-<a href=#169 id=169 data-nosnippet>169</a>    </span>}
-<a href=#170 id=170 data-nosnippet>170</a>
-<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// What kind of control this is, for looks that draw around it (the
-<a href=#172 id=172 data-nosnippet>172</a>    /// focus ring) per kind. Default: [`ControlKind::Other`](crate::theme::ControlKind).
-<a href=#173 id=173 data-nosnippet>173</a>    </span><span class="kw">fn </span>control_kind(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">crate</span>::theme::ControlKind {
-<a href=#174 id=174 data-nosnippet>174</a>        <span class="kw">crate</span>::theme::ControlKind::Other
-<a href=#175 id=175 data-nosnippet>175</a>    }
-<a href=#176 id=176 data-nosnippet>176</a>
-<a href=#177 id=177 data-nosnippet>177</a>    <span class="doccomment">/// Whether this widget can hold keyboard focus.
-<a href=#178 id=178 data-nosnippet>178</a>    ///
-<a href=#179 id=179 data-nosnippet>179</a>    /// A focused widget receives `Focus`/`Blur`, every `KeyPress`/`KeyRelease`
-<a href=#180 id=180 data-nosnippet>180</a>    /// and `Char`; nothing else does.
-<a href=#181 id=181 data-nosnippet>181</a>    </span><span class="kw">fn </span>is_focusable(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#182 id=182 data-nosnippet>182</a>        <span class="bool-val">false
+<a href=#70 id=70 data-nosnippet>70</a>    <span class="doccomment">/// How this node draws its children: their coordinates (bounds, events)
+<a href=#71 id=71 data-nosnippet>71</a>    /// map into this node's own coordinate space by this transform, as a
+<a href=#72 id=72 data-nosnippet>72</a>    /// [`Transform`](crate::widgets::Transform) does. `None` (the default):
+<a href=#73 id=73 data-nosnippet>73</a>    /// they are in the same space. Hit testing, focus and the focus ring
+<a href=#74 id=74 data-nosnippet>74</a>    /// follow it.
+<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">fn </span>transform(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::math::Affine&gt; {
+<a href=#76 id=76 data-nosnippet>76</a>        <span class="prelude-val">None
+<a href=#77 id=77 data-nosnippet>77</a>    </span>}
+<a href=#78 id=78 data-nosnippet>78</a>
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="doccomment">/// The region this node's descendants report repaints to, when they are
+<a href=#80 id=80 data-nosnippet>80</a>    /// drawn somewhere else than laid out (a transformed subtree); `None`
+<a href=#81 id=81 data-nosnippet>81</a>    /// (the default): `region`, the one this node got. The app subscribes
+<a href=#82 id=82 data-nosnippet>82</a>    /// descendants with it.
+<a href=#83 id=83 data-nosnippet>83</a>    </span><span class="kw">fn </span>child_region(
+<a href=#84 id=84 data-nosnippet>84</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#85 id=85 data-nosnippet>85</a>        _region: <span class="kw-2">&amp;</span><span class="kw">crate</span>::dirty::DirtyRegion,
+<a href=#86 id=86 data-nosnippet>86</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::dirty::DirtyRegion&gt; {
+<a href=#87 id=87 data-nosnippet>87</a>        <span class="prelude-val">None
+<a href=#88 id=88 data-nosnippet>88</a>    </span>}
+<a href=#89 id=89 data-nosnippet>89</a>
+<a href=#90 id=90 data-nosnippet>90</a>    <span class="doccomment">/// How far this node itself paints outside [`bounds`](Self::bounds), in
+<a href=#91 id=91 data-nosnippet>91</a>    /// pixels (a drop shadow); its children answer for themselves.
+<a href=#92 id=92 data-nosnippet>92</a>    </span><span class="kw">fn </span>paint_overflow(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; f32 {
+<a href=#93 id=93 data-nosnippet>93</a>        <span class="number">0.0
+<a href=#94 id=94 data-nosnippet>94</a>    </span>}
+<a href=#95 id=95 data-nosnippet>95</a>
+<a href=#96 id=96 data-nosnippet>96</a>    <span class="doccomment">/// Paint into `cx` using the cached bounds.
+<a href=#97 id=97 data-nosnippet>97</a>    ///
+<a href=#98 id=98 data-nosnippet>98</a>    /// `cx` carries both the draw surface (`canvas`) and the scalable font
+<a href=#99 id=99 data-nosnippet>99</a>    /// state (`font`). Containers must forward `cx` to children via
+<a href=#100 id=100 data-nosnippet>100</a>    /// `cx.reborrow()` or by passing each child a disjoint sub-borrow.
+<a href=#101 id=101 data-nosnippet>101</a>    </span><span class="kw">fn </span>paint(<span class="kw-2">&amp;</span><span class="self">self</span>, cx: <span class="kw-2">&amp;mut </span>RenderCtx&lt;<span class="lifetime">'_</span>&gt;);
+<a href=#102 id=102 data-nosnippet>102</a>
+<a href=#103 id=103 data-nosnippet>103</a>    <span class="doccomment">/// Handle an input event. Returns `true` to stop it reaching other widgets.
+<a href=#104 id=104 data-nosnippet>104</a>    ///
+<a href=#105 id=105 data-nosnippet>105</a>    /// Consuming implies no repaint: a widget whose look changed calls
+<a href=#106 id=106 data-nosnippet>106</a>    /// `cx.repaint(..)`, one whose size or children changed `cx.relayout()`.
+<a href=#107 id=107 data-nosnippet>107</a>    /// Containers forward pointer events and `cx` to their children. Keys
+<a href=#108 id=108 data-nosnippet>108</a>    /// and characters never travel down the tree: `App` sends them to the
+<a href=#109 id=109 data-nosnippet>109</a>    /// focused node only.
+<a href=#110 id=110 data-nosnippet>110</a>    </span><span class="kw">fn </span>event(<span class="kw-2">&amp;mut </span><span class="self">self</span>, event: <span class="kw-2">&amp;</span>Event, cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool;
+<a href=#111 id=111 data-nosnippet>111</a>
+<a href=#112 id=112 data-nosnippet>112</a>    <span class="doccomment">/// Subscribe this node's own `Signal`s to mark `region` dirty when they change.
+<a href=#113 id=113 data-nosnippet>113</a>    ///
+<a href=#114 id=114 data-nosnippet>114</a>    /// Called by `App` after each layout pass for every node in the tree
+<a href=#115 id=115 data-nosnippet>115</a>    /// (children are visited through [`child_mut`](Self::child_mut), never by
+<a href=#116 id=116 data-nosnippet>116</a>    /// this method). The returned handles keep the subscriptions alive; `App`
+<a href=#117 id=117 data-nosnippet>117</a>    /// drops them before the next layout so closures capture fresh bounds.
+<a href=#118 id=118 data-nosnippet>118</a>    </span><span class="kw">fn </span>collect_dirty_handles(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _region: DirtyRegion) -&gt; Vec&lt;SubscriptionHandle&gt; {
+<a href=#119 id=119 data-nosnippet>119</a>        Vec::new()
+<a href=#120 id=120 data-nosnippet>120</a>    }
+<a href=#121 id=121 data-nosnippet>121</a>
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="doccomment">/// Finish a change that moves content inside this node without changing
+<a href=#123 id=123 data-nosnippet>123</a>    /// its size (a scroll): if this node asked for it through
+<a href=#124 id=124 data-nosnippet>124</a>    /// [`EventCx::relayout_in_place`], lay it out again with its last
+<a href=#125 id=125 data-nosnippet>125</a>    /// constraints and return `true`. Nodes that return `false` have their
+<a href=#126 id=126 data-nosnippet>126</a>    /// children asked instead; the rest of the tree keeps its layout.
+<a href=#127 id=127 data-nosnippet>127</a>    </span><span class="kw">fn </span>layout_in_place(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
+<a href=#128 id=128 data-nosnippet>128</a>        <span class="bool-val">false
+<a href=#129 id=129 data-nosnippet>129</a>    </span>}
+<a href=#130 id=130 data-nosnippet>130</a>
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="doccomment">/// Number of child slots.
+<a href=#132 id=132 data-nosnippet>132</a>    ///
+<a href=#133 id=133 data-nosnippet>133</a>    /// Containers override this together with [`child`](Self::child) and
+<a href=#134 id=134 data-nosnippet>134</a>    /// [`child_mut`](Self::child_mut); the tree walks (signal subscriptions,
+<a href=#135 id=135 data-nosnippet>135</a>    /// focus order, focus hit-testing, keyboard routing) see children only
+<a href=#136 id=136 data-nosnippet>136</a>    /// through these. A slot may be empty, and slot `i` must name the same
+<a href=#137 id=137 data-nosnippet>137</a>    /// child between layouts so a focus path stays valid. Hidden children
+<a href=#138 id=138 data-nosnippet>138</a>    /// (an inactive tab) are not exposed.
+<a href=#139 id=139 data-nosnippet>139</a>    </span><span class="kw">fn </span>child_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="number">0
+<a href=#141 id=141 data-nosnippet>141</a>    </span>}
+<a href=#142 id=142 data-nosnippet>142</a>
+<a href=#143 id=143 data-nosnippet>143</a>    <span class="doccomment">/// Child in slot `index`, if the slot exists and is filled.
+<a href=#144 id=144 data-nosnippet>144</a>    </span><span class="kw">fn </span>child(<span class="kw-2">&amp;</span><span class="self">self</span>, _index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>Node&gt; {
+<a href=#145 id=145 data-nosnippet>145</a>        <span class="prelude-val">None
+<a href=#146 id=146 data-nosnippet>146</a>    </span>}
+<a href=#147 id=147 data-nosnippet>147</a>
+<a href=#148 id=148 data-nosnippet>148</a>    <span class="doccomment">/// Mutable child in slot `index`, if the slot exists and is filled.
+<a href=#149 id=149 data-nosnippet>149</a>    </span><span class="kw">fn </span>child_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node&gt; {
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="prelude-val">None
+<a href=#151 id=151 data-nosnippet>151</a>    </span>}
+<a href=#152 id=152 data-nosnippet>152</a>
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="doccomment">/// Lay the subtree out again with the constraints of its last layout,
+<a href=#154 id=154 data-nosnippet>154</a>    /// because content inside changed size; `true` if this node kept its
+<a href=#155 id=155 data-nosnippet>155</a>    /// size, so nothing outside it moves (a relayout boundary). `false`
+<a href=#156 id=156 data-nosnippet>156</a>    /// (the default): not a boundary, or its size changed — an ancestor or
+<a href=#157 id=157 data-nosnippet>157</a>    /// the whole tree is laid out instead.
+<a href=#158 id=158 data-nosnippet>158</a>    </span><span class="kw">fn </span>relayout_inside(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
+<a href=#159 id=159 data-nosnippet>159</a>        <span class="bool-val">false
+<a href=#160 id=160 data-nosnippet>160</a>    </span>}
+<a href=#161 id=161 data-nosnippet>161</a>
+<a href=#162 id=162 data-nosnippet>162</a>    <span class="doccomment">/// Whether this node paints anything after or around its children (a
+<a href=#163 id=163 data-nosnippet>163</a>    /// border, a clip's rounded corners, a selection or scrim over them): a
+<a href=#164 id=164 data-nosnippet>164</a>    /// scroll inside it then cannot just move the drawn pixels. `true` (the
+<a href=#165 id=165 data-nosnippet>165</a>    /// default) for safety; plain containers return `false`.
+<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">fn </span>paints_over_children(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="bool-val">true
+<a href=#168 id=168 data-nosnippet>168</a>    </span>}
+<a href=#169 id=169 data-nosnippet>169</a>
+<a href=#170 id=170 data-nosnippet>170</a>    <span class="doccomment">/// Move this node and everything under it by `d` without laying out
+<a href=#171 id=171 data-nosnippet>171</a>    /// again (a scroll area scrolled): its bounds and any position it keeps.
+<a href=#172 id=172 data-nosnippet>172</a>    /// `false` (the default) when it cannot; the caller then lays the subtree
+<a href=#173 id=173 data-nosnippet>173</a>    /// out again, which also overwrites whatever did move.
+<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="kw">fn </span>translate(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _d: Point) -&gt; bool {
+<a href=#175 id=175 data-nosnippet>175</a>        <span class="bool-val">false
+<a href=#176 id=176 data-nosnippet>176</a>    </span>}
+<a href=#177 id=177 data-nosnippet>177</a>
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="doccomment">/// Read-only text a [`SelectableArea`](crate::widgets::SelectableArea)
+<a href=#179 id=179 data-nosnippet>179</a>    /// around the widget can select; `None` (the default) for widgets
+<a href=#180 id=180 data-nosnippet>180</a>    /// without any. The area does not look inside a widget that has some.
+<a href=#181 id=181 data-nosnippet>181</a>    </span><span class="kw">fn </span>selectable_text(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span><span class="kw">crate</span>::widgets::SelectableText&gt; {
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="prelude-val">None
 <a href=#183 id=183 data-nosnippet>183</a>    </span>}
 <a href=#184 id=184 data-nosnippet>184</a>
-<a href=#185 id=185 data-nosnippet>185</a>    <span class="doccomment">/// While focused: where text is typed (the caret rectangle), so the
-<a href=#186 id=186 data-nosnippet>186</a>    /// system input method can place its window there. `None`: not a text field.
-<a href=#187 id=187 data-nosnippet>187</a>    </span><span class="kw">fn </span>text_input_area(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="prelude-val">None
+<a href=#185 id=185 data-nosnippet>185</a>    <span class="doccomment">/// Whether the widget takes no slot in its parent's layout right now: a
+<a href=#186 id=186 data-nosnippet>186</a>    /// flex container gives it no size and no gap. Read live, before layout.
+<a href=#187 id=187 data-nosnippet>187</a>    </span><span class="kw">fn </span>is_collapsed(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="bool-val">false
 <a href=#189 id=189 data-nosnippet>189</a>    </span>}
 <a href=#190 id=190 data-nosnippet>190</a>
-<a href=#191 id=191 data-nosnippet>191</a>    <span class="doccomment">/// Whether this node's [`FocusHandle`](crate::FocusHandle) asked for the
-<a href=#192 id=192 data-nosnippet>192</a>    /// focus since the last call (clears the request).
-<a href=#193 id=193 data-nosnippet>193</a>    </span><span class="kw">fn </span>take_focus_request(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
-<a href=#194 id=194 data-nosnippet>194</a>        <span class="bool-val">false
-<a href=#195 id=195 data-nosnippet>195</a>    </span>}
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="doccomment">/// What kind of control this is, for looks that draw around it (the
+<a href=#192 id=192 data-nosnippet>192</a>    /// focus ring) per kind. Default: [`ControlKind::Other`](crate::theme::ControlKind).
+<a href=#193 id=193 data-nosnippet>193</a>    </span><span class="kw">fn </span>control_kind(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">crate</span>::theme::ControlKind {
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">crate</span>::theme::ControlKind::Other
+<a href=#195 id=195 data-nosnippet>195</a>    }
 <a href=#196 id=196 data-nosnippet>196</a>
-<a href=#197 id=197 data-nosnippet>197</a>    <span class="doccomment">/// Whether the app draws the focus ring around this node while it has
-<a href=#198 id=198 data-nosnippet>198</a>    /// the focus (`false` for a region focused only to take shortcuts).
-<a href=#199 id=199 data-nosnippet>199</a>    </span><span class="kw">fn </span>draws_focus_ring(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#200 id=200 data-nosnippet>200</a>        <span class="bool-val">true
-<a href=#201 id=201 data-nosnippet>201</a>    </span>}
-<a href=#202 id=202 data-nosnippet>202</a>
-<a href=#203 id=203 data-nosnippet>203</a>    <span class="doccomment">/// Whether focus may go to this node's children (`false` for a disabled
-<a href=#204 id=204 data-nosnippet>204</a>    /// or non-focusable subtree).
-<a href=#205 id=205 data-nosnippet>205</a>    </span><span class="kw">fn </span>children_focusable(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#206 id=206 data-nosnippet>206</a>        <span class="bool-val">true
-<a href=#207 id=207 data-nosnippet>207</a>    </span>}
-<a href=#208 id=208 data-nosnippet>208</a>
-<a href=#209 id=209 data-nosnippet>209</a>    <span class="doccomment">/// Activate the focused widget: Enter that its `event` did not consume.
-<a href=#210 id=210 data-nosnippet>210</a>    ///
-<a href=#211 id=211 data-nosnippet>211</a>    /// Returns `true` if something happened (its bounds are repainted).
-<a href=#212 id=212 data-nosnippet>212</a>    </span><span class="kw">fn </span>activate(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="bool-val">false
-<a href=#214 id=214 data-nosnippet>214</a>    </span>}
-<a href=#215 id=215 data-nosnippet>215</a>
-<a href=#216 id=216 data-nosnippet>216</a>    <span class="doccomment">/// A key the focused widget inside this node did not consume, offered to
-<a href=#217 id=217 data-nosnippet>217</a>    /// its ancestors from the nearest up (Ctrl+Tab switching a `TabWidget`'s
-<a href=#218 id=218 data-nosnippet>218</a>    /// page while a field inside it has the focus). Returns `true` to stop it.
-<a href=#219 id=219 data-nosnippet>219</a>    </span><span class="kw">fn </span>unhandled_key(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _event: <span class="kw-2">&amp;</span>Event, _cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
-<a href=#220 id=220 data-nosnippet>220</a>        <span class="bool-val">false
+<a href=#197 id=197 data-nosnippet>197</a>    <span class="doccomment">/// Whether this widget can hold keyboard focus.
+<a href=#198 id=198 data-nosnippet>198</a>    ///
+<a href=#199 id=199 data-nosnippet>199</a>    /// A focused widget receives `Focus`/`Blur`, every `KeyPress`/`KeyRelease`
+<a href=#200 id=200 data-nosnippet>200</a>    /// and `Char`; nothing else does.
+<a href=#201 id=201 data-nosnippet>201</a>    </span><span class="kw">fn </span>is_focusable(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="bool-val">false
+<a href=#203 id=203 data-nosnippet>203</a>    </span>}
+<a href=#204 id=204 data-nosnippet>204</a>
+<a href=#205 id=205 data-nosnippet>205</a>    <span class="doccomment">/// While focused: where text is typed (the caret rectangle), so the
+<a href=#206 id=206 data-nosnippet>206</a>    /// system input method can place its window there. `None`: not a text field.
+<a href=#207 id=207 data-nosnippet>207</a>    </span><span class="kw">fn </span>text_input_area(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="prelude-val">None
+<a href=#209 id=209 data-nosnippet>209</a>    </span>}
+<a href=#210 id=210 data-nosnippet>210</a>
+<a href=#211 id=211 data-nosnippet>211</a>    <span class="doccomment">/// Whether this node's [`FocusHandle`](crate::FocusHandle) asked for the
+<a href=#212 id=212 data-nosnippet>212</a>    /// focus since the last call (clears the request).
+<a href=#213 id=213 data-nosnippet>213</a>    </span><span class="kw">fn </span>take_focus_request(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="bool-val">false
+<a href=#215 id=215 data-nosnippet>215</a>    </span>}
+<a href=#216 id=216 data-nosnippet>216</a>
+<a href=#217 id=217 data-nosnippet>217</a>    <span class="doccomment">/// Whether the app draws the focus ring around this node while it has
+<a href=#218 id=218 data-nosnippet>218</a>    /// the focus (`false` for a region focused only to take shortcuts).
+<a href=#219 id=219 data-nosnippet>219</a>    </span><span class="kw">fn </span>draws_focus_ring(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="bool-val">true
 <a href=#221 id=221 data-nosnippet>221</a>    </span>}
-<a href=#222 id=222 data-nosnippet>222</a>}
-<a href=#223 id=223 data-nosnippet>223</a>
-<a href=#224 id=224 data-nosnippet>224</a><span class="doccomment">/// [`Node::translate`] every child of `node`; `false` as soon as one cannot.
-<a href=#225 id=225 data-nosnippet>225</a></span><span class="kw">pub fn </span>translate_children(node: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node, d: Point) -&gt; bool {
-<a href=#226 id=226 data-nosnippet>226</a>    (<span class="number">0</span>..node.child_count()).all(|i| node.child_mut(i).is_none_or(|c| c.translate(d)))
-<a href=#227 id=227 data-nosnippet>227</a>}
+<a href=#222 id=222 data-nosnippet>222</a>
+<a href=#223 id=223 data-nosnippet>223</a>    <span class="doccomment">/// Whether focus may go to this node's children (`false` for a disabled
+<a href=#224 id=224 data-nosnippet>224</a>    /// or non-focusable subtree).
+<a href=#225 id=225 data-nosnippet>225</a>    </span><span class="kw">fn </span>children_focusable(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#226 id=226 data-nosnippet>226</a>        <span class="bool-val">true
+<a href=#227 id=227 data-nosnippet>227</a>    </span>}
 <a href=#228 id=228 data-nosnippet>228</a>
-<a href=#229 id=229 data-nosnippet>229</a><span class="doccomment">/// Paint `children` in order, skipping those too far from the current clip.
-<a href=#230 id=230 data-nosnippet>230</a>///
-<a href=#231 id=231 data-nosnippet>231</a>/// Widgets paint inside their own bounds, plus at most the tree's largest
-<a href=#232 id=232 data-nosnippet>232</a>/// [`Node::paint_overflow`] (`cx`'s cull margin); a child farther than that
-<a href=#233 id=233 data-nosnippet>233</a>/// from the clip (the damaged region) has nothing to contribute to this frame.
-<a href=#234 id=234 data-nosnippet>234</a></span><span class="kw">pub fn </span>paint_children&lt;<span class="lifetime">'a</span>&gt;(children: <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw">dyn </span>Node&gt;, cx: <span class="kw-2">&amp;mut </span>RenderCtx&lt;<span class="lifetime">'_</span>&gt;) {
-<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">let </span>m = cx.cull_margin;
-<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">let </span>clip = cx
-<a href=#237 id=237 data-nosnippet>237</a>        .canvas
-<a href=#238 id=238 data-nosnippet>238</a>        .clip_rect()
-<a href=#239 id=239 data-nosnippet>239</a>        .map(|c| Rect::new(c.x - m, c.y - m, c.w + <span class="number">2.0 </span>* m, c.h + <span class="number">2.0 </span>* m));
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">for </span>child <span class="kw">in </span>children {
-<a href=#241 id=241 data-nosnippet>241</a>        <span class="kw">if </span>clip.is_none_or(|clip| child.bounds().intersects(clip)) {
-<a href=#242 id=242 data-nosnippet>242</a>            child.paint(cx);
-<a href=#243 id=243 data-nosnippet>243</a>        }
-<a href=#244 id=244 data-nosnippet>244</a>    }
-<a href=#245 id=245 data-nosnippet>245</a>}
-<a href=#246 id=246 data-nosnippet>246</a>
-<a href=#247 id=247 data-nosnippet>247</a><span class="doccomment">/// Deliver `event` to `children` topmost (last) first until one consumes it.
-<a href=#248 id=248 data-nosnippet>248</a>///
-<a href=#249 id=249 data-nosnippet>249</a>/// Events aimed at a point (`Event::press_pos`) skip children whose bounds do
-<a href=#250 id=250 data-nosnippet>250</a>/// not contain it; moves and releases reach every child so hover and press
-<a href=#251 id=251 data-nosnippet>251</a>/// state can end outside the widget.
-<a href=#252 id=252 data-nosnippet>252</a></span><span class="kw">pub fn </span>event_children&lt;<span class="lifetime">'a</span>&gt;(
-<a href=#253 id=253 data-nosnippet>253</a>    children: <span class="kw">impl </span>DoubleEndedIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span><span class="kw">dyn </span>Node&gt;,
-<a href=#254 id=254 data-nosnippet>254</a>    event: <span class="kw-2">&amp;</span>Event,
-<a href=#255 id=255 data-nosnippet>255</a>    cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#256 id=256 data-nosnippet>256</a>) -&gt; bool {
-<a href=#257 id=257 data-nosnippet>257</a>    <span class="kw">let </span>target = event.press_pos();
-<a href=#258 id=258 data-nosnippet>258</a>    <span class="kw">for </span>child <span class="kw">in </span>children.rev() {
-<a href=#259 id=259 data-nosnippet>259</a>        <span class="kw">if </span>target.is_some_and(|pos| !child.bounds().contains(pos)) {
-<a href=#260 id=260 data-nosnippet>260</a>            <span class="kw">continue</span>;
-<a href=#261 id=261 data-nosnippet>261</a>        }
-<a href=#262 id=262 data-nosnippet>262</a>        <span class="kw">if </span>child.event(event, cx) {
-<a href=#263 id=263 data-nosnippet>263</a>            <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#264 id=264 data-nosnippet>264</a>        }
-<a href=#265 id=265 data-nosnippet>265</a>    }
-<a href=#266 id=266 data-nosnippet>266</a>    <span class="bool-val">false
-<a href=#267 id=267 data-nosnippet>267</a></span>}
-<a href=#268 id=268 data-nosnippet>268</a>
-<a href=#269 id=269 data-nosnippet>269</a><span class="doccomment">/// Deliver one event to `node` with a throwaway dirty region (tests only).
-<a href=#270 id=270 data-nosnippet>270</a></span><span class="attr">#[cfg(test)]
-<a href=#271 id=271 data-nosnippet>271</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>send(node: <span class="kw-2">&amp;mut </span>(<span class="kw">impl </span>Node + <span class="question-mark">?</span>Sized), event: <span class="kw-2">&amp;</span>Event) -&gt; bool {
-<a href=#272 id=272 data-nosnippet>272</a>    <span class="kw">let </span>region = DirtyRegion::default();
-<a href=#273 id=273 data-nosnippet>273</a>    <span class="kw">let </span>actions = <span class="kw">crate</span>::overlay::ActionQueue::default();
-<a href=#274 id=274 data-nosnippet>274</a>    node.event(event, <span class="kw-2">&amp;</span>EventCx::new(<span class="kw-2">&amp;</span>region, <span class="kw-2">&amp;</span>actions))
-<a href=#275 id=275 data-nosnippet>275</a>}
-<a href=#276 id=276 data-nosnippet>276</a>
-<a href=#277 id=277 data-nosnippet>277</a><span class="doccomment">/// `measure` or `layout`, for containers that share one sizing routine
-<a href=#278 id=278 data-nosnippet>278</a>/// between the two (`place` = lay out).
-<a href=#279 id=279 data-nosnippet>279</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">trait </span>MeasureOrLayout {
-<a href=#280 id=280 data-nosnippet>280</a>    <span class="kw">fn </span>measure_or_layout(
-<a href=#281 id=281 data-nosnippet>281</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#282 id=282 data-nosnippet>282</a>        place: bool,
-<a href=#283 id=283 data-nosnippet>283</a>        constraints: Constraints,
-<a href=#284 id=284 data-nosnippet>284</a>        cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#285 id=285 data-nosnippet>285</a>    ) -&gt; Size;
-<a href=#286 id=286 data-nosnippet>286</a>}
-<a href=#287 id=287 data-nosnippet>287</a>
-<a href=#288 id=288 data-nosnippet>288</a><span class="kw">impl</span>&lt;N: Node + <span class="question-mark">?</span>Sized&gt; MeasureOrLayout <span class="kw">for </span>N {
-<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">fn </span>measure_or_layout(
-<a href=#290 id=290 data-nosnippet>290</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#291 id=291 data-nosnippet>291</a>        place: bool,
-<a href=#292 id=292 data-nosnippet>292</a>        constraints: Constraints,
-<a href=#293 id=293 data-nosnippet>293</a>        cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#294 id=294 data-nosnippet>294</a>    ) -&gt; Size {
-<a href=#295 id=295 data-nosnippet>295</a>        <span class="kw">if </span>place {
-<a href=#296 id=296 data-nosnippet>296</a>            <span class="self">self</span>.layout(constraints, cx)
-<a href=#297 id=297 data-nosnippet>297</a>        } <span class="kw">else </span>{
-<a href=#298 id=298 data-nosnippet>298</a>            <span class="self">self</span>.measure(constraints, cx)
-<a href=#299 id=299 data-nosnippet>299</a>        }
-<a href=#300 id=300 data-nosnippet>300</a>    }
-<a href=#301 id=301 data-nosnippet>301</a>}
+<a href=#229 id=229 data-nosnippet>229</a>    <span class="doccomment">/// Activate the focused widget: Enter that its `event` did not consume.
+<a href=#230 id=230 data-nosnippet>230</a>    ///
+<a href=#231 id=231 data-nosnippet>231</a>    /// Returns `true` if something happened (its bounds are repainted).
+<a href=#232 id=232 data-nosnippet>232</a>    </span><span class="kw">fn </span>activate(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
+<a href=#233 id=233 data-nosnippet>233</a>        <span class="bool-val">false
+<a href=#234 id=234 data-nosnippet>234</a>    </span>}
+<a href=#235 id=235 data-nosnippet>235</a>
+<a href=#236 id=236 data-nosnippet>236</a>    <span class="doccomment">/// A key the focused widget inside this node did not consume, offered to
+<a href=#237 id=237 data-nosnippet>237</a>    /// its ancestors from the nearest up (Ctrl+Tab switching a `TabWidget`'s
+<a href=#238 id=238 data-nosnippet>238</a>    /// page while a field inside it has the focus). Returns `true` to stop it.
+<a href=#239 id=239 data-nosnippet>239</a>    </span><span class="kw">fn </span>unhandled_key(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _event: <span class="kw-2">&amp;</span>Event, _cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
+<a href=#240 id=240 data-nosnippet>240</a>        <span class="bool-val">false
+<a href=#241 id=241 data-nosnippet>241</a>    </span>}
+<a href=#242 id=242 data-nosnippet>242</a>}
+<a href=#243 id=243 data-nosnippet>243</a>
+<a href=#244 id=244 data-nosnippet>244</a><span class="doccomment">/// [`Node::translate`] every child of `node`; `false` as soon as one cannot.
+<a href=#245 id=245 data-nosnippet>245</a></span><span class="kw">pub fn </span>translate_children(node: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node, d: Point) -&gt; bool {
+<a href=#246 id=246 data-nosnippet>246</a>    (<span class="number">0</span>..node.child_count()).all(|i| node.child_mut(i).is_none_or(|c| c.translate(d)))
+<a href=#247 id=247 data-nosnippet>247</a>}
+<a href=#248 id=248 data-nosnippet>248</a>
+<a href=#249 id=249 data-nosnippet>249</a><span class="doccomment">/// Paint `children` in order, skipping those too far from the current clip.
+<a href=#250 id=250 data-nosnippet>250</a>///
+<a href=#251 id=251 data-nosnippet>251</a>/// Widgets paint inside their own bounds, plus at most the tree's largest
+<a href=#252 id=252 data-nosnippet>252</a>/// [`Node::paint_overflow`] (`cx`'s cull margin); a child farther than that
+<a href=#253 id=253 data-nosnippet>253</a>/// from the clip (the damaged region) has nothing to contribute to this frame.
+<a href=#254 id=254 data-nosnippet>254</a></span><span class="kw">pub fn </span>paint_children&lt;<span class="lifetime">'a</span>&gt;(children: <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw">dyn </span>Node&gt;, cx: <span class="kw-2">&amp;mut </span>RenderCtx&lt;<span class="lifetime">'_</span>&gt;) {
+<a href=#255 id=255 data-nosnippet>255</a>    <span class="kw">let </span>m = cx.cull_margin;
+<a href=#256 id=256 data-nosnippet>256</a>    <span class="kw">let </span>clip = cx
+<a href=#257 id=257 data-nosnippet>257</a>        .canvas
+<a href=#258 id=258 data-nosnippet>258</a>        .clip_rect()
+<a href=#259 id=259 data-nosnippet>259</a>        .map(|c| Rect::new(c.x - m, c.y - m, c.w + <span class="number">2.0 </span>* m, c.h + <span class="number">2.0 </span>* m));
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">for </span>child <span class="kw">in </span>children {
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">if </span>clip.is_none_or(|clip| child.bounds().intersects(clip)) {
+<a href=#262 id=262 data-nosnippet>262</a>            child.paint(cx);
+<a href=#263 id=263 data-nosnippet>263</a>        }
+<a href=#264 id=264 data-nosnippet>264</a>    }
+<a href=#265 id=265 data-nosnippet>265</a>}
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a><span class="doccomment">/// Deliver `event` to `children` topmost (last) first until one consumes it.
+<a href=#268 id=268 data-nosnippet>268</a>///
+<a href=#269 id=269 data-nosnippet>269</a>/// Events aimed at a point (`Event::press_pos`) skip children whose bounds do
+<a href=#270 id=270 data-nosnippet>270</a>/// not contain it; moves and releases reach every child so hover and press
+<a href=#271 id=271 data-nosnippet>271</a>/// state can end outside the widget.
+<a href=#272 id=272 data-nosnippet>272</a></span><span class="kw">pub fn </span>event_children&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#273 id=273 data-nosnippet>273</a>    children: <span class="kw">impl </span>DoubleEndedIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span><span class="kw">dyn </span>Node&gt;,
+<a href=#274 id=274 data-nosnippet>274</a>    event: <span class="kw-2">&amp;</span>Event,
+<a href=#275 id=275 data-nosnippet>275</a>    cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#276 id=276 data-nosnippet>276</a>) -&gt; bool {
+<a href=#277 id=277 data-nosnippet>277</a>    <span class="kw">let </span>target = event.press_pos();
+<a href=#278 id=278 data-nosnippet>278</a>    <span class="kw">for </span>child <span class="kw">in </span>children.rev() {
+<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">if </span>target.is_some_and(|pos| !child.bounds().contains(pos)) {
+<a href=#280 id=280 data-nosnippet>280</a>            <span class="kw">continue</span>;
+<a href=#281 id=281 data-nosnippet>281</a>        }
+<a href=#282 id=282 data-nosnippet>282</a>        <span class="kw">if </span>child.event(event, cx) {
+<a href=#283 id=283 data-nosnippet>283</a>            <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#284 id=284 data-nosnippet>284</a>        }
+<a href=#285 id=285 data-nosnippet>285</a>    }
+<a href=#286 id=286 data-nosnippet>286</a>    <span class="bool-val">false
+<a href=#287 id=287 data-nosnippet>287</a></span>}
+<a href=#288 id=288 data-nosnippet>288</a>
+<a href=#289 id=289 data-nosnippet>289</a><span class="doccomment">/// Deliver one event to `node` with a throwaway dirty region (tests only).
+<a href=#290 id=290 data-nosnippet>290</a></span><span class="attr">#[cfg(test)]
+<a href=#291 id=291 data-nosnippet>291</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>send(node: <span class="kw-2">&amp;mut </span>(<span class="kw">impl </span>Node + <span class="question-mark">?</span>Sized), event: <span class="kw-2">&amp;</span>Event) -&gt; bool {
+<a href=#292 id=292 data-nosnippet>292</a>    <span class="kw">let </span>region = DirtyRegion::default();
+<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">let </span>actions = <span class="kw">crate</span>::overlay::ActionQueue::default();
+<a href=#294 id=294 data-nosnippet>294</a>    node.event(event, <span class="kw-2">&amp;</span>EventCx::new(<span class="kw-2">&amp;</span>region, <span class="kw-2">&amp;</span>actions))
+<a href=#295 id=295 data-nosnippet>295</a>}
+<a href=#296 id=296 data-nosnippet>296</a>
+<a href=#297 id=297 data-nosnippet>297</a><span class="doccomment">/// `measure` or `layout`, for containers that share one sizing routine
+<a href=#298 id=298 data-nosnippet>298</a>/// between the two (`place` = lay out).
+<a href=#299 id=299 data-nosnippet>299</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">trait </span>MeasureOrLayout {
+<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">fn </span>measure_or_layout(
+<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#302 id=302 data-nosnippet>302</a>        place: bool,
+<a href=#303 id=303 data-nosnippet>303</a>        constraints: Constraints,
+<a href=#304 id=304 data-nosnippet>304</a>        cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#305 id=305 data-nosnippet>305</a>    ) -&gt; Size;
+<a href=#306 id=306 data-nosnippet>306</a>}
+<a href=#307 id=307 data-nosnippet>307</a>
+<a href=#308 id=308 data-nosnippet>308</a><span class="kw">impl</span>&lt;N: Node + <span class="question-mark">?</span>Sized&gt; MeasureOrLayout <span class="kw">for </span>N {
+<a href=#309 id=309 data-nosnippet>309</a>    <span class="kw">fn </span>measure_or_layout(
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#311 id=311 data-nosnippet>311</a>        place: bool,
+<a href=#312 id=312 data-nosnippet>312</a>        constraints: Constraints,
+<a href=#313 id=313 data-nosnippet>313</a>        cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#314 id=314 data-nosnippet>314</a>    ) -&gt; Size {
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="kw">if </span>place {
+<a href=#316 id=316 data-nosnippet>316</a>            <span class="self">self</span>.layout(constraints, cx)
+<a href=#317 id=317 data-nosnippet>317</a>        } <span class="kw">else </span>{
+<a href=#318 id=318 data-nosnippet>318</a>            <span class="self">self</span>.measure(constraints, cx)
+<a href=#319 id=319 data-nosnippet>319</a>        }
+<a href=#320 id=320 data-nosnippet>320</a>    }
+<a href=#321 id=321 data-nosnippet>321</a>}
 </code></pre></div></section></main></body></html>
