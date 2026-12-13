@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_MATCHES"],"enum":["Expansion"],"fn":["class","escape","expand","has_glob","join","match_from","matches","matches_text","unescape"],"type":["Listing"]};

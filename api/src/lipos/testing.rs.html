@@ -167,120 +167,128 @@
 <a href=#167 id=167 data-nosnippet>167</a>        <span class="self">self</span>.click(x, y);
 <a href=#168 id=168 data-nosnippet>168</a>    }
 <a href=#169 id=169 data-nosnippet>169</a>
-<a href=#170 id=170 data-nosnippet>170</a>    <span class="doccomment">/// A left-button drag from `from` to `to`: a press, `steps` moves along
-<a href=#171 id=171 data-nosnippet>171</a>    /// the line (at least one, ending on `to`), then a release, one tick each.
-<a href=#172 id=172 data-nosnippet>172</a>    </span><span class="kw">pub fn </span>drag(<span class="kw-2">&amp;mut </span><span class="self">self</span>, from: (f32, f32), to: (f32, f32), steps: u32) {
-<a href=#173 id=173 data-nosnippet>173</a>        <span class="kw">let </span>button = MouseButton::Left;
-<a href=#174 id=174 data-nosnippet>174</a>        <span class="kw">let </span>at = |t: f32| Point::new(from.<span class="number">0 </span>+ (to.<span class="number">0 </span>- from.<span class="number">0</span>) * t, from.<span class="number">1 </span>+ (to.<span class="number">1 </span>- from.<span class="number">1</span>) * t);
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MousePress {
-<a href=#176 id=176 data-nosnippet>176</a>            pos: at(<span class="number">0.0</span>),
-<a href=#177 id=177 data-nosnippet>177</a>            button,
-<a href=#178 id=178 data-nosnippet>178</a>        }]);
-<a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">let </span>steps = steps.max(<span class="number">1</span>);
-<a href=#180 id=180 data-nosnippet>180</a>        <span class="kw">for </span>i <span class="kw">in </span><span class="number">1</span>..=steps {
-<a href=#181 id=181 data-nosnippet>181</a>            <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MouseMove {
-<a href=#182 id=182 data-nosnippet>182</a>                pos: at(i <span class="kw">as </span>f32 / steps <span class="kw">as </span>f32),
-<a href=#183 id=183 data-nosnippet>183</a>            }]);
-<a href=#184 id=184 data-nosnippet>184</a>        }
-<a href=#185 id=185 data-nosnippet>185</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MouseRelease {
-<a href=#186 id=186 data-nosnippet>186</a>            pos: at(<span class="number">1.0</span>),
-<a href=#187 id=187 data-nosnippet>187</a>            button,
-<a href=#188 id=188 data-nosnippet>188</a>        }]);
-<a href=#189 id=189 data-nosnippet>189</a>    }
-<a href=#190 id=190 data-nosnippet>190</a>
-<a href=#191 id=191 data-nosnippet>191</a>    <span class="doccomment">/// A wheel scroll at (`x`, `y`) by `dx`, `dy` lines (positive `dy`
-<a href=#192 id=192 data-nosnippet>192</a>    /// scrolls up, as [`Event::Scroll`]).
-<a href=#193 id=193 data-nosnippet>193</a>    </span><span class="kw">pub fn </span>scroll(<span class="kw-2">&amp;mut </span><span class="self">self</span>, x: f32, y: f32, dx: f32, dy: f32) {
-<a href=#194 id=194 data-nosnippet>194</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::Scroll {
-<a href=#195 id=195 data-nosnippet>195</a>            pos: Point::new(x, y),
-<a href=#196 id=196 data-nosnippet>196</a>            delta_x: dx,
-<a href=#197 id=197 data-nosnippet>197</a>            delta_y: dy,
-<a href=#198 id=198 data-nosnippet>198</a>        }]);
-<a href=#199 id=199 data-nosnippet>199</a>    }
-<a href=#200 id=200 data-nosnippet>200</a>
-<a href=#201 id=201 data-nosnippet>201</a>    <span class="doccomment">/// The pointer moves to (`x`, `y`) with no button held (hover).
-<a href=#202 id=202 data-nosnippet>202</a>    </span><span class="kw">pub fn </span>hover(<span class="kw-2">&amp;mut </span><span class="self">self</span>, x: f32, y: f32) {
-<a href=#203 id=203 data-nosnippet>203</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MouseMove {
-<a href=#204 id=204 data-nosnippet>204</a>            pos: Point::new(x, y),
-<a href=#205 id=205 data-nosnippet>205</a>        }]);
-<a href=#206 id=206 data-nosnippet>206</a>    }
-<a href=#207 id=207 data-nosnippet>207</a>
-<a href=#208 id=208 data-nosnippet>208</a>    <span class="doccomment">/// Types `text` into the focused widget, one `Char` event per character
-<a href=#209 id=209 data-nosnippet>209</a>    /// (`\n` presses Enter).
-<a href=#210 id=210 data-nosnippet>210</a>    </span><span class="kw">pub fn </span>type_text(<span class="kw-2">&amp;mut </span><span class="self">self</span>, text: <span class="kw-2">&amp;</span>str) {
-<a href=#211 id=211 data-nosnippet>211</a>        <span class="comment">// A keyboard sends Enter, not a newline character.
-<a href=#212 id=212 data-nosnippet>212</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>events = Vec::new();
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">for </span>c <span class="kw">in </span>text.chars() {
-<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw">if </span>c == <span class="string">'\n' </span>{
-<a href=#215 id=215 data-nosnippet>215</a>                events.push(Event::KeyPress {
-<a href=#216 id=216 data-nosnippet>216</a>                    key: KeyCode::Enter,
-<a href=#217 id=217 data-nosnippet>217</a>                    modifiers: Modifiers::default(),
-<a href=#218 id=218 data-nosnippet>218</a>                });
-<a href=#219 id=219 data-nosnippet>219</a>                events.push(Event::KeyRelease {
-<a href=#220 id=220 data-nosnippet>220</a>                    key: KeyCode::Enter,
-<a href=#221 id=221 data-nosnippet>221</a>                });
-<a href=#222 id=222 data-nosnippet>222</a>            } <span class="kw">else </span>{
-<a href=#223 id=223 data-nosnippet>223</a>                events.push(Event::Char(c));
-<a href=#224 id=224 data-nosnippet>224</a>            }
-<a href=#225 id=225 data-nosnippet>225</a>        }
-<a href=#226 id=226 data-nosnippet>226</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>events);
-<a href=#227 id=227 data-nosnippet>227</a>    }
-<a href=#228 id=228 data-nosnippet>228</a>
-<a href=#229 id=229 data-nosnippet>229</a>    <span class="doccomment">/// Presses and releases `key` with no modifiers.
-<a href=#230 id=230 data-nosnippet>230</a>    </span><span class="kw">pub fn </span>press(<span class="kw-2">&amp;mut </span><span class="self">self</span>, key: KeyCode) {
-<a href=#231 id=231 data-nosnippet>231</a>        <span class="self">self</span>.press_with(key, Modifiers::default());
-<a href=#232 id=232 data-nosnippet>232</a>    }
-<a href=#233 id=233 data-nosnippet>233</a>
-<a href=#234 id=234 data-nosnippet>234</a>    <span class="doccomment">/// Presses and releases `key` with `modifiers` held (`Ctrl+C`:
-<a href=#235 id=235 data-nosnippet>235</a>    /// `press_with(KeyCode::Char('c'), Modifiers::new(false, true, false, false))`).
-<a href=#236 id=236 data-nosnippet>236</a>    </span><span class="kw">pub fn </span>press_with(<span class="kw-2">&amp;mut </span><span class="self">self</span>, key: KeyCode, modifiers: Modifiers) {
-<a href=#237 id=237 data-nosnippet>237</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[
-<a href=#238 id=238 data-nosnippet>238</a>            Event::KeyPress { key, modifiers },
-<a href=#239 id=239 data-nosnippet>239</a>            Event::KeyRelease { key },
-<a href=#240 id=240 data-nosnippet>240</a>        ]);
-<a href=#241 id=241 data-nosnippet>241</a>    }
-<a href=#242 id=242 data-nosnippet>242</a>
-<a href=#243 id=243 data-nosnippet>243</a>    <span class="doccomment">/// The bounding box of every region repainted since the last call (`None`:
-<a href=#244 id=244 data-nosnippet>244</a>    /// nothing was), in pixels.
-<a href=#245 id=245 data-nosnippet>245</a>    ///
-<a href=#246 id=246 data-nosnippet>246</a>    /// # Panics
-<a href=#247 id=247 data-nosnippet>247</a>    ///
-<a href=#248 id=248 data-nosnippet>248</a>    /// On a harness made by [`with_renderer`](Self::with_renderer): only the
-<a href=#249 id=249 data-nosnippet>249</a>    /// built-in buffer records damage.
-<a href=#250 id=250 data-nosnippet>250</a>    </span><span class="kw">pub fn </span>take_damage(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::render::PixelRect&gt; {
-<a href=#251 id=251 data-nosnippet>251</a>        <span class="kw">match </span><span class="kw-2">&amp;</span><span class="self">self</span>.frames {
-<a href=#252 id=252 data-nosnippet>252</a>            Frames::Buffer(target) =&gt; target.borrow_mut().take_damage(),
-<a href=#253 id=253 data-nosnippet>253</a>            Frames::Read(<span class="kw">_</span>) =&gt; <span class="macro">panic!</span>(<span class="string">"take_damage needs the built-in buffer, not with_renderer"</span>),
-<a href=#254 id=254 data-nosnippet>254</a>        }
-<a href=#255 id=255 data-nosnippet>255</a>    }
-<a href=#256 id=256 data-nosnippet>256</a>
-<a href=#257 id=257 data-nosnippet>257</a>    <span class="doccomment">/// The running app, for what the methods above do not cover (overlays,
-<a href=#258 id=258 data-nosnippet>258</a>    /// focus, themes).
-<a href=#259 id=259 data-nosnippet>259</a>    </span><span class="kw">pub fn </span>app(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;mut </span>App {
-<a href=#260 id=260 data-nosnippet>260</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>.app
-<a href=#261 id=261 data-nosnippet>261</a>    }
-<a href=#262 id=262 data-nosnippet>262</a>
-<a href=#263 id=263 data-nosnippet>263</a>    <span class="doccomment">/// Runs one tick, like [`frame`](Self::frame), and returns the frame as a
-<a href=#264 id=264 data-nosnippet>264</a>    /// PNG file's bytes.
-<a href=#265 id=265 data-nosnippet>265</a>    </span><span class="attr">#[cfg(feature = <span class="string">"image-decode"</span>)]
-<a href=#266 id=266 data-nosnippet>266</a>    </span><span class="kw">pub fn </span>frame_png(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;u8&gt; {
-<a href=#267 id=267 data-nosnippet>267</a>        <span class="kw">let </span>(width, height) = <span class="self">self</span>.size;
-<a href=#268 id=268 data-nosnippet>268</a>        png(<span class="kw-2">&amp;</span><span class="self">self</span>.frame(), width, height)
+<a href=#170 id=170 data-nosnippet>170</a>    <span class="doccomment">/// Three left clicks at (`x`, `y`) in consecutive ticks: the app reports a
+<a href=#171 id=171 data-nosnippet>171</a>    /// double click on the second and a triple click on the third.
+<a href=#172 id=172 data-nosnippet>172</a>    </span><span class="kw">pub fn </span>triple_click(<span class="kw-2">&amp;mut </span><span class="self">self</span>, x: f32, y: f32) {
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="self">self</span>.click(x, y);
+<a href=#174 id=174 data-nosnippet>174</a>        <span class="self">self</span>.click(x, y);
+<a href=#175 id=175 data-nosnippet>175</a>        <span class="self">self</span>.click(x, y);
+<a href=#176 id=176 data-nosnippet>176</a>    }
+<a href=#177 id=177 data-nosnippet>177</a>
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="doccomment">/// A left-button drag from `from` to `to`: a press, `steps` moves along
+<a href=#179 id=179 data-nosnippet>179</a>    /// the line (at least one, ending on `to`), then a release, one tick each.
+<a href=#180 id=180 data-nosnippet>180</a>    </span><span class="kw">pub fn </span>drag(<span class="kw-2">&amp;mut </span><span class="self">self</span>, from: (f32, f32), to: (f32, f32), steps: u32) {
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="kw">let </span>button = MouseButton::Left;
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">let </span>at = |t: f32| Point::new(from.<span class="number">0 </span>+ (to.<span class="number">0 </span>- from.<span class="number">0</span>) * t, from.<span class="number">1 </span>+ (to.<span class="number">1 </span>- from.<span class="number">1</span>) * t);
+<a href=#183 id=183 data-nosnippet>183</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MousePress {
+<a href=#184 id=184 data-nosnippet>184</a>            pos: at(<span class="number">0.0</span>),
+<a href=#185 id=185 data-nosnippet>185</a>            button,
+<a href=#186 id=186 data-nosnippet>186</a>        }]);
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">let </span>steps = steps.max(<span class="number">1</span>);
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">for </span>i <span class="kw">in </span><span class="number">1</span>..=steps {
+<a href=#189 id=189 data-nosnippet>189</a>            <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MouseMove {
+<a href=#190 id=190 data-nosnippet>190</a>                pos: at(i <span class="kw">as </span>f32 / steps <span class="kw">as </span>f32),
+<a href=#191 id=191 data-nosnippet>191</a>            }]);
+<a href=#192 id=192 data-nosnippet>192</a>        }
+<a href=#193 id=193 data-nosnippet>193</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MouseRelease {
+<a href=#194 id=194 data-nosnippet>194</a>            pos: at(<span class="number">1.0</span>),
+<a href=#195 id=195 data-nosnippet>195</a>            button,
+<a href=#196 id=196 data-nosnippet>196</a>        }]);
+<a href=#197 id=197 data-nosnippet>197</a>    }
+<a href=#198 id=198 data-nosnippet>198</a>
+<a href=#199 id=199 data-nosnippet>199</a>    <span class="doccomment">/// A wheel scroll at (`x`, `y`) by `dx`, `dy` lines (positive `dy`
+<a href=#200 id=200 data-nosnippet>200</a>    /// scrolls up, as [`Event::Scroll`]).
+<a href=#201 id=201 data-nosnippet>201</a>    </span><span class="kw">pub fn </span>scroll(<span class="kw-2">&amp;mut </span><span class="self">self</span>, x: f32, y: f32, dx: f32, dy: f32) {
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::Scroll {
+<a href=#203 id=203 data-nosnippet>203</a>            pos: Point::new(x, y),
+<a href=#204 id=204 data-nosnippet>204</a>            delta_x: dx,
+<a href=#205 id=205 data-nosnippet>205</a>            delta_y: dy,
+<a href=#206 id=206 data-nosnippet>206</a>        }]);
+<a href=#207 id=207 data-nosnippet>207</a>    }
+<a href=#208 id=208 data-nosnippet>208</a>
+<a href=#209 id=209 data-nosnippet>209</a>    <span class="doccomment">/// The pointer moves to (`x`, `y`) with no button held (hover).
+<a href=#210 id=210 data-nosnippet>210</a>    </span><span class="kw">pub fn </span>hover(<span class="kw-2">&amp;mut </span><span class="self">self</span>, x: f32, y: f32) {
+<a href=#211 id=211 data-nosnippet>211</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[Event::MouseMove {
+<a href=#212 id=212 data-nosnippet>212</a>            pos: Point::new(x, y),
+<a href=#213 id=213 data-nosnippet>213</a>        }]);
+<a href=#214 id=214 data-nosnippet>214</a>    }
+<a href=#215 id=215 data-nosnippet>215</a>
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="doccomment">/// Types `text` into the focused widget, one `Char` event per character
+<a href=#217 id=217 data-nosnippet>217</a>    /// (`\n` presses Enter).
+<a href=#218 id=218 data-nosnippet>218</a>    </span><span class="kw">pub fn </span>type_text(<span class="kw-2">&amp;mut </span><span class="self">self</span>, text: <span class="kw-2">&amp;</span>str) {
+<a href=#219 id=219 data-nosnippet>219</a>        <span class="comment">// A keyboard sends Enter, not a newline character.
+<a href=#220 id=220 data-nosnippet>220</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>events = Vec::new();
+<a href=#221 id=221 data-nosnippet>221</a>        <span class="kw">for </span>c <span class="kw">in </span>text.chars() {
+<a href=#222 id=222 data-nosnippet>222</a>            <span class="kw">if </span>c == <span class="string">'\n' </span>{
+<a href=#223 id=223 data-nosnippet>223</a>                events.push(Event::KeyPress {
+<a href=#224 id=224 data-nosnippet>224</a>                    key: KeyCode::Enter,
+<a href=#225 id=225 data-nosnippet>225</a>                    modifiers: Modifiers::default(),
+<a href=#226 id=226 data-nosnippet>226</a>                });
+<a href=#227 id=227 data-nosnippet>227</a>                events.push(Event::KeyRelease {
+<a href=#228 id=228 data-nosnippet>228</a>                    key: KeyCode::Enter,
+<a href=#229 id=229 data-nosnippet>229</a>                });
+<a href=#230 id=230 data-nosnippet>230</a>            } <span class="kw">else </span>{
+<a href=#231 id=231 data-nosnippet>231</a>                events.push(Event::Char(c));
+<a href=#232 id=232 data-nosnippet>232</a>            }
+<a href=#233 id=233 data-nosnippet>233</a>        }
+<a href=#234 id=234 data-nosnippet>234</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>events);
+<a href=#235 id=235 data-nosnippet>235</a>    }
+<a href=#236 id=236 data-nosnippet>236</a>
+<a href=#237 id=237 data-nosnippet>237</a>    <span class="doccomment">/// Presses and releases `key` with no modifiers.
+<a href=#238 id=238 data-nosnippet>238</a>    </span><span class="kw">pub fn </span>press(<span class="kw-2">&amp;mut </span><span class="self">self</span>, key: KeyCode) {
+<a href=#239 id=239 data-nosnippet>239</a>        <span class="self">self</span>.press_with(key, Modifiers::default());
+<a href=#240 id=240 data-nosnippet>240</a>    }
+<a href=#241 id=241 data-nosnippet>241</a>
+<a href=#242 id=242 data-nosnippet>242</a>    <span class="doccomment">/// Presses and releases `key` with `modifiers` held (`Ctrl+C`:
+<a href=#243 id=243 data-nosnippet>243</a>    /// `press_with(KeyCode::Char('c'), Modifiers::new(false, true, false, false))`).
+<a href=#244 id=244 data-nosnippet>244</a>    </span><span class="kw">pub fn </span>press_with(<span class="kw-2">&amp;mut </span><span class="self">self</span>, key: KeyCode, modifiers: Modifiers) {
+<a href=#245 id=245 data-nosnippet>245</a>        <span class="self">self</span>.send(<span class="kw-2">&amp;</span>[
+<a href=#246 id=246 data-nosnippet>246</a>            Event::KeyPress { key, modifiers },
+<a href=#247 id=247 data-nosnippet>247</a>            Event::KeyRelease { key },
+<a href=#248 id=248 data-nosnippet>248</a>        ]);
+<a href=#249 id=249 data-nosnippet>249</a>    }
+<a href=#250 id=250 data-nosnippet>250</a>
+<a href=#251 id=251 data-nosnippet>251</a>    <span class="doccomment">/// The bounding box of every region repainted since the last call (`None`:
+<a href=#252 id=252 data-nosnippet>252</a>    /// nothing was), in pixels.
+<a href=#253 id=253 data-nosnippet>253</a>    ///
+<a href=#254 id=254 data-nosnippet>254</a>    /// # Panics
+<a href=#255 id=255 data-nosnippet>255</a>    ///
+<a href=#256 id=256 data-nosnippet>256</a>    /// On a harness made by [`with_renderer`](Self::with_renderer): only the
+<a href=#257 id=257 data-nosnippet>257</a>    /// built-in buffer records damage.
+<a href=#258 id=258 data-nosnippet>258</a>    </span><span class="kw">pub fn </span>take_damage(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::render::PixelRect&gt; {
+<a href=#259 id=259 data-nosnippet>259</a>        <span class="kw">match </span><span class="kw-2">&amp;</span><span class="self">self</span>.frames {
+<a href=#260 id=260 data-nosnippet>260</a>            Frames::Buffer(target) =&gt; target.borrow_mut().take_damage(),
+<a href=#261 id=261 data-nosnippet>261</a>            Frames::Read(<span class="kw">_</span>) =&gt; <span class="macro">panic!</span>(<span class="string">"take_damage needs the built-in buffer, not with_renderer"</span>),
+<a href=#262 id=262 data-nosnippet>262</a>        }
+<a href=#263 id=263 data-nosnippet>263</a>    }
+<a href=#264 id=264 data-nosnippet>264</a>
+<a href=#265 id=265 data-nosnippet>265</a>    <span class="doccomment">/// The running app, for what the methods above do not cover (overlays,
+<a href=#266 id=266 data-nosnippet>266</a>    /// focus, themes).
+<a href=#267 id=267 data-nosnippet>267</a>    </span><span class="kw">pub fn </span>app(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;mut </span>App {
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>.app
 <a href=#269 id=269 data-nosnippet>269</a>    }
 <a href=#270 id=270 data-nosnippet>270</a>
-<a href=#271 id=271 data-nosnippet>271</a>    <span class="doccomment">/// Writes [`frame_png`](Self::frame_png) to `path`.
-<a href=#272 id=272 data-nosnippet>272</a>    ///
-<a href=#273 id=273 data-nosnippet>273</a>    /// # Errors
-<a href=#274 id=274 data-nosnippet>274</a>    ///
-<a href=#275 id=275 data-nosnippet>275</a>    /// When the file cannot be written.
-<a href=#276 id=276 data-nosnippet>276</a>    </span><span class="attr">#[cfg(all(feature = <span class="string">"std"</span>, feature = <span class="string">"image-decode"</span>))]
-<a href=#277 id=277 data-nosnippet>277</a>    </span><span class="kw">pub fn </span>save_png(<span class="kw-2">&amp;mut </span><span class="self">self</span>, path: <span class="kw">impl </span>AsRef&lt;std::path::Path&gt;) -&gt; std::io::Result&lt;()&gt; {
-<a href=#278 id=278 data-nosnippet>278</a>        std::fs::write(path, <span class="self">self</span>.frame_png())
-<a href=#279 id=279 data-nosnippet>279</a>    }
-<a href=#280 id=280 data-nosnippet>280</a>}
-<a href=#281 id=281 data-nosnippet>281</a>
-<a href=#282 id=282 data-nosnippet>282</a><span class="doccomment">/// The first frame `root` draws on a `width` × `height` buffer.
-<a href=#283 id=283 data-nosnippet>283</a></span><span class="kw">pub fn </span>render(root: <span class="kw">impl </span>IntoNode, size: (u32, u32)) -&gt; Vec&lt;u8&gt; {
-<a href=#284 id=284 data-nosnippet>284</a>    Harness::new(root, size).pixels()
-<a href=#285 id=285 data-nosnippet>285</a>}
+<a href=#271 id=271 data-nosnippet>271</a>    <span class="doccomment">/// Runs one tick, like [`frame`](Self::frame), and returns the frame as a
+<a href=#272 id=272 data-nosnippet>272</a>    /// PNG file's bytes.
+<a href=#273 id=273 data-nosnippet>273</a>    </span><span class="attr">#[cfg(feature = <span class="string">"image-decode"</span>)]
+<a href=#274 id=274 data-nosnippet>274</a>    </span><span class="kw">pub fn </span>frame_png(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;u8&gt; {
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">let </span>(width, height) = <span class="self">self</span>.size;
+<a href=#276 id=276 data-nosnippet>276</a>        png(<span class="kw-2">&amp;</span><span class="self">self</span>.frame(), width, height)
+<a href=#277 id=277 data-nosnippet>277</a>    }
+<a href=#278 id=278 data-nosnippet>278</a>
+<a href=#279 id=279 data-nosnippet>279</a>    <span class="doccomment">/// Writes [`frame_png`](Self::frame_png) to `path`.
+<a href=#280 id=280 data-nosnippet>280</a>    ///
+<a href=#281 id=281 data-nosnippet>281</a>    /// # Errors
+<a href=#282 id=282 data-nosnippet>282</a>    ///
+<a href=#283 id=283 data-nosnippet>283</a>    /// When the file cannot be written.
+<a href=#284 id=284 data-nosnippet>284</a>    </span><span class="attr">#[cfg(all(feature = <span class="string">"std"</span>, feature = <span class="string">"image-decode"</span>))]
+<a href=#285 id=285 data-nosnippet>285</a>    </span><span class="kw">pub fn </span>save_png(<span class="kw-2">&amp;mut </span><span class="self">self</span>, path: <span class="kw">impl </span>AsRef&lt;std::path::Path&gt;) -&gt; std::io::Result&lt;()&gt; {
+<a href=#286 id=286 data-nosnippet>286</a>        std::fs::write(path, <span class="self">self</span>.frame_png())
+<a href=#287 id=287 data-nosnippet>287</a>    }
+<a href=#288 id=288 data-nosnippet>288</a>}
+<a href=#289 id=289 data-nosnippet>289</a>
+<a href=#290 id=290 data-nosnippet>290</a><span class="doccomment">/// The first frame `root` draws on a `width` × `height` buffer.
+<a href=#291 id=291 data-nosnippet>291</a></span><span class="kw">pub fn </span>render(root: <span class="kw">impl </span>IntoNode, size: (u32, u32)) -&gt; Vec&lt;u8&gt; {
+<a href=#292 id=292 data-nosnippet>292</a>    Harness::new(root, size).pixels()
+<a href=#293 id=293 data-nosnippet>293</a>}
 </code></pre></div></section></main></body></html>

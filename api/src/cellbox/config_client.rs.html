@@ -118,81 +118,43 @@
 <a href=#118 id=118 data-nosnippet>118</a>    }
 <a href=#119 id=119 data-nosnippet>119</a>}
 <a href=#120 id=120 data-nosnippet>120</a>
-<a href=#121 id=121 data-nosnippet>121</a><span class="doccomment">/// `$?` and the stderr diagnostic for `export KEY=VALUE` given the Config
-<a href=#122 id=122 data-nosnippet>122</a>/// result (Phase 01 CP1 §4.3).
-<a href=#123 id=123 data-nosnippet>123</a></span><span class="kw">pub fn </span>export_outcome(key: <span class="kw-2">&amp;</span>str, result: ViResult&lt;()&gt;) -&gt; (i32, <span class="prelude-ty">Option</span>&lt;String&gt;) {
-<a href=#124 id=124 data-nosnippet>124</a>    <span class="kw">match </span>result {
-<a href=#125 id=125 data-nosnippet>125</a>        <span class="prelude-val">Ok</span>(()) =&gt; (<span class="number">0</span>, <span class="prelude-val">None</span>),
-<a href=#126 id=126 data-nosnippet>126</a>        <span class="comment">// PATH is a system key (Config D-Q2); the shell's own `PATH` orders lookup.
-<a href=#127 id=127 data-nosnippet>127</a>        </span><span class="prelude-val">Err</span>(ViError::PermissionDenied) <span class="kw">if </span>key == <span class="string">"PATH" </span>=&gt; (
-<a href=#128 id=128 data-nosnippet>128</a>            <span class="number">1</span>,
-<a href=#129 id=129 data-nosnippet>129</a>            <span class="prelude-val">Some</span>(String::from(
-<a href=#130 id=130 data-nosnippet>130</a>                <span class="string">"export: PATH: permission denied (system key); set the shell variable instead: PATH=/bin:/data/bin:DIR"</span>,
-<a href=#131 id=131 data-nosnippet>131</a>            )),
-<a href=#132 id=132 data-nosnippet>132</a>        ),
-<a href=#133 id=133 data-nosnippet>133</a>        <span class="prelude-val">Err</span>(ViError::PermissionDenied) =&gt; {
-<a href=#134 id=134 data-nosnippet>134</a>            (<span class="number">1</span>, <span class="prelude-val">Some</span>(<span class="macro">alloc::format!</span>(<span class="string">"export: {key}: permission denied"</span>)))
-<a href=#135 id=135 data-nosnippet>135</a>        }
-<a href=#136 id=136 data-nosnippet>136</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; (<span class="number">1</span>, <span class="prelude-val">Some</span>(<span class="macro">alloc::format!</span>(<span class="string">"export: {key}: config unavailable"</span>))),
-<a href=#137 id=137 data-nosnippet>137</a>    }
-<a href=#138 id=138 data-nosnippet>138</a>}
-<a href=#139 id=139 data-nosnippet>139</a>
-<a href=#140 id=140 data-nosnippet>140</a><span class="attr">#[cfg(test)]
-<a href=#141 id=141 data-nosnippet>141</a></span><span class="kw">mod </span>tests {
-<a href=#142 id=142 data-nosnippet>142</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#143 id=143 data-nosnippet>143</a>
-<a href=#144 id=144 data-nosnippet>144</a>    <span class="kw">fn </span>reply(response: ConfigResponse&lt;<span class="lifetime">'_</span>&gt;) -&gt; alloc::vec::Vec&lt;u8&gt; {
-<a href=#145 id=145 data-nosnippet>145</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; <span class="number">64</span>];
-<a href=#146 id=146 data-nosnippet>146</a>        wire::ipc::encode(<span class="kw-2">&amp;</span>response, <span class="kw-2">&amp;mut </span>out)
-<a href=#147 id=147 data-nosnippet>147</a>            .expect(<span class="string">"encodes"</span>)
-<a href=#148 id=148 data-nosnippet>148</a>            .to_vec()
-<a href=#149 id=149 data-nosnippet>149</a>    }
-<a href=#150 id=150 data-nosnippet>150</a>
-<a href=#151 id=151 data-nosnippet>151</a>    <span class="attr">#[test]
-<a href=#152 id=152 data-nosnippet>152</a>    </span><span class="kw">fn </span>set_reply_distinguishes_refusal_from_unavailability() {
-<a href=#153 id=153 data-nosnippet>153</a>        <span class="macro">assert_eq!</span>(set_reply(<span class="kw-2">&amp;</span>reply(ConfigResponse::Ok)), <span class="prelude-val">Ok</span>(()));
+<a href=#121 id=121 data-nosnippet>121</a><span class="attr">#[cfg(test)]
+<a href=#122 id=122 data-nosnippet>122</a></span><span class="kw">mod </span>tests {
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#124 id=124 data-nosnippet>124</a>
+<a href=#125 id=125 data-nosnippet>125</a>    <span class="kw">fn </span>reply(response: ConfigResponse&lt;<span class="lifetime">'_</span>&gt;) -&gt; alloc::vec::Vec&lt;u8&gt; {
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; <span class="number">64</span>];
+<a href=#127 id=127 data-nosnippet>127</a>        wire::ipc::encode(<span class="kw-2">&amp;</span>response, <span class="kw-2">&amp;mut </span>out)
+<a href=#128 id=128 data-nosnippet>128</a>            .expect(<span class="string">"encodes"</span>)
+<a href=#129 id=129 data-nosnippet>129</a>            .to_vec()
+<a href=#130 id=130 data-nosnippet>130</a>    }
+<a href=#131 id=131 data-nosnippet>131</a>
+<a href=#132 id=132 data-nosnippet>132</a>    <span class="attr">#[test]
+<a href=#133 id=133 data-nosnippet>133</a>    </span><span class="kw">fn </span>set_reply_distinguishes_refusal_from_unavailability() {
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="macro">assert_eq!</span>(set_reply(<span class="kw-2">&amp;</span>reply(ConfigResponse::Ok)), <span class="prelude-val">Ok</span>(()));
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="macro">assert_eq!</span>(
+<a href=#136 id=136 data-nosnippet>136</a>            set_reply(<span class="kw-2">&amp;</span>reply(ConfigResponse::Err(ConfigError::Denied <span class="kw">as </span>u8))),
+<a href=#137 id=137 data-nosnippet>137</a>            <span class="prelude-val">Err</span>(ViError::PermissionDenied)
+<a href=#138 id=138 data-nosnippet>138</a>        );
+<a href=#139 id=139 data-nosnippet>139</a>        <span class="kw">for </span>other <span class="kw">in </span>[
+<a href=#140 id=140 data-nosnippet>140</a>            ConfigResponse::Err(ConfigError::Malformed <span class="kw">as </span>u8),
+<a href=#141 id=141 data-nosnippet>141</a>            ConfigResponse::NotFound,
+<a href=#142 id=142 data-nosnippet>142</a>            ConfigResponse::Value(<span class="string">"x"</span>),
+<a href=#143 id=143 data-nosnippet>143</a>        ] {
+<a href=#144 id=144 data-nosnippet>144</a>            <span class="macro">assert_eq!</span>(set_reply(<span class="kw-2">&amp;</span>reply(other)), <span class="prelude-val">Err</span>(ViError::IO));
+<a href=#145 id=145 data-nosnippet>145</a>        }
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="macro">assert_eq!</span>(set_reply(<span class="kw-2">&amp;</span>[]), <span class="prelude-val">Err</span>(ViError::IO));
+<a href=#147 id=147 data-nosnippet>147</a>    }
+<a href=#148 id=148 data-nosnippet>148</a>
+<a href=#149 id=149 data-nosnippet>149</a>    <span class="attr">#[test]
+<a href=#150 id=150 data-nosnippet>150</a>    </span><span class="kw">fn </span>set_never_reaches_the_attested_tail() {
+<a href=#151 id=151 data-nosnippet>151</a>        <span class="kw">let </span><span class="kw-2">mut </span>buf = [<span class="number">0u8</span>; IPC_BUF_SIZE];
+<a href=#152 id=152 data-nosnippet>152</a>        <span class="macro">assert!</span>(encode_set(<span class="string">"K"</span>, <span class="string">"v"</span>, <span class="kw-2">&amp;mut </span>buf).is_ok());
+<a href=#153 id=153 data-nosnippet>153</a>        <span class="kw">let </span>long = <span class="string">"v"</span>.repeat(IPC_BUF_SIZE - CALLER_IDENTITY_LEN);
 <a href=#154 id=154 data-nosnippet>154</a>        <span class="macro">assert_eq!</span>(
-<a href=#155 id=155 data-nosnippet>155</a>            set_reply(<span class="kw-2">&amp;</span>reply(ConfigResponse::Err(ConfigError::Denied <span class="kw">as </span>u8))),
-<a href=#156 id=156 data-nosnippet>156</a>            <span class="prelude-val">Err</span>(ViError::PermissionDenied)
+<a href=#155 id=155 data-nosnippet>155</a>            encode_set(<span class="string">"K"</span>, <span class="kw-2">&amp;</span>long, <span class="kw-2">&amp;mut </span>buf),
+<a href=#156 id=156 data-nosnippet>156</a>            <span class="prelude-val">Err</span>(ViError::InvalidArgument)
 <a href=#157 id=157 data-nosnippet>157</a>        );
-<a href=#158 id=158 data-nosnippet>158</a>        <span class="kw">for </span>other <span class="kw">in </span>[
-<a href=#159 id=159 data-nosnippet>159</a>            ConfigResponse::Err(ConfigError::Malformed <span class="kw">as </span>u8),
-<a href=#160 id=160 data-nosnippet>160</a>            ConfigResponse::NotFound,
-<a href=#161 id=161 data-nosnippet>161</a>            ConfigResponse::Value(<span class="string">"x"</span>),
-<a href=#162 id=162 data-nosnippet>162</a>        ] {
-<a href=#163 id=163 data-nosnippet>163</a>            <span class="macro">assert_eq!</span>(set_reply(<span class="kw-2">&amp;</span>reply(other)), <span class="prelude-val">Err</span>(ViError::IO));
-<a href=#164 id=164 data-nosnippet>164</a>        }
-<a href=#165 id=165 data-nosnippet>165</a>        <span class="macro">assert_eq!</span>(set_reply(<span class="kw-2">&amp;</span>[]), <span class="prelude-val">Err</span>(ViError::IO));
-<a href=#166 id=166 data-nosnippet>166</a>    }
-<a href=#167 id=167 data-nosnippet>167</a>
-<a href=#168 id=168 data-nosnippet>168</a>    <span class="attr">#[test]
-<a href=#169 id=169 data-nosnippet>169</a>    </span><span class="kw">fn </span>export_outcome_reports_status_and_message() {
-<a href=#170 id=170 data-nosnippet>170</a>        <span class="macro">assert_eq!</span>(export_outcome(<span class="string">"P01Q_OK"</span>, <span class="prelude-val">Ok</span>(())), (<span class="number">0</span>, <span class="prelude-val">None</span>));
-<a href=#171 id=171 data-nosnippet>171</a>        <span class="macro">assert_eq!</span>(
-<a href=#172 id=172 data-nosnippet>172</a>            export_outcome(<span class="string">"OS"</span>, <span class="prelude-val">Err</span>(ViError::PermissionDenied)),
-<a href=#173 id=173 data-nosnippet>173</a>            (<span class="number">1</span>, <span class="prelude-val">Some</span>(String::from(<span class="string">"export: OS: permission denied"</span>)))
-<a href=#174 id=174 data-nosnippet>174</a>        );
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="kw">let </span>(status, message) = export_outcome(<span class="string">"PATH"</span>, <span class="prelude-val">Err</span>(ViError::PermissionDenied));
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="macro">assert_eq!</span>(status, <span class="number">1</span>);
-<a href=#177 id=177 data-nosnippet>177</a>        <span class="macro">assert!</span>(
-<a href=#178 id=178 data-nosnippet>178</a>            message.is_some_and(|m| m.starts_with(<span class="string">"export: PATH: permission denied"</span>)
-<a href=#179 id=179 data-nosnippet>179</a>                &amp;&amp; m.contains(<span class="string">"PATH=/bin:/data/bin:DIR"</span>))
-<a href=#180 id=180 data-nosnippet>180</a>        );
-<a href=#181 id=181 data-nosnippet>181</a>        <span class="macro">assert_eq!</span>(
-<a href=#182 id=182 data-nosnippet>182</a>            export_outcome(<span class="string">"K"</span>, <span class="prelude-val">Err</span>(ViError::IO)),
-<a href=#183 id=183 data-nosnippet>183</a>            (<span class="number">1</span>, <span class="prelude-val">Some</span>(String::from(<span class="string">"export: K: config unavailable"</span>)))
-<a href=#184 id=184 data-nosnippet>184</a>        );
-<a href=#185 id=185 data-nosnippet>185</a>    }
-<a href=#186 id=186 data-nosnippet>186</a>
-<a href=#187 id=187 data-nosnippet>187</a>    <span class="attr">#[test]
-<a href=#188 id=188 data-nosnippet>188</a>    </span><span class="kw">fn </span>set_never_reaches_the_attested_tail() {
-<a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">let </span><span class="kw-2">mut </span>buf = [<span class="number">0u8</span>; IPC_BUF_SIZE];
-<a href=#190 id=190 data-nosnippet>190</a>        <span class="macro">assert!</span>(encode_set(<span class="string">"K"</span>, <span class="string">"v"</span>, <span class="kw-2">&amp;mut </span>buf).is_ok());
-<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">let </span>long = <span class="string">"v"</span>.repeat(IPC_BUF_SIZE - CALLER_IDENTITY_LEN);
-<a href=#192 id=192 data-nosnippet>192</a>        <span class="macro">assert_eq!</span>(
-<a href=#193 id=193 data-nosnippet>193</a>            encode_set(<span class="string">"K"</span>, <span class="kw-2">&amp;</span>long, <span class="kw-2">&amp;mut </span>buf),
-<a href=#194 id=194 data-nosnippet>194</a>            <span class="prelude-val">Err</span>(ViError::InvalidArgument)
-<a href=#195 id=195 data-nosnippet>195</a>        );
-<a href=#196 id=196 data-nosnippet>196</a>    }
-<a href=#197 id=197 data-nosnippet>197</a>}
+<a href=#158 id=158 data-nosnippet>158</a>    }
+<a href=#159 id=159 data-nosnippet>159</a>}
 </code></pre></div></section></main></body></html>
