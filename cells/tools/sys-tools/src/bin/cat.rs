@@ -6,7 +6,6 @@ extern crate ostd;
 
 use abi::cell_session::Status;
 use abi::dir_handles::ViDirHandle;
-use alloc::string::String;
 use alloc::vec::Vec;
 use ostd::child_context::{ChildContext, GrantSlot};
 use ostd::clients::vfs::VFS_READ_CHUNK_MAX;
@@ -21,26 +20,38 @@ const OUTSIDE_CWD: &str = "outside the working directory";
 /// Exit status of a read the shell cancelled (Ctrl-C), as for the other stages.
 const CANCELLED: usize = 130;
 
-/// `cat [path | -]` — print a file, or stdin when there is no path (or `-`).
+/// `cat [path | -]...` — print each file in order, or stdin when there is no path
+/// (or for `-`).
 ///
 /// A path is looked up in the boot image first (the kernel file route), then in the
 /// VFS (`/data`, `/tmp`, mounts). A Cell the shell launched is sealed: the VFS
 /// refuses path-named requests, so the file is reached by handle from the granted
-/// working directory and must lie at or below it. Only the first path is printed.
+/// working directory and must lie at or below it. A failed path is reported and the
+/// rest still print; the status is the worst one.
 fn cell_main() {
     let output = io::ProcessOutput::read_own().unwrap_or_else(|_| syscall::sys_exit(1));
     let context = ChildContext::read_own().ok();
     let argv = ostd::args();
-    let code = match argv.first().map(String::as_str) {
-        None | Some("-") => copy_stdin(&output, context.as_ref()),
-        Some("") => usage(&output),
-        Some(path) => cat_path(&output, context.as_ref(), path),
-    };
+    if argv.is_empty() {
+        syscall::sys_exit(copy_stdin(&output, context.as_ref()));
+    }
+    let mut code = 0;
+    for path in &argv {
+        let status = match path.as_str() {
+            "-" => copy_stdin(&output, context.as_ref()),
+            "" => usage(&output),
+            path => cat_path(&output, context.as_ref(), path),
+        };
+        if status == CANCELLED {
+            syscall::sys_exit(CANCELLED);
+        }
+        code = code.max(status);
+    }
     syscall::sys_exit(code);
 }
 
 fn usage(output: &io::ProcessOutput) -> usize {
-    emit(output.stderr(), &[b"usage: cat [path]\n"]);
+    emit(output.stderr(), &[b"usage: cat [path | -]...\n"]);
     1
 }
 

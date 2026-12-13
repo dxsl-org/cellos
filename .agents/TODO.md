@@ -123,6 +123,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `head`/`tail` không có file thì đọc pipe (`seq 1 20 | tail -n 3`), nhận `-n N`/`-nN`/`-N`, số sai → lỗi 1.
   `/bin/cat` (sys-tools) đọc boot image rồi VFS qua handle từ cwd grant (`/data`, path tương đối, `..`), không path
   hoặc `-` thì đọc stdin; path ngoài cwd báo "outside the working directory". Smoke QEMU 19 ca PASS.
+  Từ 2026-12-13 in lần lượt mọi đối số (`cat a b c`, `-` xen giữa), path lỗi báo rồi in tiếp, status cao nhất.
 - [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay
