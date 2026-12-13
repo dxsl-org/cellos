@@ -191,7 +191,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong sed nhiều lệnh (`-e -f -i -s`, `;`, `{}`, range, `a/i/c y q h/g/x n =`).
   Xong find biểu thức (`-type -maxdepth -mindepth -size -empty -path -prune -delete -exec ;/+ -print0`, `! -o ( )`); `-newer`/`-mtime` chờ P4.
   Xong head/tail (`-c`, nhiều file, `-n -N`/`+N`, `tail -f -s`) và sort (`-k -t -h -V -f -b -s -c -z -o`).
-  Còn: cờ cp/mv/ls (mtime: `find -newer`, `ls -t`, `cp -p` sang P4).
+  Xong cp/mv (`-n -i -f -v -a`), ls (`-S -r -h -d -1`, nhiều path). Chờ P4 (mtime): `ls -t`, `cp -p`, `find -newer/-mtime`.
+  Còn: smoke QEMU cuối pha + push (mtime: `find -newer`, `ls -t`, `cp -p` sang P4).
   `netstat`/`ss` hoãn: `NetRequest` chưa có request liệt kê socket (cần ABI net mới).
 - [ ] P4 mtime (D1) · P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
   shebang · P8 nợ nhỏ · P9 smoke một ngày dev.

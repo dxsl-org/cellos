@@ -557,16 +557,15 @@ fn copy_dir_recursive(src: &str, dst: &str) -> bool {
     ok
 }
 
-/// `mv <source>... <target>` — rename/move files or directories via VFS IPC (atomic rename).
+/// `mv [-f|-i|-n] [-v] <source>... <target>` — rename/move files or directories via VFS IPC
+/// (atomic rename).
 pub fn cmd_mv(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let mut paths = Vec::new();
-    for arg in args {
-        if !arg.starts_with('-') || arg.len() == 1 {
-            paths.push(arg);
-        }
-    }
+    let (flags, mut paths) = match copy_flags(args, "finv") {
+        Ok(parsed) => parsed,
+        Err(flag) => return bad_flag("mv", flag, "usage: mv [-f|-i|-n] [-v] SOURCE... TARGET"),
+    };
     if paths.len() < 2 {
-        crate::executor::shell_stderrln("Usage: mv <source>... <target>");
+        crate::executor::shell_stderrln("Usage: mv [-f|-i|-n] [-v] <source>... <target>");
         return Ok(());
     }
 
@@ -594,6 +593,9 @@ pub fn cmd_mv(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
             target_resolved.clone()
         };
 
+        if !may_replace("mv", &flags, &final_dst) {
+            continue;
+        }
         // CellosFS volumes rename atomically (a directory with its subtree);
         // elsewhere, or when refused, fall back to copy + delete.
         let same_native =
@@ -630,6 +632,9 @@ pub fn cmd_mv(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
             }
         };
 
+        if ok && flags.verbose {
+            crate::executor::shell_println(&alloc::format!("renamed '{src}' -> '{final_dst}'"));
+        }
         if !ok {
             crate::executor::shell_stderr("mv: cannot move '");
             crate::executor::shell_stderr(src);
@@ -641,21 +646,91 @@ pub fn cmd_mv(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
     Ok(())
 }
 
-// ─── cp ───────────────────────────────────────────────────────────────────────
+/// Overwrite policy and reporting shared by `cp` and `mv`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct CopyFlags {
+    pub recursive: bool,
+    /// `-n`: never replace an existing target.
+    pub no_clobber: bool,
+    /// `-i`: ask before replacing an existing target.
+    pub interactive: bool,
+    pub verbose: bool,
+}
 
-/// `cp [-r] [-R] <source>... <target>` — copy files or directories via VFS IPC.
-pub fn cmd_cp(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let mut recursive = false;
+/// Flags (letters from `allowed`, last of `-f`/`-i`/`-n` wins) and operands of
+/// `cp`/`mv`. `-a` is `-r` here; `-p` is accepted and keeps nothing more until the
+/// file system reports times and modes.
+pub(crate) fn copy_flags<'a>(
+    words: impl IntoIterator<Item = &'a str>,
+    allowed: &str,
+) -> Result<(CopyFlags, Vec<&'a str>), char> {
+    let mut flags = CopyFlags::default();
     let mut paths = Vec::new();
-    for arg in args {
-        if arg.starts_with('-') && arg.len() > 1 {
-            recursive |= arg.contains('r') || arg.contains('R');
-        } else {
-            paths.push(arg);
+    let mut flags_done = false;
+    for word in words {
+        if flags_done || word == "-" || !word.starts_with('-') {
+            paths.push(word);
+            continue;
+        }
+        if word == "--" {
+            flags_done = true;
+            continue;
+        }
+        for c in word.chars().skip(1) {
+            if !allowed.contains(c) {
+                return Err(c);
+            }
+            match c {
+                'r' | 'R' | 'a' => flags.recursive = true,
+                'f' => (flags.no_clobber, flags.interactive) = (false, false),
+                'i' => (flags.no_clobber, flags.interactive) = (false, true),
+                'n' => (flags.no_clobber, flags.interactive) = (true, false),
+                'v' => flags.verbose = true,
+                _ => {}
+            }
         }
     }
+    Ok((flags, paths))
+}
+
+/// Whether `tool` may write `dst` under `-n`/`-i`. `-i` asks on the interactive
+/// terminal; without one the answer is no.
+fn may_replace(tool: &str, flags: &CopyFlags, dst: &str) -> bool {
+    if !(flags.no_clobber || flags.interactive) || stat_file_vfs(dst).is_none() {
+        return true;
+    }
+    if flags.no_clobber {
+        return false;
+    }
+    let prompt = alloc::format!("{tool}: overwrite '{dst}'? ");
+    let answer = if crate::executor::interactive_terminal() {
+        crate::executor::terminal_read_line(&prompt, &[])
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    answer.is_some_and(|line| line.trim_start().starts_with(['y', 'Y']))
+}
+
+// ─── cp ───────────────────────────────────────────────────────────────────────
+
+/// `cp [-r|-R|-a] [-f|-i|-n] [-v] [-p] <source>... <target>` — copy files or directories via
+/// VFS IPC.
+pub fn cmd_cp(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
+    let (flags, mut paths) = match copy_flags(args, "rRafinvp") {
+        Ok(parsed) => parsed,
+        Err(flag) => {
+            return bad_flag(
+                "cp",
+                flag,
+                "usage: cp [-r|-a] [-f|-i|-n] [-v] SOURCE... TARGET",
+            )
+        }
+    };
+    let recursive = flags.recursive;
     if paths.len() < 2 {
-        crate::executor::shell_stderrln("Usage: cp [-r] <source>... <target>");
+        crate::executor::shell_stderrln("Usage: cp [-r|-a] [-f|-i|-n] [-v] <source>... <target>");
         return Ok(());
     }
 
@@ -688,6 +763,9 @@ pub fn cmd_cp(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
             target_resolved.clone()
         };
 
+        if !is_dir && !may_replace("cp", &flags, &final_dst) {
+            continue;
+        }
         if is_dir {
             if !recursive {
                 crate::executor::shell_stderr("cp: -r not specified; omitting directory '");
@@ -701,15 +779,17 @@ pub fn cmd_cp(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
                 crate::executor::shell_stderr(src);
                 crate::executor::shell_stderrln("'");
             }
-        } else {
-            if !copy_single_file(&src_resolved, &final_dst) {
-                failed = true;
-                crate::executor::shell_stderr("cp: cannot copy '");
-                crate::executor::shell_stderr(src);
-                crate::executor::shell_stderr("' to '");
-                crate::executor::shell_stderr(&final_dst);
-                crate::executor::shell_stderrln("'");
+        } else if copy_single_file(&src_resolved, &final_dst) {
+            if flags.verbose {
+                crate::executor::shell_println(&alloc::format!("'{src}' -> '{final_dst}'"));
             }
+        } else {
+            failed = true;
+            crate::executor::shell_stderr("cp: cannot copy '");
+            crate::executor::shell_stderr(src);
+            crate::executor::shell_stderr("' to '");
+            crate::executor::shell_stderr(&final_dst);
+            crate::executor::shell_stderrln("'");
         }
     }
     if failed {
@@ -1297,6 +1377,25 @@ mod filter_flag_tests {
         );
         assert_eq!(letter_flags(["-k"], "nru"), Err('k'));
         assert_eq!(letter_flags(["-"], "nru"), Ok((String::new(), "-")));
+    }
+
+    #[test]
+    fn cp_mv_flags_last_overwrite_policy_wins() {
+        let (flags, paths) = copy_flags(["-a", "-iv", "x", "-n", "y"], "rRafinvp").unwrap();
+        assert_eq!(
+            flags,
+            CopyFlags {
+                recursive: true,
+                no_clobber: true,
+                interactive: false,
+                verbose: true,
+            }
+        );
+        assert_eq!(paths, ["x", "y"]);
+        let (flags, paths) = copy_flags(["-n", "-f", "--", "-a", "b"], "finv").unwrap();
+        assert_eq!(flags, CopyFlags::default());
+        assert_eq!(paths, ["-a", "b"]);
+        assert_eq!(copy_flags(["-r"], "finv"), Err('r'));
     }
 
     #[test]

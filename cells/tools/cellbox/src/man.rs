@@ -82,7 +82,10 @@ pub const PAGES: &[Page] = &[
     ]),
     p("completion", "show the last ssh completion record", "completion", &[]),
     p("continue", "start the next loop iteration", "continue", &[]),
-    p("cp", "copy files and directories", "cp [-r] SOURCE... TARGET", &[]),
+    p("cp", "copy files and directories", "cp [-r|-a] [-f|-i|-n] [-v] [-p] SOURCE... TARGET", &[
+        "-r/-R/-a copy directories; -n never replaces, -i asks (no answer without a terminal), -f replaces.",
+        "-v names each copy. -p and -a keep no times or modes yet: the file system does not report them.",
+    ]),
     p("cut", "select bytes, characters or fields of each line", "cut -b LIST | -c LIST | -f LIST [-d DELIM] [-s] [FILE...]", &[]),
     p("date", "print the date and time (UTC)", "date", &[
         "Without a real-time clock, prints the uptime instead.",
@@ -191,8 +194,9 @@ pub const PAGES: &[Page] = &[
     p("local", "make a function variable local", "local NAME[=VALUE]...", &[
         "The variable gets its previous value back when the function returns.",
     ]),
-    p("ls", "list directory contents", "ls [-a] [-l] [-F] [PATH]", &[
-        "--records emits typed rows for the typed stages.",
+    p("ls", "list directory contents", "ls [-aAlFSrhd1] [PATH...]", &[
+        "-S largest first, -r reverse, -h human sizes with -l, -d the directory itself, -1 one per line (always).",
+        "-t is refused until the file system reports times. --records emits typed rows for the typed stages.",
     ]),
     p("machine", "pin this machine's identity", "machine pin [--confirm]", &[]),
     p("man", "show manual pages", "man NAME...  |  man -k KEYWORD", &[
@@ -207,7 +211,9 @@ pub const PAGES: &[Page] = &[
         "TEMPLATE ends in at least three X, replaced by random letters and digits. Default /tmp/tmp.XXXXXXXXXX; -p DIR or $TMPDIR sets the directory. -d makes a directory, -u only prints the name.",
     ]),
     p("more", "page through text", "more [FILE...]", &["Same as less."]),
-    p("mv", "move or rename files", "mv SOURCE... TARGET", &[]),
+    p("mv", "move or rename files", "mv [-f|-i|-n] [-v] SOURCE... TARGET", &[
+        "-n never replaces, -i asks (no answer without a terminal), -f replaces; -v names each move.",
+    ]),
     p("nl", "number lines", "nl [-b a|t|n] [-w N] [-s SEP] [-v N] [-i N] [FILE...]", &[
         "Default -b t: number non-empty lines, width 6, a tab after the number.",
     ]),

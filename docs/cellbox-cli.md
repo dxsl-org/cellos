@@ -154,6 +154,8 @@ GUI Terminal attaches to the real shell/foreground session, interprets output an
 
 **head, tail and sort flags (P3, 2026-12-14).** `head`/`tail` take several files (with `==> NAME <==` headers, `-q`/`-v`), `-n N`/`-N`, `-c N` (suffix `k M b`), `head -n -N` (all but the last N) and `tail -n +N` / `+N` (from line N), and print exact bytes (a missing final newline stays missing). `tail -f [-s SECS]` prints the file, then what is appended (polled each SECS, default 1, truncation reported) until Ctrl-C (130); it needs the interactive terminal and a file operand. `sort` adds `-k F1[.C1][OPTS][,F2[.C2][OPTS]]` (several keys), `-t SEP` (`\t` too), `-h` (K/M/G…), `-V`, `-f`, `-b`, `-s`, `-c`, `-z`, `-o FILE` and long names; ties fall back to the whole line unless `-s`/`-u`, and `-u` compares keys only. Inputs are read whole (1 MiB per file).
 
+**cp, mv and ls flags (P3, 2026-12-14).** `cp`/`mv` take `-n` (never replace), `-i` (ask on the interactive terminal; no terminal means no), `-f` (the last of the three wins), `-v`, `--`; `cp -a` is `-r`, and `cp -p`/`-a` keep no times or modes yet because the VFS reports neither (P4). Unknown flags are refused instead of ignored. `ls` takes several paths (with `PATH:` headers), `-S` (largest first), `-r`, `-h` (with `-l`), `-d`, `-1` (output is always one per line); `-t`/`-u`/`-c` are refused until file times exist (P4).
+
 **Ctrl-C and builtin `cat` of disk files (Phase 10 S10-3b).**
 - **Ctrl-C:**
   - Builtin `sleep`, `top -b` and the wait between `top --records` frames end on Ctrl-C with `^C` and status 130.

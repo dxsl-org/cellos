@@ -309,54 +309,191 @@ pub(crate) fn ls_collect(
     Some(entries)
 }
 
-pub fn cmd_ls(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let mut all = false;
-    let mut long = false;
-    let mut classify = false;
-    let mut raw_path = "";
+/// `ls` flags.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct LsFlags {
+    pub all: bool,
+    pub long: bool,
+    pub classify: bool,
+    pub by_size: bool,
+    pub reverse: bool,
+    pub human: bool,
+    /// `-d`: list a directory operand itself, not its entries.
+    pub directory: bool,
+}
 
-    for arg in args {
-        if arg.starts_with('-') && arg.len() > 1 {
-            for c in arg.chars().skip(1) {
-                match c {
-                    'a' | 'A' => all = true,
-                    'l' => long = true,
-                    'F' => classify = true,
-                    _ => {}
+/// Parse `ls [-aAlFSrh1d] [PATH...]`. `-1` is accepted (output is always one
+/// name per line); `-t` is refused until the file system reports times.
+pub(crate) fn ls_flags<'a>(
+    words: impl IntoIterator<Item = &'a str>,
+) -> Result<(LsFlags, Vec<&'a str>), String> {
+    let mut flags = LsFlags::default();
+    let mut paths = Vec::new();
+    for word in words {
+        if word.len() < 2 || !word.starts_with('-') {
+            paths.push(word);
+            continue;
+        }
+        for c in word.chars().skip(1) {
+            match c {
+                'a' | 'A' => flags.all = true,
+                'l' => flags.long = true,
+                'F' => flags.classify = true,
+                'S' => flags.by_size = true,
+                'r' => flags.reverse = true,
+                'h' => flags.human = true,
+                'd' => flags.directory = true,
+                '1' => {}
+                't' | 'u' | 'c' => {
+                    return Err(alloc::format!(
+                        "ls: -{c}: file times are not available on this file system yet"
+                    ))
                 }
+                other => return Err(alloc::format!("ls: invalid option -- '{other}'")),
             }
-        } else if raw_path.is_empty() {
-            raw_path = arg;
         }
     }
+    Ok((flags, paths))
+}
 
-    let Some(entries) = ls_collect(raw_path, long, all) else {
-        let display_path = if raw_path.is_empty() { "/" } else { raw_path };
-        crate::executor::shell_stderr("ls: cannot access '");
-        crate::executor::shell_stderr(display_path);
-        crate::executor::shell_stderrln("': No such file or directory");
-        return Err(ViError::NotFound);
+/// Order `entries` for `-S` (largest first, then by name) and `-r`.
+pub(crate) fn ls_order(entries: &mut [LsEntry], flags: &LsFlags) {
+    if flags.by_size {
+        entries.sort_by(|a, b| {
+            b.size
+                .unwrap_or(0)
+                .cmp(&a.size.unwrap_or(0))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+    }
+    if flags.reverse {
+        entries.reverse();
+    }
+}
+
+/// One output line of `ls`.
+pub(crate) fn ls_line(entry: &LsEntry, flags: &LsFlags) -> alloc::string::String {
+    let mut name = entry.name.clone();
+    if flags.classify && entry.is_dir {
+        name.push('/');
+    }
+    if !flags.long {
+        return name;
+    }
+    let type_char = if entry.is_dir { 'd' } else { '-' };
+    let size = entry.size.unwrap_or(0);
+    if flags.human {
+        alloc::format!("{type_char} {:>8} {name}", crate::cmd_disk::human(size))
+    } else {
+        alloc::format!("{type_char} {size:>8} {name}")
+    }
+}
+
+pub fn cmd_ls(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
+    let (flags, mut paths) = match ls_flags(args) {
+        Ok(parsed) => parsed,
+        Err(why) => {
+            crate::executor::shell_stderrln(&why);
+            return Err(ViError::InvalidInput);
+        }
     };
-
-    for entry in entries {
-        let mut display_name = entry.name;
-        if classify && entry.is_dir {
-            display_name.push('/');
-        }
-
-        if long {
-            let type_char = if entry.is_dir { 'd' } else { '-' };
-            crate::executor::shell_println(&alloc::format!(
-                "{type_char} {:>8} {}",
-                entry.size.unwrap_or(0),
-                display_name
-            ));
+    if paths.is_empty() {
+        paths.push("");
+    }
+    let headers = paths.len() > 1;
+    let mut failure = None;
+    for (i, raw_path) in paths.iter().copied().enumerate() {
+        let collected = if flags.directory {
+            let resolved = crate::cmd_fs::resolve_shell_path(raw_path);
+            crate::cmd_fs::stat_file_vfs(&resolved).map(|(size, is_dir)| {
+                alloc::vec![LsEntry {
+                    name: alloc::string::String::from(if raw_path.is_empty() {
+                        "."
+                    } else {
+                        raw_path
+                    }),
+                    is_dir,
+                    size: Some(size as u64),
+                }]
+            })
         } else {
-            crate::executor::shell_println(&display_name);
+            ls_collect(raw_path, flags.long || flags.by_size, flags.all)
+        };
+        let Some(mut entries) = collected else {
+            let display_path = if raw_path.is_empty() { "/" } else { raw_path };
+            crate::executor::shell_stderr("ls: cannot access '");
+            crate::executor::shell_stderr(display_path);
+            crate::executor::shell_stderrln("': No such file or directory");
+            failure = Some(ViError::NotFound);
+            continue;
+        };
+        ls_order(&mut entries, &flags);
+        if headers && !flags.directory {
+            if i > 0 {
+                crate::executor::shell_println("");
+            }
+            crate::executor::shell_println(&alloc::format!("{raw_path}:"));
+        }
+        for entry in &entries {
+            crate::executor::shell_println(&ls_line(entry, &flags));
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod ls_flag_tests {
+    use super::*;
+
+    fn entry(name: &str, size: u64, is_dir: bool) -> LsEntry {
+        LsEntry {
+            name: alloc::string::String::from(name),
+            is_dir,
+            size: Some(size),
         }
     }
 
-    Ok(())
+    #[test]
+    fn flags_combine_and_times_are_refused() {
+        let (flags, paths) = ls_flags(["-lSrh1", "a", "b"]).unwrap();
+        assert!(flags.long && flags.by_size && flags.reverse && flags.human);
+        assert_eq!(paths, ["a", "b"]);
+        assert!(ls_flags(["-t"]).unwrap_err().contains("times"));
+        assert!(ls_flags(["-Z"]).is_err());
+        assert_eq!(ls_flags(["-"]).unwrap().1, ["-"]);
+    }
+
+    #[test]
+    fn size_order_reverse_and_human_long_lines() {
+        let mut entries = alloc::vec![
+            entry("a", 10, false),
+            entry("b", 4096, false),
+            entry("c", 10, false)
+        ];
+        let flags = LsFlags {
+            by_size: true,
+            ..LsFlags::default()
+        };
+        ls_order(&mut entries, &flags);
+        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["b", "a", "c"]);
+        let flags = LsFlags {
+            by_size: true,
+            reverse: true,
+            ..LsFlags::default()
+        };
+        ls_order(&mut entries, &flags);
+        assert_eq!(entries[0].name, "c");
+        let long = LsFlags {
+            long: true,
+            human: true,
+            classify: true,
+            ..LsFlags::default()
+        };
+        assert_eq!(ls_line(&entry("d", 0, true), &long), "d        0 d/");
+        assert_eq!(ls_line(&entry("f", 4096, false), &long), "-     4.0K f");
+        assert_eq!(ls_line(&entry("f", 7, false), &LsFlags::default()), "f");
+    }
 }
 
 pub fn cmd_cat(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
