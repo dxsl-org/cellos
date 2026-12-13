@@ -3734,7 +3734,7 @@ fn cmd_export(args: &[String]) -> i32 {
         if let Some(value) = value {
             set_var(name, value);
         }
-        if !state::export_name(name) {
+        if !state::mark_exported(name) {
             shell_stderrln(&alloc::format!(
                 "export: {name}: at most {} exported variables",
                 state::ENV_ENTRIES_MAX
@@ -4582,14 +4582,14 @@ mod tests {
     #[test]
     fn exported_variables_and_prefixes_reach_the_child_environment() {
         use crate::shell_state::{
-            child_environment, export_name, exported_variables, pop_temp_env, push_temp_env,
+            child_environment, exported_variables, mark_exported, pop_temp_env, push_temp_env,
             unexport, unset_var,
         };
         let s = alloc::string::String::from;
         set_var("P26_A", "1");
-        assert!(export_name("P26_A"));
+        assert!(mark_exported("P26_A"));
         // An exported name without a value is not passed; one with a value is.
-        assert!(export_name("P26_UNSET"));
+        assert!(mark_exported("P26_UNSET"));
         assert!(exported_variables().contains(&(s("P26_A"), s("1"))));
         assert!(!exported_variables().iter().any(|(k, _)| k == "P26_UNSET"));
         // A prefix adds to (or replaces) the exported values for one command only.

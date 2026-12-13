@@ -462,7 +462,7 @@ pub fn make_local(name: &str) -> bool {
 // ── Environment (P2.6) ───────────────────────────────────────────────────────
 
 /// Mark `name` exported; `false` when [`MAX_VARS`] names already are.
-pub fn export_name(name: &str) -> bool {
+pub fn mark_exported(name: &str) -> bool {
     let mut names = EXPORTED.lock();
     if names.iter().any(|n| n == name) {
         return true;
