@@ -540,6 +540,13 @@ unsafe = 40
 attrs = 0
 
 [[thirdparty]]
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "castaway"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -932,6 +939,13 @@ unsafe = 0
 attrs = 0
 
 [[thirdparty]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "group"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1027,6 +1041,13 @@ name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 37
+attrs = 0
+
+[[thirdparty]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
 attrs = 0
 
 [[thirdparty]]
@@ -1298,6 +1319,13 @@ attrs = 0
 [[thirdparty]]
 name = "qrcodegen-no-heap"
 version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "quick-error"
+version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
@@ -1774,6 +1802,13 @@ attrs = 0
 [[thirdparty]]
 name = "webpki-roots"
 version = "1.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "weezl"
+version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
