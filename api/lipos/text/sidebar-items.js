@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["ELLIPSIS"],"enum":["FontFamily","FontWeight","HorizontalAlignment","TextOverflow","TextWrap","VerticalAlignment"],"struct":["FontId","Fonts","LayoutOptions","Line","ShapedGlyph","TextLayout","TextRun","TextStyle"]};
+window.SIDEBAR_ITEMS = {"constant":["ELLIPSIS"],"enum":["FontFamily","FontWeight","HorizontalAlignment","TextOverflow","TextWrap","VerticalAlignment"],"fn":["font_covers"],"struct":["FontData","FontId","Fonts","LayoutOptions","Line","ShapedGlyph","TextLayout","TextRun","TextStyle"],"trait":["FallbackSource"]};

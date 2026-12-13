@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["font_covers"],"struct":["FontData"],"trait":["FallbackSource"]};
