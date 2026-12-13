@@ -1696,53 +1696,40 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
     match ast {
         Ast::Empty => 0,
         Ast::Simple(cmd) => {
-            let code = exec_simple(cmd, jobs);
+            let code = match leading_assignments(cmd) {
+                Err(failed) => failed.abort(),
+                Ok(None) => exec_simple(cmd, jobs),
+                // `NAME=V > FILE` keeps the old path (it still opens FILE).
+                Ok(Some((_, None))) if !cmd.redirects.is_empty() => exec_simple(cmd, jobs),
+                Ok(Some((pairs, None))) => {
+                    for (name, value) in &pairs {
+                        set_var(name, value);
+                    }
+                    state::set_status(0);
+                    0
+                }
+                Ok(Some((pairs, Some(rest)))) => with_prefix(pairs, || exec_simple(&rest, jobs)),
+            };
             check_errexit(code);
             code
         }
         Ast::Pipeline(cmds) => {
-            let code = exec_pipeline(cmds, jobs);
+            let code = match strip_assignments(cmds) {
+                Err(failed) => failed.abort(),
+                Ok((pairs, cmds)) => with_prefix(pairs, || exec_pipeline(&cmds, jobs)),
+            };
             check_errexit(code);
             code
         }
         Ast::Invalid(reason) => reject_line(reason),
-        Ast::BackgroundPipeline(cmds) => exec_background_line(cmds, jobs),
-        Ast::Background(cmd) => {
-            // Refuse typed, stateful and session commands BEFORE any effect: `&` is
-            // never silently ignored and never mutates the parent context.
-            if let Ok(stage) = stage_input(cmd) {
-                let stage = match explicit_stage(stage) {
-                    Ok(stage) => stage,
-                    Err(code) => return code,
-                };
-                if let Some(reason) = typed::background_refusal(&stage) {
-                    return reject_line(&reason);
-                }
-                // A session shell runs an external command as a real background job (B5).
-                if serial_active()
-                    && typed::classify_command(&stage.argv) == typed::CmdClass::External
-                {
-                    return exec_background_line(core::slice::from_ref(cmd), jobs);
-                }
-            }
-            let name = cmd
-                .argv
-                .first()
-                .map(|word| word.text.as_str())
-                .unwrap_or("?");
-            let jid = jobs.add(name);
-            // Built-ins (and every command of a shell without a terminal session) run
-            // synchronously and are marked Done before control returns.
-            // Background job notification always goes to console, not the sink.
-            shell_stderrln(&alloc::format!("[{}] running", jid));
-            // Signal spawn_external to skip sys_wait so a long-running external
-            // cell (httpd) does not park the shell forever. Built-ins ignore it.
-            state::set_bg_spawn(true);
-            exec_cmd(cmd, &[], jobs);
-            state::set_bg_spawn(false);
-            jobs.set_state(jid, JobState::Done);
-            0
-        }
+        Ast::BackgroundPipeline(cmds) => match strip_assignments(cmds) {
+            Err(failed) => failed.abort(),
+            Ok((pairs, cmds)) => with_prefix(pairs, || exec_background_line(&cmds, jobs)),
+        },
+        Ast::Background(cmd) => match strip_assignments(core::slice::from_ref(cmd)) {
+            Err(failed) => failed.abort(),
+            Ok((pairs, cmds)) => with_prefix(pairs, || exec_background(&cmds[0], jobs)),
+        },
         Ast::Sequence(sub) => {
             let mut last = 0;
             for s in sub {
@@ -1862,6 +1849,115 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
             }
         }
     }
+}
+
+/// `cmd &` (one command). Typed, stateful and session commands are refused BEFORE any
+/// effect: `&` is never silently ignored and never mutates the parent context.
+fn exec_background(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
+    if let Ok(stage) = stage_input(cmd) {
+        let stage = match explicit_stage(stage) {
+            Ok(stage) => stage,
+            Err(code) => return code,
+        };
+        if let Some(reason) = typed::background_refusal(&stage) {
+            return reject_line(&reason);
+        }
+        // A session shell runs an external command as a real background job (B5).
+        if serial_active() && typed::classify_command(&stage.argv) == typed::CmdClass::External {
+            return exec_background_line(core::slice::from_ref(cmd), jobs);
+        }
+    }
+    let name = cmd
+        .argv
+        .first()
+        .map(|word| word.text.as_str())
+        .unwrap_or("?");
+    let jid = jobs.add(name);
+    // Built-ins (and every command of a shell without a terminal session) run
+    // synchronously and are marked Done before control returns.
+    // Background job notification always goes to console, not the sink.
+    shell_stderrln(&alloc::format!("[{}] running", jid));
+    // Signal spawn_external to skip sys_wait so a long-running external
+    // cell (httpd) does not park the shell forever. Built-ins ignore it.
+    state::set_bg_spawn(true);
+    exec_cmd(cmd, &[], jobs);
+    state::set_bg_spawn(false);
+    jobs.set_state(jid, JobState::Done);
+    0
+}
+
+/// `NAME=VALUE` pairs of a command prefix or an environment, in order.
+type EnvPairs = Vec<(String, String)>;
+
+/// `NAME=VALUE` words that lead a command (P2.6), expanded: `None` when the command
+/// starts with none; `Some((pairs, None))` when it is nothing but assignments (they set
+/// shell variables); `Some((pairs, Some(rest)))` for `NAME=V cmd …`, where they reach
+/// only `cmd`'s environment.
+fn leading_assignments(cmd: &Cmd) -> Result<Option<(EnvPairs, Option<Cmd>)>, SubstFailed> {
+    let count = cmd
+        .argv
+        .iter()
+        .take_while(|word| is_assignment_word(word))
+        .count();
+    if count == 0 {
+        return Ok(None);
+    }
+    let mut pairs = Vec::with_capacity(count);
+    for word in &cmd.argv[..count] {
+        let text = expand_word(word)?;
+        if let Some((name, value)) = text.split_once('=') {
+            pairs.push((String::from(name), String::from(value)));
+        }
+    }
+    if count == cmd.argv.len() {
+        return Ok(Some((pairs, None)));
+    }
+    let mut rest = cmd.clone();
+    rest.argv.drain(..count);
+    Ok(Some((pairs, Some(rest))))
+}
+
+/// The leading `NAME=VALUE` words of every stage of a pipeline (or a `&` command),
+/// removed: their pairs, in order, and the commands without them. A stage that is only
+/// assignments keeps them (it runs as a stage that sets nothing, like bash's subshell).
+fn strip_assignments(cmds: &[Cmd]) -> Result<(EnvPairs, Vec<Cmd>), SubstFailed> {
+    let mut pairs = Vec::new();
+    let mut stripped = Vec::with_capacity(cmds.len());
+    for cmd in cmds {
+        match leading_assignments(cmd)? {
+            Some((found, Some(rest))) => {
+                pairs.extend(found);
+                stripped.push(rest);
+            }
+            _ => stripped.push(cmd.clone()),
+        }
+    }
+    Ok((pairs, stripped))
+}
+
+/// Run `f` with `pairs` added to the environment of every program it launches.
+fn with_prefix(pairs: Vec<(String, String)>, f: impl FnOnce() -> i32) -> i32 {
+    if pairs.is_empty() {
+        return f();
+    }
+    state::push_temp_env(pairs);
+    let code = f();
+    state::pop_temp_env();
+    code
+}
+
+/// The environment for a program launched now ([`state::child_environment`]); a
+/// diagnostic and `Err(1)` when it exceeds the launch bound.
+fn launch_environment() -> Result<Vec<(String, String)>, i32> {
+    state::child_environment().map_err(|message| {
+        shell_stderrln(&message);
+        1
+    })
+}
+
+/// Borrowed view of an environment for the launch APIs.
+fn env_refs(env: &[(String, String)]) -> Vec<(&str, &str)> {
+    env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
 }
 
 /// Nesting of condition contexts (`if`/`while` conditions, the left of `&&`/`||`,
@@ -3322,7 +3418,7 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
             2
         }
         "source" | "." => cmd_source(args, jobs),
-        "sh" => cmd_sh(args, jobs),
+        "sh" => with_prefix_vars(|| cmd_sh(args, jobs)),
         "set" => cmd_set(args),
         "shift" => cmd_shift(args),
         "local" => cmd_local(args),
@@ -3348,17 +3444,19 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
             request_exit(code);
             code
         }
+        "export" => cmd_export(args),
         "unset" => {
             for name in args {
                 unset_var(name);
+                state::unexport(name);
             }
             0
         }
         _ => {
             if let Some(body) = get_function(prog) {
-                call_function(prog, &body, args, jobs)
+                with_prefix_vars(|| call_function(prog, &body, args, jobs))
             } else if let Some(text) = script_text(prog) {
-                run_script(prog, &text, args.to_vec(), jobs)
+                with_prefix_vars(|| run_script(prog, &text, args.to_vec(), jobs))
             } else {
                 spawn_external(prog, args)
             }
@@ -3545,6 +3643,123 @@ fn cmd_sh(args: &[String], jobs: &mut Jobs) -> i32 {
         return 126;
     };
     run_script_with(first, text, tail.to_vec(), &options, jobs)
+}
+
+/// `export [-p] | export [-n] NAME[=VALUE]…` (P2.6) — mark variables for the environment
+/// of every program the shell launches (at most 64 entries / 4 KiB per launch); `-n`
+/// removes the mark, no operand or `-p` lists the exported variables. `NAME=VALUE` is
+/// also written to the shared Config key as before (Phase 01 Q right); an unreachable
+/// Config no longer fails the export. `PATH` and `OS` are Config system keys and never
+/// exported (D4): refused with status 1.
+fn cmd_export(args: &[String]) -> i32 {
+    let (unmark, rest) = match args.split_first() {
+        None => (false, args),
+        Some((first, tail)) if first == "-p" && tail.is_empty() => (false, tail),
+        Some((first, tail)) if first == "-n" => (true, tail),
+        Some(_) => (false, args),
+    };
+    if rest.is_empty() && !unmark {
+        for (name, value) in state::exported_variables() {
+            shell_println(&alloc::format!("export {name}={value}"));
+        }
+        return 0;
+    }
+    let mut status = 0;
+    for arg in rest {
+        let (name, value) = match arg.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (arg.as_str(), None),
+        };
+        if unmark {
+            state::unexport(name);
+            continue;
+        }
+        let config = match value {
+            Some(value) => config_store(name, value),
+            None => Ok(()),
+        };
+        if let Err(message) = export_decision(name, config) {
+            shell_stderrln(&message);
+            status = 1;
+            continue;
+        }
+        if let Some(value) = value {
+            set_var(name, value);
+        }
+        if !state::export_name(name) {
+            shell_stderrln(&alloc::format!(
+                "export: {name}: at most {} exported variables",
+                state::ENV_ENTRIES_MAX
+            ));
+            status = 1;
+        }
+    }
+    status
+}
+
+/// Longest variable name the shell keeps (longer ones would be cut, so never exported).
+const NAME_MAX: usize = 31;
+
+/// Whether `export` may mark `name`, given Config's answer to the shared-key write:
+/// `Err` holds the diagnostic. System keys are refused whatever Config answers (an
+/// unreachable Config included); a valid name is exported whatever Config answers (its
+/// copy is a side store); any other name gets Config's refusal or a local one.
+fn export_decision(name: &str, config: ViResult<()>) -> Result<(), String> {
+    if name == "PATH" {
+        return Err(String::from(
+            "export: PATH: permission denied (system key); set the shell variable instead: PATH=/bin:/data/bin:DIR",
+        ));
+    }
+    if state::SYSTEM_KEYS.contains(&name) {
+        return Err(alloc::format!("export: {name}: permission denied"));
+    }
+    if is_var_name(name) && name.len() <= NAME_MAX {
+        return Ok(());
+    }
+    Err(match config {
+        Err(ViError::PermissionDenied) => alloc::format!("export: {name}: permission denied"),
+        _ => alloc::format!(
+            "export: `{name}`: not a valid name (letters, digits, _; at most {NAME_MAX} bytes)"
+        ),
+    })
+}
+
+/// Write `name=value` to the shared Config key (Phase 01 Q right; service-config alone
+/// decides). Builds without the Config client report it unreachable.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+fn config_store(name: &str, value: &str) -> ViResult<()> {
+    use wire::config::ViConfig;
+    crate::config_client::ConfigClient::new().set(name, value)
+}
+
+#[cfg(any(test, feature = "shell_test"))]
+fn config_store(_name: &str, _value: &str) -> ViResult<()> {
+    Err(ViError::IO)
+}
+
+/// Run `f` (a function, script or `sh` call) with the `NAME=VALUE` prefixes of its own
+/// command also set as shell variables, restored afterwards (bash: `V=1 f` lets `f`
+/// read `$V`). A prefix frame is applied once: a call nested in `f` does not re-apply it.
+fn with_prefix_vars(f: impl FnOnce() -> i32) -> i32 {
+    let pairs = state::claim_temp_env();
+    if pairs.is_empty() {
+        return f();
+    }
+    let saved: Vec<(String, Option<String>)> = pairs
+        .iter()
+        .map(|(name, _)| (name.clone(), get_var(name)))
+        .collect();
+    for (name, value) in &pairs {
+        set_var(name, value);
+    }
+    let code = f();
+    for (name, old) in saved.into_iter().rev() {
+        match old {
+            Some(value) => set_var(&name, &value),
+            None => unset_var(&name),
+        }
+    }
+    code
 }
 
 /// `set` — list variables; `set -e/+e/-x/+x` toggle the options; `set -- ARG…` (or
@@ -4314,6 +4529,103 @@ mod tests {
         assert_eq!(expanded_arg("echo $1"), "ten");
         assert!(!crate::shell_state::shift_positional(2));
         crate::shell_state::replace_positional(saved);
+    }
+
+    #[test]
+    fn exported_variables_and_prefixes_reach_the_child_environment() {
+        use crate::shell_state::{
+            child_environment, export_name, exported_variables, pop_temp_env, push_temp_env,
+            unexport, unset_var,
+        };
+        let s = alloc::string::String::from;
+        set_var("P26_A", "1");
+        assert!(export_name("P26_A"));
+        // An exported name without a value is not passed; one with a value is.
+        assert!(export_name("P26_UNSET"));
+        assert!(exported_variables().contains(&(s("P26_A"), s("1"))));
+        assert!(!exported_variables().iter().any(|(k, _)| k == "P26_UNSET"));
+        // A prefix adds to (or replaces) the exported values for one command only.
+        push_temp_env(alloc::vec![
+            (s("P26_A"), s("2")),
+            (s("P26_B"), s("x")),
+            (s("OS"), s("no"))
+        ]);
+        let env = child_environment().expect("fits");
+        assert!(env.contains(&(s("P26_A"), s("2"))) && env.contains(&(s("P26_B"), s("x"))));
+        assert!(!env.iter().any(|(k, _)| k == "OS" || k == "PATH"));
+        pop_temp_env();
+        let env = child_environment().expect("fits");
+        assert!(env.contains(&(s("P26_A"), s("1"))) && !env.iter().any(|(k, _)| k == "P26_B"));
+        // Over 4 KiB is refused with a diagnostic, never truncated.
+        push_temp_env(alloc::vec![(s("P26_BIG"), "v".repeat(4096))]);
+        assert!(child_environment()
+            .unwrap_err()
+            .contains("environment too large"));
+        pop_temp_env();
+        unexport("P26_A");
+        unexport("P26_UNSET");
+        unset_var("P26_A");
+        assert!(!exported_variables()
+            .iter()
+            .any(|(k, _)| k.starts_with("P26_")));
+    }
+
+    #[test]
+    fn export_refuses_system_keys_and_bad_names_whatever_config_says() {
+        use super::export_decision;
+        use ostd::prelude::ViError;
+        for config in [Ok(()), Err(ViError::IO), Err(ViError::PermissionDenied)] {
+            let path = export_decision("PATH", config.clone()).unwrap_err();
+            assert!(
+                path.starts_with("export: PATH: permission denied")
+                    && path.contains("PATH=/bin:/data/bin:DIR")
+            );
+            assert_eq!(
+                export_decision("OS", config.clone()).unwrap_err(),
+                "export: OS: permission denied"
+            );
+            assert!(export_decision("P01Q_OK", config.clone()).is_ok());
+        }
+        assert_eq!(
+            export_decision("a.b", Err(ViError::PermissionDenied)).unwrap_err(),
+            "export: a.b: permission denied"
+        );
+        assert!(export_decision("a.b", Err(ViError::IO))
+            .unwrap_err()
+            .contains("not a valid name"));
+        assert!(export_decision(&"N".repeat(32), Ok(())).is_err());
+    }
+
+    #[test]
+    fn leading_assignments_split_from_the_command() {
+        use super::{leading_assignments, strip_assignments};
+        let Ast::Simple(cmd) = parse("A=1 B=$((1+1)) /bin/env x") else {
+            panic!("simple")
+        };
+        let (pairs, rest) = leading_assignments(&cmd).expect("expands").expect("some");
+        assert_eq!(pairs, [("A".into(), "1".into()), ("B".into(), "2".into())]);
+        let rest = rest.expect("a command follows");
+        assert_eq!(rest.argv.len(), 2);
+        assert_eq!(rest.argv[0].text, "/bin/env");
+        let Ast::Simple(cmd) = parse("A=1 B=2") else {
+            panic!("simple")
+        };
+        assert!(matches!(leading_assignments(&cmd), Ok(Some((_, None)))));
+        let Ast::Simple(cmd) = parse("echo A=1") else {
+            panic!("simple")
+        };
+        assert!(matches!(leading_assignments(&cmd), Ok(None)));
+        // Quoted `'A=1'` is a word, not an assignment.
+        let Ast::Simple(cmd) = parse("'A=1' x") else {
+            panic!("simple")
+        };
+        assert!(matches!(leading_assignments(&cmd), Ok(None)));
+        let Ast::Pipeline(cmds) = parse("A=1 ext | B=2 ext2") else {
+            panic!("pipeline")
+        };
+        let (pairs, cmds) = strip_assignments(&cmds).expect("expands");
+        assert_eq!(pairs.len(), 2);
+        assert!(cmds.iter().all(|cmd| cmd.argv[0].text.starts_with("ext")));
     }
 
     #[test]
@@ -5386,6 +5698,7 @@ fn spawn_background(
         shell_stderrln("shell: cannot obtain current directory");
         return Err(1);
     };
+    let environment = launch_environment()?;
     let stages: Vec<crate::bgjobs::BgStage> = stages
         .iter()
         .map(|stage| {
@@ -5398,7 +5711,15 @@ fn spawn_background(
             }
         })
         .collect();
-    crate::bgjobs::start(jid, String::from(name), &stages, &cwd, operation, sink)
+    crate::bgjobs::start(
+        jid,
+        String::from(name),
+        &stages,
+        &cwd,
+        &env_refs(&environment),
+        operation,
+        sink,
+    )
 }
 
 /// One governed preparation/publication and one reap. Pump output while the
@@ -5428,15 +5749,20 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
         }
     };
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    let env = match launch_environment() {
+        Ok(env) => env,
+        Err(code) => return (code, None),
+    };
+    let env = env_refs(&env);
     let mut slot = SERIAL_SESSION.lock();
     let session = match slot.as_mut() {
         Some(session) => session,
         None => return (125, None),
     };
     let spawned = if completion {
-        session.spawn_foreground_with_completion(&path, &argv, cwd.as_bytes(), &[], None)
+        session.spawn_foreground_with_completion(&path, &argv, cwd.as_bytes(), &env, None)
     } else {
-        session.spawn_foreground(&path, &argv, cwd.as_bytes(), &[], None)
+        session.spawn_foreground(&path, &argv, cwd.as_bytes(), &env, None)
     };
     let mut child = match spawned {
         Ok(child) => child,
@@ -5719,6 +6045,7 @@ impl ExtRun {
                 });
             }
         };
+        let env = launch_environment().map_err(|status| StartFailure { stage: 0, status })?;
         let pipeline = Pipeline::create(operation).map_err(setup_failure)?;
         let mut run = ExtRun {
             pipeline: Some(pipeline),
@@ -5752,7 +6079,7 @@ impl ExtRun {
             idle: 0,
             screen: RelayScreen::new(),
         };
-        run.launch(commands, &cwd, with_input)?;
+        run.launch(commands, &cwd, &env_refs(&env), with_input)?;
         Ok(run)
     }
 
@@ -5773,6 +6100,7 @@ impl ExtRun {
         &mut self,
         commands: &[StageIn],
         cwd: &str,
+        environment: &[(&str, &str)],
         with_input: bool,
     ) -> Result<(), StartFailure> {
         match self.pipeline.as_mut() {
@@ -5850,7 +6178,7 @@ impl ExtRun {
                 path: &path,
                 argv: &args,
                 cwd: cwd.as_bytes(),
-                environment: &[],
+                environment,
                 cwd_source: None,
                 completion: ssh,
             };

@@ -91,14 +91,18 @@ pub const PAGES: &[Page] = &[
         "Ctrl-S save, Ctrl-O save as, Ctrl-Q quit, Ctrl-H help. Saves publish only",
         "when the file is unchanged since it was read. Needs an interactive terminal.",
     ]),
-    p("env", "print the environment", "env", &["Shows the effective PATH search order."]),
+    p("env", "print the environment", "env", &[
+        "Shows the effective PATH search order, then the exported variables.",
+    ]),
     p("exec", "run a program and wait for it", "exec PATH [ARG...]", &[
         "Spawn-and-wait, not process replacement.",
     ]),
     p("exit", "leave the shell", "exit [STATUS]", &[]),
-    p("export", "set a Config key", "export NAME=VALUE", &[
-        "Writes a shared Config key. PATH and OS are immutable system keys: set PATH",
-        "as a shell variable instead (PATH=/data/bin:/home/u/bin).",
+    p("export", "pass variables to programs", "export [-n] NAME[=VALUE]...  |  export [-p]", &[
+        "Marks variables for the environment of every launched program (at most 64",
+        "entries, 4 KiB); NAME=VALUE also writes the shared Config key. -n removes the",
+        "mark, no operand lists them. NAME=VALUE CMD sets NAME for CMD only. PATH and OS",
+        "are immutable system keys: set PATH as a shell variable (PATH=/data/bin:/home/u/bin).",
     ]),
     p("false", "do nothing, unsuccessfully", "false", &[]),
     p("fg", "bring a job to the foreground (not supported)", "fg [%JOB]", &[

@@ -88,13 +88,17 @@ pub fn cmd_free(_args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()>
     Ok(())
 }
 
-/// `env` — list all environment key=value pairs from the Config Cell.
+/// `env` — the effective `PATH`, `SHELL`, `OS`, then the exported variables (P2.6):
+/// what a launched program gets in its environment, plus the search order.
 pub fn cmd_env(_args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
     let path_var = crate::shell_state::get_var("PATH");
     crate::executor::shell_print("PATH=");
     crate::executor::shell_println(&crate::pkg::effective_path(path_var.as_deref()));
     crate::executor::shell_println("SHELL=/bin/cellbox");
     crate::executor::shell_println("OS=Cellos");
+    for (name, value) in crate::shell_state::exported_variables() {
+        crate::executor::shell_println(&alloc::format!("{name}={value}"));
+    }
     Ok(())
 }
 

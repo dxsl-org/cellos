@@ -48,6 +48,27 @@ static POSITIONAL: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static ARG0: Mutex<String> = Mutex::new(String::new());
 /// One frame per running function: the values `local` replaced, restored on return.
 static LOCALS: Mutex<Vec<LocalFrame>> = Mutex::new(Vec::new());
+/// Names `export` marked (P2.6): their values go into every launched program's
+/// environment. At most [`MAX_VARS`]; `PATH` and `OS` never enter.
+static EXPORTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// `NAME=VALUE cmd` prefixes of the commands running (innermost last): added to the
+/// environment of the programs they launch, exported or not. A frame a function,
+/// script or `sh` call claimed ([`claim_temp_env`]) became shell variables: it passes
+/// the variables' current values instead.
+static TEMP_ENV: Mutex<Vec<TempFrame>> = Mutex::new(Vec::new());
+
+/// One command's prefixes and whether a shell-level call claimed them.
+struct TempFrame {
+    pairs: Vec<(String, String)>,
+    claimed: bool,
+}
+
+/// Most environment entries one launch carries (the launch context bound).
+pub const ENV_ENTRIES_MAX: usize = 64;
+/// Most environment bytes one launch carries, each entry counted as `4 + name + value`.
+pub const ENV_BYTES_MAX: usize = 4096;
+/// Config system keys: never exported, never passed to a program (D4).
+pub const SYSTEM_KEYS: [&str; 2] = ["PATH", "OS"];
 
 /// The variables one function call made `local`, with the values to restore.
 type LocalFrame = Vec<(String, Option<String>)>;
@@ -438,6 +459,107 @@ pub fn make_local(name: &str) -> bool {
     true
 }
 
+// ── Environment (P2.6) ───────────────────────────────────────────────────────
+
+/// Mark `name` exported; `false` when [`MAX_VARS`] names already are.
+pub fn export_name(name: &str) -> bool {
+    let mut names = EXPORTED.lock();
+    if names.iter().any(|n| n == name) {
+        return true;
+    }
+    if names.len() >= MAX_VARS {
+        return false;
+    }
+    names.push(String::from(name));
+    true
+}
+
+/// Drop the export mark of `name` (`unset`).
+pub fn unexport(name: &str) {
+    EXPORTED.lock().retain(|n| n != name);
+}
+
+/// Exported variables that have a value, as `(name, value)` sorted by name.
+pub fn exported_variables() -> Vec<(String, String)> {
+    let names = EXPORTED.lock().clone();
+    let mut list: Vec<(String, String)> = names
+        .into_iter()
+        .filter(|name| !SYSTEM_KEYS.contains(&name.as_str()))
+        .filter_map(|name| get_var(&name).map(|value| (name, value)))
+        .collect();
+    list.sort();
+    list
+}
+
+/// Push the `NAME=VALUE` prefixes of a command about to run.
+pub fn push_temp_env(pairs: Vec<(String, String)>) {
+    TEMP_ENV.lock().push(TempFrame {
+        pairs,
+        claimed: false,
+    });
+}
+
+/// Pop the prefixes [`push_temp_env`] pushed.
+pub fn pop_temp_env() {
+    TEMP_ENV.lock().pop();
+}
+
+/// The innermost unclaimed prefixes, once: a function, script or `sh` call sets them
+/// as shell variables for its duration. Empty when there are none or they were claimed.
+pub fn claim_temp_env() -> Vec<(String, String)> {
+    match TEMP_ENV.lock().last_mut() {
+        Some(frame) if !frame.claimed => {
+            frame.claimed = true;
+            frame.pairs.clone()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The environment of a program launched now: the exported variables, then the
+/// command prefixes (an inner one replaces an outer value). `Err` with a diagnostic
+/// when it exceeds [`ENV_ENTRIES_MAX`] entries or [`ENV_BYTES_MAX`] bytes.
+pub fn child_environment() -> Result<Vec<(String, String)>, String> {
+    let mut env = exported_variables();
+    let pairs: Vec<(String, Option<String>)> = TEMP_ENV
+        .lock()
+        .iter()
+        .flat_map(|frame| {
+            frame.pairs.iter().map(|(name, value)| {
+                let value = if frame.claimed {
+                    None
+                } else {
+                    Some(value.clone())
+                };
+                (name.clone(), value)
+            })
+        })
+        .collect();
+    for (name, value) in pairs {
+        if SYSTEM_KEYS.contains(&name.as_str()) {
+            continue;
+        }
+        let Some(value) = value.or_else(|| get_var(&name)) else {
+            continue;
+        };
+        match env.iter_mut().find(|(k, _)| *k == name) {
+            Some(slot) => slot.1 = value,
+            None => env.push((name, value)),
+        }
+    }
+    let bytes: usize = env.iter().map(|(k, v)| 4 + k.len() + v.len()).sum();
+    if env.len() > ENV_ENTRIES_MAX || bytes > ENV_BYTES_MAX {
+        return Err(alloc::format!(
+            "shell: environment too large: {} variables, {} bytes (limit {} / {})",
+            env.len(),
+            bytes,
+            ENV_ENTRIES_MAX,
+            ENV_BYTES_MAX
+        ));
+    }
+    Ok(env)
+}
+
 // ── Options (P2.5) ───────────────────────────────────────────────────────────
 
 pub fn set_errexit(on: bool) {
@@ -467,6 +589,7 @@ pub struct Context {
     positional: Vec<String>,
     arg0: String,
     locals: Vec<LocalFrame>,
+    exported: Vec<String>,
     errexit: bool,
     xtrace: bool,
 }
@@ -480,6 +603,7 @@ pub fn enter_script(name: &str, args: Vec<String>) -> Context {
         positional: replace_positional(args),
         arg0: core::mem::replace(&mut ARG0.lock(), String::from(name)),
         locals: core::mem::take(&mut *LOCALS.lock()),
+        exported: EXPORTED.lock().clone(),
         errexit: errexit(),
         xtrace: xtrace(),
     }
@@ -495,6 +619,7 @@ pub fn leave_script(context: Context) {
     *POSITIONAL.lock() = context.positional;
     *ARG0.lock() = context.arg0;
     *LOCALS.lock() = context.locals;
+    *EXPORTED.lock() = context.exported;
     set_errexit(context.errexit);
     set_xtrace(context.xtrace);
 }

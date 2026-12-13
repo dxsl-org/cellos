@@ -177,6 +177,41 @@ fn test_expansions(jobs: &mut Jobs) {
     );
 }
 
+fn test_environment(jobs: &mut Jobs) {
+    // No Config service in the harness: export still marks the variable (P2.6).
+    assert_status(
+        jobs,
+        "export marks a variable without Config",
+        "export ST_ENV=v1",
+        0,
+    );
+    assert_contains(
+        jobs,
+        "export lists exported variables",
+        "export",
+        "export ST_ENV=v1\n",
+    );
+    assert_contains(jobs, "env shows exported variables", "env", "ST_ENV=v1\n");
+    assert_status(jobs, "export PATH stays refused", "export PATH=/tmp", 1);
+    assert_status(jobs, "export OS stays refused", "export OS=x", 1);
+    assert_equals(
+        jobs,
+        "a prefix does not leak into the shell",
+        "ST_PRE=1 true; echo \"[$ST_PRE]\"",
+        "[]\n",
+    );
+    exec(jobs, "st_show() { echo \"$ST_PRE\"; }");
+    assert_equals(
+        jobs,
+        "a function sees its prefix",
+        "ST_PRE=fn st_show",
+        "fn\n",
+    );
+    assert_equals(jobs, "the prefix ends with the function", "st_show", "\n");
+    exec(jobs, "unset ST_ENV");
+    assert_equals(jobs, "unset drops the export", "export", "");
+}
+
 fn test_scripts(jobs: &mut Jobs) {
     exec(
         jobs,
@@ -1446,6 +1481,7 @@ pub fn run() {
     test_heredoc(&mut jobs);
     test_expansions(&mut jobs);
     test_scripts(&mut jobs);
+    test_environment(&mut jobs);
     test_stderr_redirect(&mut jobs);
     test_pipe_grep(&mut jobs);
     test_grep_extended_flags(&mut jobs);

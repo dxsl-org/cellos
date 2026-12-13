@@ -5,7 +5,6 @@ use crate::executor;
 use crate::jobs::Jobs;
 use crate::parser;
 use ostd::prelude::*;
-use wire::config::ViConfig;
 
 use alloc::collections::VecDeque;
 use alloc::string::String;
@@ -13,8 +12,8 @@ use alloc::string::String;
 pub struct ViShell<'a> {
     prompt: &'a str,
     // Held for its lifetime/connection side effects at construction; `export`
-    // currently opens its own short-lived `ConfigClient` instead of reusing
-    // this one (see `dispatch`). Reserved for a future shell-config feature
+    // opens its own short-lived `ConfigClient` instead of reusing this one
+    // (`executor::config_store`). Reserved for a future shell-config feature
     // that reads config through the shell's own long-lived client.
     #[allow(dead_code)]
     config: ConfigClient,
@@ -98,8 +97,8 @@ impl<'a> ViShell<'a> {
     /// Dispatch one shell line through the parser + executor.
     ///
     /// Alias expansion is applied before parsing.  Special built-ins that need
-    /// direct shell state (`alias`, `unalias`, `export`, `echo`) are handled
-    /// here before handing off to the executor.
+    /// direct shell state (`alias`, `unalias`, `history -c`) are handled here before
+    /// handing off to the executor (`export` is an executor built-in since P2.6).
     pub async fn dispatch(&mut self, line: &str) -> ViResult<()> {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -143,22 +142,6 @@ impl<'a> ViShell<'a> {
             "unalias" => {
                 if let Some(name) = parts.next() {
                     self.aliases.remove(name);
-                }
-                return Ok(());
-            }
-            "export" => {
-                if let Some(arg) = parts.next() {
-                    if let Some((k, v)) = arg.split_once('=') {
-                        // service-config is the only decision point (Phase 01
-                        // CP1, Q right): report its answer, never pre-filter.
-                        let mut client = ConfigClient::new();
-                        let (status, diagnostic) =
-                            crate::config_client::export_outcome(k, client.set(k, v));
-                        if let Some(message) = diagnostic {
-                            executor::shell_stderrln(&message);
-                        }
-                        crate::shell_state::set_status(status);
-                    }
                 }
                 return Ok(());
             }

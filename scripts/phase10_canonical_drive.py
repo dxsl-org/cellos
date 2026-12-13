@@ -797,8 +797,12 @@ class Headless:
             m.chk("snapshot-refused-1", st == 1 and any("lifecycle owner" in l for l in lines), (lines, st))
             after = self.task_set()
             m.chk("task-set-unchanged", [t for t in after if t[1] != "cellbox" or True] == tasks, (tasks, after))
+            # P2.6: `export` marks the shell variable for launched programs even without
+            # /bin/config (the Config copy is a side store); PATH stays a refused system key.
             lines, st, _ = sh.run_st("export K=V")
-            m.chk("export-config-unavailable-1", st == 1 and lines == ["export: K: config unavailable"], (lines, st))
+            m.chk("export-without-config-0", st == 0 and lines == [], (lines, st))
+            lines, st, _ = sh.run_st("export PATH=/tmp")
+            m.chk("export-path-refused-1", st == 1 and any(l.startswith("export: PATH: permission denied") for l in lines), (lines, st))
             lines, st, _ = sh.run_st("ssh --user tester --auth publickey --identity k1 -p 22 10.0.2.2 --command true", 120)
             m.chk("ssh-publickey-refused", st != 0 and any("publickey authentication is not available" in l for l in lines), (lines, st))
             lines, st, _ = sh.run_st("cat /srv/cellos/k.txt")

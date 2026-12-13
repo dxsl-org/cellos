@@ -105,7 +105,8 @@ pub fn prompt_deadline() -> u64 {
 }
 
 /// Start `stages` (external commands, already expanded and resolved) in the background
-/// as job `jid` named `name`, with `cwd` as their working directory and the last stage's
+/// as job `jid` named `name`, with `cwd` as their working directory, `environment` as
+/// every stage's environment (P2.6) and the last stage's
 /// stdout appended to `sink` (`(path, append)`; `>` truncates it first) or relayed to the
 /// terminal. Returns the root TID of the last stage. Failures print one diagnostic and
 /// return the shell status (127 not found, 126 or 1 otherwise); nothing is left running.
@@ -114,6 +115,7 @@ pub fn start(
     name: String,
     stages: &[BgStage],
     cwd: &str,
+    environment: &[(&str, &str)],
     session: OperationRef,
     sink: Option<(String, bool)>,
 ) -> Result<usize, i32> {
@@ -190,7 +192,7 @@ pub fn start(
             path: &stage.path,
             argv: &args,
             cwd: cwd.as_bytes(),
-            environment: &[],
+            environment,
             cwd_source: None,
             completion: false,
         };
