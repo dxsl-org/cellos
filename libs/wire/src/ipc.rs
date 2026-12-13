@@ -311,6 +311,22 @@ pub enum VfsRequest<'a> {
     /// The stored target of the symbolic link `path`: `Data(target bytes)`,
     /// or `Err` (also when `path` is not a link).
     ReadLink(&'a str),
+
+    // ── Modification time (P4 `ls -l`, `touch`, sftp attrs). Appended; never reorder. ──
+    /// Size, kind and modification time of `path`: `StatEx`, or `Err`
+    /// (`NotFound` as `Err` too). `Stat` stays for older clients.
+    StatEx(&'a str),
+    /// Set the modification time of the existing file or directory `path` to
+    /// `mtime_ns` (nanoseconds since the Unix epoch). `Ok`, or `Err`;
+    /// `Unsupported` on a backend that keeps no times.
+    SetTimes { path: &'a str, mtime_ns: u64 },
+}
+
+/// [`VfsResponse::StatEx`] `kind` values.
+pub mod vfs_stat_kind {
+    pub const FILE: u8 = 0;
+    pub const DIR: u8 = 1;
+    pub const SYMLINK: u8 = 2;
 }
 
 /// Largest `SaveChunk` payload.
@@ -447,7 +463,9 @@ impl VfsRequest<'_> {
             | Self::StatFs(_)
             | Self::Truncate { .. }
             | Self::Symlink { .. }
-            | Self::ReadLink(_) => true,
+            | Self::ReadLink(_)
+            | Self::StatEx(_)
+            | Self::SetTimes { .. } => true,
             // `Poll`, `ReadGrant` and `WriteGrant` carry a handle the service
             // issued, not a path. They stay reachable so a sealed cell can drain
             // work it started before sealing; the path recorded against the
@@ -517,10 +535,12 @@ impl VfsRequest<'_> {
             | Self::RmdirAt { .. }
             | Self::RenameAt { .. }
             | Self::Truncate { .. }
-            | Self::Symlink { .. } => true,
+            | Self::Symlink { .. }
+            | Self::SetTimes { .. } => true,
 
             Self::ListDir(_)
             | Self::Stat(_)
+            | Self::StatEx(_)
             | Self::StatFs(_)
             | Self::ReadLink(_)
             | Self::ReadAsync { .. }
@@ -606,6 +626,9 @@ pub enum VfsResponse<'a> {
         total_blocks: u64,
         free_blocks: u64,
     },
+    /// `StatEx` reply: `kind` is a [`vfs_stat_kind`] value; `mtime_ns` is
+    /// nanoseconds since the Unix epoch, 0 when the backend keeps no time.
+    StatEx { size: u64, kind: u8, mtime_ns: u64 },
 }
 
 /// Packed entry format and flag bits of [`VfsResponse::DirPage`].
@@ -1375,6 +1398,26 @@ mod session_wire_tests {
         let read = VfsRequest::ReadLink("/data/l");
         assert_eq!(encode(&read, &mut out).unwrap(), b"\x31\x07/data/l");
         assert!(read.is_path_addressed() && !read.requires_mutation_authority());
+    }
+
+    #[test]
+    fn stat_ex_and_set_times_append_after_read_link() {
+        let mut out = [0; 32];
+        let req = VfsRequest::StatEx("/data/f");
+        assert_eq!(encode(&req, &mut out).unwrap(), b"\x32\x07/data/f");
+        assert!(req.is_path_addressed() && !req.requires_mutation_authority());
+        let set = VfsRequest::SetTimes {
+            path: "/data/f",
+            mtime_ns: 300,
+        };
+        assert_eq!(encode(&set, &mut out).unwrap(), b"\x33\x07/data/f\xac\x02");
+        assert!(set.is_path_addressed() && set.requires_mutation_authority());
+        let reply = VfsResponse::StatEx {
+            size: 5,
+            kind: vfs_stat_kind::DIR,
+            mtime_ns: 300,
+        };
+        assert_eq!(encode(&reply, &mut out).unwrap(), b"\x11\x05\x01\xac\x02");
     }
 
     #[test]

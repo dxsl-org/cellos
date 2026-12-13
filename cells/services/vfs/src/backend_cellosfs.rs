@@ -179,7 +179,11 @@ impl<D: cellos_fs::disk::BlockDevice> CellosFsBackend<D> {
     ) -> Result<R, VfsFsError> {
         let mut state = self.fs.lock();
         let result = match &mut *state {
-            NativeState::Ready(fs) => f(fs),
+            NativeState::Ready(fs) => {
+                // Staged saves mutate through here too: stamp with now.
+                fs.set_now(crate::clock::now_ns());
+                f(fs)
+            }
             _ => return Err(VfsFsError::Unavailable),
         };
         match result {
@@ -210,11 +214,14 @@ impl<D: cellos_fs::disk::BlockDevice> CellosFsBackend<D> {
         let mut state = self.fs.lock();
         let mut sync_stage = false;
         let result = match &mut *state {
-            NativeState::Ready(fs) => fs.atomically(|fs| {
-                f(fs)?;
-                sync_stage = true;
-                fs.sync()
-            }),
+            NativeState::Ready(fs) => {
+                fs.set_now(crate::clock::now_ns());
+                fs.atomically(|fs| {
+                    f(fs)?;
+                    sync_stage = true;
+                    fs.sync()
+                })
+            }
             _ => return Err(VfsFsError::Unavailable),
         };
         match result {
@@ -340,6 +347,28 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
         self.stat(path)?
             .map(|(size, _)| size)
             .ok_or(VfsFsError::NotFound)
+    }
+    fn stat_ex(&self, path: &str) -> Result<Option<(u64, u8, u64)>, VfsFsError> {
+        use wire::ipc::vfs_stat_kind::{DIR, FILE, SYMLINK};
+        let Ok(rel) = self.rel_path(path) else {
+            return Ok(None);
+        };
+        self.read(Operation::Stat, path, |fs| match fs.lookup(rel) {
+            Ok(inode) => {
+                let kind = match inode.mode {
+                    INODE_MODE_DIR => DIR,
+                    INODE_MODE_LINK => SYMLINK,
+                    _ => FILE,
+                };
+                Ok(Some((inode.size, kind, inode.mtime)))
+            }
+            Err(FsError::NotFound) => Ok(None),
+            Err(error) => Err(error),
+        })
+    }
+    fn set_times(&mut self, path: &str, mtime_ns: u64) -> Result<(), VfsFsError> {
+        let rel = self.rel_path(path)?;
+        self.mutate(Operation::Write, path, |fs| fs.set_mtime(rel, mtime_ns))
     }
     fn statfs(&self, path: &str) -> Result<(u32, u64, u64), VfsFsError> {
         self.read(Operation::Stat, path, |fs| {
@@ -573,6 +602,7 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
         let NativeState::Ready(fs) = &mut *state else {
             return refused;
         };
+        fs.set_now(crate::clock::now_ns());
         // The stage check and the publication share this lock, so nothing can
         // change the sealed bytes in between.
         let staged = match fs.lookup(stage_rel) {

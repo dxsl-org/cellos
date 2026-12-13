@@ -672,6 +672,10 @@ Bước 4: Kernel unsafe blocks
    authority and quota as a write, and never replaces an existing name. `READLINK` reads the
    link's text. Nothing resolves a link: neither the VFS nor sshd follows one, so a link
    cannot widen what a path rule allows. A target that names sshd's own store is still refused.
+   A file's modification time is set by the VFS `SetTimes` request under the same write
+   policy and mutation authority as a write (no quota: no bytes change), so a Cell that may
+   write a file may also back-date it; nothing in Cellos treats a time as evidence, and the
+   times come from the RTC, which a guest cannot set.
    Extensions are refused. Without the
    feature a `subsystem` request is answered `CHANNEL_FAILURE`
    (`connection::tests::the_sftp_subsystem_is_a_dev_feature_with_raw_bytes`).

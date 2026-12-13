@@ -208,6 +208,41 @@ impl VfsManager {
         result
     }
 
+    /// [`Self::stat`] with kind and modification time (see
+    /// [`FsBackend::stat_ex`]); mount-table directories have time 0.
+    pub fn stat_ex(&self, path: &str) -> Result<Option<(u64, u8, u64)>, FsError> {
+        use wire::ipc::vfs_stat_kind::DIR;
+        if !self.healthy(path) {
+            return Err(FsError::Unavailable);
+        }
+        if let Some((backend, source)) = self.config_source(path) {
+            return backend.stat_ex(source);
+        }
+        let result = self
+            .mounts
+            .backend(path)
+            .map_or(Ok(None), |b| b.stat_ex(path));
+        if !self.healthy(path) {
+            return Err(FsError::Unavailable);
+        }
+        if let Ok(Some(hit)) = result {
+            return Ok(Some(hit));
+        }
+        if self.mounts.is_mount_ancestor(path) || matches!(path, "/etc" | "/etc/cellos") {
+            return Ok(Some((0, DIR, 0)));
+        }
+        result
+    }
+
+    /// Set the modification time of an existing entry (see
+    /// [`FsBackend::set_times`]). Content and binding are unchanged, so no
+    /// open handle is marked.
+    pub fn set_times(&mut self, path: &str, mtime_ns: u64) -> Result<(), FsError> {
+        self.mounts
+            .backend_mut(path)
+            .map_or(Err(FsError::Unavailable), |b| b.set_times(path, mtime_ns))
+    }
+
     pub fn is_mount_ancestor(&self, path: &str) -> bool {
         self.mounts.is_mount_ancestor(path)
     }

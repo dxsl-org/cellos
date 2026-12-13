@@ -177,6 +177,38 @@ pub(crate) fn symlink_file<'a>(
     }
 }
 
+/// Authorize and set the modification time of an existing entry. Changes no
+/// bytes, so nothing is charged; the same write authority as a content change
+/// is needed, since a time is what `make`-style tools trust.
+pub(crate) fn set_times_file<'a>(
+    vfs: &mut VfsManager,
+    caller: Caller,
+    path: &str,
+    mtime_ns: u64,
+) -> wire::ipc::VfsResponse<'a> {
+    if crate::access::is_guest_disk_path(path) || !vfs.access.can_write(caller, path) {
+        return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+    }
+    let _lease = if path == "/srv" || path.starts_with("/srv/") {
+        let Ok(k) = crate::namespace::NamespaceKey::parse(path) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        let Ok(l) = vfs.ledger.acquire_transient(&k) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        Some(l)
+    } else {
+        None
+    };
+    if !vfs.healthy(path) {
+        return wire::ipc::VfsResponse::Err(VfsError::Io as u8);
+    }
+    match vfs.set_times(path, mtime_ns) {
+        Ok(()) => wire::ipc::VfsResponse::Ok,
+        Err(error) => wire::ipc::VfsResponse::Err(error.wire()),
+    }
+}
+
 /// Authorize and perform a delete of an absolute path, refunding its bytes.
 ///
 /// Authorizes BEFORE `file_size`: an unauthorized caller must learn nothing, not

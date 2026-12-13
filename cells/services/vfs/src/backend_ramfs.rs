@@ -22,6 +22,9 @@ struct RamFile {
     data: Vec<u8>,
     is_dir: bool,
     children: BTreeMap<String, Box<RamFile>>,
+    /// Last content (file) or entry-set (directory) change, ns since the
+    /// epoch; 0 until the first change on a machine with a clock.
+    mtime: u64,
 }
 
 impl RamFile {
@@ -30,6 +33,7 @@ impl RamFile {
             data: Vec::from(data),
             is_dir: false,
             children: BTreeMap::new(),
+            mtime: crate::clock::now_ns(),
         }
     }
     fn new_dir() -> Self {
@@ -37,6 +41,7 @@ impl RamFile {
             data: Vec::new(),
             is_dir: true,
             children: BTreeMap::new(),
+            mtime: crate::clock::now_ns(),
         }
     }
 
@@ -238,11 +243,16 @@ impl RamFsBackend {
         let new_len = new_len(old_len).ok_or(FsError::InvalidPath)?;
         let name_len = if nodes == 1 { name.len() } else { 0 };
         let next = usage.admit(nodes, name_len.saturating_add(new_len), old_len)?;
+        let now = crate::clock::now_ns();
+        if nodes == 1 {
+            parent.mtime = now;
+        }
         let file = parent
             .children
             .entry(name)
             .or_insert_with(|| Box::new(RamFile::new_file(&[])));
         fill(&mut file.data);
+        file.mtime = now;
         self.usage = next;
         Ok(())
     }
@@ -260,6 +270,7 @@ impl RamFsBackend {
         let Some(removed) = parent.children.remove(&name) else {
             return Err(FsError::NotFound);
         };
+        parent.mtime = crate::clock::now_ns();
         self.usage = usage.release(&name, &removed);
         Ok(())
     }
@@ -332,6 +343,24 @@ impl FsBackend for RamFsBackend {
 
     fn file_size(&self, path: &str) -> Result<u64, FsError> {
         self.get_file_data(path).map(|d| d.len() as u64)
+    }
+
+    fn stat_ex(&self, path: &str) -> Result<Option<(u64, u8, u64)>, FsError> {
+        use wire::ipc::vfs_stat_kind::{DIR, FILE};
+        Ok(self.find_node(path).map(|n| {
+            let kind = if n.is_dir { DIR } else { FILE };
+            (n.data.len() as u64, kind, n.mtime)
+        }))
+    }
+
+    /// Only the writable scratch space; the seeded catalog is immutable.
+    fn set_times(&mut self, path: &str, mtime_ns: u64) -> Result<(), FsError> {
+        if !path.starts_with("/tmp/") {
+            return Err(FsError::Unsupported);
+        }
+        let node = self.find_node_mut(path).ok_or(FsError::NotFound)?;
+        node.mtime = mtime_ns;
+        Ok(())
     }
 
     /// Byte-granular: the bound is [`MAX_BYTES`] of names and content.
@@ -432,6 +461,7 @@ impl FsBackend for RamFsBackend {
         }
         let next = usage.admit(1, name.len(), 0)?;
         parent.children.insert(name, Box::new(RamFile::new_dir()));
+        parent.mtime = crate::clock::now_ns();
         self.usage = next;
         Ok(())
     }
@@ -539,5 +569,25 @@ mod tests {
             Err(FsError::IsADirectory)
         );
         assert_eq!(ram.usage, ram.root.usage_below());
+    }
+
+    #[test]
+    fn writes_and_entry_changes_stamp_mtime_and_set_times_overrides_it() {
+        use wire::ipc::vfs_stat_kind::{DIR, FILE};
+        let mut ram = RamFsBackend::new();
+        crate::clock::set_host_now(5_000);
+        assert_eq!(ram.mkdir("/tmp/m"), Ok(()));
+        crate::clock::set_host_now(7_000);
+        assert_eq!(ram.write("/tmp/m/f", b"ab"), Ok(()));
+        assert_eq!(ram.stat_ex("/tmp/m/f"), Ok(Some((2, FILE, 7_000))));
+        assert_eq!(ram.stat_ex("/tmp/m"), Ok(Some((0, DIR, 7_000))));
+        crate::clock::set_host_now(9_000);
+        assert_eq!(ram.append("/tmp/m/f", b"c"), Ok(()));
+        assert_eq!(ram.stat_ex("/tmp/m/f"), Ok(Some((3, FILE, 9_000))));
+        assert_eq!(ram.set_times("/tmp/m/f", 42), Ok(()));
+        assert_eq!(ram.stat_ex("/tmp/m/f"), Ok(Some((3, FILE, 42))));
+        assert_eq!(ram.set_times("/tmp/none", 1), Err(FsError::NotFound));
+        assert_eq!(ram.set_times("/readme.txt", 1), Err(FsError::Unsupported));
+        assert_eq!(ram.stat_ex("/tmp/none"), Ok(None));
     }
 }

@@ -24,6 +24,7 @@ mod backend_ramfs;
 mod blk_router;
 mod block_stream;
 mod caller;
+mod clock;
 mod dir_admission;
 mod dir_ops;
 #[cfg(test)]
@@ -46,6 +47,8 @@ mod grant_write;
 mod liveness;
 mod manager;
 mod mount;
+#[cfg(test)]
+mod mtime_tests;
 mod namespace;
 mod page_cache;
 mod paths;

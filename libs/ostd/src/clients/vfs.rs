@@ -208,6 +208,42 @@ impl VfsClient {
         }
     }
 
+    /// Size, kind ([`wire::ipc::vfs_stat_kind`]) and modification time (ns
+    /// since the epoch, 0 when the backend keeps none) of `path`.
+    pub fn stat_ex(&mut self, path: &str) -> ViResult<(u64, u8, u64)> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(&VfsRequest::StatEx(path), &mut resp_buf)
+            .into_result()?
+        {
+            VfsResponse::StatEx {
+                size,
+                kind,
+                mtime_ns,
+            } => Ok((size, kind, mtime_ns)),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
+    /// Set the modification time of the existing entry `path` (`touch`).
+    pub fn set_times(&mut self, path: &str, mtime_ns: u64) -> ViResult<()> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(
+                &VfsRequest::SetTimes { path, mtime_ns },
+                &mut resp_buf,
+            )
+            .into_result()?
+        {
+            VfsResponse::Ok => Ok(()),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
     /// Capacity of the volume serving `path`: `(block_size, total_blocks,
     /// free_blocks)`. `NotSupported` for a mount without a fixed capacity.
     pub fn statfs(&mut self, path: &str) -> ViResult<(u32, u64, u64)> {

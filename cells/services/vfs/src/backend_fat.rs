@@ -28,15 +28,43 @@ use wire::ipc::vfs_dir_page::EntryKind;
 
 /// Concrete `fatfs::FileSystem` type for the VirtIO FAT volume.
 ///
-/// `NullTimeProvider` and `LossyOemCpConverter` are the fatfs defaults;
-/// using them avoids needing a RTC or a UTF-8↔OEM code-page converter.
-type DataFs =
-    fatfs::FileSystem<CachedBlockStream, fatfs::NullTimeProvider, fatfs::LossyOemCpConverter>;
+/// [`WallClock`] stamps writes with the RTC time; `LossyOemCpConverter` is
+/// the fatfs default, avoiding a UTF-8↔OEM code-page converter.
+type DataFs = fatfs::FileSystem<CachedBlockStream, WallClock, fatfs::LossyOemCpConverter>;
 /// Convenience alias for a FAT directory handle — avoids repeating the full generic.
-type DataDir<'a> =
-    fatfs::Dir<'a, CachedBlockStream, fatfs::NullTimeProvider, fatfs::LossyOemCpConverter>;
-type DataFile<'a> =
-    fatfs::File<'a, CachedBlockStream, fatfs::NullTimeProvider, fatfs::LossyOemCpConverter>;
+type DataDir<'a> = fatfs::Dir<'a, CachedBlockStream, WallClock, fatfs::LossyOemCpConverter>;
+type DataFile<'a> = fatfs::File<'a, CachedBlockStream, WallClock, fatfs::LossyOemCpConverter>;
+
+/// fatfs time source: the RTC as UTC (FAT stores no zone), clamped to the
+/// FAT range. Without an RTC it is 1980-01-01, as `NullTimeProvider` was.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct WallClock;
+
+fn fat_date_time((y, mo, d, h, mi, s, ms): crate::clock::Civil) -> fatfs::DateTime {
+    fatfs::DateTime::new(fatfs::Date::new(y, mo, d), fatfs::Time::new(h, mi, s, ms))
+}
+
+impl fatfs::TimeProvider for WallClock {
+    fn get_current_date(&self) -> fatfs::Date {
+        self.get_current_date_time().date
+    }
+    fn get_current_date_time(&self) -> fatfs::DateTime {
+        fat_date_time(crate::clock::civil_from_ns(crate::clock::now_ns()))
+    }
+}
+
+/// Epoch nanoseconds of a FAT entry time.
+fn fat_ns(t: fatfs::DateTime) -> u64 {
+    crate::clock::ns_from_civil((
+        t.date.year,
+        t.date.month,
+        t.date.day,
+        t.time.hour,
+        t.time.min,
+        t.time.sec,
+        t.time.millis,
+    ))
+}
 
 pub struct FatBackend {
     fs: Option<DataFs>,
@@ -92,7 +120,9 @@ impl FatBackend {
                 extents: RefCell::new(ExtentCache::new()),
             };
         }
-        let opts = fatfs::FsOptions::new().update_accessed_date(false);
+        let opts = fatfs::FsOptions::new()
+            .update_accessed_date(false)
+            .time_provider(WallClock);
         let stream = CachedBlockStream::new(dev, base_lba, sectors, budget);
         let fs = match fatfs::FileSystem::new(stream, opts) {
             Ok(fs) => {
@@ -577,6 +607,49 @@ impl FsBackend for FatBackend {
         }
     }
 
+    /// The entry's last-modified time from its directory record; directories
+    /// (whose FAT time is the creation time) and the mount root answer 0.
+    fn stat_ex(&self, path: &str) -> Result<Option<(u64, u8, u64)>, FsError> {
+        use wire::ipc::vfs_stat_kind::{DIR, FILE};
+        let Some((size, dir)) = self.stat(path)? else {
+            return Ok(None);
+        };
+        if dir {
+            return Ok(Some((size, DIR, 0)));
+        }
+        let fs = self.volume_fs()?;
+        let rel = self.rel_allow_root(path);
+        let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        let directory = open_dir_allow_root(fs, parent)?;
+        for entry in dir_entries(&directory) {
+            let entry = entry?;
+            if entry.file_name().eq_ignore_ascii_case(name)
+                || entry.short_file_name().eq_ignore_ascii_case(name)
+            {
+                return Ok(Some((size, FILE, fat_ns(entry.modified()))));
+            }
+        }
+        Ok(Some((size, FILE, 0)))
+    }
+
+    /// Regular files only: fatfs exposes no setter for a directory record.
+    /// Precision is FAT's (2 s), and the range is clamped to 1980–2107.
+    fn set_times(&mut self, path: &str, mtime_ns: u64) -> Result<(), FsError> {
+        use fatfs::Write as _;
+        let fs = self.fs.as_ref().ok_or(FsError::Unavailable)?;
+        let rel = self.rel_nonempty(path)?;
+        if rel.split('/').any(|c| c == "..") {
+            return Err(FsError::InvalidPath);
+        }
+        let mut file = match fs.root_dir().open_file(rel) {
+            Ok(file) => file,
+            Err(fatfs::Error::InvalidInput) => return Err(FsError::Unsupported),
+            Err(error) => return Err(file_error(error)),
+        };
+        file.set_modified(fat_date_time(crate::clock::civil_from_ns(mtime_ns)));
+        file.flush().map_err(fat_error)
+    }
+
     fn file_size(&self, path: &str) -> Result<u64, FsError> {
         match self.stat(path)? {
             Some((size, false)) => Ok(size),
@@ -804,5 +877,48 @@ impl FsBackend for FatBackend {
             return Err(FsError::InvalidPath);
         }
         remove_tree(fs, rel)
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::{fat_date_time, fat_ns, WallClock};
+    use fatfs::Write as _;
+
+    /// fatfs stamps a write with [`WallClock`]; the entry reads back as the
+    /// same epoch time at FAT's 2-second precision, and `set_modified` sticks.
+    #[test]
+    fn wall_clock_stamps_writes_and_reads_back_as_epoch_ns() {
+        use crate::backend_fat::rename::tests::MemDisk;
+        let mut disk = MemDisk::formatted();
+        disk.rewind();
+        let fs = fatfs::FileSystem::new(
+            disk,
+            fatfs::FsOptions::new()
+                .update_accessed_date(false)
+                .time_provider(WallClock),
+        )
+        .expect("mount");
+        // 2026-12-13 08:30:16 UTC
+        crate::clock::set_host_now(1_797_150_616_000_000_000);
+        let mut file = fs.root_dir().create_file("a.txt").expect("create");
+        file.write_all(b"x").expect("write");
+        drop(file);
+        let modified = |fs: &fatfs::FileSystem<MemDisk, WallClock, fatfs::LossyOemCpConverter>| {
+            fs.root_dir()
+                .iter()
+                .flatten()
+                .find(|e| e.file_name() == "a.txt")
+                .map(|e| fat_ns(e.modified()))
+        };
+        assert_eq!(modified(&fs), Some(1_797_150_616_000_000_000));
+        let mut file = fs.root_dir().open_file("a.txt").expect("open");
+        file.set_modified(fat_date_time(crate::clock::civil_from_ns(
+            1_000_000_000_000_000_000,
+        )));
+        file.flush().expect("flush");
+        drop(file);
+        // 2001-09-09 01:46:40 UTC is on an even second.
+        assert_eq!(modified(&fs), Some(1_000_000_000_000_000_000));
     }
 }

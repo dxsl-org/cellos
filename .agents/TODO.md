@@ -185,16 +185,21 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `sh FILE`/`sh -c`/`./FILE` ngữ cảnh riêng, `$0 ${10} "$@" shift set -e/-x/-- local return`), P2.6 env
   (`export`/`export -n`/`unset`, `NAME=V cmd`, ≤64 biến/4 KiB vào `ChildContext`, PATH/OS bất biến), P2.7 nhiều chuỗi lệnh ngoài
   xen builtin trong một pipeline (`a | tr | b | sort`). Đã smoke QEMU + push (`137f608c66`).
-- [ ] **P3 lệnh + cờ:** xong `sha256sum md5sum cmp nl rev tac paste fold column comm join od strings yes split`.
+- [x] **P3 lệnh + cờ:** xong `sha256sum md5sum cmp nl rev tac paste fold column comm join od strings yes split`.
   Xong `realpath mktemp expr patch file tree hostname whoami id nproc type command time timeout watch`.
   Xong cờ grep (`-A/-B/-C/-o/-w/-l/-L/-m/-h/-H --include/--exclude/--exclude-dir`).
   Xong sed nhiều lệnh (`-e -f -i -s`, `;`, `{}`, range, `a/i/c y q h/g/x n =`).
   Xong find biểu thức (`-type -maxdepth -mindepth -size -empty -path -prune -delete -exec ;/+ -print0`, `! -o ( )`); `-newer`/`-mtime` chờ P4.
   Xong head/tail (`-c`, nhiều file, `-n -N`/`+N`, `tail -f -s`) và sort (`-k -t -h -V -f -b -s -c -z -o`).
   Xong cp/mv (`-n -i -f -v -a`), ls (`-S -r -h -d -1`, nhiều path). Chờ P4 (mtime): `ls -t`, `cp -p`, `find -newer/-mtime`.
-  Còn: smoke QEMU cuối pha + push (mtime: `find -newer`, `ls -t`, `cp -p` sang P4).
+  Đã smoke QEMU + push (`df57656f2a`); `find -newer`, `ls -t`, `cp -p` chuyển sang P4.
   `netstat`/`ss` hoãn: `NetRequest` chưa có request liệt kê socket (cần ABI net mới).
-- [ ] P4 mtime (D1) · P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
+- [ ] **P4 mtime (D1):** xong server: VFS `StatEx` (0x32 → `StatEx{size,kind,mtime_ns}` 0x11) và
+  `SetTimes` (0x33, cần quyền mutate); CellosFS đóng dấu `mtime/ctime` mỗi inode staged từ RTC
+  (`set_now`, không đổi format), RamFS `/tmp`, FAT `WallClock` thay `NullTimeProvider`; ostd
+  `stat_ex`/`set_times`; ghi ABI §38. Còn: cellbox (`ls -l/-t`, `stat`, `touch`, `find -newer/-mtime`,
+  `cp -p`), SFTP ATTRS/SETSTAT mtime.
+- [ ] P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
   shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap

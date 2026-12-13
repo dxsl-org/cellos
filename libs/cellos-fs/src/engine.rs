@@ -41,9 +41,33 @@ pub struct CellosFs<D: BlockDevice> {
     /// Retired inode numbers below `next_inode_num` → generation of their
     /// last record. Reuse continues from that generation (see `inodes.rs`).
     free_inodes: BTreeMap<u64, u64>,
+    /// Wall clock (ns since the Unix epoch) stamped as `mtime`/`ctime` on
+    /// every staged inode; 0 (the default, and a machine without a clock)
+    /// leaves the recorded times as they were.
+    now_ns: u64,
 }
 #[cfg(not(all(feature = "g2-cow-experiment", not(target_os = "none"))))]
 impl<D: BlockDevice> CellosFs<D> {
+    /// Set the clock the next mutations stamp (see the `now_ns` field). The
+    /// engine has no clock of its own; its host decides what "now" is.
+    pub fn set_now(&mut self, now_ns: u64) {
+        self.now_ns = now_ns;
+    }
+
+    /// Set the modification time of the entry at `path` (`touch`, sftp
+    /// SETSTAT). Staged like any mutation; the clock does not override it.
+    pub fn set_mtime(&mut self, path: &str, mtime_ns: u64) -> Result<(), FsError> {
+        self.ensure_mutable()?;
+        let mut inode = self.lookup(path)?;
+        inode.mtime = mtime_ns;
+        inode.generation = inode.generation.saturating_add(1);
+        if self.now_ns != 0 {
+            inode.ctime = self.now_ns;
+        }
+        self.dirty_inodes.insert(inode.inode_num, inode);
+        Ok(())
+    }
+
     /// Format a device with CellosFS.
     pub fn format(mut disk: D, total_blocks: u64) -> Result<Self, FsError> {
         if total_blocks != disk.total_blocks() {
@@ -87,6 +111,7 @@ impl<D: BlockDevice> CellosFs<D> {
             allocator,
             dirty_inodes: BTreeMap::new(),
             free_inodes: BTreeMap::new(),
+            now_ns: 0,
         })
     }
 
@@ -140,6 +165,7 @@ impl<D: BlockDevice> CellosFs<D> {
             allocator,
             dirty_inodes: BTreeMap::new(),
             free_inodes: BTreeMap::new(),
+            now_ns: 0,
         };
         if !fs.root_inode()?.is_dir() {
             return Err(FsError::Corrupted);
@@ -319,6 +345,10 @@ impl<D: BlockDevice> CellosFs<D> {
     /// an observation `(inode_num, generation)` is invalidated by any change.
     fn put_inode(&mut self, mut record: InodeRecord) {
         record.generation = record.generation.saturating_add(1);
+        if self.now_ns != 0 {
+            record.mtime = self.now_ns;
+            record.ctime = self.now_ns;
+        }
         self.dirty_inodes.insert(record.inode_num, record);
     }
 
@@ -1126,6 +1156,13 @@ impl<D: BlockDevice> CellosFs<D> {
     }
     pub fn into_disk(self) -> D {
         self.inner.into_disk()
+    }
+    /// The experiment keeps no times.
+    pub fn set_now(&mut self, _now_ns: u64) {}
+    /// The experiment keeps no times: refused before any change.
+    pub fn set_mtime(&mut self, path: &str, _mtime_ns: u64) -> Result<(), FsError> {
+        self.inner.lookup(path)?;
+        Err(FsError::InvalidName)
     }
     pub fn lookup(&mut self, path: &str) -> Result<InodeRecord, FsError> {
         self.inner.lookup(path)

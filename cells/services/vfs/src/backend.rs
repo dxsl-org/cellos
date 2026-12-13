@@ -103,6 +103,23 @@ pub trait FsBackend: Send {
     /// error when existence could not be determined.
     fn stat(&self, path: &str) -> Result<Option<(u64, bool)>, FsError>;
 
+    /// [`Self::stat`] with the entry kind ([`wire::ipc::vfs_stat_kind`]) and
+    /// its modification time in ns since the epoch. The default derives it
+    /// from `stat` with time 0 (a backend that keeps no times).
+    fn stat_ex(&self, path: &str) -> Result<Option<(u64, u8, u64)>, FsError> {
+        use wire::ipc::vfs_stat_kind::{DIR, FILE};
+        Ok(self
+            .stat(path)?
+            .map(|(size, dir)| (size, if dir { DIR } else { FILE }, 0)))
+    }
+
+    /// Set the modification time of the existing entry `path` (`touch`).
+    /// Default `Unsupported`.
+    fn set_times(&mut self, path: &str, mtime_ns: u64) -> Result<(), FsError> {
+        let _ = (path, mtime_ns);
+        Err(FsError::Unsupported)
+    }
+
     /// File size for quota accounting. `NotFound` when absent (callers charge
     /// net delta and treat that as 0).
     fn file_size(&self, path: &str) -> Result<u64, FsError>;

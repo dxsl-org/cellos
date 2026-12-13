@@ -58,14 +58,26 @@ impl fatfs::Seek for MemDisk {
 pub(crate) type MemFs =
     fatfs::FileSystem<MemDisk, fatfs::NullTimeProvider, fatfs::LossyOemCpConverter>;
 
+impl MemDisk {
+    /// A freshly formatted 4 MiB FAT image, positioned at its end.
+    pub(crate) fn formatted() -> Self {
+        let mut disk = MemDisk {
+            data: alloc::vec![0; 4 << 20],
+            pos: 0,
+        };
+        fatfs::format_volume(&mut disk, fatfs::FormatVolumeOptions::new()).expect("format");
+        disk
+    }
+
+    pub(crate) fn rewind(&mut self) {
+        self.pos = 0;
+    }
+}
+
 /// A freshly formatted 4 MiB FAT volume.
 pub(crate) fn volume() -> MemFs {
-    let mut disk = MemDisk {
-        data: alloc::vec![0; 4 << 20],
-        pos: 0,
-    };
-    fatfs::format_volume(&mut disk, fatfs::FormatVolumeOptions::new()).expect("format");
-    disk.pos = 0;
+    let mut disk = MemDisk::formatted();
+    disk.rewind();
     fatfs::FileSystem::new(disk, fatfs::FsOptions::new()).expect("mount")
 }
 
