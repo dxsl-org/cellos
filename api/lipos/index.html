@@ -77,7 +77,8 @@ the widget); a <code>theme::Design</code> groups a light and a dark theme with o
 and <code>App::set_design</code> / <code>App::follow_design</code> draw an app in it (see <code>lipos-designs</code>).</li>
 <li>Optional features, off by default: <code>image-decode</code> (<code>Bitmap::decode</code> for PNG and JPEG, and
 <code>image_url("..")</code> in <code>.lipos</code>), <code>svg</code> (the <code>Svg</code> widget: icons drawn sharp at any size, tintable),
-<code>qr</code> (the <code>QrCode</code> widget). Without them nothing is added to the build.</li>
+<code>qr</code> (the <code>QrCode</code> widget), <code>color-glyphs</code> (emoji in their own colours: COLR v0/v1 and
+CBDT/sbix fonts; <code>lipos-winit</code> turns it on). Without them nothing is added to the build.</li>
 </ul>
 <p><code>lipos::testing</code> runs a tree without a window: send clicks, drags, scrolls and
 keys, compare frames, and (with <code>image-decode</code>) save a frame as a PNG.</p>
