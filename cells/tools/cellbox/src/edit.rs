@@ -26,6 +26,7 @@ use vitui::theme::Theme;
 use wire::ipc::{Observation, SaveExpect};
 
 use crate::executor::{TerminalKey, TerminalKeys, TuiSink};
+pub use editor::cell_width;
 use editor::{Editor, Step, Store, SESSION_LOST};
 use store::VfsStore;
 

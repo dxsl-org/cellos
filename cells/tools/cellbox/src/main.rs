@@ -126,6 +126,7 @@ mod async_utils;
 #[cfg(not(feature = "shell_test"))]
 mod config_client;
 pub mod history;
+mod line_edit;
 #[cfg(not(feature = "shell_test"))]
 mod shell;
 
@@ -288,19 +289,26 @@ fn run_command_line(mut line: alloc::string::String) -> Result<(), abi::cell_ses
 }
 
 /// The line editor and dispatcher over the installed terminal session (serial or
-/// frontend). Returns when the session reports end of input.
+/// frontend). Returns when the session reports end of input. The rc file runs first, then
+/// the history file is loaded (the rc may set `HISTFILE`).
 #[cfg(all(not(test), not(feature = "shell_test")))]
 fn run_session_loop() -> Result<(), abi::cell_session::Status> {
     let mut shell = ViShell::new();
-    let mut lines = alloc::vec::Vec::<alloc::string::String>::new();
     executor::terminal_stdout(
         "\n=== Cellos shell ready — type 'help' for commands ===\n".as_bytes(),
     )?;
+    run_rc_file(&mut shell)?;
+    history::load();
     loop {
         // Background output and completion notices come before the prompt they precede.
         bgjobs::relay(false)?;
-        executor::terminal_stdout(b"Cellos > ")?;
-        let Some(mut line) = executor::terminal_read_line(&mut lines)? else {
+        let prompt = line_edit::prompt_text();
+        let recall = history::snapshot();
+        let read = executor::terminal_read_line(&prompt, &recall);
+        for mut entry in recall {
+            ostd::session::zeroize_string(&mut entry);
+        }
+        let Some(mut line) = read? else {
             return executor::close_session();
         };
         let skip = {
@@ -311,22 +319,70 @@ fn run_session_loop() -> Result<(), abi::cell_session::Status> {
             ostd::session::zeroize_string(&mut line);
             continue;
         }
-        crate::history::record_history(line.trim());
-        let capture = shell_state::CaptureGuard::new();
-        let dispatched = ostd::executor::block_on(shell.dispatch(&line));
-        let mut output = capture.finish();
-        let written = executor::terminal_stdout(&output);
-        // The typed line and captured output may carry secrets (`echo $SECRET`): wipe both. History
-        // keeps its own copy only because the user asked for command history.
-        ostd::session::zeroize_string(&mut line);
-        ostd::session::zeroize_vec(&mut output);
-        written?;
-        if dispatched.is_err() {
-            executor::terminal_stderr(b"shell: command failed\n")?;
-        }
+        crate::history::record_history(&line);
+        run_line(&mut shell, &mut line)?;
         if let Some(code) = executor::take_exit_request() {
             executor::close_session()?;
             ostd::syscall::sys_exit(code as usize);
         }
     }
 }
+
+/// Dispatch one line and write what it printed; the line and its output are wiped.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+fn run_line(
+    shell: &mut ViShell<'_>,
+    line: &mut alloc::string::String,
+) -> Result<(), abi::cell_session::Status> {
+    let capture = shell_state::CaptureGuard::new();
+    let dispatched = ostd::executor::block_on(shell.dispatch(line));
+    let mut output = capture.finish();
+    let written = executor::terminal_stdout(&output);
+    // The typed line and captured output may carry secrets (`echo $SECRET`): wipe both. History
+    // keeps its own copy only because the user asked for command history.
+    ostd::session::zeroize_string(line);
+    ostd::session::zeroize_vec(&mut output);
+    written?;
+    if dispatched.is_err() {
+        executor::terminal_stderr(b"shell: command failed\n")?;
+    }
+    Ok(())
+}
+
+/// Run `$HOME/.cellboxrc` (default `/data/.cellboxrc`, D6) line by line through the
+/// prompt's dispatcher, so `alias`, `PS1=`, `PATH=` and functions set there hold for the
+/// session. A missing file is not an error; an unreadable one is reported once.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+fn run_rc_file(shell: &mut ViShell<'_>) -> Result<(), abi::cell_session::Status> {
+    let path = alloc::format!("{}/{}", cmd_cwd::home().trim_end_matches('/'), RC_FILE);
+    if cmd_fs::stat_file_vfs(&path).is_none() {
+        return Ok(());
+    }
+    let bytes = match cmd_fs::read_file_vfs_owned(&path, RC_MAX) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            let message = alloc::format!("shell: cannot read {path}; skipped\n");
+            return executor::terminal_stderr(message.as_bytes());
+        }
+    };
+    for raw in alloc::string::String::from_utf8_lossy(&bytes).lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut line = alloc::string::String::from(trimmed);
+        run_line(shell, &mut line)?;
+        if let Some(code) = executor::take_exit_request() {
+            executor::close_session()?;
+            ostd::syscall::sys_exit(code as usize);
+        }
+    }
+    Ok(())
+}
+
+/// The rc file's name under the home directory.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+const RC_FILE: &str = ".cellboxrc";
+/// Largest rc file read.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+const RC_MAX: usize = 64 * 1024;

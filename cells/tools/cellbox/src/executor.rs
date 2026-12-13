@@ -658,10 +658,6 @@ impl Wiped {
     fn with_capacity(capacity: usize) -> Self {
         Self(String::with_capacity(capacity))
     }
-    fn replace(&mut self, text: &str) {
-        ostd::session::zeroize_string(&mut self.0);
-        self.0.push_str(text);
-    }
     fn take(&mut self) -> String {
         core::mem::take(&mut self.0)
     }
@@ -705,26 +701,63 @@ fn line_key(code: u32, modifiers: u32) -> u32 {
     }
 }
 
-/// Appends typed text unless the line would exceed `SHELL_LINE_MAX`. Overflowing text marks the
-/// line as overflowed instead of being kept in part, so a truncated command never runs.
-fn push_line_text(line: &mut Wiped, overflow: &mut bool, text: &str) -> bool {
-    if *overflow || line.0.len() + text.len() > SHELL_LINE_MAX {
-        *overflow = true;
-        return false;
+/// Tab completion over the shell's command names and the VFS directory listing.
+struct ShellCompleter;
+
+impl crate::line_edit::Completer for ShellCompleter {
+    fn commands(&mut self) -> Vec<String> {
+        let mut names: Vec<String> = BUILTINS.iter().map(|name| String::from(*name)).collect();
+        names.extend(state::function_names());
+        let path_var = get_var("PATH");
+        let mut dirs = alloc::vec!["/bin"];
+        dirs.extend(crate::pkg::search_dirs(
+            path_var.as_deref().unwrap_or(crate::pkg::DEFAULT_SEARCH),
+        ));
+        for dir in dirs {
+            if let Some(entries) = crate::commands::ls_collect(dir, false, false) {
+                names.extend(entries.into_iter().filter(|e| !e.is_dir).map(|e| e.name));
+            }
+        }
+        names
     }
-    line.0.push_str(text);
-    true
+
+    fn entries(&mut self, dir: &str) -> Vec<(String, bool)> {
+        crate::commands::ls_collect(dir, false, true)
+            .map(|entries| entries.into_iter().map(|e| (e.name, e.is_dir)).collect())
+            .unwrap_or_default()
+    }
 }
 
-/// Typed canonical input keeps pasted newlines inert until a separate Enter.
+/// Write the editor's screen update.
+fn terminal_bytes(out: &mut Vec<u8>) -> Result<(), Status> {
+    let written = terminal_stdout(out);
+    out.clear();
+    written
+}
+
+/// The terminal's width, 80 when the session cannot say.
+fn terminal_cols() -> usize {
+    SERIAL_SESSION
+        .lock()
+        .as_ref()
+        .and_then(|session| session.capabilities().ok())
+        .map_or(80, |capabilities| usize::from(capabilities.cols))
+}
+
+/// Read one line at `prompt` (already expanded, drawn here) with the line editor
+/// ([`crate::line_edit`]): cursor keys, Ctrl-A/E/K/U/W/Y/L, Ctrl-R over `history`, and Tab
+/// completion. Typed canonical input keeps pasted newlines inert until a separate Enter.
 /// No public fd-0 read is reachable from the admitted serial path. A line longer than
-/// `SHELL_LINE_MAX` is refused whole at Enter, never run truncated.
-pub fn terminal_read_line(history: &mut Vec<String>) -> Result<Option<String>, Status> {
-    let mut line = Wiped::with_capacity(SHELL_LINE_MAX);
-    let mut draft = Wiped::with_capacity(SHELL_LINE_MAX);
-    let mut overflow = false;
-    let mut history_index = history.len();
+/// `SHELL_LINE_MAX` is refused whole at Enter, never run truncated. The caller records
+/// history.
+pub fn terminal_read_line(prompt: &str, history: &[String]) -> Result<Option<String>, Status> {
+    use crate::line_edit::{action, format_list, LineEditor, Outcome, Renderer};
+    let mut editor = LineEditor::new(SHELL_LINE_MAX, history.len());
+    let mut screen = Renderer::new(terminal_cols());
+    let mut out: Vec<u8> = Vec::new();
     let mut paste = false;
+    terminal_stdout(prompt.as_bytes())?;
+    screen.echoed(prompt, "");
     loop {
         // With background jobs the wait wakes periodically to relay what they wrote.
         let deadline = crate::bgjobs::prompt_deadline();
@@ -738,72 +771,42 @@ pub fn terminal_read_line(history: &mut Vec<String>) -> Result<Option<String>, S
             Ok(event) => ScrubbedEvent(event),
             Err(Status::WouldBlock | Status::TimedOut) if deadline != u64::MAX => {
                 if crate::bgjobs::relay(true)? {
-                    terminal_stdout(b"Cellos > ")?;
-                    terminal_stdout(line.0.as_bytes())?;
+                    screen.reset();
+                    let shown = editor.prompt(prompt);
+                    screen.render(&shown, editor.line(), editor.cursor(), &mut out);
+                    terminal_bytes(&mut out)?;
                 }
                 continue;
             }
             Err(status) => return Err(status),
         };
-        match &event.0.kind {
-            EventKind::Text(text) if push_line_text(&mut line, &mut overflow, text) => {
-                terminal_stdout(text.as_bytes())?;
+        let outcome = match &event.0.kind {
+            EventKind::Text(text) => editor.insert(text, history),
+            EventKind::PasteBegin => {
+                paste = true;
+                Outcome::Nothing
             }
-            EventKind::PasteBegin => paste = true,
-            EventKind::PasteEnd => paste = false,
+            EventKind::PasteEnd => {
+                paste = false;
+                Outcome::Nothing
+            }
             EventKind::Key {
                 code,
                 modifiers,
                 pressed: 1 | 2,
-            } if !paste => match line_key(*code, *modifiers) {
-                0x110001 if overflow => {
-                    line.replace("");
-                    overflow = false;
-                    history_index = history.len();
-                    shell_stderrln(&alloc::format!(
-                        "\nshell: line longer than {} bytes; discarded",
-                        SHELL_LINE_MAX
-                    ));
-                    terminal_stdout(b"Cellos > ")?;
-                }
-                0x110001 => {
-                    terminal_stdout(b"\n")?;
-                    if !line.0.trim().is_empty()
-                        && history.last().map(String::as_str) != Some(line.0.as_str())
-                    {
-                        if history.len() == 128 {
-                            history.remove(0);
-                        }
-                        history.push(line.0.clone());
-                    }
-                    return Ok(Some(line.take()));
-                }
-                0x110003 if line.0.pop().is_some() => {
-                    terminal_stdout(b"\x08 \x08")?;
-                }
-                0x110010 | 0x110011 => {
-                    if history_index == history.len() {
-                        draft.replace(&line.0);
-                    }
-                    overflow = false;
-                    if *code == 0x110010 {
-                        history_index = history_index.saturating_sub(1);
-                    } else {
-                        history_index = (history_index + 1).min(history.len());
-                    }
-                    line.replace(
-                        history
-                            .get(history_index)
-                            .map(String::as_str)
-                            .unwrap_or(draft.0.as_str()),
-                    );
-                    terminal_stdout(b"\r\x1b[2KCellos > ")?;
-                    terminal_stdout(line.0.as_bytes())?;
-                }
-                _ => {}
+            } if !paste => match action(*code, *modifiers) {
+                Some(key) => editor.apply(key, history, &mut ShellCompleter),
+                None => Outcome::Nothing,
             },
+            EventKind::Resize { cols, .. } => {
+                screen.set_cols(usize::from(*cols));
+                Outcome::Nothing
+            }
             EventKind::Interrupt => {
-                terminal_stdout(b"^C\n")?;
+                let shown = editor.prompt(prompt);
+                screen.finish(&shown, editor.line(), editor.cursor(), &mut out);
+                out.extend_from_slice(b"^C\n");
+                terminal_bytes(&mut out)?;
                 return Ok(Some(String::new()));
             }
             EventKind::Eof => return Ok(None),
@@ -812,32 +815,79 @@ pub fn terminal_read_line(history: &mut Vec<String>) -> Result<Option<String>, S
             EventKind::Lost(LOST_FRONTEND) => {
                 paste = false;
                 let _ = syscall::sys_log("shell: frontend detached; session waits\n");
+                Outcome::Nothing
             }
             // A frontend re-attached (a Resize with its size came first): redraw the
             // prompt and the line being edited on the new frontend.
             EventKind::Lost(FRONTEND_ATTACHED) => {
                 let _ = syscall::sys_log("shell: frontend re-attached; redraw\n");
-                terminal_stdout(b"\r\x1b[2KCellos > ")?;
-                terminal_stdout(line.0.as_bytes())?;
+                screen.reset();
+                Outcome::Redraw
             }
             EventKind::Lost(reason) => {
                 // Input emits Lost for routine conditions (unmapped key, undecodable
                 // escape, event-queue overflow). Discard the possibly corrupt partial
                 // line and keep the only console shell alive.
-                line.replace("");
-                draft.replace("");
-                history_index = history.len();
-                overflow = false;
+                editor.reset(history.len());
                 paste = false;
                 shell_stderrln(&alloc::format!(
                     "\nshell: input lost (reason {}); line discarded",
                     reason
                 ));
-                terminal_stdout(b"Cellos > ")?;
+                screen.reset();
+                Outcome::Redraw
             }
-            _ => {}
+            _ => Outcome::Nothing,
+        };
+        let shown = editor.prompt(prompt);
+        match outcome {
+            Outcome::Nothing => {}
+            Outcome::Echo(start) => {
+                terminal_stdout(&editor.line().as_bytes()[start..])?;
+                screen.echoed(&shown, editor.line());
+            }
+            Outcome::Redraw => {
+                screen.render(&shown, editor.line(), editor.cursor(), &mut out);
+                terminal_bytes(&mut out)?;
+            }
+            Outcome::Clear => {
+                out.extend_from_slice(b"\x1b[2J\x1b[H");
+                screen.reset();
+                screen.render(&shown, editor.line(), editor.cursor(), &mut out);
+                terminal_bytes(&mut out)?;
+            }
+            Outcome::List(names) => {
+                screen.finish(&shown, editor.line(), editor.cursor(), &mut out);
+                out.push(b'\n');
+                out.extend_from_slice(format_list(&names, screen_cols()).as_bytes());
+                screen.render(&shown, editor.line(), editor.cursor(), &mut out);
+                terminal_bytes(&mut out)?;
+            }
+            Outcome::Overflowed => {
+                editor.reset(history.len());
+                screen.reset();
+                shell_stderrln(&alloc::format!(
+                    "\nshell: line longer than {} bytes; discarded",
+                    SHELL_LINE_MAX
+                ));
+                terminal_stdout(prompt.as_bytes())?;
+                screen.echoed(prompt, "");
+            }
+            Outcome::Submit => {
+                drop(shown);
+                screen.finish(prompt, editor.line(), editor.cursor(), &mut out);
+                out.push(b'\n');
+                terminal_bytes(&mut out)?;
+                return Ok(Some(editor.take()));
+            }
+            Outcome::Eof => return Ok(None),
         }
     }
+}
+
+/// Width used to lay out completion lists.
+fn screen_cols() -> usize {
+    terminal_cols().clamp(20, 512)
 }
 
 enum SecretEnd {
@@ -1108,7 +1158,6 @@ pub fn shell_stdin() -> Vec<u8> {
 
 /// All recognized shell built-in names, used by tab completion (and by the host tests
 /// that keep `man`, the ledger and the one-shot table equal to it).
-#[cfg(any(test, not(feature = "shell_test")))] // reason: tab completion only exists in the interactive REPL
 pub const BUILTINS: &[&str] = &[
     "alias",
     "awk",
@@ -1429,9 +1478,30 @@ fn is_var_name(name: &str) -> bool {
 
 fn expand_word(word: &Word) -> Result<String, SubstFailed> {
     let mut expanded = String::new();
-    for segment in &word.segments {
+    for (index, segment) in word.segments.iter().enumerate() {
         match segment.quote {
             QuoteStyle::Single => expanded.push_str(&segment.text),
+            // An unquoted leading `~` or `~/` is the home directory (`cd ~/src`).
+            QuoteStyle::None if index == 0 && segment.text.starts_with('~') => {
+                let text = expand_token(&segment.text)?;
+                let (head, tail) = match text.find('/') {
+                    Some(slash) => text.split_at(slash),
+                    None => (text.as_str(), ""),
+                };
+                let tilde = if word.segments.len() == 1 || !tail.is_empty() || head != "~" {
+                    crate::cmd_cwd::expand_tilde(head)
+                } else {
+                    // `~"x"` is not a home path.
+                    None
+                };
+                match tilde {
+                    Some(home) => {
+                        expanded.push_str(&home);
+                        expanded.push_str(tail);
+                    }
+                    None => expanded.push_str(&text),
+                }
+            }
             QuoteStyle::None | QuoteStyle::Double => {
                 expanded.push_str(&expand_token(&segment.text)?);
             }
@@ -3135,13 +3205,8 @@ fn cmd_read(args: &[&str]) -> ViResult<()> {
         let read = if silent {
             terminal_read_secret()
         } else {
-            // `read` never records history; the scratch history only exists to satisfy the editor.
-            let mut scratch = Vec::new();
-            let read = terminal_read_line(&mut scratch);
-            for entry in scratch.iter_mut() {
-                ostd::session::zeroize_string(entry);
-            }
-            read
+            // `read` never records history and recalls none.
+            terminal_read_line("", &[])
         };
         match read {
             Ok(Some(line)) => line,
@@ -3659,6 +3724,13 @@ mod tests {
         assert_eq!(expanded_arg("echo '$HOME'suffix"), "$HOMEsuffix");
         assert_eq!(expanded_arg("echo $HOME\"/bin\""), "/home/test/bin");
         assert_eq!(expanded_arg("echo \"\""), "");
+        // An unquoted leading tilde is the home directory; a quoted one is literal.
+        assert_eq!(expanded_arg("echo ~"), "/home/test");
+        assert_eq!(expanded_arg("echo ~/src"), "/home/test/src");
+        assert_eq!(expanded_arg("echo ~/\"a b\""), "/home/test/a b");
+        assert_eq!(expanded_arg("echo '~'"), "~");
+        assert_eq!(expanded_arg("echo ~root"), "~root");
+        assert_eq!(expanded_arg("echo a~"), "a~");
     }
 
     #[test]
@@ -3774,28 +3846,23 @@ mod tests {
 
     #[test]
     fn command_line_overflow_is_refused_whole_never_truncated() {
-        use super::{push_line_text, Wiped, SHELL_LINE_MAX};
-        let mut line = Wiped::with_capacity(SHELL_LINE_MAX);
-        let mut overflow = false;
+        use super::SHELL_LINE_MAX;
+        use crate::line_edit::{LineEditor, Outcome};
+        let mut line = LineEditor::new(SHELL_LINE_MAX, 0);
         // A line over 128 bytes (the old limit) is kept exactly.
         let long = "x".repeat(300);
-        assert!(push_line_text(&mut line, &mut overflow, &long));
-        assert_eq!(line.0, long);
+        assert_eq!(line.insert(&long, &[]), Outcome::Echo(0));
+        assert_eq!(line.line(), long);
         // Exactly at the limit is accepted.
-        assert!(push_line_text(
-            &mut line,
-            &mut overflow,
-            &"y".repeat(SHELL_LINE_MAX - 300)
-        ));
-        assert_eq!(line.0.len(), SHELL_LINE_MAX);
-        assert!(!overflow);
+        assert_eq!(
+            line.insert(&"y".repeat(SHELL_LINE_MAX - 300), &[]),
+            Outcome::Echo(300)
+        );
+        assert_eq!(line.line().len(), SHELL_LINE_MAX);
         // One byte more marks the line overflowed; later short text is not appended either,
         // so no partial tail can make a different command.
-        assert!(!push_line_text(&mut line, &mut overflow, "z"));
-        assert!(overflow);
-        line.0.pop();
-        assert!(!push_line_text(&mut line, &mut overflow, "z"));
-        assert_eq!(line.0.len(), SHELL_LINE_MAX - 1);
+        assert_eq!(line.insert("z", &[]), Outcome::Nothing);
+        assert_eq!(line.line().len(), SHELL_LINE_MAX);
     }
 
     #[test]
@@ -3832,7 +3899,7 @@ mod tests {
         ));
         // The 128-byte bound drops overflowing text instead of growing the allocation.
         let mut full = Wiped::with_capacity(128);
-        full.replace(&"n".repeat(127));
+        full.0.push_str(&"n".repeat(127));
         assert!(matches!(
             prompt_step(&mut full, &mut paste, &text("zz")),
             PromptStep::Idle

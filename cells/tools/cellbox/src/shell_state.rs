@@ -19,12 +19,13 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use ostd::io::ProcessOutput;
 use ostd::sync::Mutex;
 
-/// Variable slots. Setting a 17th variable is silently dropped, as before.
-const MAX_VARS: usize = 16;
+/// Variable slots. Setting a 65th variable is silently dropped.
+const MAX_VARS: usize = 64;
 /// Shell function slots. Defining a 9th function is silently dropped, as before.
 const MAX_FUNS: usize = 8;
 const KEY_LIMIT: usize = 31;
-const VALUE_LIMIT: usize = 127;
+/// Longest variable value kept (room for a `PATH` or a colored `PS1`).
+const VALUE_LIMIT: usize = 1023;
 const BODY_LIMIT: usize = 479;
 
 /// Stack of in-flight output captures; empty means "write to the console".
@@ -298,6 +299,14 @@ pub fn define_function(name: &str, body: &str) {
         slot_bytes(body, BODY_LIMIT),
         MAX_FUNS,
     );
+}
+
+/// Names of the defined shell functions (Tab completion).
+pub fn function_names() -> Vec<String> {
+    FUNS.lock()
+        .iter()
+        .filter_map(|(name, _)| slot_str(name))
+        .collect()
 }
 
 pub fn get_function(name: &str) -> Option<String> {

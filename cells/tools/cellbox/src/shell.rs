@@ -2,7 +2,6 @@ use crate::aliases::Aliases;
 use crate::async_utils::AsyncStdin;
 use crate::config_client::ConfigClient;
 use crate::executor;
-use crate::history::History;
 use crate::jobs::Jobs;
 use crate::parser;
 use ostd::prelude::*;
@@ -21,8 +20,6 @@ pub struct ViShell<'a> {
     config: ConfigClient,
     /// Legacy inline history (kept for AsyncStdin arrow-key compat).
     history: VecDeque<String>,
-    /// New persistent history module.
-    hist: History,
     jobs: Jobs,
     aliases: Aliases,
 }
@@ -33,7 +30,6 @@ impl<'a> ViShell<'a> {
             prompt: "Cellos > ",
             config: ConfigClient::new(),
             history: VecDeque::with_capacity(32),
-            hist: History::new(),
             jobs: Jobs::new(),
             aliases: Aliases::new(),
         }
@@ -174,7 +170,6 @@ impl<'a> ViShell<'a> {
         // Finished background jobs show as Done in `jobs` once, then are dropped below.
         crate::bgjobs::report(&mut self.jobs);
         executor::execute(&ast, &mut self.jobs);
-        self.hist.push(effective);
         self.jobs.reap_done();
         Ok(())
     }
