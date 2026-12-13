@@ -817,16 +817,34 @@ pub(crate) fn unlink(path: &str) -> bool {
     vfs_req_ok(&wire::ipc::VfsRequest::Unlink(path))
 }
 
-/// Write `content` to `path` via typed VFS IPC.
-/// The VFS server enforces `/data/`/`/tmp/` path authorization.
-pub fn write_file(path: &str, content: &[u8]) -> bool {
-    vfs_req_ok(&wire::ipc::VfsRequest::Write { path, content })
+/// `path` resolved against the shell CWD when relative: the VFS only accepts absolute
+/// paths, so every write entry point resolves here (`echo x > f`, `tee f`, `cmd > f`).
+fn write_target(path: &str) -> alloc::borrow::Cow<'_, str> {
+    if path.starts_with('/') {
+        alloc::borrow::Cow::Borrowed(path)
+    } else {
+        alloc::borrow::Cow::Owned(resolve_shell_path(path))
+    }
 }
 
-/// Append `content` to `path` via typed VFS IPC.
-/// Caller must chunk if content exceeds the 512-byte IPC buffer capacity.
+/// Write `content` to `path` (relative to the shell CWD unless absolute) via typed
+/// VFS IPC. The VFS server enforces `/data/`/`/tmp/` path authorization.
+pub fn write_file(path: &str, content: &[u8]) -> bool {
+    let path = write_target(path);
+    vfs_req_ok(&wire::ipc::VfsRequest::Write {
+        path: &path,
+        content,
+    })
+}
+
+/// Append `content` to `path` (relative to the shell CWD unless absolute) via typed
+/// VFS IPC. Caller must chunk if content exceeds the IPC buffer capacity.
 pub fn append_file(path: &str, content: &[u8]) -> bool {
-    vfs_req_ok(&wire::ipc::VfsRequest::Append { path, content })
+    let path = write_target(path);
+    vfs_req_ok(&wire::ipc::VfsRequest::Append {
+        path: &path,
+        content,
+    })
 }
 
 /// Largest content of one `Write`/`Append` request.
@@ -846,8 +864,11 @@ fn write_chunk_len(path_len: usize) -> usize {
 /// Write `data` to `path` in chunks as large as the 4 KiB IPC buffer allows
 /// ([`write_chunk_len`]). The first chunk is `Write` (create/truncate), the rest
 /// `Append`; with `append` every chunk is `Append`. Stops at the first refused
-/// chunk, so a failure can leave a prefix written.
+/// chunk, so a failure can leave a prefix written. A relative `path` is resolved
+/// against the shell CWD.
 pub fn vfs_write_chunked(path: &str, data: &[u8], append: bool) -> bool {
+    let path = write_target(path);
+    let path = path.as_ref();
     let chunk = write_chunk_len(path.len());
     if chunk == 0 {
         return false;
