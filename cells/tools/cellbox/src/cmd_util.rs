@@ -455,6 +455,18 @@ pub fn cmd_paste(args: &[String]) -> i32 {
                 None => return fail(usage, USAGE),
             },
             d if d.starts_with("-d") => delims = String::from(&d[2..]),
+            // `-sd,`: `-s` clustered with `-d` and its list.
+            c if c.starts_with("-s") && c.len() > 2 => {
+                serial = true;
+                match c[2..].strip_prefix('d') {
+                    Some("") => match it.next() {
+                        Some(d) => delims = d.clone(),
+                        None => return fail(usage, USAGE),
+                    },
+                    Some(list) => delims = String::from(list),
+                    None => return fail(usage, USAGE),
+                }
+            }
             "-" => files.push(a.clone()),
             f if f.starts_with('-') => return fail(usage, USAGE),
             _ => files.push(a.clone()),

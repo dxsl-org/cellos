@@ -47,12 +47,15 @@ pub fn load_inputs(cfg: &Config) -> Result<Vec<LoadedInput>, String> {
     let mut total_bytes = 0usize;
     if cfg.recursive {
         for path in &cfg.files {
-            walk_path(cfg, path, 0, &mut total_bytes, &mut inputs)?;
+            let resolved = crate::cmd_fs::resolve_shell_path(path);
+            walk_path(cfg, &resolved, path, 0, &mut total_bytes, &mut inputs)?;
         }
     } else {
         // Every input keeps its name: `-l`/`-L`/`-H` print it, the engine decides when.
         for path in &cfg.files {
-            let text = read_text_file(path).map_err(|err| format!("{} '{path}'", err.message()))?;
+            let resolved = crate::cmd_fs::resolve_shell_path(path);
+            let text =
+                read_text_file(&resolved).map_err(|err| format!("{} '{path}'", err.message()))?;
             push_input(&mut inputs, &mut total_bytes, Some(path.clone()), text)?;
         }
     }
@@ -83,40 +86,43 @@ pub(crate) fn walk_keeps_file(cfg: &Config, name: &str) -> bool {
 fn walk_path(
     cfg: &Config,
     path: &str,
+    label: &str,
     depth: usize,
     total_bytes: &mut usize,
     inputs: &mut Vec<LoadedInput>,
 ) -> Result<(), String> {
     if depth >= GREP_MAX_DEPTH {
         return Err(format!(
-            "recursion depth exceeds {GREP_MAX_DEPTH} at '{path}'"
+            "recursion depth exceeds {GREP_MAX_DEPTH} at '{label}'"
         ));
     }
     match vfs::stat_path(path)? {
         Some(true) => {
             for entry in vfs::list_dir(path)? {
                 let child = vfs::join_path(path, &entry.name);
+                let child_label = vfs::join_path(label, &entry.name);
                 if entry.is_dir {
                     if !cfg
                         .exclude_dirs
                         .iter()
                         .any(|g| crate::glob::matches_text(g, &entry.name))
                     {
-                        walk_path(cfg, &child, depth + 1, total_bytes, inputs)?;
+                        walk_path(cfg, &child, &child_label, depth + 1, total_bytes, inputs)?;
                     }
                 } else if walk_keeps_file(cfg, &entry.name) {
                     let text = read_text_file(&child)
-                        .map_err(|err| format!("{} '{child}'", err.message()))?;
-                    push_input(inputs, total_bytes, Some(child), text)?;
+                        .map_err(|err| format!("{} '{child_label}'", err.message()))?;
+                    push_input(inputs, total_bytes, Some(child_label), text)?;
                 }
             }
             Ok(())
         }
         Some(false) => {
-            let text = read_text_file(path).map_err(|err| format!("{} '{path}'", err.message()))?;
-            push_input(inputs, total_bytes, Some(String::from(path)), text)?;
+            let text =
+                read_text_file(path).map_err(|err| format!("{} '{label}'", err.message()))?;
+            push_input(inputs, total_bytes, Some(String::from(label)), text)?;
             Ok(())
         }
-        None => Err(format!("cannot stat '{path}'")),
+        None => Err(format!("cannot stat '{label}'")),
     }
 }

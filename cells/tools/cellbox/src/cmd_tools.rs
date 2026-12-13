@@ -927,8 +927,8 @@ pub fn describe_content(head: &[u8], size: usize) -> String {
     what
 }
 
-/// The first [`FILE_HEAD`] bytes of the absolute `path`: a ranged VFS read, else (a
-/// kernel BootFS file) the whole-file reader cut down.
+/// The first [`FILE_HEAD`] bytes of the absolute `path`: a ranged VFS read, else the
+/// first bytes of a kernel BootFS file, else the whole-file reader cut down.
 fn read_head(path: &str) -> Result<Vec<u8>, &'static str> {
     let (dir, name) = (parent_of(path), path.rsplit('/').next().unwrap_or(""));
     let mut vfs = ostd::clients::VfsClient::new();
@@ -954,6 +954,22 @@ fn read_head(path: &str) -> Result<Vec<u8>, &'static str> {
                 head.truncate(filled);
                 return Ok(head);
             }
+        }
+    }
+    // A boot-image file (`/bin`): its first bytes from BootFS, at any size.
+    if crate::cmd_fs::bootfs_fallback_allowed(path) {
+        if let Ok(fd) = ostd::syscall::sys_open(path) {
+            let mut head = alloc::vec![0u8; FILE_HEAD];
+            let mut filled = 0;
+            while filled < FILE_HEAD {
+                match ostd::syscall::sys_read(fd, &mut head[filled..]) {
+                    Ok(n) if n > 0 => filled += n,
+                    _ => break,
+                }
+            }
+            ostd::syscall::sys_close(fd);
+            head.truncate(filled);
+            return Ok(head);
         }
     }
     crate::cmd_fs::read_path_bytes_exact(path).map(|mut bytes| {
