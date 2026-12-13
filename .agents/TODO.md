@@ -187,7 +187,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   xen builtin trong một pipeline (`a | tr | b | sort`). Đã smoke QEMU + push (`137f608c66`).
 - [ ] **P3 lệnh + cờ:** xong `sha256sum md5sum cmp nl rev tac paste fold column comm join od strings yes split`.
   Xong `realpath mktemp expr patch file tree hostname whoami id nproc type command time timeout watch`.
-  Còn: cờ grep/find/sed/sort/head/tail/cp/mv/ls (mtime: `find -newer`, `ls -t`, `cp -p` sang P4).
+  Xong cờ grep (`-A/-B/-C/-o/-w/-l/-L/-m/-h/-H --include/--exclude/--exclude-dir`).
+  Còn: cờ find/sed/sort/head/tail/cp/mv/ls (mtime: `find -newer`, `ls -t`, `cp -p` sang P4).
   `netstat`/`ss` hoãn: `NetRequest` chưa có request liệt kê socket (cần ABI net mới).
 - [ ] P4 mtime (D1) · P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
   shebang · P8 nợ nhỏ · P9 smoke một ngày dev.

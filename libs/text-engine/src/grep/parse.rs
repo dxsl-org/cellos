@@ -26,7 +26,30 @@ pub struct Config {
     pub quiet: bool,
     pub exact_line: bool,
     pub recursive: bool,
+    /// `-w`: a match must not touch a word character (`[A-Za-z0-9_]`) on either side.
+    pub word: bool,
+    /// `-o`: print each matched part on its own line instead of the line.
+    pub only_matching: bool,
+    /// `-l`: print the name of each input with a selected line, once.
+    pub files_with_matches: bool,
+    /// `-L`: print the name of each input without one.
+    pub files_without_match: bool,
+    /// `-B N`/`-A N` (`-C N` sets both): context lines around selected lines.
+    pub before: usize,
+    pub after: usize,
+    /// `-m N`: stop reading an input after N selected lines.
+    pub max_count: Option<usize>,
+    /// `-H` (`Some(true)`) / `-h` (`Some(false)`): force or drop the name prefix.
+    pub with_filename: Option<bool>,
+    /// `--include=GLOB` / `--exclude=GLOB` / `--exclude-dir=GLOB` for `-r` walks (the
+    /// caller matches them against base names).
+    pub includes: Vec<String>,
+    pub excludes: Vec<String>,
+    pub exclude_dirs: Vec<String>,
 }
+
+/// Most context lines `-A`/`-B`/`-C` take.
+pub const MAX_CONTEXT: usize = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ParseError {
@@ -63,6 +86,17 @@ pub fn parse(
         quiet: false,
         exact_line: false,
         recursive: false,
+        word: false,
+        only_matching: false,
+        files_with_matches: false,
+        files_without_match: false,
+        before: 0,
+        after: 0,
+        max_count: None,
+        with_filename: None,
+        includes: Vec::new(),
+        excludes: Vec::new(),
+        exclude_dirs: Vec::new(),
     };
     let mut index = 0usize;
     let mut pattern_files = 0usize;
@@ -72,6 +106,28 @@ pub fn parse(
         if !stop_flags && arg == "--" {
             stop_flags = true;
             continue;
+        }
+        if !stop_flags && arg.starts_with("--") {
+            parse_long(&mut cfg, arg)?;
+            continue;
+        }
+        if !stop_flags {
+            // `-A N`, `-A2`, `-B`, `-C`, `-m`: a number, joined or as the next word.
+            if let Some(flag @ ('A' | 'B' | 'C' | 'm')) =
+                arg.strip_prefix('-').and_then(|rest| rest.chars().next())
+            {
+                let joined = &arg[2..];
+                let value = if joined.is_empty() {
+                    index += 1;
+                    args.get(index - 1)
+                        .map(String::as_str)
+                        .ok_or(ParseError::Owned(format!("missing value for -{flag}")))?
+                } else {
+                    joined
+                };
+                set_number(&mut cfg, flag, value)?;
+                continue;
+            }
         }
         if !stop_flags && arg.starts_with("-e") && arg.len() > 2 {
             push_pattern(&mut cfg.patterns, &arg[2..])?;
@@ -138,13 +194,81 @@ fn parse_cluster(cfg: &mut Config, arg: &str) -> Result<(), ParseError> {
             'c' => cfg.count_only = true,
             'q' => cfg.quiet = true,
             'x' => cfg.exact_line = true,
-            'r' => cfg.recursive = true,
+            'r' | 'R' => cfg.recursive = true,
+            'w' => cfg.word = true,
+            'o' => cfg.only_matching = true,
+            'l' => cfg.files_with_matches = true,
+            'L' => cfg.files_without_match = true,
+            'h' => cfg.with_filename = Some(false),
+            'H' => cfg.with_filename = Some(true),
+            // `-s` (no messages about unreadable files) and `-I` (skip binary files):
+            // inputs are already text, and a read error stays an error.
+            's' | 'I' => {}
             'e' | 'f' => {
                 return Err(ParseError::Message(
                     "clustered -e/-f requires a separate value",
                 ))
             }
             _ => return Err(ParseError::Owned(format!("unknown flag '-{flag}'"))),
+        }
+    }
+    Ok(())
+}
+
+fn set_number(cfg: &mut Config, flag: char, value: &str) -> Result<(), ParseError> {
+    let n: usize = value
+        .parse()
+        .map_err(|_| ParseError::Owned(format!("invalid number for -{flag}: '{value}'")))?;
+    let context = n.min(MAX_CONTEXT);
+    match flag {
+        'A' => cfg.after = context,
+        'B' => cfg.before = context,
+        'C' => (cfg.before, cfg.after) = (context, context),
+        _ => cfg.max_count = Some(n),
+    }
+    Ok(())
+}
+
+fn parse_long(cfg: &mut Config, arg: &str) -> Result<(), ParseError> {
+    let (name, value) = match arg.split_once('=') {
+        Some((name, value)) => (name, Some(value)),
+        None => (arg, None),
+    };
+    let need = || value.ok_or(ParseError::Owned(format!("{name} needs =VALUE")));
+    match name {
+        "--include" => cfg.includes.push(String::from(need()?)),
+        "--exclude" => cfg.excludes.push(String::from(need()?)),
+        "--exclude-dir" => cfg.exclude_dirs.push(String::from(need()?)),
+        "--after-context" => set_number(cfg, 'A', need()?)?,
+        "--before-context" => set_number(cfg, 'B', need()?)?,
+        "--context" => set_number(cfg, 'C', need()?)?,
+        "--max-count" => set_number(cfg, 'm', need()?)?,
+        // Output is never coloured.
+        "--color" | "--colour" => {}
+        _ => {
+            let short = match name {
+                "--ignore-case" => "-i",
+                "--invert-match" => "-v",
+                "--line-number" => "-n",
+                "--count" => "-c",
+                "--quiet" | "--silent" => "-q",
+                "--line-regexp" => "-x",
+                "--recursive" | "--dereference-recursive" => "-r",
+                "--word-regexp" => "-w",
+                "--only-matching" => "-o",
+                "--files-with-matches" => "-l",
+                "--files-without-match" => "-L",
+                "--no-filename" => "-h",
+                "--with-filename" => "-H",
+                "--extended-regexp" => "-E",
+                "--fixed-strings" => "-F",
+                "--no-messages" => "-s",
+                _ => return Err(ParseError::Owned(format!("unknown option '{name}'"))),
+            };
+            if value.is_some() {
+                return Err(ParseError::Owned(format!("{name} takes no value")));
+            }
+            parse_cluster(cfg, short)?;
         }
     }
     Ok(())

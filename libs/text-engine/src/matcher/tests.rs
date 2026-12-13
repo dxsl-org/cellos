@@ -1,4 +1,4 @@
-use super::{bre_prefix_match, PrefixMatch};
+use super::{bre_prefix_match, CompiledPattern, PatternKind, PrefixMatch};
 use alloc::string::String;
 
 fn m(pattern: &str, text: &str) -> PrefixMatch {
@@ -37,4 +37,17 @@ fn bre_literals_and_brackets() {
     assert_eq!(m("[]a]*", "]a]b"), PrefixMatch::Length(3));
     assert_eq!(m("[^ ]*", "ab cd"), PrefixMatch::Length(2));
     assert!(bre_prefix_match("\\(", "x").is_err());
+}
+
+#[test]
+fn find_at_reports_byte_ranges() {
+    let fixed = CompiledPattern::compile(PatternKind::Fixed, "ab", true).unwrap();
+    assert_eq!(fixed.find_at("xAbab", 0), Some((1, 3)));
+    assert_eq!(fixed.find_at("xAbab", 2), Some((3, 5)));
+    assert_eq!(fixed.find_at("xAbab", 4), None);
+    let re = CompiledPattern::compile(PatternKind::ERELite, "^a|b+", false).unwrap();
+    assert_eq!(re.find_at("abbb", 0), Some((0, 1)));
+    // `^` keeps meaning the start of the haystack.
+    assert_eq!(re.find_at("aa bb", 1), Some((3, 5)));
+    assert_eq!(re.find_at("ab", 9), None);
 }

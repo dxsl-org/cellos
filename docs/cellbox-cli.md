@@ -146,6 +146,8 @@ GUI Terminal attaches to the real shell/foreground session, interprets output an
 
 **Command wrappers (P3, 2026-12-14).** `time CMD` prints `real 0mS.mmms` on stderr (wall time only: no per-task CPU accounting is readable). `timeout [-s SIG] [-k D] DURATION CMD` arms a deadline that every interrupt poll honours (builtin job latch, legacy console poll and the foreground wait of an external, which cancels the child once through the session owner): a timed-out command stops exactly where Ctrl-C would, without the `^C` echo, and `timeout` returns 124; nested timeouts keep the earliest deadline; `-s`/`-k` are accepted and ignored (no signals). `watch [-n S] [-t] CMD…` redraws CMD's captured output every S seconds (default 2, minimum 0.1) until Ctrl-C (130); interactive terminal only. `command -v|-V NAME` describes like `type`; `command NAME ARGS` runs NAME skipping a shell function of that name. All four are `Launch` rows: refused as one-shots, wrapping only simple commands (`time a | b` times `a`).
 
+**grep flags (P3, 2026-12-14).** `-A/-B/-C N` (≤1024, groups split by `--`, context lines marked `-`), `-o` (each non-empty match on its own line), `-w` (a match touched by no `[A-Za-z0-9_]`; checked by the engine since the matcher refuses `\b`), `-l`/`-L` (`-L` exits 0 when it lists a file), `-m N`, `-h`/`-H` (stdin is `(standard input)`), `-R`, `-s`/`-I` accepted, GNU long options, and for `-r` walks `--include=GLOB`, `--exclude=GLOB`, `--exclude-dir=GLOB` (base-name globs). The 64 KiB aggregate input bound stays; `rg` remains the tool for large trees.
+
 **Ctrl-C and builtin `cat` of disk files (Phase 10 S10-3b).**
 - **Ctrl-C:**
   - Builtin `sleep`, `top -b` and the wait between `top --records` frames end on Ctrl-C with `^C` and status 130.

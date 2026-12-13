@@ -109,6 +109,27 @@ impl CompiledPattern {
         }
     }
 
+    /// The leftmost match starting at or after byte `start` (a char boundary of
+    /// `haystack`), as a byte range. `^` still means the start of `haystack`.
+    pub fn find_at(&self, haystack: &str, start: usize) -> Option<(usize, usize)> {
+        let rest = haystack.get(start..)?;
+        match self.kind {
+            PatternKind::Fixed => {
+                let at = if self.case_insensitive {
+                    find_insensitive(rest, &self.fixed)
+                } else {
+                    rest.find(self.fixed.as_str())
+                }?;
+                Some((start + at, start + at + self.fixed.len()))
+            }
+            PatternKind::ERELite => {
+                let regex = self.regex.as_ref()?;
+                let input = regex_automata::Input::new(haystack.as_bytes()).range(start..);
+                regex.find(input).map(|m| (m.start(), m.end()))
+            }
+        }
+    }
+
     pub fn literal(&self) -> Option<&str> {
         match self.kind {
             PatternKind::Fixed => Some(self.fixed.as_str()),
@@ -262,23 +283,24 @@ fn validate_hir(hir: &Hir) -> Result<(), PatternError> {
 mod tests;
 
 fn contains_insensitive(haystack: &str, needle: &str) -> bool {
+    find_insensitive(haystack, needle).is_some()
+}
+
+/// Byte offset of the first ASCII-case-insensitive occurrence of `needle`.
+fn find_insensitive(haystack: &str, needle: &str) -> Option<usize> {
     if needle.is_empty() {
-        return true;
+        return Some(0);
     }
     if needle.len() > haystack.len() {
-        return false;
+        return None;
     }
     let h = haystack.as_bytes();
     let n = needle.as_bytes();
-    let last = h.len().saturating_sub(n.len());
-    for start in 0..=last {
-        if h[start..start + n.len()]
+    let last = h.len() - n.len();
+    (0..=last).find(|&start| {
+        h[start..start + n.len()]
             .iter()
             .zip(n.iter())
             .all(|(lhs, rhs)| lhs.eq_ignore_ascii_case(rhs))
-        {
-            return true;
-        }
-    }
-    false
+    })
 }

@@ -136,8 +136,12 @@ pub const PAGES: &[Page] = &[
     ]),
     p("free", "show physical memory", "free", &[]),
     p("from", "typed stage: parse JSON input into records", "... | from json|jsonl [--typed]", &[]),
-    p("grep", "print lines that match a pattern", "grep [-E|-F] [-i] [-v] [-n] [-c] [-q] [-x] [-r] [-e PAT | -f FILE] PATTERN [FILE...]", &[
-        "Status 0 a line matched, 1 none, 2 error.",
+    p("grep", "print lines that match a pattern", "grep [-E|-F] [-ivnwxcqloLhH] [-A N] [-B N] [-C N] [-m N] [-r [--include=GLOB] [--exclude=GLOB] [--exclude-dir=GLOB]] [-e PAT | -f FILE] PATTERN [FILE...]", &[
+        "-A/-B/-C print N lines of context (groups split by --), -o only the matched",
+        "parts, -w whole words only, -l/-L the names of files with/without a match,",
+        "-m stop after N matches, -h/-H drop/force the file name. --include/--exclude",
+        "filter the files of an -r walk by base name. Status 0 a line matched (-L: a",
+        "file was listed), 1 none, 2 error.",
     ]),
     p("gunzip", "decompress .gz files", "gunzip [-c] [-k] [-f] [FILE...]", &["Same as gzip -d."]),
     p("gzip", "compress or decompress files", "gzip [-d] [-c] [-k] [-f] [-1..-9] [FILE...]", &[

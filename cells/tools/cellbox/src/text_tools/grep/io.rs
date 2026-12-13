@@ -47,18 +47,13 @@ pub fn load_inputs(cfg: &Config) -> Result<Vec<LoadedInput>, String> {
     let mut total_bytes = 0usize;
     if cfg.recursive {
         for path in &cfg.files {
-            walk_path(path, 0, &mut total_bytes, &mut inputs)?;
+            walk_path(cfg, path, 0, &mut total_bytes, &mut inputs)?;
         }
     } else {
-        let prefix = cfg.files.len() > 1;
+        // Every input keeps its name: `-l`/`-L`/`-H` print it, the engine decides when.
         for path in &cfg.files {
             let text = read_text_file(path).map_err(|err| format!("{} '{path}'", err.message()))?;
-            push_input(
-                &mut inputs,
-                &mut total_bytes,
-                prefix.then(|| path.clone()),
-                text,
-            )?;
+            push_input(&mut inputs, &mut total_bytes, Some(path.clone()), text)?;
         }
     }
     Ok(inputs)
@@ -71,7 +66,22 @@ pub fn read_text_file(path: &str) -> Result<String, ReadError> {
         .map_err(|_| ReadError::InvalidUtf8)
 }
 
+/// Whether a file found by a `-r` walk is searched: its base name matches one
+/// `--include` (when any) and no `--exclude`.
+pub(crate) fn walk_keeps_file(cfg: &Config, name: &str) -> bool {
+    (cfg.includes.is_empty()
+        || cfg
+            .includes
+            .iter()
+            .any(|g| crate::glob::matches_text(g, name)))
+        && !cfg
+            .excludes
+            .iter()
+            .any(|g| crate::glob::matches_text(g, name))
+}
+
 fn walk_path(
+    cfg: &Config,
     path: &str,
     depth: usize,
     total_bytes: &mut usize,
@@ -87,8 +97,14 @@ fn walk_path(
             for entry in vfs::list_dir(path)? {
                 let child = vfs::join_path(path, &entry.name);
                 if entry.is_dir {
-                    walk_path(&child, depth + 1, total_bytes, inputs)?;
-                } else {
+                    if !cfg
+                        .exclude_dirs
+                        .iter()
+                        .any(|g| crate::glob::matches_text(g, &entry.name))
+                    {
+                        walk_path(cfg, &child, depth + 1, total_bytes, inputs)?;
+                    }
+                } else if walk_keeps_file(cfg, &entry.name) {
                     let text = read_text_file(&child)
                         .map_err(|err| format!("{} '{child}'", err.message()))?;
                     push_input(inputs, total_bytes, Some(child), text)?;
