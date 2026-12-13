@@ -87,6 +87,7 @@ mod bgjobs;
 mod cmd_cwd;
 mod cmd_disk;
 mod cmd_files;
+mod cmd_find;
 mod cmd_fs;
 mod cmd_machine;
 mod cmd_sys;

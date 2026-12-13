@@ -128,8 +128,12 @@ pub const PAGES: &[Page] = &[
     p("file", "determine file type", "file [-b] FILE...", &[
         "Looks at the first 1 KiB: ELF (class, byte order, type, machine), gzip, tar, zip, PNG, PDF, JPEG, wasm, scripts by their #! line, ASCII or UTF-8 text, else data.",
     ]),
-    p("find", "search for files by name", "find [DIR] [-name PATTERN]", &[
-        "Lists files below DIR (default .) whose name contains PATTERN, 16 levels deep.",
+    p("find", "walk directories and act on what matches", "find [PATH...] [EXPRESSION]", &[
+        "Tests: -name/-iname/-path/-ipath GLOB, -type f|d|l, -size [+-]N[cwbkMG], -empty, -true, -false.",
+        "Actions: -print (default), -print0, -prune, -quit, -delete, -exec CMD {} ; and -exec CMD {} +.",
+        "Options: -maxdepth N, -mindepth N, -depth. Operators: ! -not, -a -and, -o -or, ( ).",
+        "-exec runs builtins and /bin commands in the interactive shell, not in one-shot mode.",
+        "File times (-newer, -mtime) are not available yet. Walks at most 32 levels.",
     ]),
     p("fold", "wrap lines to a width", "fold [-s] [-w WIDTH] [FILE...]", &[
         "Width 80 by default; -s breaks after the last blank that fits.",

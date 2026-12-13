@@ -3265,7 +3265,7 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "wc" => Legacy(crate::cmd_fs::cmd_wc),
         "head" => Legacy(crate::cmd_fs::cmd_head),
         "tail" => Legacy(crate::cmd_fs::cmd_tail),
-        "find" => Legacy(crate::cmd_fs::cmd_find),
+        "find" => Status(crate::cmd_find::cmd_find),
         "uniq" => Legacy(crate::cmd_fs::cmd_uniq),
         "sort" => Legacy(crate::cmd_fs::cmd_sort),
         "tee" => Legacy(crate::cmd_fs::cmd_tee),
@@ -3475,6 +3475,26 @@ fn cmd_xargs(args: &[String], jobs: &mut Jobs) -> i32 {
     xargs::fold_status(&statuses)
 }
 
+/// `find` in the shell: `-exec` runs each command line the way `xargs` does (no
+/// stdin, never a shell state change).
+fn cmd_find_exec(args: &[String], jobs: &mut Jobs) -> i32 {
+    let mut run = |argv: &[String]| -> i32 {
+        if matches!(
+            crate::oneshot::class_of(&argv[0]),
+            Some(crate::oneshot::Class::State | crate::oneshot::Class::Stage)
+        ) {
+            shell_stderrln(&alloc::format!(
+                "find: {}: not runnable from -exec",
+                argv[0]
+            ));
+            return 126;
+        }
+        state::clear_stdin();
+        dispatch_builtin(&argv[0], &argv[1..], jobs)
+    };
+    crate::cmd_find::run_with(args, Some(&mut run))
+}
+
 /// Dispatch to the matching shell built-in: the catalog table first, then the
 /// shell-only state, session and launch built-ins.
 ///
@@ -3490,6 +3510,9 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
                 2
             }
         };
+    }
+    if prog == "find" {
+        return cmd_find_exec(args, jobs);
     }
     if let Some(code) = dispatch_catalog(prog, args) {
         return code;
