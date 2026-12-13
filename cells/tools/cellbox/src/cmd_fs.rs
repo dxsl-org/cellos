@@ -210,89 +210,6 @@ pub fn cmd_wc(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
     Ok(())
 }
 
-// ─── head / tail ──────────────────────────────────────────────────────────────
-
-/// Default line count of `head` and `tail`.
-const HEAD_TAIL_LINES: usize = 10;
-
-/// `[-n N | -nN | -N] [file]` → (line count, file operand or `""` for stdin).
-/// A count that does not parse is `Err` with the offending word.
-fn head_tail_args<'a>(
-    words: impl IntoIterator<Item = &'a str>,
-) -> Result<(usize, &'a str), &'a str> {
-    let mut n = HEAD_TAIL_LINES;
-    let mut words = words.into_iter();
-    while let Some(word) = words.next() {
-        let count = match word {
-            "-n" => words.next().ok_or(word)?,
-            _ if word.starts_with("-n") => &word[2..],
-            _ if word.len() > 1 && word.starts_with('-') => &word[1..],
-            _ => return Ok((n, word)),
-        };
-        n = count.parse().map_err(|_| count)?;
-    }
-    Ok((n, ""))
-}
-
-/// Shared body of `head` and `tail`: a file operand, else the pipe stdin.
-fn head_tail(
-    name: &str,
-    args: crate::text_engine::args::LegacyArgs<'_>,
-    pick: fn(Vec<&str>, usize) -> Vec<&str>,
-) -> ViResult<()> {
-    let (n, path) = match head_tail_args(args) {
-        Ok(parsed) => parsed,
-        Err(word) => {
-            crate::executor::shell_stderrln(&alloc::format!(
-                "{}: invalid number of lines: '{}'",
-                name,
-                word
-            ));
-            return Err(ViError::InvalidInput);
-        }
-    };
-    let data = if path.is_empty() {
-        let stdin = crate::executor::shell_stdin();
-        if stdin.is_empty() {
-            crate::executor::shell_println(&alloc::format!("Usage: {} [-n N] [file]", name));
-            return Ok(());
-        }
-        stdin
-    } else {
-        read_file_bytes(path).map_err(|_| {
-            crate::executor::shell_stderrln(&alloc::format!("{}: cannot open '{}'", name, path));
-            ViError::NotFound
-        })?
-    };
-    for line in pick(collect_lines(&data), n) {
-        crate::executor::shell_println(line);
-    }
-    Ok(())
-}
-
-/// The first `n` of `lines`.
-fn first_lines(mut lines: Vec<&str>, n: usize) -> Vec<&str> {
-    lines.truncate(n);
-    lines
-}
-
-/// The last `n` of `lines`.
-fn last_lines(mut lines: Vec<&str>, n: usize) -> Vec<&str> {
-    let start = lines.len().saturating_sub(n);
-    lines.drain(..start);
-    lines
-}
-
-/// `head [-n N] [file]` — print the first N lines (default 10) of a file or the pipe.
-pub fn cmd_head(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    head_tail("head", args, first_lines)
-}
-
-/// `tail [-n N] [file]` — print the last N lines (default 10) of a file or the pipe.
-pub fn cmd_tail(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    head_tail("tail", args, last_lines)
-}
-
 // ─── Path Resolution ──────────────────────────────────────────────────────────
 
 /// Resolve a user-supplied path against the current shell CWD. An unreadable CWD
@@ -1177,76 +1094,6 @@ pub fn cmd_uniq(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> 
     Ok(())
 }
 
-// ─── sort (stdin-aware) ───────────────────────────────────────────────────────
-
-/// The leading number of `line` for `sort -n`: optional blanks, an optional `-`,
-/// digits and one optional fraction; no number sorts as 0, like GNU sort.
-fn numeric_key(line: &str) -> f64 {
-    let t = line.trim_start();
-    let mut end = 0;
-    let bytes = t.as_bytes();
-    if bytes.first() == Some(&b'-') {
-        end = 1;
-    }
-    let mut seen_dot = false;
-    while end < bytes.len() {
-        match bytes[end] {
-            b'0'..=b'9' => {}
-            b'.' if !seen_dot => seen_dot = true,
-            _ => break,
-        }
-        end += 1;
-    }
-    t[..end].parse().unwrap_or(0.0)
-}
-
-/// `sort` over `lines`: byte order, or by leading number with `numeric` (ties in byte
-/// order), reversed with `reverse`, then equal neighbours dropped with `unique`.
-fn sort_lines(mut lines: Vec<&str>, numeric: bool, reverse: bool, unique: bool) -> Vec<&str> {
-    if numeric {
-        lines.sort_by(|a, b| {
-            numeric_key(a)
-                .partial_cmp(&numeric_key(b))
-                .unwrap_or(core::cmp::Ordering::Equal)
-                .then_with(|| a.cmp(b))
-        });
-    } else {
-        lines.sort_unstable();
-    }
-    if reverse {
-        lines.reverse();
-    }
-    if unique {
-        lines.dedup();
-    }
-    lines
-}
-
-const SORT_USAGE: &str = "usage: sort [-n] [-r] [-u] [file]";
-
-/// `sort [-n] [-r] [-u] [file]` — sort lines (byte order, or numeric with `-n`).
-///
-/// When called without a file (in a pipeline), reads from `shell_stdin()`.
-pub fn cmd_sort(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let (flags, path) = match letter_flags(args, "nru") {
-        Ok(parsed) => parsed,
-        Err(flag) => return bad_flag("sort", flag, SORT_USAGE),
-    };
-    let Some(data) = filter_input("sort", path, "Usage: sort [-n] [-r] [-u] [file]")? else {
-        return Ok(());
-    };
-    let lines = sort_lines(
-        collect_lines(&data),
-        flags.contains('n'),
-        flags.contains('r'),
-        flags.contains('u'),
-    );
-    for line in lines {
-        crate::executor::shell_println(line);
-    }
-    Ok(())
-}
-
 // ─── tee ─────────────────────────────────────────────────────────────────────
 
 /// `tee [-a] <path>` — read stdin, write to both stdout sink and a VFS file.
@@ -1407,33 +1254,6 @@ pub fn cmd_awk<'a>(mut args: core::str::SplitWhitespace<'a>) -> ViResult<()> {
 }
 
 #[cfg(test)]
-mod head_tail_tests {
-    use super::*;
-
-    #[test]
-    fn counts_come_in_three_spellings_and_the_file_is_optional() {
-        assert_eq!(head_tail_args([]), Ok((10, "")));
-        assert_eq!(head_tail_args(["-n", "3"]), Ok((3, "")));
-        assert_eq!(head_tail_args(["-n3", "f.txt"]), Ok((3, "f.txt")));
-        assert_eq!(head_tail_args(["-5", "f.txt"]), Ok((5, "f.txt")));
-        assert_eq!(head_tail_args(["f.txt", "-n", "2"]), Ok((10, "f.txt")));
-        assert_eq!(head_tail_args(["-n", "x"]), Err("x"));
-        assert_eq!(head_tail_args(["-n"]), Err("-n"));
-        assert_eq!(head_tail_args(["-l"]), Err("l"));
-    }
-
-    #[test]
-    fn first_and_last_lines_clamp_to_what_exists() {
-        let lines = || collect_lines(b"a\nb\nc\n");
-        assert_eq!(first_lines(lines(), 2), ["a", "b"]);
-        assert_eq!(last_lines(lines(), 2), ["b", "c"]);
-        assert_eq!(first_lines(lines(), 9), ["a", "b", "c"]);
-        assert_eq!(last_lines(lines(), 9), ["a", "b", "c"]);
-        assert!(last_lines(lines(), 0).is_empty());
-    }
-}
-
-#[cfg(test)]
 mod filter_flag_tests {
     use super::*;
 
@@ -1477,23 +1297,6 @@ mod filter_flag_tests {
         );
         assert_eq!(letter_flags(["-k"], "nru"), Err('k'));
         assert_eq!(letter_flags(["-"], "nru"), Ok((String::new(), "-")));
-    }
-
-    #[test]
-    fn sort_numeric_reverse_and_unique() {
-        let lines = || alloc::vec!["10", "9", "b", "-2", "9", "1.5x"];
-        assert_eq!(
-            sort_lines(lines(), false, false, false),
-            ["-2", "1.5x", "10", "9", "9", "b"]
-        );
-        assert_eq!(
-            sort_lines(lines(), true, false, false),
-            ["-2", "b", "1.5x", "9", "9", "10"]
-        );
-        assert_eq!(
-            sort_lines(lines(), true, true, true),
-            ["10", "9", "1.5x", "b", "-2"]
-        );
     }
 
     #[test]

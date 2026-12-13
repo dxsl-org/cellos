@@ -153,8 +153,9 @@ pub const PAGES: &[Page] = &[
         "stdout, -k keeps the input, -f overwrites. Without FILE, filters stdin to",
         "stdout. Input and output are held in memory, at most 2 MiB each.",
     ]),
-    p("head", "print the first lines of a file", "head [-n N] [FILE]", &[
-        "N defaults to 10; -nN and -N also work. Without FILE, reads stdin.",
+    p("head", "print the first lines of a file", "head [-n [-]N] [-c [-]N] [-q|-v] [FILE...]", &[
+        "N defaults to 10 lines; -nN and -N also work, -n -N prints all but the last N.",
+        "-c counts bytes (suffix k, M or b). Several files get ==> NAME <== headers. Without FILE, reads stdin.",
     ]),
     p("help", "list the built-in commands", "help", &["See also man -k."]),
     p("hexdump", "show bytes in hexadecimal", "hexdump [-C] [FILE...]", &[
@@ -270,7 +271,12 @@ pub const PAGES: &[Page] = &[
     p("shutdown", "power off (use /bin/shutdown)", "shutdown", &[]),
     p("sleep", "wait for some seconds", "sleep SECONDS", &[]),
     p("snapshot", "save a whole-machine snapshot", "snapshot", &[]),
-    p("sort", "sort lines", "sort [-n] [-r] [-u] [FILE]", &[]),
+    p("sort", "sort lines", "sort [-bfhnrsuVz] [-c] [-k KEY]... [-t SEP] [-o FILE] [FILE...]", &[
+        "-n numeric, -h human sizes (2K < 1G), -V versions, -f fold case, -b skip blanks, -r reverse.",
+        "-k F1[.C1][OPTS][,F2[.C2][OPTS]] sorts by fields (from 1) split at -t SEP or blank runs.",
+        "-u keeps the first of equal keys, -s keeps input order of ties, -c checks only, -z NUL records,",
+        "-o FILE writes the result (FILE may be an input).",
+    ]),
     p("sort-by", "typed stage: order records", "... | sort-by [--reverse] FIELD", &[]),
     p("source", "run a script in the current shell", "source PATH", &[
         "Variables, functions and cd stay; return N ends the file. Also `. PATH`.",
@@ -285,8 +291,9 @@ pub const PAGES: &[Page] = &[
         "Runs of at least MIN (4) printable ASCII characters, one per line.",
     ]),
     p("tac", "print lines in reverse order", "tac [FILE...]", &[]),
-    p("tail", "print the last lines of a file", "tail [-n N] [FILE]", &[
-        "N defaults to 10; -nN and -N also work. Without FILE, reads stdin.",
+    p("tail", "print the last lines of a file", "tail [-n [+]N] [-c [+]N] [-f] [-s SECS] [-q|-v] [FILE...]", &[
+        "N defaults to 10 lines; -n +N starts at line N. -c counts bytes. Without FILE, reads stdin.",
+        "-f keeps printing what is appended (polling every SECS, 1) until Ctrl-C; terminal only.",
     ]),
     p("take", "typed stage: keep the first N records", "... | take N", &[]),
     p("tar", "create, extract or list archives", "tar -c|-x|-t [-v] [-z] -f ARCHIVE [-C DIR] [PATH...]", &[
