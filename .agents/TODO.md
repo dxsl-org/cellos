@@ -182,7 +182,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [ ] **P2 ngôn ngữ shell:** xong P2.1 glob, P2.2 redirect fd, P2.3 heredoc, P2.4 `$(( ))`/`${VAR…}`/`$()` lồng,
   P2.5 script (parser đệ quy: `if/elif/while/until/for/case/{}`/hàm lồng nhiều dòng, prompt `> ` đọc tiếp;
   `sh FILE`/`sh -c`/`./FILE` ngữ cảnh riêng, `$0 ${10} "$@" shift set -e/-x/-- local return`), P2.6 env
-  (`export`/`export -n`/`unset`, `NAME=V cmd`, ≤64 biến/4 KiB vào `ChildContext`, PATH/OS bất biến); còn P2.7.
+  (`export`/`export -n`/`unset`, `NAME=V cmd`, ≤64 biến/4 KiB vào `ChildContext`, PATH/OS bất biến), P2.7 nhiều chuỗi lệnh ngoài
+  xen builtin trong một pipeline (`a | tr | b | sort`). Còn: build + smoke QEMU + push cuối P2.
 - [ ] P3 lệnh + cờ · P4 mtime (D1) · P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
   shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 

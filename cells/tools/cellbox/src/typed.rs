@@ -416,8 +416,9 @@ pub enum ByteHead {
     Capture,
 }
 
-/// A byte pipeline (no typed stage) with one run of external commands in it:
-/// built-ins `..prefix`, externals `prefix..externals_end`, built-ins after that.
+/// A byte pipeline (no typed stage) with runs of external commands in it: built-ins
+/// `..prefix`, the first external run `prefix..externals_end`, then built-ins and any
+/// `later_runs` (P2.7: `a | tr | b | sort`).
 #[derive(Debug)]
 pub struct BytePlan {
     pub head: ByteHead,
@@ -427,6 +428,10 @@ pub struct BytePlan {
     /// the externals' collected stdout (bounded by [`MAX_SINK_BYTES`]) like any
     /// captured stage; equal to the stage count when the pipeline ends in an external.
     pub externals_end: usize,
+    /// Further external runs `(start, end)` after `externals_end`, in order (P2.7). The
+    /// built-ins before each one run over the previous run's collected stdout (bounded by
+    /// [`MAX_SINK_BYTES`]) and feed it their output.
+    pub later_runs: Vec<(usize, usize)>,
     /// `(path, append)` of the final stage's stdout redirect when that stage is
     /// external; `None` shows the output (a final built-in applies its own redirect).
     pub output: Option<(String, bool)>,
@@ -895,26 +900,31 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
 }
 
 /// Byte pipeline (no typed stage) with external commands: optional built-in
-/// producers, one run of external commands, then optional built-in consumers of
-/// their output. `classes` holds no stateful, function or session stage (the caller
+/// producers, runs of external commands with optional built-ins between and after
+/// them (P2.7). `classes` holds no stateful, function or session stage (the caller
 /// refused those).
 fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, String> {
     let n = stages.len();
-    let prefix = classes.iter().position(is_external).unwrap_or(n);
-    let externals_end = prefix
-        + classes[prefix..]
-            .iter()
-            .take_while(|class| is_external(class))
-            .count();
-    for stage in &stages[prefix..externals_end] {
-        check_external(stage)?;
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if is_external(&classes[i]) {
+            let start = i;
+            while i < n && is_external(&classes[i]) {
+                i += 1;
+            }
+            runs.push((start, i));
+        } else {
+            i += 1;
+        }
     }
-    if let Some(i) = (externals_end..n).find(|&i| is_external(&classes[i])) {
-        return reject(format!(
-            "external command `{}` cannot follow built-ins that consume an external command's output; a pipeline holds one run of external commands",
-            stages[i].argv[0]
-        ));
+    let (prefix, externals_end) = runs.first().copied().unwrap_or((n, n));
+    for &(start, end) in &runs {
+        for stage in &stages[start..end] {
+            check_external(stage)?;
+        }
     }
+    let last_external = runs.last().is_some_and(|&(_, end)| end == n);
     let head = match (prefix, classes.first()) {
         (0, _) => ByteHead::None,
         (1, Some(Class::Cat(path))) => ByteHead::Cat(path.clone()),
@@ -924,7 +934,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
     let mut output: Option<(String, bool)> = None;
     let mut input: Option<StdinSource> = None;
     for (i, stage) in stages.iter().enumerate() {
-        if (prefix..externals_end).contains(&i) {
+        if runs.iter().any(|&(start, end)| (start..end).contains(&i)) {
             check_external_streams(stage)?;
         }
         if stage
@@ -958,7 +968,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
                 ));
             }
             // A final built-in writes its own redirect when it runs.
-            if externals_end == n {
+            if last_external {
                 output = Some((path.clone(), *append));
             }
         }
@@ -967,6 +977,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
         head,
         prefix,
         externals_end,
+        later_runs: runs.get(1..).unwrap_or_default().to_vec(),
         output,
         input,
     }))
@@ -2727,13 +2738,39 @@ mod tests {
             },
             2
         );
-        // One run of externals only; consumers take no `<` (P2.2: `2>` is fine).
-        assert!(rejected(&[
+        // Several external runs (P2.7); consumers take no `<` (P2.2: `2>` is fine).
+        match admit(&[
             stage(&["/bin/cat"]),
             stage(&["grep", "x"]),
             stage(&["/bin/cat"]),
+            stage(&["/bin/tr"]),
+            stage(&["sort"]),
+            stage(&["/bin/cat"]),
+        ]) {
+            Admission::Bytes(plan) => {
+                assert_eq!((plan.prefix, plan.externals_end), (0, 1));
+                assert_eq!(plan.later_runs, [(2, 4), (5, 6)]);
+            }
+            other => panic!("{other:?}"),
+        }
+        match admit(&[
+            stage(&["echo", "a"]),
+            stage(&["/bin/cat"]),
+            stage(&["wc"]),
+            with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/o"),
+        ]) {
+            Admission::Bytes(plan) => {
+                assert_eq!(plan.later_runs, [(3, 4)]);
+                assert_eq!(plan.output, Some(("/tmp/o".into(), false)));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(rejected(&[
+            stage(&["/bin/cat"]),
+            stage(&["grep", "x"]),
+            with(stage(&["/bin/cat"]), RedirKind::In, "/tmp/i"),
         ])
-        .contains("one run of external commands"));
+        .contains("`<` is not valid"));
         rejected(&[
             stage(&["/bin/cat"]),
             with(stage(&["wc"]), RedirKind::In, "/tmp/i"),

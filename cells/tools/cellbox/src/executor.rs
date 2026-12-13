@@ -2436,9 +2436,11 @@ fn exec_bytes(plan: &BytePlan, cmds: &[Cmd], stages: &[StageIn], jobs: &mut Jobs
 }
 
 /// Bytes entering the external stages of a byte pipeline, then the stages
-/// themselves, then the built-ins consuming their output. The externals are started
+/// themselves, then the built-ins consuming their output, then any later external run
+/// fed by those built-ins (P2.7), and so on. The first run's externals are started
 /// first, so an unknown program or an oversized launch fails before a built-in head
-/// runs or a file is read.
+/// runs or a file is read (every launch limit is checked at admission); a later run
+/// starts after the stages before it ran.
 fn run_bytes(
     plan: &BytePlan,
     cmds: &[Cmd],
@@ -2470,7 +2472,7 @@ fn run_bytes(
         Ok(run) => run,
         Err(failed) => return fail_member(members, first + failed.stage, failed.status),
     };
-    let feed = match &plan.head {
+    let mut feed = match &plan.head {
         ByteHead::None => input.unwrap_or_default(),
         ByteHead::Cat(path) => match crate::native_rows::read_file_bytes_exact(path) {
             Ok(bytes) if bytes.len() <= typed::MAX_SINK_BYTES => bytes,
@@ -2480,65 +2482,111 @@ fn run_bytes(
             }
             Err(code) => return fail_member(members, 0, code),
         },
-        ByteHead::Capture => {
-            // Built-in producers run over captured bytes; nothing reaches the terminal.
-            let guard = CaptureGuard::new();
+        ByteHead::Capture => match capture_chain(&cmds[..first], Vec::new(), 0, jobs, members) {
+            Ok(bytes) => bytes,
+            Err(code) => return code,
+        },
+    };
+    let mut pos = plan.externals_end;
+    let mut start = first;
+    let mut runs = plan.later_runs.iter();
+    loop {
+        if pos >= cmds.len() {
+            let driven = drive_external_sink(&mut run, feed, plan.output.as_ref());
+            return settle_external_segment(run, driven, members, start, plan.output.as_ref());
+        }
+        // Built-ins (or a later external run) consume this run's stdout: collect it
+        // (bounded by `MAX_SINK_BYTES`, never shown).
+        let mut driven = drive_external_sink_as(&mut run, feed, true);
+        let mut bytes = match &mut driven {
+            Ok(bytes) => core::mem::take(bytes),
+            Err(_) => Vec::new(),
+        };
+        let stopped = driven.is_err() || run.interrupted();
+        let status = settle_external_segment(run, driven, members, start, None);
+        if stopped {
+            return status;
+        }
+        if status != 0 {
+            if let Some(member) = members.get(pos - 1) {
+                shell_stderrln(&alloc::format!(
+                    "shell: {} exited with status {}",
+                    member.0,
+                    status
+                ));
+            }
+        }
+        let Some(&(next, end)) = runs.next() else {
             let mut statuses = Vec::new();
-            run_byte_chain(&cmds[..first], Vec::new(), jobs, &mut statuses);
-            let bytes = guard.finish();
-            for (index, status) in statuses.iter().enumerate() {
-                if let Some(member) = members.get_mut(index) {
-                    member.1 = *status;
-                    if *status != 0 {
-                        shell_stderrln(&alloc::format!(
-                            "shell: {} exited with status {}",
-                            member.0,
-                            status
-                        ));
-                    }
+            let code = run_byte_chain(&cmds[pos..], bytes, jobs, &mut statuses);
+            for (offset, stage_status) in statuses.iter().enumerate() {
+                if let Some(member) = members.get_mut(pos + offset) {
+                    member.1 = *stage_status;
                 }
             }
-            if bytes.len() > typed::MAX_SINK_BYTES {
-                shell_stderrln("shell: input exceeds the typed pipeline byte bound");
-                return fail_member(members, first.saturating_sub(1), 1);
-            }
-            bytes
+            return code;
+        };
+        // P2.7: the built-ins between two external runs, then the next run fed their
+        // output. A later run starts only here, after the stages before it ran.
+        if pos < next {
+            bytes = match capture_chain(&cmds[pos..next], bytes, pos, jobs, members) {
+                Ok(bytes) => bytes,
+                Err(code) => return code,
+            };
         }
-    };
-    if plan.externals_end >= cmds.len() {
-        let driven = drive_external_sink(&mut run, feed, plan.output.as_ref());
-        return settle_external_segment(run, driven, members, first, plan.output.as_ref());
-    }
-    // Built-ins consume the external run's stdout: collect it (bounded by
-    // `MAX_SINK_BYTES`, never shown), then run them like any captured chain.
-    let mut driven = drive_external_sink_as(&mut run, feed, true);
-    let bytes = match &mut driven {
-        Ok(bytes) => core::mem::take(bytes),
-        Err(_) => Vec::new(),
-    };
-    let stopped = driven.is_err() || run.interrupted();
-    let status = settle_external_segment(run, driven, members, first, None);
-    if stopped {
-        return status;
-    }
-    let end = plan.externals_end;
-    if status != 0 {
-        if let Some(member) = members.get(end - 1) {
-            shell_stderrln(&alloc::format!(
-                "shell: {} exited with status {}",
-                member.0,
-                status
-            ));
+        if !open_redirect_files(
+            &stages[next..end]
+                .iter()
+                .flat_map(|s| s.redirects.iter().cloned())
+                .collect::<Vec<_>>(),
+        ) {
+            return fail_member(members, next, 1);
         }
+        run = match ExtRun::start(&stages[next..end], true, &job_latch()) {
+            Ok(run) => run,
+            Err(failed) => return fail_member(members, next + failed.stage, failed.status),
+        };
+        feed = bytes;
+        start = next;
+        pos = end;
     }
+}
+
+/// Run built-in byte stages `cmds` (pipeline members from `offset`) over `stdin` with
+/// their output captured, never shown: each status lands in `members` (a nonzero one is
+/// reported on stderr). `Err(1)` when the output exceeds [`typed::MAX_SINK_BYTES`].
+fn capture_chain(
+    cmds: &[Cmd],
+    stdin: Vec<u8>,
+    offset: usize,
+    jobs: &mut Jobs,
+    members: &mut [(String, i32)],
+) -> Result<Vec<u8>, i32> {
+    let guard = CaptureGuard::new();
     let mut statuses = Vec::new();
-    let code = run_byte_chain(&cmds[end..], bytes, jobs, &mut statuses);
-    for (offset, stage_status) in statuses.iter().enumerate() {
-        if let Some(member) = members.get_mut(end + offset) {
-            member.1 = *stage_status;
+    run_byte_chain(cmds, stdin, jobs, &mut statuses);
+    let bytes = guard.finish();
+    for (index, status) in statuses.iter().enumerate() {
+        if let Some(member) = members.get_mut(offset + index) {
+            member.1 = *status;
+            if *status != 0 {
+                shell_stderrln(&alloc::format!(
+                    "shell: {} exited with status {}",
+                    member.0,
+                    status
+                ));
+            }
         }
     }
-    code
+    if bytes.len() > typed::MAX_SINK_BYTES {
+        shell_stderrln("shell: input exceeds the typed pipeline byte bound");
+        return Err(fail_member(
+            members,
+            (offset + cmds.len()).saturating_sub(1),
+            1,
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Bytes feeding the leading `from` of a byte-headed typed pipeline, plus the
