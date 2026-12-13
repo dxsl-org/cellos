@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_SHELL_CWD_BYTES"],"fn":["cmd_cd","cmd_pwd","get_shell_cwd"]};
+window.SIDEBAR_ITEMS = {"constant":["HOME","MAX_SHELL_CWD_BYTES"],"fn":["cd_target","cd_target_with","cmd_cd","cmd_pwd","expand_tilde","get_shell_cwd","home","tilde_with"]};

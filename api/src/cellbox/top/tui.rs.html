@@ -248,62 +248,69 @@
 <a href=#248 id=248 data-nosnippet>248</a>        <span class="prelude-val">Err</span>(status) =&gt; <span class="kw">return </span>clock_failed(status),
 <a href=#249 id=249 data-nosnippet>249</a>    };
 <a href=#250 id=250 data-nosnippet>250</a>    <span class="kw">loop </span>{
-<a href=#251 id=251 data-nosnippet>251</a>        <span class="kw">let </span>step = <span class="kw">match </span>tui.next_event(next) {
-<a href=#252 id=252 data-nosnippet>252</a>            <span class="prelude-val">Ok</span>(<span class="kw-2">mut </span>event) =&gt; {
-<a href=#253 id=253 data-nosnippet>253</a>                <span class="kw">let </span>step = <span class="kw">match </span><span class="kw-2">&amp;</span>event {
-<a href=#254 id=254 data-nosnippet>254</a>                    Event::Resize { .. } =&gt; Step::Redraw,
-<a href=#255 id=255 data-nosnippet>255</a>                    <span class="comment">// D64-13: the holder detached; the shell continues Detached.
-<a href=#256 id=256 data-nosnippet>256</a>                    </span>Event::Lost(reason) <span class="kw">if </span><span class="kw-2">*</span>reason == LOST_FRONTEND =&gt; {
-<a href=#257 id=257 data-nosnippet>257</a>                        <span class="kw">return </span>Outcome::failed(<span class="number">1</span>, String::from(<span class="string">"top: terminal frontend detached"</span>))
-<a href=#258 id=258 data-nosnippet>258</a>                    }
-<a href=#259 id=259 data-nosnippet>259</a>                    Event::Lost(reason) <span class="kw">if </span><span class="kw-2">*</span>reason == FRONTEND_ATTACHED =&gt; Step::Redraw,
-<a href=#260 id=260 data-nosnippet>260</a>                    <span class="kw">_ </span>=&gt; view.on_event(<span class="kw-2">&amp;</span>event, <span class="kw-2">&amp;</span>frame),
-<a href=#261 id=261 data-nosnippet>261</a>                };
-<a href=#262 id=262 data-nosnippet>262</a>                event.scrub();
-<a href=#263 id=263 data-nosnippet>263</a>                step
-<a href=#264 id=264 data-nosnippet>264</a>            }
-<a href=#265 id=265 data-nosnippet>265</a>            <span class="prelude-val">Err</span>(SessionError::Session(Status::TimedOut)) =&gt; {
-<a href=#266 id=266 data-nosnippet>266</a>                <span class="kw">if </span>remaining == <span class="prelude-val">Some</span>(<span class="number">0</span>) {
-<a href=#267 id=267 data-nosnippet>267</a>                    <span class="kw">return </span>Outcome::status(<span class="number">0</span>);
-<a href=#268 id=268 data-nosnippet>268</a>                }
-<a href=#269 id=269 data-nosnippet>269</a>                <span class="kw">let </span>frame_now = <span class="kw">match </span>refresh(tui, source, view, theme) {
-<a href=#270 id=270 data-nosnippet>270</a>                    <span class="prelude-val">Ok</span>(frame) =&gt; frame,
-<a href=#271 id=271 data-nosnippet>271</a>                    <span class="prelude-val">Err</span>(outcome) =&gt; <span class="kw">return </span>outcome,
-<a href=#272 id=272 data-nosnippet>272</a>                };
-<a href=#273 id=273 data-nosnippet>273</a>                frame = frame_now;
-<a href=#274 id=274 data-nosnippet>274</a>                remaining = remaining.map(|count| count.saturating_sub(<span class="number">1</span>));
-<a href=#275 id=275 data-nosnippet>275</a>                next = <span class="kw">match </span>now() {
-<a href=#276 id=276 data-nosnippet>276</a>                    <span class="prelude-val">Ok</span>(now) =&gt; next.saturating_add(options.delay_ns).max(now),
-<a href=#277 id=277 data-nosnippet>277</a>                    <span class="prelude-val">Err</span>(status) =&gt; <span class="kw">return </span>clock_failed(status),
-<a href=#278 id=278 data-nosnippet>278</a>                };
-<a href=#279 id=279 data-nosnippet>279</a>                Step::Idle
-<a href=#280 id=280 data-nosnippet>280</a>            }
-<a href=#281 id=281 data-nosnippet>281</a>            <span class="prelude-val">Err</span>(SessionError::Output(<span class="kw">_</span>)) =&gt; <span class="kw">return </span>output_failed(),
-<a href=#282 id=282 data-nosnippet>282</a>            <span class="prelude-val">Err</span>(SessionError::Session(status)) =&gt; {
-<a href=#283 id=283 data-nosnippet>283</a>                <span class="kw">return </span>Outcome::failed(<span class="number">1</span>, <span class="macro">format!</span>(<span class="string">"top: terminal input failed: {status:?}"</span>))
-<a href=#284 id=284 data-nosnippet>284</a>            }
-<a href=#285 id=285 data-nosnippet>285</a>        };
-<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">match </span>step {
-<a href=#287 id=287 data-nosnippet>287</a>            Step::Idle =&gt; {}
-<a href=#288 id=288 data-nosnippet>288</a>            Step::Redraw =&gt; {
-<a href=#289 id=289 data-nosnippet>289</a>                view.resort(<span class="kw-2">&amp;mut </span>frame);
-<a href=#290 id=290 data-nosnippet>290</a>                <span class="kw">if let </span><span class="prelude-val">Err</span>(outcome) = draw(tui, view, <span class="kw-2">&amp;</span>frame, theme) {
-<a href=#291 id=291 data-nosnippet>291</a>                    <span class="kw">return </span>outcome;
-<a href=#292 id=292 data-nosnippet>292</a>                }
-<a href=#293 id=293 data-nosnippet>293</a>            }
-<a href=#294 id=294 data-nosnippet>294</a>            Step::Recapture =&gt; {
-<a href=#295 id=295 data-nosnippet>295</a>                frame = <span class="kw">match </span>refresh(tui, source, view, theme) {
-<a href=#296 id=296 data-nosnippet>296</a>                    <span class="prelude-val">Ok</span>(frame) =&gt; frame,
-<a href=#297 id=297 data-nosnippet>297</a>                    <span class="prelude-val">Err</span>(outcome) =&gt; <span class="kw">return </span>outcome,
-<a href=#298 id=298 data-nosnippet>298</a>                };
-<a href=#299 id=299 data-nosnippet>299</a>                remaining = remaining.map(|count| count.saturating_sub(<span class="number">1</span>));
-<a href=#300 id=300 data-nosnippet>300</a>                next = <span class="kw">match </span>now() {
-<a href=#301 id=301 data-nosnippet>301</a>                    <span class="prelude-val">Ok</span>(now) =&gt; now.saturating_add(options.delay_ns),
-<a href=#302 id=302 data-nosnippet>302</a>                    <span class="prelude-val">Err</span>(status) =&gt; <span class="kw">return </span>clock_failed(status),
-<a href=#303 id=303 data-nosnippet>303</a>                };
-<a href=#304 id=304 data-nosnippet>304</a>            }
-<a href=#305 id=305 data-nosnippet>305</a>            Step::Quit(status) =&gt; <span class="kw">return </span>Outcome::status(status),
-<a href=#306 id=306 data-nosnippet>306</a>        }
-<a href=#307 id=307 data-nosnippet>307</a>    }
-<a href=#308 id=308 data-nosnippet>308</a>}
+<a href=#251 id=251 data-nosnippet>251</a>        <span class="kw">crate</span>::bgjobs::relay_while_screen();
+<a href=#252 id=252 data-nosnippet>252</a>        <span class="kw">let </span>step = <span class="kw">match </span>tui.next_event(<span class="kw">crate</span>::bgjobs::screen_deadline(next)) {
+<a href=#253 id=253 data-nosnippet>253</a>            <span class="prelude-val">Ok</span>(<span class="kw-2">mut </span>event) =&gt; {
+<a href=#254 id=254 data-nosnippet>254</a>                <span class="kw">let </span>step = <span class="kw">match </span><span class="kw-2">&amp;</span>event {
+<a href=#255 id=255 data-nosnippet>255</a>                    Event::Resize { .. } =&gt; Step::Redraw,
+<a href=#256 id=256 data-nosnippet>256</a>                    <span class="comment">// D64-13: the holder detached; the shell continues Detached.
+<a href=#257 id=257 data-nosnippet>257</a>                    </span>Event::Lost(reason) <span class="kw">if </span><span class="kw-2">*</span>reason == LOST_FRONTEND =&gt; {
+<a href=#258 id=258 data-nosnippet>258</a>                        <span class="kw">return </span>Outcome::failed(<span class="number">1</span>, String::from(<span class="string">"top: terminal frontend detached"</span>))
+<a href=#259 id=259 data-nosnippet>259</a>                    }
+<a href=#260 id=260 data-nosnippet>260</a>                    Event::Lost(reason) <span class="kw">if </span><span class="kw-2">*</span>reason == FRONTEND_ATTACHED =&gt; Step::Redraw,
+<a href=#261 id=261 data-nosnippet>261</a>                    <span class="kw">_ </span>=&gt; view.on_event(<span class="kw-2">&amp;</span>event, <span class="kw-2">&amp;</span>frame),
+<a href=#262 id=262 data-nosnippet>262</a>                };
+<a href=#263 id=263 data-nosnippet>263</a>                event.scrub();
+<a href=#264 id=264 data-nosnippet>264</a>                step
+<a href=#265 id=265 data-nosnippet>265</a>            }
+<a href=#266 id=266 data-nosnippet>266</a>            <span class="comment">// A relay wake-up before the refresh is due changes nothing on screen.
+<a href=#267 id=267 data-nosnippet>267</a>            </span><span class="prelude-val">Err</span>(SessionError::Session(Status::TimedOut | Status::WouldBlock))
+<a href=#268 id=268 data-nosnippet>268</a>                <span class="kw">if </span>now().is_ok_and(|now| now &lt; next) =&gt;
+<a href=#269 id=269 data-nosnippet>269</a>            {
+<a href=#270 id=270 data-nosnippet>270</a>                Step::Idle
+<a href=#271 id=271 data-nosnippet>271</a>            }
+<a href=#272 id=272 data-nosnippet>272</a>            <span class="prelude-val">Err</span>(SessionError::Session(Status::TimedOut)) =&gt; {
+<a href=#273 id=273 data-nosnippet>273</a>                <span class="kw">if </span>remaining == <span class="prelude-val">Some</span>(<span class="number">0</span>) {
+<a href=#274 id=274 data-nosnippet>274</a>                    <span class="kw">return </span>Outcome::status(<span class="number">0</span>);
+<a href=#275 id=275 data-nosnippet>275</a>                }
+<a href=#276 id=276 data-nosnippet>276</a>                <span class="kw">let </span>frame_now = <span class="kw">match </span>refresh(tui, source, view, theme) {
+<a href=#277 id=277 data-nosnippet>277</a>                    <span class="prelude-val">Ok</span>(frame) =&gt; frame,
+<a href=#278 id=278 data-nosnippet>278</a>                    <span class="prelude-val">Err</span>(outcome) =&gt; <span class="kw">return </span>outcome,
+<a href=#279 id=279 data-nosnippet>279</a>                };
+<a href=#280 id=280 data-nosnippet>280</a>                frame = frame_now;
+<a href=#281 id=281 data-nosnippet>281</a>                remaining = remaining.map(|count| count.saturating_sub(<span class="number">1</span>));
+<a href=#282 id=282 data-nosnippet>282</a>                next = <span class="kw">match </span>now() {
+<a href=#283 id=283 data-nosnippet>283</a>                    <span class="prelude-val">Ok</span>(now) =&gt; next.saturating_add(options.delay_ns).max(now),
+<a href=#284 id=284 data-nosnippet>284</a>                    <span class="prelude-val">Err</span>(status) =&gt; <span class="kw">return </span>clock_failed(status),
+<a href=#285 id=285 data-nosnippet>285</a>                };
+<a href=#286 id=286 data-nosnippet>286</a>                Step::Idle
+<a href=#287 id=287 data-nosnippet>287</a>            }
+<a href=#288 id=288 data-nosnippet>288</a>            <span class="prelude-val">Err</span>(SessionError::Output(<span class="kw">_</span>)) =&gt; <span class="kw">return </span>output_failed(),
+<a href=#289 id=289 data-nosnippet>289</a>            <span class="prelude-val">Err</span>(SessionError::Session(status)) =&gt; {
+<a href=#290 id=290 data-nosnippet>290</a>                <span class="kw">return </span>Outcome::failed(<span class="number">1</span>, <span class="macro">format!</span>(<span class="string">"top: terminal input failed: {status:?}"</span>))
+<a href=#291 id=291 data-nosnippet>291</a>            }
+<a href=#292 id=292 data-nosnippet>292</a>        };
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">match </span>step {
+<a href=#294 id=294 data-nosnippet>294</a>            Step::Idle =&gt; {}
+<a href=#295 id=295 data-nosnippet>295</a>            Step::Redraw =&gt; {
+<a href=#296 id=296 data-nosnippet>296</a>                view.resort(<span class="kw-2">&amp;mut </span>frame);
+<a href=#297 id=297 data-nosnippet>297</a>                <span class="kw">if let </span><span class="prelude-val">Err</span>(outcome) = draw(tui, view, <span class="kw-2">&amp;</span>frame, theme) {
+<a href=#298 id=298 data-nosnippet>298</a>                    <span class="kw">return </span>outcome;
+<a href=#299 id=299 data-nosnippet>299</a>                }
+<a href=#300 id=300 data-nosnippet>300</a>            }
+<a href=#301 id=301 data-nosnippet>301</a>            Step::Recapture =&gt; {
+<a href=#302 id=302 data-nosnippet>302</a>                frame = <span class="kw">match </span>refresh(tui, source, view, theme) {
+<a href=#303 id=303 data-nosnippet>303</a>                    <span class="prelude-val">Ok</span>(frame) =&gt; frame,
+<a href=#304 id=304 data-nosnippet>304</a>                    <span class="prelude-val">Err</span>(outcome) =&gt; <span class="kw">return </span>outcome,
+<a href=#305 id=305 data-nosnippet>305</a>                };
+<a href=#306 id=306 data-nosnippet>306</a>                remaining = remaining.map(|count| count.saturating_sub(<span class="number">1</span>));
+<a href=#307 id=307 data-nosnippet>307</a>                next = <span class="kw">match </span>now() {
+<a href=#308 id=308 data-nosnippet>308</a>                    <span class="prelude-val">Ok</span>(now) =&gt; now.saturating_add(options.delay_ns),
+<a href=#309 id=309 data-nosnippet>309</a>                    <span class="prelude-val">Err</span>(status) =&gt; <span class="kw">return </span>clock_failed(status),
+<a href=#310 id=310 data-nosnippet>310</a>                };
+<a href=#311 id=311 data-nosnippet>311</a>            }
+<a href=#312 id=312 data-nosnippet>312</a>            Step::Quit(status) =&gt; <span class="kw">return </span>Outcome::status(status),
+<a href=#313 id=313 data-nosnippet>313</a>        }
+<a href=#314 id=314 data-nosnippet>314</a>    }
+<a href=#315 id=315 data-nosnippet>315</a>}
 </code></pre></div></section></main></body></html>
