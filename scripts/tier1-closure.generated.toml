@@ -242,6 +242,10 @@ name = "lipos-cellos"
 path = "gui/libs/lipos-cellos"
 
 [[package]]
+name = "lipos-designs"
+path = "gui/libs/lipos-designs"
+
+[[package]]
 name = "lipos-fonts"
 path = "gui/libs/lipos-fonts"
 

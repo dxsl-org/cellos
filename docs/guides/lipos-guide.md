@@ -71,7 +71,7 @@ fonts.draw_run(pixels, (width, height, stride), (x, y), &run, bgra, clip);
 
 ## Theming
 
-`lipos::theme::system()` is the session theme, set from the compositor's palette (`SystemPalette`: Light, Dark, Paper) by `appearance::sync`. Widgets read semantic colours from it, so an app that sets no colour follows the session. The palettes' contrast ratios are checked by tests in `gui/libs/lipos/src/theme.rs`.
+`lipos::theme::system()` is the session theme, set from the compositor's palette (`SystemPalette`: Light, Dark, Paper) by `appearance::sync`. On Cellos apps draw in Lipos's own design (`lipos_designs::LIPOS`): `ManagedSurfaceApp` sets it on every app that picked no design, and apps that paint their own pixels take colours from `lipos_cellos::design::theme()` (the session palette in that design). An app can still call `App::set_design` (Fluent, Material, Cupertino, Classic from `lipos-designs`) or `App::set_theme`. Widgets read semantic colours from it, so an app that sets no colour follows the session. The palettes' contrast ratios are checked by tests in `gui/libs/lipos/src/theme.rs`.
 
 Besides colours, a `Theme` carries design tokens that widgets read in layout and paint: `shape()` (control and panel corner radii, outline width), `metrics()` (button padding and minimum height, checkbox/radio/switch row height, indicator size, slider, scroll bar, list and menu row sizes), `state_layer()` (hover and pressed tint), `focus_ring()` and `elevation()` (popup and dialog shadows). The defaults reproduce the compact desktop look; `KioskTheme` overrides `metrics()` for touch-sized controls. The compositor and the shell apps still draw with `lipos_raster::CONTROL_RADIUS` / `PANEL_RADIUS`: the compositor clips window corners to the panel radius.
 

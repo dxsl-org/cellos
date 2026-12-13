@@ -2411,7 +2411,7 @@ jobs:
             -p service-hypervisor --target x86_64-unknown-linux-gnu
           # The graphical stack's own workspace (gui/Cargo.toml).
           cargo test --manifest-path gui/Cargo.toml --target-dir target \
-            -p lipos -p lipos-raster -p lipos-text -p lipos-fonts -p lipos-macros -p lipos-cellos \
+            -p lipos -p lipos-raster -p lipos-text -p lipos-fonts -p lipos-macros -p lipos-cellos -p lipos-designs \
             -p service-compositor -p service-activator \
             --target x86_64-unknown-linux-gnu
           # Lipos is platform-neutral: no Cellos crate may enter its build graph
