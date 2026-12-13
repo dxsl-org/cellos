@@ -77,6 +77,9 @@ pub const PAGES: &[Page] = &[
     p("comm", "compare two sorted files line by line", "comm [-123] FILE1 FILE2", &[
         "Column 1: lines only in FILE1, 2: only in FILE2, 3: in both. -N hides column N.",
     ]),
+    p("command", "run a command or describe it", "command [-v|-V] NAME [ARG...]", &[
+        "-v prints the name of a builtin or function or the path of a program; -V describes it like type. Otherwise runs NAME skipping a shell function of the same name.",
+    ]),
     p("completion", "show the last ssh completion record", "completion", &[]),
     p("continue", "start the next loop iteration", "continue", &[]),
     p("cp", "copy files and directories", "cp [-r] SOURCE... TARGET", &[]),
@@ -115,9 +118,15 @@ pub const PAGES: &[Page] = &[
         "mark, no operand lists them. NAME=VALUE CMD sets NAME for CMD only. PATH and OS",
         "are immutable system keys: set PATH as a shell variable (PATH=/data/bin:/home/u/bin).",
     ]),
+    p("expr", "evaluate an expression", "expr EXPRESSION", &[
+        "Operators | & < <= = != >= > + - * / % and STRING : REGEX (basic regex anchored at the start: the first \\(group\\) or the matched length); length, substr, index, match. Status 1 when the value is null or 0, 2 on an error.",
+    ]),
     p("false", "do nothing, unsuccessfully", "false", &[]),
     p("fg", "bring a job to the foreground (not supported)", "fg [%JOB]", &[
         "Cellos has no suspend/resume; prints a notice.",
+    ]),
+    p("file", "determine file type", "file [-b] FILE...", &[
+        "Looks at the first 1 KiB: ELF (class, byte order, type, machine), gzip, tar, zip, PNG, PDF, JPEG, wasm, scripts by their #! line, ASCII or UTF-8 text, else data.",
     ]),
     p("find", "search for files by name", "find [DIR] [-name PATTERN]", &[
         "Lists files below DIR (default .) whose name contains PATTERN, 16 levels deep.",
@@ -144,7 +153,13 @@ pub const PAGES: &[Page] = &[
         "-C adds the canonical ASCII column.",
     ]),
     p("history", "show or clear the command history", "history [-c] [N]", &[]),
+    p("hostname", "print the machine name", "hostname", &[
+        "Always cellos: there is no network naming service.",
+    ]),
     p("hv", "start the hypervisor cell", "hv [start]", &[]),
+    p("id", "print user and group ids", "id [-u|-g|-G] [-n]", &[
+        "Cellos has no user database: the session is uid and gid 1000, named after $USER (dev).",
+    ]),
     p("ifconfig", "show the network address", "ifconfig", &["Same as ip."]),
     p("ip", "show the network address", "ip", &[]),
     p("jobs", "list background jobs", "jobs", &[]),
@@ -179,11 +194,15 @@ pub const PAGES: &[Page] = &[
         "Like sha256sum. MD5 is for compatibility only, not for security.",
     ]),
     p("mkdir", "make directories", "mkdir [-p] [-v] DIR...", &[]),
+    p("mktemp", "create a unique temporary file or directory", "mktemp [-d] [-q] [-u] [-p DIR | -t] [TEMPLATE]", &[
+        "TEMPLATE ends in at least three X, replaced by random letters and digits. Default /tmp/tmp.XXXXXXXXXX; -p DIR or $TMPDIR sets the directory. -d makes a directory, -u only prints the name.",
+    ]),
     p("more", "page through text", "more [FILE...]", &["Same as less."]),
     p("mv", "move or rename files", "mv SOURCE... TARGET", &[]),
     p("nl", "number lines", "nl [-b a|t|n] [-w N] [-s SEP] [-v N] [-i N] [FILE...]", &[
         "Default -b t: number non-empty lines, width 6, a tab after the number.",
     ]),
+    p("nproc", "print the number of processors", "nproc [--all]", &[]),
     p("od", "dump bytes in octal, hex, decimal or characters", "od [-A o|x|d|n] [-t TYPE] [-b|-c|-x|-d|-o] [-v] [FILE...]", &[
         "TYPE is o, x, d or u with a size 1, 2, 4 or 8 (x1, u2...), or c.",
         "Default -t o2 with octal addresses; repeated lines print as * unless -v.",
@@ -191,6 +210,9 @@ pub const PAGES: &[Page] = &[
     p("paste", "merge lines of files", "paste [-s] [-d LIST] FILE...", &[
         "Joins the Nth lines of each FILE with tabs (or the -d characters in turn;",
         "\\0 is none). -s joins all lines of each FILE instead. - is stdin.",
+    ]),
+    p("patch", "apply a unified diff", "patch [-pN] [-R] [--dry-run] [-i PATCHFILE] [FILE]", &[
+        "Reads a unified diff (diff -u, git diff) from -i or stdin and applies each hunk, searching nearby lines when the file moved. /dev/null as a name creates or deletes a file. Fails with status 1 when a hunk does not apply; the file is then left unchanged.",
     ]),
     p("pkg", "install user programs into /data/bin", "pkg install FILE [NAME] | pkg remove NAME | pkg list | pkg info NAME|FILE", &[
         "Installed programs run with an empty capability ceiling.",
@@ -200,6 +222,9 @@ pub const PAGES: &[Page] = &[
     p("pwd", "print the working directory", "pwd", &[]),
     p("read", "read a line into a variable", "read [-s] [VAR]", &["-s does not echo."]),
     p("readlink", "print the target of symbolic links", "readlink PATH...", &[]),
+    p("realpath", "print the resolved absolute path", "realpath [-e|-m] [-s] [-q] PATH...", &[
+        "Folds . and .. and follows symbolic links (at most 40). -e: every component must exist; -m: none need to; default: all but the last. -s: do not follow links.",
+    ]),
     p("return", "end a function, script or sourced file", "return [N]", &[
         "N defaults to the last status.",
     ]),
@@ -261,13 +286,25 @@ pub const PAGES: &[Page] = &[
     p("test", "evaluate a condition", "test -f|-d|-e PATH  |  test -z|-n STRING  |  test A = B | A != B", &[
         "Status 0 true, 1 false.",
     ]),
+    p("time", "time a command", "time COMMAND [ARG...]", &[
+        "Prints the wall time (real) on stderr after the command ends; its status is kept.",
+    ]),
+    p("timeout", "run a command with a time limit", "timeout [-s SIG] [-k D] DURATION COMMAND [ARG...]", &[
+        "DURATION is a number with an optional s, m, h or d suffix. When it passes, the command is stopped as Ctrl-C would stop it and the status is 124. 0 disables the limit.",
+    ]),
     p("to", "typed stage: encode records", "... | to json|jsonl [--typed]  |  to text [--field NAME]", &[]),
     p("top", "live task and cell monitor", "top [-a] [-b] [-n COUNT] [-d SECS] [-o FIELD] [--tasks | --cell ID:GEN]", &[
         "-b prints text frames instead of the full-screen view; q quits.",
     ]),
     p("touch", "create empty files", "touch PATH...", &["An existing file is left unchanged."]),
     p("tr", "translate or delete characters", "tr [-d] [-s] SET1 [SET2]", &[]),
+    p("tree", "list a directory tree", "tree [-a] [-d] [-L LEVEL] [DIR...]", &[
+        "-a: show dotfiles; -d: directories only; -L: depth limit (at most 16).",
+    ]),
     p("true", "do nothing, successfully", "true", &[]),
+    p("type", "describe how a name would run", "type [-t|-p] NAME...", &[
+        "Shell keyword, builtin, function or program file, in the order the shell looks. -t prints only the kind, -p only a file's path.",
+    ]),
     p("unalias", "remove an alias", "unalias NAME", &[]),
     p("uname", "print system information", "uname [-a]", &[]),
     p("uniq", "drop repeated adjacent lines", "uniq [-c] [-d] [-u] [FILE]", &[]),
@@ -276,11 +313,17 @@ pub const PAGES: &[Page] = &[
     p("vappend", "append text to a file", "vappend PATH TEXT...", &[]),
     p("vcat", "print a file through the VFS", "vcat PATH", &[]),
     p("vwrite", "write text to a file", "vwrite PATH TEXT...", &[]),
+    p("watch", "run a command repeatedly, full screen", "watch [-n SECONDS] [-t] COMMAND", &[
+        "Redraws the command's output every 2 seconds (-n) until Ctrl-C. -t hides the title line. Needs the interactive terminal.",
+    ]),
     p("wc", "count lines, words and bytes", "wc [-l] [-w] [-c] [FILE]", &[]),
     p("where", "typed stage: keep matching records", "... | where FIELD OP VALUE", &[
         "OP is ==, !=, <, <=, > or >=.",
     ]),
     p("which", "show where a command comes from", "which NAME...", &[]),
+    p("whoami", "print the session user", "whoami", &[
+        "$USER, or dev when unset.",
+    ]),
     p("xargs", "build and run commands from stdin", "xargs [-0] [-r] [-n MAX] [COMMAND [ARG...]]", &[
         "Status 123 a run failed, 124 a run was 255, 126/127 stop.",
     ]),

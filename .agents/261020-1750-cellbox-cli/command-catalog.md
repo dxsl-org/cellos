@@ -265,6 +265,21 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `strings` | InSuite |
 | builtin | `yes` | InSuite |
 | builtin | `split` | InSuite |
+| builtin | `realpath` | InSuite |
+| builtin | `mktemp` | InSuite |
+| builtin | `expr` | InSuite |
+| builtin | `patch` | InSuite |
+| builtin | `file` | InSuite |
+| builtin | `tree` | InSuite |
+| builtin | `hostname` | InSuite |
+| builtin | `whoami` | InSuite |
+| builtin | `id` | InSuite |
+| builtin | `nproc` | InSuite |
+| builtin | `type` | InSuite |
+| builtin | `time` | InSuite |
+| builtin | `timeout` | InSuite |
+| builtin | `watch` | InSuite |
+| builtin | `command` | InSuite |
 | sys-tool | `ls` | RetainedWorker |
 | sys-tool | `cat` | RetainedWorker |
 | sys-tool | `echo` | RetainedWorker |
@@ -391,6 +406,17 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `strings` | Run (reads stdin) |
 | `yes` | Run |
 | `split` | Run (reads stdin) |
+| `realpath` | Run |
+| `mktemp` | Run |
+| `expr` | Run |
+| `patch` | Run (reads stdin) |
+| `file` | Run |
+| `tree` | Run |
+| `hostname` | Run |
+| `whoami` | Run |
+| `id` | Run |
+| `nproc` | Run |
+| `type` | Run |
 | `alias` | Refused 2: shell state |
 | `unalias` | Refused 2: shell state |
 | `cd` | Refused 2: shell state |
@@ -416,6 +442,10 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `hv` | Refused 2: launches a Cell |
 | `xargs` | Refused 2: launches a Cell |
 | `sh` | Refused 2: launches a Cell |
+| `time` | Refused 2: launches a Cell |
+| `timeout` | Refused 2: launches a Cell |
+| `watch` | Refused 2: launches a Cell |
+| `command` | Refused 2: launches a Cell |
 | `ssh` | ssh client child entry |
 | `select` | Refused 2: pipeline stage |
 | `where` | Refused 2: pipeline stage |

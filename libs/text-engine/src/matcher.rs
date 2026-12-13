@@ -117,6 +117,117 @@ impl CompiledPattern {
     }
 }
 
+/// Result of [`bre_prefix_match`]: `expr`'s value for `STRING : REGEX`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrefixMatch {
+    /// The pattern has no group: characters matched (0 when it does not match).
+    Length(usize),
+    /// The pattern has a group: the text of the first one (empty when it does not match).
+    Group(String),
+}
+
+/// `expr STRING : REGEX`: match the POSIX basic `pattern` against the start of `text`.
+/// `\(…\)`, `\{m,n\}`, `\+`, `\?` and `\|` are the GNU BRE operators; bare `( ) { } + ? |`
+/// are literals; `*` first in the pattern or a group is literal. Same limits as
+/// [`CompiledPattern`].
+pub fn bre_prefix_match(pattern: &str, text: &str) -> Result<PrefixMatch, PatternError> {
+    use regex_automata::{Anchored, Input};
+    let ere = bre_to_ere(pattern);
+    if ere.len() > MAX_PATTERN_BYTES {
+        return Err(PatternError::TooLong);
+    }
+    let syntax_cfg = syntax::Config::new()
+        .unicode(false)
+        .utf8(false)
+        .nest_limit(MAX_AST_DEPTH);
+    let hir = syntax::parse_with(&ere, &syntax_cfg).map_err(|_| PatternError::Invalid)?;
+    validate_hir(&hir)?;
+    let regex = Regex::builder()
+        .syntax(syntax_cfg)
+        .build(&ere)
+        .map_err(|_| PatternError::Invalid)?;
+    let mut caps = regex.create_captures();
+    regex.search_captures(&Input::new(text).anchored(Anchored::Yes), &mut caps);
+    let group = |span: Option<regex_automata::Span>| {
+        span.map(|s| String::from_utf8_lossy(&text.as_bytes()[s.start..s.end]).into_owned())
+    };
+    if regex.captures_len() > 1 {
+        return Ok(PrefixMatch::Group(
+            caps.is_match()
+                .then(|| group(caps.get_group(1)))
+                .flatten()
+                .unwrap_or_default(),
+        ));
+    }
+    Ok(PrefixMatch::Length(
+        group(caps.get_match().map(|m| m.span())).map_or(0, |matched| matched.chars().count()),
+    ))
+}
+
+/// A POSIX BRE (with the GNU `\+ \? \|` extensions) as the ERE syntax of `regex_syntax`.
+fn bre_to_ere(bre: &str) -> String {
+    let mut out = String::new();
+    let mut chars = bre.chars().peekable();
+    // `*` is literal at the start of the pattern or of a group.
+    let mut at_start = true;
+    while let Some(ch) = chars.next() {
+        let start = core::mem::replace(&mut at_start, false);
+        match ch {
+            '\\' => match chars.next() {
+                Some(c @ ('(' | ')' | '{' | '}' | '|' | '+' | '?')) => {
+                    out.push(c);
+                    at_start = c == '(' || c == '|';
+                }
+                Some(c) => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                None => out.push_str("\\\\"),
+            },
+            '(' | ')' | '{' | '}' | '|' | '+' | '?' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '*' if start => out.push_str("\\*"),
+            '[' => {
+                // A bracket expression is copied as is; a leading `^` and `]` belong to it.
+                out.push('[');
+                if chars.peek() == Some(&'^') {
+                    out.push(chars.next().unwrap_or('^'));
+                }
+                if chars.peek() == Some(&']') {
+                    chars.next();
+                    out.push_str("\\]");
+                }
+                while let Some(c) = chars.next() {
+                    if c == '[' && chars.peek() == Some(&':') {
+                        // `[:alpha:]` and the other named classes.
+                        out.push('[');
+                        for d in chars.by_ref() {
+                            out.push(d);
+                            if d == ']' {
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    // POSIX brackets have no escapes or set operators: quote what the
+                    // regex syntax would read as one.
+                    if matches!(c, '\\' | '[' | '&' | '~') {
+                        out.push('\\');
+                    }
+                    out.push(c);
+                    if c == ']' {
+                        break;
+                    }
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn validate_hir(hir: &Hir) -> Result<(), PatternError> {
     match hir.kind() {
         HirKind::Empty | HirKind::Literal(_) | HirKind::Class(_) => Ok(()),
@@ -145,6 +256,10 @@ fn validate_hir(hir: &Hir) -> Result<(), PatternError> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "matcher/tests.rs"]
+mod tests;
 
 fn contains_insensitive(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {

@@ -144,7 +144,7 @@ pub fn prompt_text() -> String {
         return String::from(DEFAULT_PROMPT);
     };
     let cwd = crate::cmd_cwd::get_shell_cwd().unwrap_or_default();
-    let user = crate::shell_state::get_var("USER").unwrap_or_else(|| String::from("dev"));
+    let user = crate::cmd_sys::session_user();
     let prompt = expand_prompt(&ps1, &cwd, &crate::cmd_cwd::home(), &user);
     if prompt.len() > PROMPT_MAX {
         String::from(DEFAULT_PROMPT)
@@ -189,7 +189,7 @@ pub fn expand_prompt(ps1: &str, cwd: &str, home: &str, user: &str) -> String {
                 out.push_str(last);
             }
             Some('u') => out.push_str(user),
-            Some('h') | Some('H') => out.push_str("cellos"),
+            Some('h') | Some('H') => out.push_str(crate::cmd_sys::HOSTNAME),
             Some('$') => out.push('$'),
             Some('n') => out.push('\n'),
             Some('e') => out.push('\x1b'),
@@ -680,7 +680,18 @@ fn command_position(before: &str) -> bool {
         .unwrap_or("");
     matches!(
         last,
-        "then" | "do" | "else" | "which" | "man" | "time" | "xargs" | "watch" | "exec"
+        "then"
+            | "do"
+            | "else"
+            | "which"
+            | "man"
+            | "time"
+            | "xargs"
+            | "watch"
+            | "exec"
+            | "timeout"
+            | "command"
+            | "type"
     )
 }
 

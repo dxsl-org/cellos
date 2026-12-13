@@ -627,6 +627,10 @@ fn pipeline_parent() -> Result<terminal_sdk::stream::OperationRef, Status> {
 /// A one-shot has no terminal: nothing is written (CBX-29, no screen control to a
 /// non-terminal).
 pub fn shell_console(text: &str) {
+    // A command `timeout` stopped is not echoed as an interrupt.
+    if text == "^C\n" && crate::cmd_wrap::timed_out() {
+        return;
+    }
     if serial_active() {
         if terminal_stdout(text.as_bytes()).is_err() {
             let _ = syscall::sys_log("shell: terminal output delivery failed\n");
@@ -1269,6 +1273,21 @@ pub const BUILTINS: &[&str] = &[
     "strings",
     "yes",
     "split",
+    "realpath",
+    "mktemp",
+    "expr",
+    "patch",
+    "file",
+    "tree",
+    "hostname",
+    "whoami",
+    "id",
+    "nproc",
+    "type",
+    "time",
+    "timeout",
+    "watch",
+    "command",
 ];
 
 // ── Shell-global state ────────────────────────────────────────────────────────
@@ -2358,7 +2377,8 @@ pub(crate) fn job_latch() -> Rc<InterruptLatch> {
     InterruptLatch::new(Box::new(move || {
         let seen = poll_session_interrupt(&mut enabled);
         crate::bgjobs::relay_during_foreground();
-        seen
+        // A passed `timeout` deadline stops the job exactly like Ctrl-C.
+        seen || crate::cmd_wrap::deadline_passed()
     }))
 }
 
@@ -3317,6 +3337,17 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "strings" => Status(crate::cmd_util::cmd_strings),
         "yes" => Status(crate::cmd_util::cmd_yes),
         "split" => Status(crate::cmd_util::cmd_split),
+        "realpath" => Status(crate::cmd_tools::cmd_realpath),
+        "mktemp" => Status(crate::cmd_tools::cmd_mktemp),
+        "expr" => Status(crate::cmd_tools::cmd_expr),
+        "patch" => Status(crate::cmd_tools::cmd_patch),
+        "file" => Status(crate::cmd_tools::cmd_file),
+        "tree" => Status(crate::cmd_tools::cmd_tree),
+        "hostname" => Status(crate::cmd_sys::cmd_hostname),
+        "whoami" => Status(crate::cmd_sys::cmd_whoami),
+        "id" => Status(crate::cmd_sys::cmd_id),
+        "nproc" => Status(crate::cmd_sys::cmd_nproc),
+        "type" => Status(crate::cmd_wrap::cmd_type),
         "help" => Status(|_| crate::commands::cmd_help().map(|_| 0).unwrap_or(1)),
         "test" => Status(|args| {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -3478,6 +3509,22 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
 
     match prog {
         "xargs" => cmd_xargs(args, jobs),
+        "time" => crate::cmd_wrap::cmd_time(args, &mut |p, a| dispatch_builtin(p, a, jobs)),
+        "timeout" => crate::cmd_wrap::cmd_timeout(args, &mut |p, a| dispatch_builtin(p, a, jobs)),
+        "watch" => {
+            crate::cmd_wrap::cmd_watch(args, &mut |line| execute(&crate::parser::parse(line), jobs))
+        }
+        "command" => {
+            let jobs = core::cell::RefCell::new(jobs);
+            crate::cmd_wrap::cmd_command(
+                args,
+                &mut |p, a| dispatch_builtin(p, a, &mut jobs.borrow_mut()),
+                &mut |p, a| match script_text(p) {
+                    Some(text) => run_script(p, &text, a.to_vec(), &mut jobs.borrow_mut()),
+                    None => spawn_external(p, a),
+                },
+            )
+        }
         "ssh" => crate::ssh::cmd_ssh(args),
         "completion" => cmd_completion(args),
         "hv" => cmd_hv(args),
@@ -4164,7 +4211,7 @@ fn wait_foreground(tid: usize) -> i32 {
         }
         // A child the kernel will not stop (it holds block-I/O or network
         // rights, or is mid-swap) keeps running: keep waiting.
-        if poll_legacy_interrupt()
+        if (poll_legacy_interrupt() || crate::cmd_wrap::deadline_passed())
             && matches!(syscall::sys_force_exit(tid), syscall::SyscallResult::Ok(_))
         {
             // Consume the death record the kill queued, so the next prompt's
@@ -5889,7 +5936,13 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
     };
     // Input-owner trust prompt (D79-13): drawn here, the session's only output path.
     let mut prompt = OwnerPrompt::default();
+    // A passed `timeout` deadline cancels the child once, as the input owner does on Ctrl-C.
+    let mut deadline_cancelled = false;
     loop {
+        if !deadline_cancelled && crate::cmd_wrap::deadline_passed() {
+            deadline_cancelled = true;
+            let _ = session.cancel_foreground(&child, 2);
+        }
         // A failed prompt handshake (`poll` gives up once) leaves input withholding this child's
         // input: the child is cancelled, retried every turn until the cancellation is in or
         // restoration is observed below, which ends the quarantine and the confirmation.

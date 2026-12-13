@@ -138,6 +138,17 @@ pub const TABLE: &[(&str, Class)] = &[
     ("strings", Class::Run),
     ("yes", Class::Run),
     ("split", Class::Run),
+    ("realpath", Class::Run),
+    ("mktemp", Class::Run),
+    ("expr", Class::Run),
+    ("patch", Class::Run),
+    ("file", Class::Run),
+    ("tree", Class::Run),
+    ("hostname", Class::Run),
+    ("whoami", Class::Run),
+    ("id", Class::Run),
+    ("nproc", Class::Run),
+    ("type", Class::Run),
     ("alias", Class::State),
     ("unalias", Class::State),
     ("cd", Class::State),
@@ -165,6 +176,14 @@ pub const TABLE: &[(&str, Class)] = &[
     ("xargs", Class::Launch),
     // Runs scripts, which may launch Cells (`cellbox sh` itself is the shell entry).
     ("sh", Class::Launch),
+    // Runs a command, which may be a Cell, and times it.
+    ("time", Class::Launch),
+    // Runs a command, which may be a Cell, under a deadline.
+    ("timeout", Class::Launch),
+    // Runs a command line, which may start a Cell, repeatedly.
+    ("watch", Class::Launch),
+    // Runs a command, which may be a Cell, bypassing functions.
+    ("command", Class::Launch),
     ("ssh", Class::Reserved),
     ("select", Class::Stage),
     ("where", Class::Stage),
@@ -219,6 +238,7 @@ pub const STDIN_CONSUMERS: &[&str] = &[
     "od",
     "strings",
     "split",
+    "patch",
 ];
 
 /// True when `name`'s row may read the Stdin grant.
@@ -572,7 +592,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 115);
+        assert_eq!(TABLE.len(), 130);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -583,7 +603,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [83, 20, 1, 4, 1, 6]
+            [94, 20, 1, 8, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));
@@ -767,6 +787,7 @@ mod tests {
             "od",
             "strings",
             "split",
+            "patch",
         ]
         .into_iter()
         .collect();

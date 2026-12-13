@@ -288,6 +288,21 @@ const BUILTINS: &[&str] = &[
     "strings",
     "yes",
     "split",
+    "realpath",
+    "mktemp",
+    "expr",
+    "patch",
+    "file",
+    "tree",
+    "hostname",
+    "whoami",
+    "id",
+    "nproc",
+    "type",
+    "time",
+    "timeout",
+    "watch",
+    "command",
 ];
 
 fn is_assignment(argv: &[String]) -> bool {

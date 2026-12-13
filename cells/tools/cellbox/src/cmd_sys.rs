@@ -1,4 +1,5 @@
-//! System-information shell built-ins: pwd, uname, date, free, env.
+//! System-information shell built-ins: pwd, uname, date, free, env, hostname, whoami,
+//! id, nproc.
 
 use ostd::prelude::*;
 use ostd::service::provider_tid;
@@ -160,6 +161,82 @@ fn sleep_delay_ns(operand: &str) -> Option<u64> {
     Some(secs.saturating_mul(1_000_000_000))
 }
 
+// ─── identity: hostname, whoami, id, nproc ────────────────────────────────────
+
+/// The machine name: fixed, there is no network naming service (the prompt's `\h`).
+pub const HOSTNAME: &str = "cellos";
+/// The session user while `USER` is unset (the prompt's `\u`).
+pub const DEFAULT_USER: &str = "dev";
+/// The numeric id `id` reports. Cellos has no POSIX user database; scripts that
+/// parse `id -u` get one stable non-root number.
+pub const SESSION_ID: u32 = 1000;
+
+/// The session user: `USER` when set and non-empty, else [`DEFAULT_USER`].
+pub fn session_user() -> alloc::string::String {
+    crate::shell_state::get_var("USER")
+        .filter(|user| !user.is_empty())
+        .unwrap_or_else(|| alloc::string::String::from(DEFAULT_USER))
+}
+
+/// `id [-u|-g|-G] [-n]` output for `user`; `None` for an unknown option.
+pub fn id_line(user: &str, args: &[alloc::string::String]) -> Option<alloc::string::String> {
+    let (mut field, mut names) = (false, false);
+    for arg in args {
+        match arg.as_str() {
+            "-u" | "-g" | "-G" => field = true,
+            "-n" => names = true,
+            _ => return None,
+        }
+    }
+    Some(match (field, names) {
+        (true, true) => alloc::string::String::from(user),
+        (true, false) => alloc::format!("{SESSION_ID}"),
+        (false, _) => alloc::format!(
+            "uid={SESSION_ID}({user}) gid={SESSION_ID}({user}) groups={SESSION_ID}({user})"
+        ),
+    })
+}
+
+pub fn cmd_hostname(args: &[alloc::string::String]) -> i32 {
+    if !args.is_empty() {
+        crate::executor::shell_stderrln("hostname: the host name is fixed");
+        return 1;
+    }
+    crate::executor::shell_println(HOSTNAME);
+    0
+}
+
+pub fn cmd_whoami(args: &[alloc::string::String]) -> i32 {
+    if !args.is_empty() {
+        crate::executor::shell_stderrln("Usage: whoami");
+        return 2;
+    }
+    crate::executor::shell_println(&session_user());
+    0
+}
+
+pub fn cmd_id(args: &[alloc::string::String]) -> i32 {
+    match id_line(&session_user(), args) {
+        Some(line) => {
+            crate::executor::shell_println(&line);
+            0
+        }
+        None => {
+            crate::executor::shell_stderrln("Usage: id [-u|-g|-G] [-n]");
+            2
+        }
+    }
+}
+
+pub fn cmd_nproc(args: &[alloc::string::String]) -> i32 {
+    if args.iter().any(|a| a != "--all") {
+        crate::executor::shell_stderrln("Usage: nproc [--all]");
+        return 2;
+    }
+    crate::executor::shell_println(&alloc::format!("{}", syscall::sys_get_cpu_count().max(1)));
+    0
+}
+
 /// `blktest` — attempt a raw block read from the shell cell (a non-VFS cell).
 ///
 /// Prints `"blkio: denied"` when Phase G's capability gate correctly rejects the
@@ -177,7 +254,25 @@ pub fn cmd_blkio_test(_args: crate::text_engine::args::LegacyArgs<'_>) -> ViResu
 
 #[cfg(test)]
 mod tests {
-    use super::{sleep_delay_ns, sleep_status, validated_kib};
+    use super::{id_line, sleep_delay_ns, sleep_status, validated_kib};
+    use alloc::string::String;
+
+    #[test]
+    fn id_prints_the_fixed_session_ids() {
+        let s = |w: &[&str]| {
+            w.iter()
+                .map(|x| String::from(*x))
+                .collect::<alloc::vec::Vec<_>>()
+        };
+        assert_eq!(
+            id_line("dev", &[]).as_deref(),
+            Some("uid=1000(dev) gid=1000(dev) groups=1000(dev)")
+        );
+        assert_eq!(id_line("ann", &s(&["-u"])).as_deref(), Some("1000"));
+        assert_eq!(id_line("ann", &s(&["-un"])), None);
+        assert_eq!(id_line("ann", &s(&["-u", "-n"])).as_deref(), Some("ann"));
+        assert_eq!(id_line("ann", &s(&["-x"])), None);
+    }
 
     #[test]
     fn sleep_returns_130_when_interrupted_and_0_when_elapsed() {
