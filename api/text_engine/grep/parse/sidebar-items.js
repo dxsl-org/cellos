@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ParseError"],"fn":["parse"],"struct":["Config"],"type":["PatternFileReader"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_CONTEXT"],"enum":["ParseError"],"fn":["parse"],"struct":["Config"],"type":["PatternFileReader"]};

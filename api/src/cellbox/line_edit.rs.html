@@ -144,7 +144,7 @@
 <a href=#144 id=144 data-nosnippet>144</a>        <span class="kw">return </span>String::from(DEFAULT_PROMPT);
 <a href=#145 id=145 data-nosnippet>145</a>    };
 <a href=#146 id=146 data-nosnippet>146</a>    <span class="kw">let </span>cwd = <span class="kw">crate</span>::cmd_cwd::get_shell_cwd().unwrap_or_default();
-<a href=#147 id=147 data-nosnippet>147</a>    <span class="kw">let </span>user = <span class="kw">crate</span>::shell_state::get_var(<span class="string">"USER"</span>).unwrap_or_else(|| String::from(<span class="string">"dev"</span>));
+<a href=#147 id=147 data-nosnippet>147</a>    <span class="kw">let </span>user = <span class="kw">crate</span>::cmd_sys::session_user();
 <a href=#148 id=148 data-nosnippet>148</a>    <span class="kw">let </span>prompt = expand_prompt(<span class="kw-2">&amp;</span>ps1, <span class="kw-2">&amp;</span>cwd, <span class="kw-2">&amp;</span><span class="kw">crate</span>::cmd_cwd::home(), <span class="kw-2">&amp;</span>user);
 <a href=#149 id=149 data-nosnippet>149</a>    <span class="kw">if </span>prompt.len() &gt; PROMPT_MAX {
 <a href=#150 id=150 data-nosnippet>150</a>        String::from(DEFAULT_PROMPT)
@@ -189,7 +189,7 @@
 <a href=#189 id=189 data-nosnippet>189</a>                out.push_str(last);
 <a href=#190 id=190 data-nosnippet>190</a>            }
 <a href=#191 id=191 data-nosnippet>191</a>            <span class="prelude-val">Some</span>(<span class="string">'u'</span>) =&gt; out.push_str(user),
-<a href=#192 id=192 data-nosnippet>192</a>            <span class="prelude-val">Some</span>(<span class="string">'h'</span>) | <span class="prelude-val">Some</span>(<span class="string">'H'</span>) =&gt; out.push_str(<span class="string">"cellos"</span>),
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="prelude-val">Some</span>(<span class="string">'h'</span>) | <span class="prelude-val">Some</span>(<span class="string">'H'</span>) =&gt; out.push_str(<span class="kw">crate</span>::cmd_sys::HOSTNAME),
 <a href=#193 id=193 data-nosnippet>193</a>            <span class="prelude-val">Some</span>(<span class="string">'$'</span>) =&gt; out.push(<span class="string">'$'</span>),
 <a href=#194 id=194 data-nosnippet>194</a>            <span class="prelude-val">Some</span>(<span class="string">'n'</span>) =&gt; out.push(<span class="string">'\n'</span>),
 <a href=#195 id=195 data-nosnippet>195</a>            <span class="prelude-val">Some</span>(<span class="string">'e'</span>) =&gt; out.push(<span class="string">'\x1b'</span>),
@@ -680,489 +680,500 @@
 <a href=#680 id=680 data-nosnippet>680</a>        .unwrap_or(<span class="string">""</span>);
 <a href=#681 id=681 data-nosnippet>681</a>    <span class="macro">matches!</span>(
 <a href=#682 id=682 data-nosnippet>682</a>        last,
-<a href=#683 id=683 data-nosnippet>683</a>        <span class="string">"then" </span>| <span class="string">"do" </span>| <span class="string">"else" </span>| <span class="string">"which" </span>| <span class="string">"man" </span>| <span class="string">"time" </span>| <span class="string">"xargs" </span>| <span class="string">"watch" </span>| <span class="string">"exec"
-<a href=#684 id=684 data-nosnippet>684</a>    </span>)
-<a href=#685 id=685 data-nosnippet>685</a>}
-<a href=#686 id=686 data-nosnippet>686</a>
-<a href=#687 id=687 data-nosnippet>687</a><span class="doccomment">/// A completion directory with a leading `~/` looked up under `/data/`.
-<a href=#688 id=688 data-nosnippet>688</a></span><span class="kw">fn </span>home_path(dir: <span class="kw-2">&amp;</span>str) -&gt; String {
-<a href=#689 id=689 data-nosnippet>689</a>    <span class="kw">match </span>dir.strip_prefix(<span class="string">"~/"</span>) {
-<a href=#690 id=690 data-nosnippet>690</a>        <span class="prelude-val">Some</span>(rest) =&gt; <span class="macro">format!</span>(<span class="string">"{}/{rest}"</span>, <span class="kw">crate</span>::cmd_cwd::HOME),
-<a href=#691 id=691 data-nosnippet>691</a>        <span class="prelude-val">None </span>=&gt; String::from(dir),
-<a href=#692 id=692 data-nosnippet>692</a>    }
-<a href=#693 id=693 data-nosnippet>693</a>}
-<a href=#694 id=694 data-nosnippet>694</a>
-<a href=#695 id=695 data-nosnippet>695</a><span class="kw">fn </span>common_prefix&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">mut </span>words: <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str&gt;) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str {
-<a href=#696 id=696 data-nosnippet>696</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(first) = words.next() <span class="kw">else </span>{
-<a href=#697 id=697 data-nosnippet>697</a>        <span class="kw">return </span><span class="string">""</span>;
-<a href=#698 id=698 data-nosnippet>698</a>    };
-<a href=#699 id=699 data-nosnippet>699</a>    <span class="kw">let </span><span class="kw-2">mut </span>len = first.len();
-<a href=#700 id=700 data-nosnippet>700</a>    <span class="kw">for </span>word <span class="kw">in </span>words {
-<a href=#701 id=701 data-nosnippet>701</a>        len = first
-<a href=#702 id=702 data-nosnippet>702</a>            .char_indices()
-<a href=#703 id=703 data-nosnippet>703</a>            .zip(word.chars())
-<a href=#704 id=704 data-nosnippet>704</a>            .find(|((<span class="kw">_</span>, a), b)| a != b)
-<a href=#705 id=705 data-nosnippet>705</a>            .map_or(len.min(word.len()), |((i, <span class="kw">_</span>), <span class="kw">_</span>)| i)
-<a href=#706 id=706 data-nosnippet>706</a>            .min(len);
-<a href=#707 id=707 data-nosnippet>707</a>    }
-<a href=#708 id=708 data-nosnippet>708</a>    <span class="kw-2">&amp;</span>first[..len]
-<a href=#709 id=709 data-nosnippet>709</a>}
-<a href=#710 id=710 data-nosnippet>710</a>
-<a href=#711 id=711 data-nosnippet>711</a><span class="doccomment">/// Display columns of `text` on the terminal: escape sequences take none.
-<a href=#712 id=712 data-nosnippet>712</a></span><span class="kw">pub fn </span>display_width(text: <span class="kw-2">&amp;</span>str) -&gt; usize {
-<a href=#713 id=713 data-nosnippet>713</a>    <span class="kw">let </span><span class="kw-2">mut </span>width = <span class="number">0</span>;
-<a href=#714 id=714 data-nosnippet>714</a>    <span class="kw">let </span><span class="kw-2">mut </span>chars = text.chars();
-<a href=#715 id=715 data-nosnippet>715</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(c) = chars.next() {
-<a href=#716 id=716 data-nosnippet>716</a>        <span class="kw">if </span>c == <span class="string">'\x1b' </span>{
-<a href=#717 id=717 data-nosnippet>717</a>            <span class="kw">if </span>chars.next() == <span class="prelude-val">Some</span>(<span class="string">'['</span>) {
-<a href=#718 id=718 data-nosnippet>718</a>                <span class="kw">for </span>c <span class="kw">in </span>chars.by_ref() {
-<a href=#719 id=719 data-nosnippet>719</a>                    <span class="kw">if </span>(<span class="string">'\x40'</span>..=<span class="string">'\x7e'</span>).contains(<span class="kw-2">&amp;</span>c) {
-<a href=#720 id=720 data-nosnippet>720</a>                        <span class="kw">break</span>;
-<a href=#721 id=721 data-nosnippet>721</a>                    }
-<a href=#722 id=722 data-nosnippet>722</a>                }
-<a href=#723 id=723 data-nosnippet>723</a>            }
-<a href=#724 id=724 data-nosnippet>724</a>            <span class="kw">continue</span>;
-<a href=#725 id=725 data-nosnippet>725</a>        }
-<a href=#726 id=726 data-nosnippet>726</a>        width += <span class="kw">crate</span>::edit::cell_width(c);
-<a href=#727 id=727 data-nosnippet>727</a>    }
-<a href=#728 id=728 data-nosnippet>728</a>    width
-<a href=#729 id=729 data-nosnippet>729</a>}
-<a href=#730 id=730 data-nosnippet>730</a>
-<a href=#731 id=731 data-nosnippet>731</a><span class="doccomment">/// Candidates in rows of columns fitting `cols`, at most [`LIST_MAX`] of them.
-<a href=#732 id=732 data-nosnippet>732</a></span><span class="kw">pub fn </span>format_list(names: <span class="kw-2">&amp;</span>[String], cols: usize) -&gt; String {
-<a href=#733 id=733 data-nosnippet>733</a>    <span class="kw">let </span>shown = <span class="kw-2">&amp;</span>names[..names.len().min(LIST_MAX)];
-<a href=#734 id=734 data-nosnippet>734</a>    <span class="kw">let </span>width = shown.iter().map(|n| display_width(n)).max().unwrap_or(<span class="number">0</span>) + <span class="number">2</span>;
-<a href=#735 id=735 data-nosnippet>735</a>    <span class="kw">let </span>per_row = (cols / width).max(<span class="number">1</span>);
-<a href=#736 id=736 data-nosnippet>736</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = String::new();
-<a href=#737 id=737 data-nosnippet>737</a>    <span class="kw">for </span>row <span class="kw">in </span>shown.chunks(per_row) {
-<a href=#738 id=738 data-nosnippet>738</a>        <span class="kw">for </span>(i, name) <span class="kw">in </span>row.iter().enumerate() {
-<a href=#739 id=739 data-nosnippet>739</a>            out.push_str(name);
-<a href=#740 id=740 data-nosnippet>740</a>            <span class="kw">if </span>i + <span class="number">1 </span>&lt; row.len() {
-<a href=#741 id=741 data-nosnippet>741</a>                <span class="kw">for _ in </span>display_width(name)..width {
-<a href=#742 id=742 data-nosnippet>742</a>                    out.push(<span class="string">' '</span>);
-<a href=#743 id=743 data-nosnippet>743</a>                }
-<a href=#744 id=744 data-nosnippet>744</a>            }
-<a href=#745 id=745 data-nosnippet>745</a>        }
-<a href=#746 id=746 data-nosnippet>746</a>        out.push(<span class="string">'\n'</span>);
-<a href=#747 id=747 data-nosnippet>747</a>    }
-<a href=#748 id=748 data-nosnippet>748</a>    <span class="kw">if </span>names.len() &gt; shown.len() {
-<a href=#749 id=749 data-nosnippet>749</a>        out.push_str(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"... and {} more\n"</span>, names.len() - shown.len()));
-<a href=#750 id=750 data-nosnippet>750</a>    }
-<a href=#751 id=751 data-nosnippet>751</a>    out
-<a href=#752 id=752 data-nosnippet>752</a>}
-<a href=#753 id=753 data-nosnippet>753</a>
-<a href=#754 id=754 data-nosnippet>754</a><span class="doccomment">/// Draws the prompt line, wrapped at `cols`, and remembers the row of the cursor relative
-<a href=#755 id=755 data-nosnippet>755</a>/// to the prompt's first row so the next draw starts there.
-<a href=#756 id=756 data-nosnippet>756</a></span><span class="kw">pub struct </span>Renderer {
-<a href=#757 id=757 data-nosnippet>757</a>    cols: usize,
-<a href=#758 id=758 data-nosnippet>758</a>    row: usize,
-<a href=#759 id=759 data-nosnippet>759</a>}
-<a href=#760 id=760 data-nosnippet>760</a>
-<a href=#761 id=761 data-nosnippet>761</a><span class="kw">impl </span>Renderer {
-<a href=#762 id=762 data-nosnippet>762</a>    <span class="kw">pub fn </span>new(cols: usize) -&gt; <span class="self">Self </span>{
-<a href=#763 id=763 data-nosnippet>763</a>        <span class="self">Self </span>{
-<a href=#764 id=764 data-nosnippet>764</a>            cols: <span class="kw">if </span>cols == <span class="number">0 </span>{ <span class="number">80 </span>} <span class="kw">else </span>{ cols },
-<a href=#765 id=765 data-nosnippet>765</a>            row: <span class="number">0</span>,
-<a href=#766 id=766 data-nosnippet>766</a>        }
-<a href=#767 id=767 data-nosnippet>767</a>    }
-<a href=#768 id=768 data-nosnippet>768</a>
-<a href=#769 id=769 data-nosnippet>769</a>    <span class="kw">pub fn </span>set_cols(<span class="kw-2">&amp;mut </span><span class="self">self</span>, cols: usize) {
-<a href=#770 id=770 data-nosnippet>770</a>        <span class="kw">if </span>cols != <span class="number">0 </span>{
-<a href=#771 id=771 data-nosnippet>771</a>            <span class="self">self</span>.cols = cols;
-<a href=#772 id=772 data-nosnippet>772</a>        }
-<a href=#773 id=773 data-nosnippet>773</a>    }
-<a href=#774 id=774 data-nosnippet>774</a>
-<a href=#775 id=775 data-nosnippet>775</a>    <span class="doccomment">/// The cursor is at the start of a fresh row (after a newline or a cleared screen).
-<a href=#776 id=776 data-nosnippet>776</a>    </span><span class="kw">pub fn </span>reset(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#777 id=777 data-nosnippet>777</a>        <span class="self">self</span>.row = <span class="number">0</span>;
+<a href=#683 id=683 data-nosnippet>683</a>        <span class="string">"then"
+<a href=#684 id=684 data-nosnippet>684</a>            </span>| <span class="string">"do"
+<a href=#685 id=685 data-nosnippet>685</a>            </span>| <span class="string">"else"
+<a href=#686 id=686 data-nosnippet>686</a>            </span>| <span class="string">"which"
+<a href=#687 id=687 data-nosnippet>687</a>            </span>| <span class="string">"man"
+<a href=#688 id=688 data-nosnippet>688</a>            </span>| <span class="string">"time"
+<a href=#689 id=689 data-nosnippet>689</a>            </span>| <span class="string">"xargs"
+<a href=#690 id=690 data-nosnippet>690</a>            </span>| <span class="string">"watch"
+<a href=#691 id=691 data-nosnippet>691</a>            </span>| <span class="string">"exec"
+<a href=#692 id=692 data-nosnippet>692</a>            </span>| <span class="string">"timeout"
+<a href=#693 id=693 data-nosnippet>693</a>            </span>| <span class="string">"command"
+<a href=#694 id=694 data-nosnippet>694</a>            </span>| <span class="string">"type"
+<a href=#695 id=695 data-nosnippet>695</a>    </span>)
+<a href=#696 id=696 data-nosnippet>696</a>}
+<a href=#697 id=697 data-nosnippet>697</a>
+<a href=#698 id=698 data-nosnippet>698</a><span class="doccomment">/// A completion directory with a leading `~/` looked up under `/data/`.
+<a href=#699 id=699 data-nosnippet>699</a></span><span class="kw">fn </span>home_path(dir: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#700 id=700 data-nosnippet>700</a>    <span class="kw">match </span>dir.strip_prefix(<span class="string">"~/"</span>) {
+<a href=#701 id=701 data-nosnippet>701</a>        <span class="prelude-val">Some</span>(rest) =&gt; <span class="macro">format!</span>(<span class="string">"{}/{rest}"</span>, <span class="kw">crate</span>::cmd_cwd::HOME),
+<a href=#702 id=702 data-nosnippet>702</a>        <span class="prelude-val">None </span>=&gt; String::from(dir),
+<a href=#703 id=703 data-nosnippet>703</a>    }
+<a href=#704 id=704 data-nosnippet>704</a>}
+<a href=#705 id=705 data-nosnippet>705</a>
+<a href=#706 id=706 data-nosnippet>706</a><span class="kw">fn </span>common_prefix&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">mut </span>words: <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str&gt;) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str {
+<a href=#707 id=707 data-nosnippet>707</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(first) = words.next() <span class="kw">else </span>{
+<a href=#708 id=708 data-nosnippet>708</a>        <span class="kw">return </span><span class="string">""</span>;
+<a href=#709 id=709 data-nosnippet>709</a>    };
+<a href=#710 id=710 data-nosnippet>710</a>    <span class="kw">let </span><span class="kw-2">mut </span>len = first.len();
+<a href=#711 id=711 data-nosnippet>711</a>    <span class="kw">for </span>word <span class="kw">in </span>words {
+<a href=#712 id=712 data-nosnippet>712</a>        len = first
+<a href=#713 id=713 data-nosnippet>713</a>            .char_indices()
+<a href=#714 id=714 data-nosnippet>714</a>            .zip(word.chars())
+<a href=#715 id=715 data-nosnippet>715</a>            .find(|((<span class="kw">_</span>, a), b)| a != b)
+<a href=#716 id=716 data-nosnippet>716</a>            .map_or(len.min(word.len()), |((i, <span class="kw">_</span>), <span class="kw">_</span>)| i)
+<a href=#717 id=717 data-nosnippet>717</a>            .min(len);
+<a href=#718 id=718 data-nosnippet>718</a>    }
+<a href=#719 id=719 data-nosnippet>719</a>    <span class="kw-2">&amp;</span>first[..len]
+<a href=#720 id=720 data-nosnippet>720</a>}
+<a href=#721 id=721 data-nosnippet>721</a>
+<a href=#722 id=722 data-nosnippet>722</a><span class="doccomment">/// Display columns of `text` on the terminal: escape sequences take none.
+<a href=#723 id=723 data-nosnippet>723</a></span><span class="kw">pub fn </span>display_width(text: <span class="kw-2">&amp;</span>str) -&gt; usize {
+<a href=#724 id=724 data-nosnippet>724</a>    <span class="kw">let </span><span class="kw-2">mut </span>width = <span class="number">0</span>;
+<a href=#725 id=725 data-nosnippet>725</a>    <span class="kw">let </span><span class="kw-2">mut </span>chars = text.chars();
+<a href=#726 id=726 data-nosnippet>726</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(c) = chars.next() {
+<a href=#727 id=727 data-nosnippet>727</a>        <span class="kw">if </span>c == <span class="string">'\x1b' </span>{
+<a href=#728 id=728 data-nosnippet>728</a>            <span class="kw">if </span>chars.next() == <span class="prelude-val">Some</span>(<span class="string">'['</span>) {
+<a href=#729 id=729 data-nosnippet>729</a>                <span class="kw">for </span>c <span class="kw">in </span>chars.by_ref() {
+<a href=#730 id=730 data-nosnippet>730</a>                    <span class="kw">if </span>(<span class="string">'\x40'</span>..=<span class="string">'\x7e'</span>).contains(<span class="kw-2">&amp;</span>c) {
+<a href=#731 id=731 data-nosnippet>731</a>                        <span class="kw">break</span>;
+<a href=#732 id=732 data-nosnippet>732</a>                    }
+<a href=#733 id=733 data-nosnippet>733</a>                }
+<a href=#734 id=734 data-nosnippet>734</a>            }
+<a href=#735 id=735 data-nosnippet>735</a>            <span class="kw">continue</span>;
+<a href=#736 id=736 data-nosnippet>736</a>        }
+<a href=#737 id=737 data-nosnippet>737</a>        width += <span class="kw">crate</span>::edit::cell_width(c);
+<a href=#738 id=738 data-nosnippet>738</a>    }
+<a href=#739 id=739 data-nosnippet>739</a>    width
+<a href=#740 id=740 data-nosnippet>740</a>}
+<a href=#741 id=741 data-nosnippet>741</a>
+<a href=#742 id=742 data-nosnippet>742</a><span class="doccomment">/// Candidates in rows of columns fitting `cols`, at most [`LIST_MAX`] of them.
+<a href=#743 id=743 data-nosnippet>743</a></span><span class="kw">pub fn </span>format_list(names: <span class="kw-2">&amp;</span>[String], cols: usize) -&gt; String {
+<a href=#744 id=744 data-nosnippet>744</a>    <span class="kw">let </span>shown = <span class="kw-2">&amp;</span>names[..names.len().min(LIST_MAX)];
+<a href=#745 id=745 data-nosnippet>745</a>    <span class="kw">let </span>width = shown.iter().map(|n| display_width(n)).max().unwrap_or(<span class="number">0</span>) + <span class="number">2</span>;
+<a href=#746 id=746 data-nosnippet>746</a>    <span class="kw">let </span>per_row = (cols / width).max(<span class="number">1</span>);
+<a href=#747 id=747 data-nosnippet>747</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = String::new();
+<a href=#748 id=748 data-nosnippet>748</a>    <span class="kw">for </span>row <span class="kw">in </span>shown.chunks(per_row) {
+<a href=#749 id=749 data-nosnippet>749</a>        <span class="kw">for </span>(i, name) <span class="kw">in </span>row.iter().enumerate() {
+<a href=#750 id=750 data-nosnippet>750</a>            out.push_str(name);
+<a href=#751 id=751 data-nosnippet>751</a>            <span class="kw">if </span>i + <span class="number">1 </span>&lt; row.len() {
+<a href=#752 id=752 data-nosnippet>752</a>                <span class="kw">for _ in </span>display_width(name)..width {
+<a href=#753 id=753 data-nosnippet>753</a>                    out.push(<span class="string">' '</span>);
+<a href=#754 id=754 data-nosnippet>754</a>                }
+<a href=#755 id=755 data-nosnippet>755</a>            }
+<a href=#756 id=756 data-nosnippet>756</a>        }
+<a href=#757 id=757 data-nosnippet>757</a>        out.push(<span class="string">'\n'</span>);
+<a href=#758 id=758 data-nosnippet>758</a>    }
+<a href=#759 id=759 data-nosnippet>759</a>    <span class="kw">if </span>names.len() &gt; shown.len() {
+<a href=#760 id=760 data-nosnippet>760</a>        out.push_str(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"... and {} more\n"</span>, names.len() - shown.len()));
+<a href=#761 id=761 data-nosnippet>761</a>    }
+<a href=#762 id=762 data-nosnippet>762</a>    out
+<a href=#763 id=763 data-nosnippet>763</a>}
+<a href=#764 id=764 data-nosnippet>764</a>
+<a href=#765 id=765 data-nosnippet>765</a><span class="doccomment">/// Draws the prompt line, wrapped at `cols`, and remembers the row of the cursor relative
+<a href=#766 id=766 data-nosnippet>766</a>/// to the prompt's first row so the next draw starts there.
+<a href=#767 id=767 data-nosnippet>767</a></span><span class="kw">pub struct </span>Renderer {
+<a href=#768 id=768 data-nosnippet>768</a>    cols: usize,
+<a href=#769 id=769 data-nosnippet>769</a>    row: usize,
+<a href=#770 id=770 data-nosnippet>770</a>}
+<a href=#771 id=771 data-nosnippet>771</a>
+<a href=#772 id=772 data-nosnippet>772</a><span class="kw">impl </span>Renderer {
+<a href=#773 id=773 data-nosnippet>773</a>    <span class="kw">pub fn </span>new(cols: usize) -&gt; <span class="self">Self </span>{
+<a href=#774 id=774 data-nosnippet>774</a>        <span class="self">Self </span>{
+<a href=#775 id=775 data-nosnippet>775</a>            cols: <span class="kw">if </span>cols == <span class="number">0 </span>{ <span class="number">80 </span>} <span class="kw">else </span>{ cols },
+<a href=#776 id=776 data-nosnippet>776</a>            row: <span class="number">0</span>,
+<a href=#777 id=777 data-nosnippet>777</a>        }
 <a href=#778 id=778 data-nosnippet>778</a>    }
 <a href=#779 id=779 data-nosnippet>779</a>
-<a href=#780 id=780 data-nosnippet>780</a>    <span class="doccomment">/// Row of the cursor after `width` columns were written from the prompt start: a row
-<a href=#781 id=781 data-nosnippet>781</a>    /// that just filled up leaves the cursor on it (pending wrap) until the next byte.
-<a href=#782 id=782 data-nosnippet>782</a>    </span><span class="kw">fn </span>row_after(<span class="kw-2">&amp;</span><span class="self">self</span>, width: usize) -&gt; usize {
-<a href=#783 id=783 data-nosnippet>783</a>        <span class="kw">if </span>width &gt; <span class="number">0 </span>&amp;&amp; width.is_multiple_of(<span class="self">self</span>.cols) {
-<a href=#784 id=784 data-nosnippet>784</a>            width / <span class="self">self</span>.cols - <span class="number">1
-<a href=#785 id=785 data-nosnippet>785</a>        </span>} <span class="kw">else </span>{
-<a href=#786 id=786 data-nosnippet>786</a>            width / <span class="self">self</span>.cols
-<a href=#787 id=787 data-nosnippet>787</a>        }
-<a href=#788 id=788 data-nosnippet>788</a>    }
-<a href=#789 id=789 data-nosnippet>789</a>
-<a href=#790 id=790 data-nosnippet>790</a>    <span class="doccomment">/// Account for text echoed at the end of the line.
-<a href=#791 id=791 data-nosnippet>791</a>    </span><span class="kw">pub fn </span>echoed(<span class="kw-2">&amp;mut </span><span class="self">self</span>, prompt: <span class="kw-2">&amp;</span>str, line: <span class="kw-2">&amp;</span>str) {
-<a href=#792 id=792 data-nosnippet>792</a>        <span class="self">self</span>.row = <span class="self">self</span>.row_after(display_width(prompt) + display_width(line));
-<a href=#793 id=793 data-nosnippet>793</a>    }
-<a href=#794 id=794 data-nosnippet>794</a>
-<a href=#795 id=795 data-nosnippet>795</a>    <span class="doccomment">/// Redraw the whole prompt line with the cursor at byte `cursor` of `line`.
-<a href=#796 id=796 data-nosnippet>796</a>    </span><span class="kw">pub fn </span>render(<span class="kw-2">&amp;mut </span><span class="self">self</span>, prompt: <span class="kw-2">&amp;</span>str, line: <span class="kw-2">&amp;</span>str, cursor: usize, out: <span class="kw-2">&amp;mut </span>Vec&lt;u8&gt;) {
-<a href=#797 id=797 data-nosnippet>797</a>        <span class="kw">if </span><span class="self">self</span>.row &gt; <span class="number">0 </span>{
-<a href=#798 id=798 data-nosnippet>798</a>            out.extend_from_slice(<span class="macro">format!</span>(<span class="string">"\x1b[{}A"</span>, <span class="self">self</span>.row).as_bytes());
-<a href=#799 id=799 data-nosnippet>799</a>        }
-<a href=#800 id=800 data-nosnippet>800</a>        out.extend_from_slice(<span class="string">b"\r\x1b[J"</span>);
-<a href=#801 id=801 data-nosnippet>801</a>        out.extend_from_slice(prompt.as_bytes());
-<a href=#802 id=802 data-nosnippet>802</a>        out.extend_from_slice(line.as_bytes());
-<a href=#803 id=803 data-nosnippet>803</a>        <span class="kw">let </span>prompt_width = display_width(prompt);
-<a href=#804 id=804 data-nosnippet>804</a>        <span class="kw">let </span>end = prompt_width + display_width(line);
-<a href=#805 id=805 data-nosnippet>805</a>        <span class="kw">let </span>end_row = <span class="self">self</span>.row_after(end);
-<a href=#806 id=806 data-nosnippet>806</a>        <span class="kw">if </span>cursor &gt;= line.len() {
-<a href=#807 id=807 data-nosnippet>807</a>            <span class="self">self</span>.row = end_row;
-<a href=#808 id=808 data-nosnippet>808</a>            <span class="kw">return</span>;
-<a href=#809 id=809 data-nosnippet>809</a>        }
-<a href=#810 id=810 data-nosnippet>810</a>        <span class="kw">let </span>target = prompt_width + display_width(<span class="kw-2">&amp;</span>line[..cursor]);
-<a href=#811 id=811 data-nosnippet>811</a>        <span class="kw">let </span>(row, col) = (target / <span class="self">self</span>.cols, target % <span class="self">self</span>.cols);
-<a href=#812 id=812 data-nosnippet>812</a>        <span class="kw">if </span>end_row &gt; row {
-<a href=#813 id=813 data-nosnippet>813</a>            out.extend_from_slice(<span class="macro">format!</span>(<span class="string">"\x1b[{}A"</span>, end_row - row).as_bytes());
-<a href=#814 id=814 data-nosnippet>814</a>        }
-<a href=#815 id=815 data-nosnippet>815</a>        out.push(<span class="string">b'\r'</span>);
-<a href=#816 id=816 data-nosnippet>816</a>        <span class="kw">if </span>col &gt; <span class="number">0 </span>{
-<a href=#817 id=817 data-nosnippet>817</a>            out.extend_from_slice(<span class="macro">format!</span>(<span class="string">"\x1b[{col}C"</span>).as_bytes());
-<a href=#818 id=818 data-nosnippet>818</a>        }
-<a href=#819 id=819 data-nosnippet>819</a>        <span class="self">self</span>.row = row;
-<a href=#820 id=820 data-nosnippet>820</a>    }
-<a href=#821 id=821 data-nosnippet>821</a>
-<a href=#822 id=822 data-nosnippet>822</a>    <span class="doccomment">/// Move to the end of the line and past it (Enter, Ctrl-C, a completion list).
-<a href=#823 id=823 data-nosnippet>823</a>    </span><span class="kw">pub fn </span>finish(<span class="kw-2">&amp;mut </span><span class="self">self</span>, prompt: <span class="kw-2">&amp;</span>str, line: <span class="kw-2">&amp;</span>str, cursor: usize, out: <span class="kw-2">&amp;mut </span>Vec&lt;u8&gt;) {
-<a href=#824 id=824 data-nosnippet>824</a>        <span class="kw">if </span>cursor &lt; line.len() {
-<a href=#825 id=825 data-nosnippet>825</a>            <span class="self">self</span>.render(prompt, line, line.len(), out);
-<a href=#826 id=826 data-nosnippet>826</a>        }
-<a href=#827 id=827 data-nosnippet>827</a>        <span class="self">self</span>.row = <span class="number">0</span>;
-<a href=#828 id=828 data-nosnippet>828</a>    }
-<a href=#829 id=829 data-nosnippet>829</a>}
-<a href=#830 id=830 data-nosnippet>830</a>
-<a href=#831 id=831 data-nosnippet>831</a><span class="attr">#[cfg(test)]
-<a href=#832 id=832 data-nosnippet>832</a></span><span class="kw">mod </span>tests {
-<a href=#833 id=833 data-nosnippet>833</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#834 id=834 data-nosnippet>834</a>    <span class="kw">use </span>alloc::string::ToString;
-<a href=#835 id=835 data-nosnippet>835</a>    <span class="kw">use </span>alloc::vec;
-<a href=#836 id=836 data-nosnippet>836</a>
-<a href=#837 id=837 data-nosnippet>837</a>    <span class="kw">struct </span>Fixed {
-<a href=#838 id=838 data-nosnippet>838</a>        commands: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
-<a href=#839 id=839 data-nosnippet>839</a>        entries: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, bool)&gt;)&gt;,
-<a href=#840 id=840 data-nosnippet>840</a>        asked: Vec&lt;String&gt;,
-<a href=#841 id=841 data-nosnippet>841</a>    }
-<a href=#842 id=842 data-nosnippet>842</a>
-<a href=#843 id=843 data-nosnippet>843</a>    <span class="kw">impl </span>Completer <span class="kw">for </span>Fixed {
-<a href=#844 id=844 data-nosnippet>844</a>        <span class="kw">fn </span>commands(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;String&gt; {
-<a href=#845 id=845 data-nosnippet>845</a>            <span class="self">self</span>.commands.iter().map(|s| s.to_string()).collect()
-<a href=#846 id=846 data-nosnippet>846</a>        }
-<a href=#847 id=847 data-nosnippet>847</a>        <span class="kw">fn </span>entries(<span class="kw-2">&amp;mut </span><span class="self">self</span>, dir: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;(String, bool)&gt; {
-<a href=#848 id=848 data-nosnippet>848</a>            <span class="self">self</span>.asked.push(dir.to_string());
-<a href=#849 id=849 data-nosnippet>849</a>            <span class="self">self</span>.entries
-<a href=#850 id=850 data-nosnippet>850</a>                .iter()
-<a href=#851 id=851 data-nosnippet>851</a>                .find(|(d, <span class="kw">_</span>)| <span class="kw-2">*</span>d == dir)
-<a href=#852 id=852 data-nosnippet>852</a>                .map(|(<span class="kw">_</span>, list)| list.iter().map(|(n, d)| (n.to_string(), <span class="kw-2">*</span>d)).collect())
-<a href=#853 id=853 data-nosnippet>853</a>                .unwrap_or_default()
-<a href=#854 id=854 data-nosnippet>854</a>        }
-<a href=#855 id=855 data-nosnippet>855</a>    }
-<a href=#856 id=856 data-nosnippet>856</a>
-<a href=#857 id=857 data-nosnippet>857</a>    <span class="kw">fn </span>fixed() -&gt; Fixed {
-<a href=#858 id=858 data-nosnippet>858</a>        Fixed {
-<a href=#859 id=859 data-nosnippet>859</a>            commands: <span class="macro">vec!</span>[<span class="string">"cat"</span>, <span class="string">"cd"</span>, <span class="string">"cp"</span>, <span class="string">"grep"</span>, <span class="string">"git"</span>],
-<a href=#860 id=860 data-nosnippet>860</a>            entries: <span class="macro">vec!</span>[
-<a href=#861 id=861 data-nosnippet>861</a>                (
-<a href=#862 id=862 data-nosnippet>862</a>                    <span class="string">""</span>,
-<a href=#863 id=863 data-nosnippet>863</a>                    <span class="macro">vec!</span>[
-<a href=#864 id=864 data-nosnippet>864</a>                        (<span class="string">"src"</span>, <span class="bool-val">true</span>),
-<a href=#865 id=865 data-nosnippet>865</a>                        (<span class="string">"script.sh"</span>, <span class="bool-val">false</span>),
-<a href=#866 id=866 data-nosnippet>866</a>                        (<span class="string">"README"</span>, <span class="bool-val">false</span>),
-<a href=#867 id=867 data-nosnippet>867</a>                        (<span class="string">".hidden"</span>, <span class="bool-val">false</span>),
-<a href=#868 id=868 data-nosnippet>868</a>                    ],
-<a href=#869 id=869 data-nosnippet>869</a>                ),
-<a href=#870 id=870 data-nosnippet>870</a>                (<span class="string">"src/"</span>, <span class="macro">vec!</span>[(<span class="string">"main.rs"</span>, <span class="bool-val">false</span>), (<span class="string">"lib.rs"</span>, <span class="bool-val">false</span>)]),
-<a href=#871 id=871 data-nosnippet>871</a>                (<span class="string">"/data/"</span>, <span class="macro">vec!</span>[(<span class="string">"notes.txt"</span>, <span class="bool-val">false</span>)]),
-<a href=#872 id=872 data-nosnippet>872</a>            ],
-<a href=#873 id=873 data-nosnippet>873</a>            asked: Vec::new(),
-<a href=#874 id=874 data-nosnippet>874</a>        }
-<a href=#875 id=875 data-nosnippet>875</a>    }
-<a href=#876 id=876 data-nosnippet>876</a>
-<a href=#877 id=877 data-nosnippet>877</a>    <span class="kw">fn </span>typed(text: <span class="kw-2">&amp;</span>str) -&gt; LineEditor {
-<a href=#878 id=878 data-nosnippet>878</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, <span class="number">0</span>);
-<a href=#879 id=879 data-nosnippet>879</a>        editor.insert(text, <span class="kw-2">&amp;</span>[]);
-<a href=#880 id=880 data-nosnippet>880</a>        editor
-<a href=#881 id=881 data-nosnippet>881</a>    }
-<a href=#882 id=882 data-nosnippet>882</a>
-<a href=#883 id=883 data-nosnippet>883</a>    <span class="kw">fn </span>press(editor: <span class="kw-2">&amp;mut </span>LineEditor, action: Action) -&gt; Outcome {
-<a href=#884 id=884 data-nosnippet>884</a>        editor.apply(action, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>fixed())
-<a href=#885 id=885 data-nosnippet>885</a>    }
-<a href=#886 id=886 data-nosnippet>886</a>
-<a href=#887 id=887 data-nosnippet>887</a>    <span class="attr">#[test]
-<a href=#888 id=888 data-nosnippet>888</a>    </span><span class="kw">fn </span>prompt_escapes_expand() {
-<a href=#889 id=889 data-nosnippet>889</a>        <span class="kw">let </span>p = |ps1: <span class="kw-2">&amp;</span>str, cwd: <span class="kw-2">&amp;</span>str| expand_prompt(ps1, cwd, <span class="string">"/data"</span>, <span class="string">"dev"</span>);
-<a href=#890 id=890 data-nosnippet>890</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\w \\$ "</span>, <span class="string">"/data/src"</span>), <span class="string">"~/src $ "</span>);
-<a href=#891 id=891 data-nosnippet>891</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\w"</span>, <span class="string">"/data"</span>), <span class="string">"~"</span>);
-<a href=#892 id=892 data-nosnippet>892</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\w"</span>, <span class="string">"/database"</span>), <span class="string">"/database"</span>);
-<a href=#893 id=893 data-nosnippet>893</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\W&gt; "</span>, <span class="string">"/tmp/a/b"</span>), <span class="string">"b&gt; "</span>);
-<a href=#894 id=894 data-nosnippet>894</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\W"</span>, <span class="string">"/"</span>), <span class="string">"/"</span>);
-<a href=#895 id=895 data-nosnippet>895</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\u@\\h:"</span>, <span class="string">"/"</span>), <span class="string">"dev@cellos:"</span>);
-<a href=#896 id=896 data-nosnippet>896</a>        <span class="macro">assert_eq!</span>(
-<a href=#897 id=897 data-nosnippet>897</a>            p(<span class="string">"\\[\\e[32m\\]\\w\\[\\e[0m\\]$ "</span>, <span class="string">"/tmp"</span>),
-<a href=#898 id=898 data-nosnippet>898</a>            <span class="string">"\x1b[32m/tmp\x1b[0m$ "
-<a href=#899 id=899 data-nosnippet>899</a>        </span>);
-<a href=#900 id=900 data-nosnippet>900</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"a\x07b\\q\\"</span>, <span class="string">"/"</span>), <span class="string">"ab\\q\\"</span>);
-<a href=#901 id=901 data-nosnippet>901</a>    }
-<a href=#902 id=902 data-nosnippet>902</a>
-<a href=#903 id=903 data-nosnippet>903</a>    <span class="attr">#[test]
-<a href=#904 id=904 data-nosnippet>904</a>    </span><span class="kw">fn </span>keys_map_to_readline_actions() {
-<a href=#905 id=905 data-nosnippet>905</a>        <span class="kw">use </span>Action::<span class="kw-2">*</span>;
-<a href=#906 id=906 data-nosnippet>906</a>        <span class="kw">let </span>ctrl = modifiers::CONTROL;
-<a href=#907 id=907 data-nosnippet>907</a>        <span class="macro">assert_eq!</span>(action(key_code::ENTER, <span class="number">0</span>), <span class="prelude-val">Some</span>(Submit));
-<a href=#908 id=908 data-nosnippet>908</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'j'</span>), ctrl), <span class="prelude-val">Some</span>(Submit));
-<a href=#909 id=909 data-nosnippet>909</a>        <span class="macro">assert_eq!</span>(action(key_code::LEFT, <span class="number">0</span>), <span class="prelude-val">Some</span>(Left));
-<a href=#910 id=910 data-nosnippet>910</a>        <span class="macro">assert_eq!</span>(action(key_code::LEFT, modifiers::SHIFT), <span class="prelude-val">Some</span>(Left));
-<a href=#911 id=911 data-nosnippet>911</a>        <span class="macro">assert_eq!</span>(action(key_code::LEFT, ctrl), <span class="prelude-val">Some</span>(WordLeft));
-<a href=#912 id=912 data-nosnippet>912</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'a'</span>), ctrl), <span class="prelude-val">Some</span>(Home));
-<a href=#913 id=913 data-nosnippet>913</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'A'</span>), ctrl | modifiers::SHIFT), <span class="prelude-val">Some</span>(Home));
-<a href=#914 id=914 data-nosnippet>914</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'r'</span>), ctrl), <span class="prelude-val">Some</span>(Search));
-<a href=#915 id=915 data-nosnippet>915</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'h'</span>), ctrl), <span class="prelude-val">Some</span>(Backspace));
-<a href=#916 id=916 data-nosnippet>916</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'b'</span>), modifiers::ALT), <span class="prelude-val">Some</span>(WordLeft));
-<a href=#917 id=917 data-nosnippet>917</a>        <span class="macro">assert_eq!</span>(action(key_code::TAB, <span class="number">0</span>), <span class="prelude-val">Some</span>(Complete));
-<a href=#918 id=918 data-nosnippet>918</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'x'</span>), ctrl), <span class="prelude-val">None</span>);
-<a href=#919 id=919 data-nosnippet>919</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'a'</span>), ctrl | modifiers::ALT), <span class="prelude-val">None</span>);
-<a href=#920 id=920 data-nosnippet>920</a>    }
-<a href=#921 id=921 data-nosnippet>921</a>
-<a href=#922 id=922 data-nosnippet>922</a>    <span class="attr">#[test]
-<a href=#923 id=923 data-nosnippet>923</a>    </span><span class="kw">fn </span>typing_at_the_end_echoes_and_in_the_middle_redraws() {
-<a href=#924 id=924 data-nosnippet>924</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, <span class="number">0</span>);
-<a href=#925 id=925 data-nosnippet>925</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"ech"</span>, <span class="kw-2">&amp;</span>[]), Outcome::Echo(<span class="number">0</span>));
-<a href=#926 id=926 data-nosnippet>926</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"o"</span>, <span class="kw-2">&amp;</span>[]), Outcome::Echo(<span class="number">3</span>));
-<a href=#927 id=927 data-nosnippet>927</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
-<a href=#928 id=928 data-nosnippet>928</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"x"</span>, <span class="kw-2">&amp;</span>[]), Outcome::Redraw);
-<a href=#929 id=929 data-nosnippet>929</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">"xecho"</span>, <span class="number">1</span>));
-<a href=#930 id=930 data-nosnippet>930</a>    }
-<a href=#931 id=931 data-nosnippet>931</a>
-<a href=#932 id=932 data-nosnippet>932</a>    <span class="attr">#[test]
-<a href=#933 id=933 data-nosnippet>933</a>    </span><span class="kw">fn </span>cursor_motion_respects_utf8_and_words() {
-<a href=#934 id=934 data-nosnippet>934</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"echo héllo wörld"</span>);
-<a href=#935 id=935 data-nosnippet>935</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Left);
-<a href=#936 id=936 data-nosnippet>936</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo héllo wörl"</span>.len());
-<a href=#937 id=937 data-nosnippet>937</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::WordLeft);
-<a href=#938 id=938 data-nosnippet>938</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo héllo "</span>.len());
-<a href=#939 id=939 data-nosnippet>939</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::WordLeft);
-<a href=#940 id=940 data-nosnippet>940</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo "</span>.len());
-<a href=#941 id=941 data-nosnippet>941</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::WordRight);
-<a href=#942 id=942 data-nosnippet>942</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo héllo"</span>.len());
-<a href=#943 id=943 data-nosnippet>943</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Backspace);
-<a href=#944 id=944 data-nosnippet>944</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"echo héll wörld"</span>);
-<a href=#945 id=945 data-nosnippet>945</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Delete);
-<a href=#946 id=946 data-nosnippet>946</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"echo héllwörld"</span>);
-<a href=#947 id=947 data-nosnippet>947</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::End);
-<a href=#948 id=948 data-nosnippet>948</a>        <span class="macro">assert_eq!</span>(press(<span class="kw-2">&amp;mut </span>editor, Action::Delete), Outcome::Nothing);
-<a href=#949 id=949 data-nosnippet>949</a>    }
-<a href=#950 id=950 data-nosnippet>950</a>
-<a href=#951 id=951 data-nosnippet>951</a>    <span class="attr">#[test]
-<a href=#952 id=952 data-nosnippet>952</a>    </span><span class="kw">fn </span>kills_go_to_the_yank_buffer() {
-<a href=#953 id=953 data-nosnippet>953</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"git commit -m msg"</span>);
-<a href=#954 id=954 data-nosnippet>954</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillWordBack);
-<a href=#955 id=955 data-nosnippet>955</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"git commit -m "</span>);
-<a href=#956 id=956 data-nosnippet>956</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
-<a href=#957 id=957 data-nosnippet>957</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Yank);
-<a href=#958 id=958 data-nosnippet>958</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"msggit commit -m "</span>);
-<a href=#959 id=959 data-nosnippet>959</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillToEnd);
-<a href=#960 id=960 data-nosnippet>960</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"msg"</span>);
-<a href=#961 id=961 data-nosnippet>961</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillToStart);
-<a href=#962 id=962 data-nosnippet>962</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">""</span>, <span class="number">0</span>));
-<a href=#963 id=963 data-nosnippet>963</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Yank);
-<a href=#964 id=964 data-nosnippet>964</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"msg"</span>);
-<a href=#965 id=965 data-nosnippet>965</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
-<a href=#966 id=966 data-nosnippet>966</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillWordForward);
-<a href=#967 id=967 data-nosnippet>967</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">""</span>);
-<a href=#968 id=968 data-nosnippet>968</a>    }
-<a href=#969 id=969 data-nosnippet>969</a>
-<a href=#970 id=970 data-nosnippet>970</a>    <span class="attr">#[test]
-<a href=#971 id=971 data-nosnippet>971</a>    </span><span class="kw">fn </span>ctrl_d_ends_input_only_on_an_empty_line() {
-<a href=#972 id=972 data-nosnippet>972</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ab"</span>);
-<a href=#973 id=973 data-nosnippet>973</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
-<a href=#974 id=974 data-nosnippet>974</a>        <span class="macro">assert_eq!</span>(press(<span class="kw-2">&amp;mut </span>editor, Action::EndOfInput), Outcome::Redraw);
-<a href=#975 id=975 data-nosnippet>975</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"b"</span>);
-<a href=#976 id=976 data-nosnippet>976</a>        <span class="kw">let </span><span class="kw-2">mut </span>empty = LineEditor::new(<span class="number">4096</span>, <span class="number">0</span>);
-<a href=#977 id=977 data-nosnippet>977</a>        <span class="macro">assert_eq!</span>(press(<span class="kw-2">&amp;mut </span>empty, Action::EndOfInput), Outcome::Eof);
-<a href=#978 id=978 data-nosnippet>978</a>    }
-<a href=#979 id=979 data-nosnippet>979</a>
-<a href=#980 id=980 data-nosnippet>980</a>    <span class="attr">#[test]
-<a href=#981 id=981 data-nosnippet>981</a>    </span><span class="kw">fn </span>history_recall_keeps_the_draft() {
-<a href=#982 id=982 data-nosnippet>982</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[<span class="string">"ls"</span>.to_string(), <span class="string">"pwd"</span>.to_string()];
-<a href=#983 id=983 data-nosnippet>983</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, history.len());
-<a href=#984 id=984 data-nosnippet>984</a>        editor.insert(<span class="string">"dra"</span>, <span class="kw-2">&amp;</span>history);
-<a href=#985 id=985 data-nosnippet>985</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
-<a href=#986 id=986 data-nosnippet>986</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"pwd"</span>);
-<a href=#987 id=987 data-nosnippet>987</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
-<a href=#988 id=988 data-nosnippet>988</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
-<a href=#989 id=989 data-nosnippet>989</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls"</span>);
-<a href=#990 id=990 data-nosnippet>990</a>        editor.apply(Action::Next, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
-<a href=#991 id=991 data-nosnippet>991</a>        editor.apply(Action::Next, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
-<a href=#992 id=992 data-nosnippet>992</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">"dra"</span>, <span class="number">3</span>));
-<a href=#993 id=993 data-nosnippet>993</a>    }
-<a href=#994 id=994 data-nosnippet>994</a>
-<a href=#995 id=995 data-nosnippet>995</a>    <span class="attr">#[test]
-<a href=#996 id=996 data-nosnippet>996</a>    </span><span class="kw">fn </span>reverse_search_finds_older_matches_and_cancel_restores() {
-<a href=#997 id=997 data-nosnippet>997</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[
-<a href=#998 id=998 data-nosnippet>998</a>            <span class="string">"cargo build"</span>.to_string(),
-<a href=#999 id=999 data-nosnippet>999</a>            <span class="string">"ls /tmp"</span>.to_string(),
-<a href=#1000 id=1000 data-nosnippet>1000</a>            <span class="string">"cargo test"</span>.to_string(),
-<a href=#1001 id=1001 data-nosnippet>1001</a>        ];
-<a href=#1002 id=1002 data-nosnippet>1002</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, history.len());
-<a href=#1003 id=1003 data-nosnippet>1003</a>        editor.insert(<span class="string">"draft"</span>, <span class="kw-2">&amp;</span>history);
-<a href=#1004 id=1004 data-nosnippet>1004</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
-<a href=#1005 id=1005 data-nosnippet>1005</a>        editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
-<a href=#1006 id=1006 data-nosnippet>1006</a>        <span class="macro">assert_eq!</span>(editor.prompt(<span class="string">"$ "</span>), <span class="string">"(reverse-i-search)`': "</span>);
-<a href=#1007 id=1007 data-nosnippet>1007</a>        editor.insert(<span class="string">"car"</span>, <span class="kw-2">&amp;</span>history);
-<a href=#1008 id=1008 data-nosnippet>1008</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cargo test"</span>);
-<a href=#1009 id=1009 data-nosnippet>1009</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="number">0</span>);
-<a href=#1010 id=1010 data-nosnippet>1010</a>        editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
-<a href=#1011 id=1011 data-nosnippet>1011</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cargo build"</span>);
-<a href=#1012 id=1012 data-nosnippet>1012</a>        editor.insert(<span class="string">"x"</span>, <span class="kw-2">&amp;</span>history);
-<a href=#1013 id=1013 data-nosnippet>1013</a>        <span class="macro">assert_eq!</span>(editor.prompt(<span class="string">"$ "</span>), <span class="string">"(failed reverse-i-search)`carx': "</span>);
-<a href=#1014 id=1014 data-nosnippet>1014</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cargo build"</span>);
-<a href=#1015 id=1015 data-nosnippet>1015</a>        editor.apply(Action::Cancel, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
-<a href=#1016 id=1016 data-nosnippet>1016</a>        <span class="macro">assert_eq!</span>(
-<a href=#1017 id=1017 data-nosnippet>1017</a>            (editor.line(), editor.prompt(<span class="string">"$ "</span>).as_ref()),
-<a href=#1018 id=1018 data-nosnippet>1018</a>            (<span class="string">"draft"</span>, <span class="string">"$ "</span>)
-<a href=#1019 id=1019 data-nosnippet>1019</a>        );
-<a href=#1020 id=1020 data-nosnippet>1020</a>        <span class="comment">// Enter during a search submits the match.
-<a href=#1021 id=1021 data-nosnippet>1021</a>        </span>editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
-<a href=#1022 id=1022 data-nosnippet>1022</a>        editor.insert(<span class="string">"ls"</span>, <span class="kw-2">&amp;</span>history);
-<a href=#1023 id=1023 data-nosnippet>1023</a>        <span class="macro">assert_eq!</span>(
-<a href=#1024 id=1024 data-nosnippet>1024</a>            editor.apply(Action::Submit, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c),
-<a href=#1025 id=1025 data-nosnippet>1025</a>            Outcome::Submit
-<a href=#1026 id=1026 data-nosnippet>1026</a>        );
-<a href=#1027 id=1027 data-nosnippet>1027</a>        <span class="macro">assert_eq!</span>(editor.take(), <span class="string">"ls /tmp"</span>);
-<a href=#1028 id=1028 data-nosnippet>1028</a>    }
-<a href=#1029 id=1029 data-nosnippet>1029</a>
-<a href=#1030 id=1030 data-nosnippet>1030</a>    <span class="attr">#[test]
-<a href=#1031 id=1031 data-nosnippet>1031</a>    </span><span class="kw">fn </span>search_then_motion_keeps_the_match_for_editing() {
-<a href=#1032 id=1032 data-nosnippet>1032</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[<span class="string">"echo one"</span>.to_string()];
-<a href=#1033 id=1033 data-nosnippet>1033</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, <span class="number">1</span>);
-<a href=#1034 id=1034 data-nosnippet>1034</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
-<a href=#1035 id=1035 data-nosnippet>1035</a>        editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
-<a href=#1036 id=1036 data-nosnippet>1036</a>        editor.insert(<span class="string">"one"</span>, <span class="kw-2">&amp;</span>history);
-<a href=#1037 id=1037 data-nosnippet>1037</a>        <span class="macro">assert_eq!</span>(editor.apply(Action::End, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c), Outcome::Redraw);
-<a href=#1038 id=1038 data-nosnippet>1038</a>        <span class="macro">assert_eq!</span>(editor.prompt(<span class="string">"$ "</span>), <span class="string">"$ "</span>);
-<a href=#1039 id=1039 data-nosnippet>1039</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">"echo one"</span>, <span class="number">8</span>));
-<a href=#1040 id=1040 data-nosnippet>1040</a>    }
-<a href=#1041 id=1041 data-nosnippet>1041</a>
-<a href=#1042 id=1042 data-nosnippet>1042</a>    <span class="attr">#[test]
-<a href=#1043 id=1043 data-nosnippet>1043</a>    </span><span class="kw">fn </span>tab_completes_commands_at_the_start_and_paths_after() {
-<a href=#1044 id=1044 data-nosnippet>1044</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
-<a href=#1045 id=1045 data-nosnippet>1045</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"gre"</span>);
-<a href=#1046 id=1046 data-nosnippet>1046</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1047 id=1047 data-nosnippet>1047</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"grep "</span>);
-<a href=#1048 id=1048 data-nosnippet>1048</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"cat sr"</span>);
-<a href=#1049 id=1049 data-nosnippet>1049</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1050 id=1050 data-nosnippet>1050</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat src/"</span>);
-<a href=#1051 id=1051 data-nosnippet>1051</a>        editor.insert(<span class="string">"m"</span>, <span class="kw-2">&amp;</span>[]);
-<a href=#1052 id=1052 data-nosnippet>1052</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1053 id=1053 data-nosnippet>1053</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat src/main.rs "</span>);
-<a href=#1054 id=1054 data-nosnippet>1054</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls | gi"</span>);
-<a href=#1055 id=1055 data-nosnippet>1055</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1056 id=1056 data-nosnippet>1056</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls | git "</span>);
-<a href=#1057 id=1057 data-nosnippet>1057</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"cat ~/no"</span>);
-<a href=#1058 id=1058 data-nosnippet>1058</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1059 id=1059 data-nosnippet>1059</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat ~/notes.txt "</span>);
-<a href=#1060 id=1060 data-nosnippet>1060</a>        <span class="macro">assert!</span>(c.asked.contains(<span class="kw-2">&amp;</span><span class="string">"/data/"</span>.to_string()));
-<a href=#1061 id=1061 data-nosnippet>1061</a>    }
-<a href=#1062 id=1062 data-nosnippet>1062</a>
-<a href=#1063 id=1063 data-nosnippet>1063</a>    <span class="attr">#[test]
-<a href=#1064 id=1064 data-nosnippet>1064</a>    </span><span class="kw">fn </span>tab_inserts_the_common_prefix_then_lists_on_the_second_press() {
-<a href=#1065 id=1065 data-nosnippet>1065</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
-<a href=#1066 id=1066 data-nosnippet>1066</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"c"</span>);
-<a href=#1067 id=1067 data-nosnippet>1067</a>        <span class="macro">assert_eq!</span>(
-<a href=#1068 id=1068 data-nosnippet>1068</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
-<a href=#1069 id=1069 data-nosnippet>1069</a>            Outcome::Nothing
-<a href=#1070 id=1070 data-nosnippet>1070</a>        );
-<a href=#1071 id=1071 data-nosnippet>1071</a>        <span class="macro">assert_eq!</span>(
-<a href=#1072 id=1072 data-nosnippet>1072</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
-<a href=#1073 id=1073 data-nosnippet>1073</a>            Outcome::List(<span class="macro">vec!</span>[<span class="string">"cat"</span>.to_string(), <span class="string">"cd"</span>.to_string(), <span class="string">"cp"</span>.to_string()])
-<a href=#1074 id=1074 data-nosnippet>1074</a>        );
-<a href=#1075 id=1075 data-nosnippet>1075</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"g"</span>);
-<a href=#1076 id=1076 data-nosnippet>1076</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1077 id=1077 data-nosnippet>1077</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"g"</span>);
-<a href=#1078 id=1078 data-nosnippet>1078</a>        <span class="comment">// Hidden files only when asked for; directories listed with a slash.
-<a href=#1079 id=1079 data-nosnippet>1079</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls "</span>);
-<a href=#1080 id=1080 data-nosnippet>1080</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1081 id=1081 data-nosnippet>1081</a>        <span class="macro">assert_eq!</span>(
-<a href=#1082 id=1082 data-nosnippet>1082</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
-<a href=#1083 id=1083 data-nosnippet>1083</a>            Outcome::List(<span class="macro">vec!</span>[
-<a href=#1084 id=1084 data-nosnippet>1084</a>                <span class="string">"README"</span>.to_string(),
-<a href=#1085 id=1085 data-nosnippet>1085</a>                <span class="string">"script.sh"</span>.to_string(),
-<a href=#1086 id=1086 data-nosnippet>1086</a>                <span class="string">"src/"</span>.to_string()
-<a href=#1087 id=1087 data-nosnippet>1087</a>            ])
-<a href=#1088 id=1088 data-nosnippet>1088</a>        );
-<a href=#1089 id=1089 data-nosnippet>1089</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"cat .h"</span>);
-<a href=#1090 id=1090 data-nosnippet>1090</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
-<a href=#1091 id=1091 data-nosnippet>1091</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat .hidden "</span>);
-<a href=#1092 id=1092 data-nosnippet>1092</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls s"</span>);
-<a href=#1093 id=1093 data-nosnippet>1093</a>        <span class="macro">assert_eq!</span>(
-<a href=#1094 id=1094 data-nosnippet>1094</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
-<a href=#1095 id=1095 data-nosnippet>1095</a>            Outcome::Nothing
-<a href=#1096 id=1096 data-nosnippet>1096</a>        );
-<a href=#1097 id=1097 data-nosnippet>1097</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls s"</span>);
-<a href=#1098 id=1098 data-nosnippet>1098</a>        <span class="macro">assert_eq!</span>(
-<a href=#1099 id=1099 data-nosnippet>1099</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
-<a href=#1100 id=1100 data-nosnippet>1100</a>            Outcome::List(<span class="macro">vec!</span>[<span class="string">"script.sh"</span>.to_string(), <span class="string">"src/"</span>.to_string()])
-<a href=#1101 id=1101 data-nosnippet>1101</a>        );
-<a href=#1102 id=1102 data-nosnippet>1102</a>        <span class="comment">// One candidate completes in full; a directory keeps the word open with `/`.
-<a href=#1103 id=1103 data-nosnippet>1103</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls sr"</span>);
-<a href=#1104 id=1104 data-nosnippet>1104</a>        <span class="macro">assert_eq!</span>(editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c), Outcome::Redraw);
-<a href=#1105 id=1105 data-nosnippet>1105</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls src/"</span>);
-<a href=#1106 id=1106 data-nosnippet>1106</a>    }
-<a href=#1107 id=1107 data-nosnippet>1107</a>
-<a href=#1108 id=1108 data-nosnippet>1108</a>    <span class="attr">#[test]
-<a href=#1109 id=1109 data-nosnippet>1109</a>    </span><span class="kw">fn </span>overflow_is_refused_whole_and_history_recall_clears_it() {
-<a href=#1110 id=1110 data-nosnippet>1110</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">8</span>, <span class="number">1</span>);
-<a href=#1111 id=1111 data-nosnippet>1111</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[<span class="string">"ls"</span>.to_string()];
-<a href=#1112 id=1112 data-nosnippet>1112</a>        editor.insert(<span class="string">"12345678"</span>, <span class="kw-2">&amp;</span>history);
-<a href=#1113 id=1113 data-nosnippet>1113</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"9"</span>, <span class="kw-2">&amp;</span>history), Outcome::Nothing);
-<a href=#1114 id=1114 data-nosnippet>1114</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">""</span>, <span class="kw-2">&amp;</span>history), Outcome::Nothing);
-<a href=#1115 id=1115 data-nosnippet>1115</a>        <span class="macro">assert_eq!</span>(
-<a href=#1116 id=1116 data-nosnippet>1116</a>            editor.apply(Action::Submit, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed()),
-<a href=#1117 id=1117 data-nosnippet>1117</a>            Outcome::Overflowed
-<a href=#1118 id=1118 data-nosnippet>1118</a>        );
-<a href=#1119 id=1119 data-nosnippet>1119</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
-<a href=#1120 id=1120 data-nosnippet>1120</a>        <span class="macro">assert_eq!</span>(
-<a href=#1121 id=1121 data-nosnippet>1121</a>            editor.apply(Action::Submit, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed()),
-<a href=#1122 id=1122 data-nosnippet>1122</a>            Outcome::Submit
-<a href=#1123 id=1123 data-nosnippet>1123</a>        );
-<a href=#1124 id=1124 data-nosnippet>1124</a>    }
-<a href=#1125 id=1125 data-nosnippet>1125</a>
-<a href=#1126 id=1126 data-nosnippet>1126</a>    <span class="attr">#[test]
-<a href=#1127 id=1127 data-nosnippet>1127</a>    </span><span class="kw">fn </span>width_skips_escape_sequences() {
-<a href=#1128 id=1128 data-nosnippet>1128</a>        <span class="macro">assert_eq!</span>(display_width(<span class="string">"\x1b[1;32m/data\x1b[0m $ "</span>), <span class="number">8</span>);
-<a href=#1129 id=1129 data-nosnippet>1129</a>        <span class="macro">assert_eq!</span>(display_width(<span class="string">"日本"</span>), <span class="number">4</span>);
-<a href=#1130 id=1130 data-nosnippet>1130</a>    }
-<a href=#1131 id=1131 data-nosnippet>1131</a>
-<a href=#1132 id=1132 data-nosnippet>1132</a>    <span class="attr">#[test]
-<a href=#1133 id=1133 data-nosnippet>1133</a>    </span><span class="kw">fn </span>render_draws_and_places_the_cursor() {
-<a href=#1134 id=1134 data-nosnippet>1134</a>        <span class="kw">let </span><span class="kw-2">mut </span>r = Renderer::new(<span class="number">80</span>);
-<a href=#1135 id=1135 data-nosnippet>1135</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = Vec::new();
-<a href=#1136 id=1136 data-nosnippet>1136</a>        r.render(<span class="string">"$ "</span>, <span class="string">"echo hi"</span>, <span class="number">4</span>, <span class="kw-2">&amp;mut </span>out);
-<a href=#1137 id=1137 data-nosnippet>1137</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\r\x1b[J$ echo hi\r\x1b[6C"</span>);
-<a href=#1138 id=1138 data-nosnippet>1138</a>        out.clear();
-<a href=#1139 id=1139 data-nosnippet>1139</a>        r.render(<span class="string">"$ "</span>, <span class="string">"echo hi"</span>, <span class="number">7</span>, <span class="kw-2">&amp;mut </span>out);
-<a href=#1140 id=1140 data-nosnippet>1140</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\r\x1b[J$ echo hi"</span>);
+<a href=#780 id=780 data-nosnippet>780</a>    <span class="kw">pub fn </span>set_cols(<span class="kw-2">&amp;mut </span><span class="self">self</span>, cols: usize) {
+<a href=#781 id=781 data-nosnippet>781</a>        <span class="kw">if </span>cols != <span class="number">0 </span>{
+<a href=#782 id=782 data-nosnippet>782</a>            <span class="self">self</span>.cols = cols;
+<a href=#783 id=783 data-nosnippet>783</a>        }
+<a href=#784 id=784 data-nosnippet>784</a>    }
+<a href=#785 id=785 data-nosnippet>785</a>
+<a href=#786 id=786 data-nosnippet>786</a>    <span class="doccomment">/// The cursor is at the start of a fresh row (after a newline or a cleared screen).
+<a href=#787 id=787 data-nosnippet>787</a>    </span><span class="kw">pub fn </span>reset(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#788 id=788 data-nosnippet>788</a>        <span class="self">self</span>.row = <span class="number">0</span>;
+<a href=#789 id=789 data-nosnippet>789</a>    }
+<a href=#790 id=790 data-nosnippet>790</a>
+<a href=#791 id=791 data-nosnippet>791</a>    <span class="doccomment">/// Row of the cursor after `width` columns were written from the prompt start: a row
+<a href=#792 id=792 data-nosnippet>792</a>    /// that just filled up leaves the cursor on it (pending wrap) until the next byte.
+<a href=#793 id=793 data-nosnippet>793</a>    </span><span class="kw">fn </span>row_after(<span class="kw-2">&amp;</span><span class="self">self</span>, width: usize) -&gt; usize {
+<a href=#794 id=794 data-nosnippet>794</a>        <span class="kw">if </span>width &gt; <span class="number">0 </span>&amp;&amp; width.is_multiple_of(<span class="self">self</span>.cols) {
+<a href=#795 id=795 data-nosnippet>795</a>            width / <span class="self">self</span>.cols - <span class="number">1
+<a href=#796 id=796 data-nosnippet>796</a>        </span>} <span class="kw">else </span>{
+<a href=#797 id=797 data-nosnippet>797</a>            width / <span class="self">self</span>.cols
+<a href=#798 id=798 data-nosnippet>798</a>        }
+<a href=#799 id=799 data-nosnippet>799</a>    }
+<a href=#800 id=800 data-nosnippet>800</a>
+<a href=#801 id=801 data-nosnippet>801</a>    <span class="doccomment">/// Account for text echoed at the end of the line.
+<a href=#802 id=802 data-nosnippet>802</a>    </span><span class="kw">pub fn </span>echoed(<span class="kw-2">&amp;mut </span><span class="self">self</span>, prompt: <span class="kw-2">&amp;</span>str, line: <span class="kw-2">&amp;</span>str) {
+<a href=#803 id=803 data-nosnippet>803</a>        <span class="self">self</span>.row = <span class="self">self</span>.row_after(display_width(prompt) + display_width(line));
+<a href=#804 id=804 data-nosnippet>804</a>    }
+<a href=#805 id=805 data-nosnippet>805</a>
+<a href=#806 id=806 data-nosnippet>806</a>    <span class="doccomment">/// Redraw the whole prompt line with the cursor at byte `cursor` of `line`.
+<a href=#807 id=807 data-nosnippet>807</a>    </span><span class="kw">pub fn </span>render(<span class="kw-2">&amp;mut </span><span class="self">self</span>, prompt: <span class="kw-2">&amp;</span>str, line: <span class="kw-2">&amp;</span>str, cursor: usize, out: <span class="kw-2">&amp;mut </span>Vec&lt;u8&gt;) {
+<a href=#808 id=808 data-nosnippet>808</a>        <span class="kw">if </span><span class="self">self</span>.row &gt; <span class="number">0 </span>{
+<a href=#809 id=809 data-nosnippet>809</a>            out.extend_from_slice(<span class="macro">format!</span>(<span class="string">"\x1b[{}A"</span>, <span class="self">self</span>.row).as_bytes());
+<a href=#810 id=810 data-nosnippet>810</a>        }
+<a href=#811 id=811 data-nosnippet>811</a>        out.extend_from_slice(<span class="string">b"\r\x1b[J"</span>);
+<a href=#812 id=812 data-nosnippet>812</a>        out.extend_from_slice(prompt.as_bytes());
+<a href=#813 id=813 data-nosnippet>813</a>        out.extend_from_slice(line.as_bytes());
+<a href=#814 id=814 data-nosnippet>814</a>        <span class="kw">let </span>prompt_width = display_width(prompt);
+<a href=#815 id=815 data-nosnippet>815</a>        <span class="kw">let </span>end = prompt_width + display_width(line);
+<a href=#816 id=816 data-nosnippet>816</a>        <span class="kw">let </span>end_row = <span class="self">self</span>.row_after(end);
+<a href=#817 id=817 data-nosnippet>817</a>        <span class="kw">if </span>cursor &gt;= line.len() {
+<a href=#818 id=818 data-nosnippet>818</a>            <span class="self">self</span>.row = end_row;
+<a href=#819 id=819 data-nosnippet>819</a>            <span class="kw">return</span>;
+<a href=#820 id=820 data-nosnippet>820</a>        }
+<a href=#821 id=821 data-nosnippet>821</a>        <span class="kw">let </span>target = prompt_width + display_width(<span class="kw-2">&amp;</span>line[..cursor]);
+<a href=#822 id=822 data-nosnippet>822</a>        <span class="kw">let </span>(row, col) = (target / <span class="self">self</span>.cols, target % <span class="self">self</span>.cols);
+<a href=#823 id=823 data-nosnippet>823</a>        <span class="kw">if </span>end_row &gt; row {
+<a href=#824 id=824 data-nosnippet>824</a>            out.extend_from_slice(<span class="macro">format!</span>(<span class="string">"\x1b[{}A"</span>, end_row - row).as_bytes());
+<a href=#825 id=825 data-nosnippet>825</a>        }
+<a href=#826 id=826 data-nosnippet>826</a>        out.push(<span class="string">b'\r'</span>);
+<a href=#827 id=827 data-nosnippet>827</a>        <span class="kw">if </span>col &gt; <span class="number">0 </span>{
+<a href=#828 id=828 data-nosnippet>828</a>            out.extend_from_slice(<span class="macro">format!</span>(<span class="string">"\x1b[{col}C"</span>).as_bytes());
+<a href=#829 id=829 data-nosnippet>829</a>        }
+<a href=#830 id=830 data-nosnippet>830</a>        <span class="self">self</span>.row = row;
+<a href=#831 id=831 data-nosnippet>831</a>    }
+<a href=#832 id=832 data-nosnippet>832</a>
+<a href=#833 id=833 data-nosnippet>833</a>    <span class="doccomment">/// Move to the end of the line and past it (Enter, Ctrl-C, a completion list).
+<a href=#834 id=834 data-nosnippet>834</a>    </span><span class="kw">pub fn </span>finish(<span class="kw-2">&amp;mut </span><span class="self">self</span>, prompt: <span class="kw-2">&amp;</span>str, line: <span class="kw-2">&amp;</span>str, cursor: usize, out: <span class="kw-2">&amp;mut </span>Vec&lt;u8&gt;) {
+<a href=#835 id=835 data-nosnippet>835</a>        <span class="kw">if </span>cursor &lt; line.len() {
+<a href=#836 id=836 data-nosnippet>836</a>            <span class="self">self</span>.render(prompt, line, line.len(), out);
+<a href=#837 id=837 data-nosnippet>837</a>        }
+<a href=#838 id=838 data-nosnippet>838</a>        <span class="self">self</span>.row = <span class="number">0</span>;
+<a href=#839 id=839 data-nosnippet>839</a>    }
+<a href=#840 id=840 data-nosnippet>840</a>}
+<a href=#841 id=841 data-nosnippet>841</a>
+<a href=#842 id=842 data-nosnippet>842</a><span class="attr">#[cfg(test)]
+<a href=#843 id=843 data-nosnippet>843</a></span><span class="kw">mod </span>tests {
+<a href=#844 id=844 data-nosnippet>844</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#845 id=845 data-nosnippet>845</a>    <span class="kw">use </span>alloc::string::ToString;
+<a href=#846 id=846 data-nosnippet>846</a>    <span class="kw">use </span>alloc::vec;
+<a href=#847 id=847 data-nosnippet>847</a>
+<a href=#848 id=848 data-nosnippet>848</a>    <span class="kw">struct </span>Fixed {
+<a href=#849 id=849 data-nosnippet>849</a>        commands: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#850 id=850 data-nosnippet>850</a>        entries: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, bool)&gt;)&gt;,
+<a href=#851 id=851 data-nosnippet>851</a>        asked: Vec&lt;String&gt;,
+<a href=#852 id=852 data-nosnippet>852</a>    }
+<a href=#853 id=853 data-nosnippet>853</a>
+<a href=#854 id=854 data-nosnippet>854</a>    <span class="kw">impl </span>Completer <span class="kw">for </span>Fixed {
+<a href=#855 id=855 data-nosnippet>855</a>        <span class="kw">fn </span>commands(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;String&gt; {
+<a href=#856 id=856 data-nosnippet>856</a>            <span class="self">self</span>.commands.iter().map(|s| s.to_string()).collect()
+<a href=#857 id=857 data-nosnippet>857</a>        }
+<a href=#858 id=858 data-nosnippet>858</a>        <span class="kw">fn </span>entries(<span class="kw-2">&amp;mut </span><span class="self">self</span>, dir: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;(String, bool)&gt; {
+<a href=#859 id=859 data-nosnippet>859</a>            <span class="self">self</span>.asked.push(dir.to_string());
+<a href=#860 id=860 data-nosnippet>860</a>            <span class="self">self</span>.entries
+<a href=#861 id=861 data-nosnippet>861</a>                .iter()
+<a href=#862 id=862 data-nosnippet>862</a>                .find(|(d, <span class="kw">_</span>)| <span class="kw-2">*</span>d == dir)
+<a href=#863 id=863 data-nosnippet>863</a>                .map(|(<span class="kw">_</span>, list)| list.iter().map(|(n, d)| (n.to_string(), <span class="kw-2">*</span>d)).collect())
+<a href=#864 id=864 data-nosnippet>864</a>                .unwrap_or_default()
+<a href=#865 id=865 data-nosnippet>865</a>        }
+<a href=#866 id=866 data-nosnippet>866</a>    }
+<a href=#867 id=867 data-nosnippet>867</a>
+<a href=#868 id=868 data-nosnippet>868</a>    <span class="kw">fn </span>fixed() -&gt; Fixed {
+<a href=#869 id=869 data-nosnippet>869</a>        Fixed {
+<a href=#870 id=870 data-nosnippet>870</a>            commands: <span class="macro">vec!</span>[<span class="string">"cat"</span>, <span class="string">"cd"</span>, <span class="string">"cp"</span>, <span class="string">"grep"</span>, <span class="string">"git"</span>],
+<a href=#871 id=871 data-nosnippet>871</a>            entries: <span class="macro">vec!</span>[
+<a href=#872 id=872 data-nosnippet>872</a>                (
+<a href=#873 id=873 data-nosnippet>873</a>                    <span class="string">""</span>,
+<a href=#874 id=874 data-nosnippet>874</a>                    <span class="macro">vec!</span>[
+<a href=#875 id=875 data-nosnippet>875</a>                        (<span class="string">"src"</span>, <span class="bool-val">true</span>),
+<a href=#876 id=876 data-nosnippet>876</a>                        (<span class="string">"script.sh"</span>, <span class="bool-val">false</span>),
+<a href=#877 id=877 data-nosnippet>877</a>                        (<span class="string">"README"</span>, <span class="bool-val">false</span>),
+<a href=#878 id=878 data-nosnippet>878</a>                        (<span class="string">".hidden"</span>, <span class="bool-val">false</span>),
+<a href=#879 id=879 data-nosnippet>879</a>                    ],
+<a href=#880 id=880 data-nosnippet>880</a>                ),
+<a href=#881 id=881 data-nosnippet>881</a>                (<span class="string">"src/"</span>, <span class="macro">vec!</span>[(<span class="string">"main.rs"</span>, <span class="bool-val">false</span>), (<span class="string">"lib.rs"</span>, <span class="bool-val">false</span>)]),
+<a href=#882 id=882 data-nosnippet>882</a>                (<span class="string">"/data/"</span>, <span class="macro">vec!</span>[(<span class="string">"notes.txt"</span>, <span class="bool-val">false</span>)]),
+<a href=#883 id=883 data-nosnippet>883</a>            ],
+<a href=#884 id=884 data-nosnippet>884</a>            asked: Vec::new(),
+<a href=#885 id=885 data-nosnippet>885</a>        }
+<a href=#886 id=886 data-nosnippet>886</a>    }
+<a href=#887 id=887 data-nosnippet>887</a>
+<a href=#888 id=888 data-nosnippet>888</a>    <span class="kw">fn </span>typed(text: <span class="kw-2">&amp;</span>str) -&gt; LineEditor {
+<a href=#889 id=889 data-nosnippet>889</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, <span class="number">0</span>);
+<a href=#890 id=890 data-nosnippet>890</a>        editor.insert(text, <span class="kw-2">&amp;</span>[]);
+<a href=#891 id=891 data-nosnippet>891</a>        editor
+<a href=#892 id=892 data-nosnippet>892</a>    }
+<a href=#893 id=893 data-nosnippet>893</a>
+<a href=#894 id=894 data-nosnippet>894</a>    <span class="kw">fn </span>press(editor: <span class="kw-2">&amp;mut </span>LineEditor, action: Action) -&gt; Outcome {
+<a href=#895 id=895 data-nosnippet>895</a>        editor.apply(action, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>fixed())
+<a href=#896 id=896 data-nosnippet>896</a>    }
+<a href=#897 id=897 data-nosnippet>897</a>
+<a href=#898 id=898 data-nosnippet>898</a>    <span class="attr">#[test]
+<a href=#899 id=899 data-nosnippet>899</a>    </span><span class="kw">fn </span>prompt_escapes_expand() {
+<a href=#900 id=900 data-nosnippet>900</a>        <span class="kw">let </span>p = |ps1: <span class="kw-2">&amp;</span>str, cwd: <span class="kw-2">&amp;</span>str| expand_prompt(ps1, cwd, <span class="string">"/data"</span>, <span class="string">"dev"</span>);
+<a href=#901 id=901 data-nosnippet>901</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\w \\$ "</span>, <span class="string">"/data/src"</span>), <span class="string">"~/src $ "</span>);
+<a href=#902 id=902 data-nosnippet>902</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\w"</span>, <span class="string">"/data"</span>), <span class="string">"~"</span>);
+<a href=#903 id=903 data-nosnippet>903</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\w"</span>, <span class="string">"/database"</span>), <span class="string">"/database"</span>);
+<a href=#904 id=904 data-nosnippet>904</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\W&gt; "</span>, <span class="string">"/tmp/a/b"</span>), <span class="string">"b&gt; "</span>);
+<a href=#905 id=905 data-nosnippet>905</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\W"</span>, <span class="string">"/"</span>), <span class="string">"/"</span>);
+<a href=#906 id=906 data-nosnippet>906</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"\\u@\\h:"</span>, <span class="string">"/"</span>), <span class="string">"dev@cellos:"</span>);
+<a href=#907 id=907 data-nosnippet>907</a>        <span class="macro">assert_eq!</span>(
+<a href=#908 id=908 data-nosnippet>908</a>            p(<span class="string">"\\[\\e[32m\\]\\w\\[\\e[0m\\]$ "</span>, <span class="string">"/tmp"</span>),
+<a href=#909 id=909 data-nosnippet>909</a>            <span class="string">"\x1b[32m/tmp\x1b[0m$ "
+<a href=#910 id=910 data-nosnippet>910</a>        </span>);
+<a href=#911 id=911 data-nosnippet>911</a>        <span class="macro">assert_eq!</span>(p(<span class="string">"a\x07b\\q\\"</span>, <span class="string">"/"</span>), <span class="string">"ab\\q\\"</span>);
+<a href=#912 id=912 data-nosnippet>912</a>    }
+<a href=#913 id=913 data-nosnippet>913</a>
+<a href=#914 id=914 data-nosnippet>914</a>    <span class="attr">#[test]
+<a href=#915 id=915 data-nosnippet>915</a>    </span><span class="kw">fn </span>keys_map_to_readline_actions() {
+<a href=#916 id=916 data-nosnippet>916</a>        <span class="kw">use </span>Action::<span class="kw-2">*</span>;
+<a href=#917 id=917 data-nosnippet>917</a>        <span class="kw">let </span>ctrl = modifiers::CONTROL;
+<a href=#918 id=918 data-nosnippet>918</a>        <span class="macro">assert_eq!</span>(action(key_code::ENTER, <span class="number">0</span>), <span class="prelude-val">Some</span>(Submit));
+<a href=#919 id=919 data-nosnippet>919</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'j'</span>), ctrl), <span class="prelude-val">Some</span>(Submit));
+<a href=#920 id=920 data-nosnippet>920</a>        <span class="macro">assert_eq!</span>(action(key_code::LEFT, <span class="number">0</span>), <span class="prelude-val">Some</span>(Left));
+<a href=#921 id=921 data-nosnippet>921</a>        <span class="macro">assert_eq!</span>(action(key_code::LEFT, modifiers::SHIFT), <span class="prelude-val">Some</span>(Left));
+<a href=#922 id=922 data-nosnippet>922</a>        <span class="macro">assert_eq!</span>(action(key_code::LEFT, ctrl), <span class="prelude-val">Some</span>(WordLeft));
+<a href=#923 id=923 data-nosnippet>923</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'a'</span>), ctrl), <span class="prelude-val">Some</span>(Home));
+<a href=#924 id=924 data-nosnippet>924</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'A'</span>), ctrl | modifiers::SHIFT), <span class="prelude-val">Some</span>(Home));
+<a href=#925 id=925 data-nosnippet>925</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'r'</span>), ctrl), <span class="prelude-val">Some</span>(Search));
+<a href=#926 id=926 data-nosnippet>926</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'h'</span>), ctrl), <span class="prelude-val">Some</span>(Backspace));
+<a href=#927 id=927 data-nosnippet>927</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'b'</span>), modifiers::ALT), <span class="prelude-val">Some</span>(WordLeft));
+<a href=#928 id=928 data-nosnippet>928</a>        <span class="macro">assert_eq!</span>(action(key_code::TAB, <span class="number">0</span>), <span class="prelude-val">Some</span>(Complete));
+<a href=#929 id=929 data-nosnippet>929</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'x'</span>), ctrl), <span class="prelude-val">None</span>);
+<a href=#930 id=930 data-nosnippet>930</a>        <span class="macro">assert_eq!</span>(action(u32::from(<span class="string">b'a'</span>), ctrl | modifiers::ALT), <span class="prelude-val">None</span>);
+<a href=#931 id=931 data-nosnippet>931</a>    }
+<a href=#932 id=932 data-nosnippet>932</a>
+<a href=#933 id=933 data-nosnippet>933</a>    <span class="attr">#[test]
+<a href=#934 id=934 data-nosnippet>934</a>    </span><span class="kw">fn </span>typing_at_the_end_echoes_and_in_the_middle_redraws() {
+<a href=#935 id=935 data-nosnippet>935</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, <span class="number">0</span>);
+<a href=#936 id=936 data-nosnippet>936</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"ech"</span>, <span class="kw-2">&amp;</span>[]), Outcome::Echo(<span class="number">0</span>));
+<a href=#937 id=937 data-nosnippet>937</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"o"</span>, <span class="kw-2">&amp;</span>[]), Outcome::Echo(<span class="number">3</span>));
+<a href=#938 id=938 data-nosnippet>938</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
+<a href=#939 id=939 data-nosnippet>939</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"x"</span>, <span class="kw-2">&amp;</span>[]), Outcome::Redraw);
+<a href=#940 id=940 data-nosnippet>940</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">"xecho"</span>, <span class="number">1</span>));
+<a href=#941 id=941 data-nosnippet>941</a>    }
+<a href=#942 id=942 data-nosnippet>942</a>
+<a href=#943 id=943 data-nosnippet>943</a>    <span class="attr">#[test]
+<a href=#944 id=944 data-nosnippet>944</a>    </span><span class="kw">fn </span>cursor_motion_respects_utf8_and_words() {
+<a href=#945 id=945 data-nosnippet>945</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"echo héllo wörld"</span>);
+<a href=#946 id=946 data-nosnippet>946</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Left);
+<a href=#947 id=947 data-nosnippet>947</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo héllo wörl"</span>.len());
+<a href=#948 id=948 data-nosnippet>948</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::WordLeft);
+<a href=#949 id=949 data-nosnippet>949</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo héllo "</span>.len());
+<a href=#950 id=950 data-nosnippet>950</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::WordLeft);
+<a href=#951 id=951 data-nosnippet>951</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo "</span>.len());
+<a href=#952 id=952 data-nosnippet>952</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::WordRight);
+<a href=#953 id=953 data-nosnippet>953</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="string">"echo héllo"</span>.len());
+<a href=#954 id=954 data-nosnippet>954</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Backspace);
+<a href=#955 id=955 data-nosnippet>955</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"echo héll wörld"</span>);
+<a href=#956 id=956 data-nosnippet>956</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Delete);
+<a href=#957 id=957 data-nosnippet>957</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"echo héllwörld"</span>);
+<a href=#958 id=958 data-nosnippet>958</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::End);
+<a href=#959 id=959 data-nosnippet>959</a>        <span class="macro">assert_eq!</span>(press(<span class="kw-2">&amp;mut </span>editor, Action::Delete), Outcome::Nothing);
+<a href=#960 id=960 data-nosnippet>960</a>    }
+<a href=#961 id=961 data-nosnippet>961</a>
+<a href=#962 id=962 data-nosnippet>962</a>    <span class="attr">#[test]
+<a href=#963 id=963 data-nosnippet>963</a>    </span><span class="kw">fn </span>kills_go_to_the_yank_buffer() {
+<a href=#964 id=964 data-nosnippet>964</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"git commit -m msg"</span>);
+<a href=#965 id=965 data-nosnippet>965</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillWordBack);
+<a href=#966 id=966 data-nosnippet>966</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"git commit -m "</span>);
+<a href=#967 id=967 data-nosnippet>967</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
+<a href=#968 id=968 data-nosnippet>968</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Yank);
+<a href=#969 id=969 data-nosnippet>969</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"msggit commit -m "</span>);
+<a href=#970 id=970 data-nosnippet>970</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillToEnd);
+<a href=#971 id=971 data-nosnippet>971</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"msg"</span>);
+<a href=#972 id=972 data-nosnippet>972</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillToStart);
+<a href=#973 id=973 data-nosnippet>973</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">""</span>, <span class="number">0</span>));
+<a href=#974 id=974 data-nosnippet>974</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Yank);
+<a href=#975 id=975 data-nosnippet>975</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"msg"</span>);
+<a href=#976 id=976 data-nosnippet>976</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
+<a href=#977 id=977 data-nosnippet>977</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::KillWordForward);
+<a href=#978 id=978 data-nosnippet>978</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">""</span>);
+<a href=#979 id=979 data-nosnippet>979</a>    }
+<a href=#980 id=980 data-nosnippet>980</a>
+<a href=#981 id=981 data-nosnippet>981</a>    <span class="attr">#[test]
+<a href=#982 id=982 data-nosnippet>982</a>    </span><span class="kw">fn </span>ctrl_d_ends_input_only_on_an_empty_line() {
+<a href=#983 id=983 data-nosnippet>983</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ab"</span>);
+<a href=#984 id=984 data-nosnippet>984</a>        press(<span class="kw-2">&amp;mut </span>editor, Action::Home);
+<a href=#985 id=985 data-nosnippet>985</a>        <span class="macro">assert_eq!</span>(press(<span class="kw-2">&amp;mut </span>editor, Action::EndOfInput), Outcome::Redraw);
+<a href=#986 id=986 data-nosnippet>986</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"b"</span>);
+<a href=#987 id=987 data-nosnippet>987</a>        <span class="kw">let </span><span class="kw-2">mut </span>empty = LineEditor::new(<span class="number">4096</span>, <span class="number">0</span>);
+<a href=#988 id=988 data-nosnippet>988</a>        <span class="macro">assert_eq!</span>(press(<span class="kw-2">&amp;mut </span>empty, Action::EndOfInput), Outcome::Eof);
+<a href=#989 id=989 data-nosnippet>989</a>    }
+<a href=#990 id=990 data-nosnippet>990</a>
+<a href=#991 id=991 data-nosnippet>991</a>    <span class="attr">#[test]
+<a href=#992 id=992 data-nosnippet>992</a>    </span><span class="kw">fn </span>history_recall_keeps_the_draft() {
+<a href=#993 id=993 data-nosnippet>993</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[<span class="string">"ls"</span>.to_string(), <span class="string">"pwd"</span>.to_string()];
+<a href=#994 id=994 data-nosnippet>994</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, history.len());
+<a href=#995 id=995 data-nosnippet>995</a>        editor.insert(<span class="string">"dra"</span>, <span class="kw-2">&amp;</span>history);
+<a href=#996 id=996 data-nosnippet>996</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
+<a href=#997 id=997 data-nosnippet>997</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"pwd"</span>);
+<a href=#998 id=998 data-nosnippet>998</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
+<a href=#999 id=999 data-nosnippet>999</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
+<a href=#1000 id=1000 data-nosnippet>1000</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls"</span>);
+<a href=#1001 id=1001 data-nosnippet>1001</a>        editor.apply(Action::Next, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
+<a href=#1002 id=1002 data-nosnippet>1002</a>        editor.apply(Action::Next, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
+<a href=#1003 id=1003 data-nosnippet>1003</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">"dra"</span>, <span class="number">3</span>));
+<a href=#1004 id=1004 data-nosnippet>1004</a>    }
+<a href=#1005 id=1005 data-nosnippet>1005</a>
+<a href=#1006 id=1006 data-nosnippet>1006</a>    <span class="attr">#[test]
+<a href=#1007 id=1007 data-nosnippet>1007</a>    </span><span class="kw">fn </span>reverse_search_finds_older_matches_and_cancel_restores() {
+<a href=#1008 id=1008 data-nosnippet>1008</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[
+<a href=#1009 id=1009 data-nosnippet>1009</a>            <span class="string">"cargo build"</span>.to_string(),
+<a href=#1010 id=1010 data-nosnippet>1010</a>            <span class="string">"ls /tmp"</span>.to_string(),
+<a href=#1011 id=1011 data-nosnippet>1011</a>            <span class="string">"cargo test"</span>.to_string(),
+<a href=#1012 id=1012 data-nosnippet>1012</a>        ];
+<a href=#1013 id=1013 data-nosnippet>1013</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, history.len());
+<a href=#1014 id=1014 data-nosnippet>1014</a>        editor.insert(<span class="string">"draft"</span>, <span class="kw-2">&amp;</span>history);
+<a href=#1015 id=1015 data-nosnippet>1015</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
+<a href=#1016 id=1016 data-nosnippet>1016</a>        editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
+<a href=#1017 id=1017 data-nosnippet>1017</a>        <span class="macro">assert_eq!</span>(editor.prompt(<span class="string">"$ "</span>), <span class="string">"(reverse-i-search)`': "</span>);
+<a href=#1018 id=1018 data-nosnippet>1018</a>        editor.insert(<span class="string">"car"</span>, <span class="kw-2">&amp;</span>history);
+<a href=#1019 id=1019 data-nosnippet>1019</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cargo test"</span>);
+<a href=#1020 id=1020 data-nosnippet>1020</a>        <span class="macro">assert_eq!</span>(editor.cursor(), <span class="number">0</span>);
+<a href=#1021 id=1021 data-nosnippet>1021</a>        editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
+<a href=#1022 id=1022 data-nosnippet>1022</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cargo build"</span>);
+<a href=#1023 id=1023 data-nosnippet>1023</a>        editor.insert(<span class="string">"x"</span>, <span class="kw-2">&amp;</span>history);
+<a href=#1024 id=1024 data-nosnippet>1024</a>        <span class="macro">assert_eq!</span>(editor.prompt(<span class="string">"$ "</span>), <span class="string">"(failed reverse-i-search)`carx': "</span>);
+<a href=#1025 id=1025 data-nosnippet>1025</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cargo build"</span>);
+<a href=#1026 id=1026 data-nosnippet>1026</a>        editor.apply(Action::Cancel, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
+<a href=#1027 id=1027 data-nosnippet>1027</a>        <span class="macro">assert_eq!</span>(
+<a href=#1028 id=1028 data-nosnippet>1028</a>            (editor.line(), editor.prompt(<span class="string">"$ "</span>).as_ref()),
+<a href=#1029 id=1029 data-nosnippet>1029</a>            (<span class="string">"draft"</span>, <span class="string">"$ "</span>)
+<a href=#1030 id=1030 data-nosnippet>1030</a>        );
+<a href=#1031 id=1031 data-nosnippet>1031</a>        <span class="comment">// Enter during a search submits the match.
+<a href=#1032 id=1032 data-nosnippet>1032</a>        </span>editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
+<a href=#1033 id=1033 data-nosnippet>1033</a>        editor.insert(<span class="string">"ls"</span>, <span class="kw-2">&amp;</span>history);
+<a href=#1034 id=1034 data-nosnippet>1034</a>        <span class="macro">assert_eq!</span>(
+<a href=#1035 id=1035 data-nosnippet>1035</a>            editor.apply(Action::Submit, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c),
+<a href=#1036 id=1036 data-nosnippet>1036</a>            Outcome::Submit
+<a href=#1037 id=1037 data-nosnippet>1037</a>        );
+<a href=#1038 id=1038 data-nosnippet>1038</a>        <span class="macro">assert_eq!</span>(editor.take(), <span class="string">"ls /tmp"</span>);
+<a href=#1039 id=1039 data-nosnippet>1039</a>    }
+<a href=#1040 id=1040 data-nosnippet>1040</a>
+<a href=#1041 id=1041 data-nosnippet>1041</a>    <span class="attr">#[test]
+<a href=#1042 id=1042 data-nosnippet>1042</a>    </span><span class="kw">fn </span>search_then_motion_keeps_the_match_for_editing() {
+<a href=#1043 id=1043 data-nosnippet>1043</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[<span class="string">"echo one"</span>.to_string()];
+<a href=#1044 id=1044 data-nosnippet>1044</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">4096</span>, <span class="number">1</span>);
+<a href=#1045 id=1045 data-nosnippet>1045</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
+<a href=#1046 id=1046 data-nosnippet>1046</a>        editor.apply(Action::Search, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c);
+<a href=#1047 id=1047 data-nosnippet>1047</a>        editor.insert(<span class="string">"one"</span>, <span class="kw-2">&amp;</span>history);
+<a href=#1048 id=1048 data-nosnippet>1048</a>        <span class="macro">assert_eq!</span>(editor.apply(Action::End, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>c), Outcome::Redraw);
+<a href=#1049 id=1049 data-nosnippet>1049</a>        <span class="macro">assert_eq!</span>(editor.prompt(<span class="string">"$ "</span>), <span class="string">"$ "</span>);
+<a href=#1050 id=1050 data-nosnippet>1050</a>        <span class="macro">assert_eq!</span>((editor.line(), editor.cursor()), (<span class="string">"echo one"</span>, <span class="number">8</span>));
+<a href=#1051 id=1051 data-nosnippet>1051</a>    }
+<a href=#1052 id=1052 data-nosnippet>1052</a>
+<a href=#1053 id=1053 data-nosnippet>1053</a>    <span class="attr">#[test]
+<a href=#1054 id=1054 data-nosnippet>1054</a>    </span><span class="kw">fn </span>tab_completes_commands_at_the_start_and_paths_after() {
+<a href=#1055 id=1055 data-nosnippet>1055</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
+<a href=#1056 id=1056 data-nosnippet>1056</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"gre"</span>);
+<a href=#1057 id=1057 data-nosnippet>1057</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1058 id=1058 data-nosnippet>1058</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"grep "</span>);
+<a href=#1059 id=1059 data-nosnippet>1059</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"cat sr"</span>);
+<a href=#1060 id=1060 data-nosnippet>1060</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1061 id=1061 data-nosnippet>1061</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat src/"</span>);
+<a href=#1062 id=1062 data-nosnippet>1062</a>        editor.insert(<span class="string">"m"</span>, <span class="kw-2">&amp;</span>[]);
+<a href=#1063 id=1063 data-nosnippet>1063</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1064 id=1064 data-nosnippet>1064</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat src/main.rs "</span>);
+<a href=#1065 id=1065 data-nosnippet>1065</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls | gi"</span>);
+<a href=#1066 id=1066 data-nosnippet>1066</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1067 id=1067 data-nosnippet>1067</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls | git "</span>);
+<a href=#1068 id=1068 data-nosnippet>1068</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"cat ~/no"</span>);
+<a href=#1069 id=1069 data-nosnippet>1069</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1070 id=1070 data-nosnippet>1070</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat ~/notes.txt "</span>);
+<a href=#1071 id=1071 data-nosnippet>1071</a>        <span class="macro">assert!</span>(c.asked.contains(<span class="kw-2">&amp;</span><span class="string">"/data/"</span>.to_string()));
+<a href=#1072 id=1072 data-nosnippet>1072</a>    }
+<a href=#1073 id=1073 data-nosnippet>1073</a>
+<a href=#1074 id=1074 data-nosnippet>1074</a>    <span class="attr">#[test]
+<a href=#1075 id=1075 data-nosnippet>1075</a>    </span><span class="kw">fn </span>tab_inserts_the_common_prefix_then_lists_on_the_second_press() {
+<a href=#1076 id=1076 data-nosnippet>1076</a>        <span class="kw">let </span><span class="kw-2">mut </span>c = fixed();
+<a href=#1077 id=1077 data-nosnippet>1077</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"c"</span>);
+<a href=#1078 id=1078 data-nosnippet>1078</a>        <span class="macro">assert_eq!</span>(
+<a href=#1079 id=1079 data-nosnippet>1079</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
+<a href=#1080 id=1080 data-nosnippet>1080</a>            Outcome::Nothing
+<a href=#1081 id=1081 data-nosnippet>1081</a>        );
+<a href=#1082 id=1082 data-nosnippet>1082</a>        <span class="macro">assert_eq!</span>(
+<a href=#1083 id=1083 data-nosnippet>1083</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
+<a href=#1084 id=1084 data-nosnippet>1084</a>            Outcome::List(<span class="macro">vec!</span>[<span class="string">"cat"</span>.to_string(), <span class="string">"cd"</span>.to_string(), <span class="string">"cp"</span>.to_string()])
+<a href=#1085 id=1085 data-nosnippet>1085</a>        );
+<a href=#1086 id=1086 data-nosnippet>1086</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"g"</span>);
+<a href=#1087 id=1087 data-nosnippet>1087</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1088 id=1088 data-nosnippet>1088</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"g"</span>);
+<a href=#1089 id=1089 data-nosnippet>1089</a>        <span class="comment">// Hidden files only when asked for; directories listed with a slash.
+<a href=#1090 id=1090 data-nosnippet>1090</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls "</span>);
+<a href=#1091 id=1091 data-nosnippet>1091</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1092 id=1092 data-nosnippet>1092</a>        <span class="macro">assert_eq!</span>(
+<a href=#1093 id=1093 data-nosnippet>1093</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
+<a href=#1094 id=1094 data-nosnippet>1094</a>            Outcome::List(<span class="macro">vec!</span>[
+<a href=#1095 id=1095 data-nosnippet>1095</a>                <span class="string">"README"</span>.to_string(),
+<a href=#1096 id=1096 data-nosnippet>1096</a>                <span class="string">"script.sh"</span>.to_string(),
+<a href=#1097 id=1097 data-nosnippet>1097</a>                <span class="string">"src/"</span>.to_string()
+<a href=#1098 id=1098 data-nosnippet>1098</a>            ])
+<a href=#1099 id=1099 data-nosnippet>1099</a>        );
+<a href=#1100 id=1100 data-nosnippet>1100</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"cat .h"</span>);
+<a href=#1101 id=1101 data-nosnippet>1101</a>        editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c);
+<a href=#1102 id=1102 data-nosnippet>1102</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"cat .hidden "</span>);
+<a href=#1103 id=1103 data-nosnippet>1103</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls s"</span>);
+<a href=#1104 id=1104 data-nosnippet>1104</a>        <span class="macro">assert_eq!</span>(
+<a href=#1105 id=1105 data-nosnippet>1105</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
+<a href=#1106 id=1106 data-nosnippet>1106</a>            Outcome::Nothing
+<a href=#1107 id=1107 data-nosnippet>1107</a>        );
+<a href=#1108 id=1108 data-nosnippet>1108</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls s"</span>);
+<a href=#1109 id=1109 data-nosnippet>1109</a>        <span class="macro">assert_eq!</span>(
+<a href=#1110 id=1110 data-nosnippet>1110</a>            editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c),
+<a href=#1111 id=1111 data-nosnippet>1111</a>            Outcome::List(<span class="macro">vec!</span>[<span class="string">"script.sh"</span>.to_string(), <span class="string">"src/"</span>.to_string()])
+<a href=#1112 id=1112 data-nosnippet>1112</a>        );
+<a href=#1113 id=1113 data-nosnippet>1113</a>        <span class="comment">// One candidate completes in full; a directory keeps the word open with `/`.
+<a href=#1114 id=1114 data-nosnippet>1114</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>editor = typed(<span class="string">"ls sr"</span>);
+<a href=#1115 id=1115 data-nosnippet>1115</a>        <span class="macro">assert_eq!</span>(editor.apply(Action::Complete, <span class="kw-2">&amp;</span>[], <span class="kw-2">&amp;mut </span>c), Outcome::Redraw);
+<a href=#1116 id=1116 data-nosnippet>1116</a>        <span class="macro">assert_eq!</span>(editor.line(), <span class="string">"ls src/"</span>);
+<a href=#1117 id=1117 data-nosnippet>1117</a>    }
+<a href=#1118 id=1118 data-nosnippet>1118</a>
+<a href=#1119 id=1119 data-nosnippet>1119</a>    <span class="attr">#[test]
+<a href=#1120 id=1120 data-nosnippet>1120</a>    </span><span class="kw">fn </span>overflow_is_refused_whole_and_history_recall_clears_it() {
+<a href=#1121 id=1121 data-nosnippet>1121</a>        <span class="kw">let </span><span class="kw-2">mut </span>editor = LineEditor::new(<span class="number">8</span>, <span class="number">1</span>);
+<a href=#1122 id=1122 data-nosnippet>1122</a>        <span class="kw">let </span>history = <span class="macro">vec!</span>[<span class="string">"ls"</span>.to_string()];
+<a href=#1123 id=1123 data-nosnippet>1123</a>        editor.insert(<span class="string">"12345678"</span>, <span class="kw-2">&amp;</span>history);
+<a href=#1124 id=1124 data-nosnippet>1124</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">"9"</span>, <span class="kw-2">&amp;</span>history), Outcome::Nothing);
+<a href=#1125 id=1125 data-nosnippet>1125</a>        <span class="macro">assert_eq!</span>(editor.insert(<span class="string">""</span>, <span class="kw-2">&amp;</span>history), Outcome::Nothing);
+<a href=#1126 id=1126 data-nosnippet>1126</a>        <span class="macro">assert_eq!</span>(
+<a href=#1127 id=1127 data-nosnippet>1127</a>            editor.apply(Action::Submit, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed()),
+<a href=#1128 id=1128 data-nosnippet>1128</a>            Outcome::Overflowed
+<a href=#1129 id=1129 data-nosnippet>1129</a>        );
+<a href=#1130 id=1130 data-nosnippet>1130</a>        editor.apply(Action::Prev, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed());
+<a href=#1131 id=1131 data-nosnippet>1131</a>        <span class="macro">assert_eq!</span>(
+<a href=#1132 id=1132 data-nosnippet>1132</a>            editor.apply(Action::Submit, <span class="kw-2">&amp;</span>history, <span class="kw-2">&amp;mut </span>fixed()),
+<a href=#1133 id=1133 data-nosnippet>1133</a>            Outcome::Submit
+<a href=#1134 id=1134 data-nosnippet>1134</a>        );
+<a href=#1135 id=1135 data-nosnippet>1135</a>    }
+<a href=#1136 id=1136 data-nosnippet>1136</a>
+<a href=#1137 id=1137 data-nosnippet>1137</a>    <span class="attr">#[test]
+<a href=#1138 id=1138 data-nosnippet>1138</a>    </span><span class="kw">fn </span>width_skips_escape_sequences() {
+<a href=#1139 id=1139 data-nosnippet>1139</a>        <span class="macro">assert_eq!</span>(display_width(<span class="string">"\x1b[1;32m/data\x1b[0m $ "</span>), <span class="number">8</span>);
+<a href=#1140 id=1140 data-nosnippet>1140</a>        <span class="macro">assert_eq!</span>(display_width(<span class="string">"日本"</span>), <span class="number">4</span>);
 <a href=#1141 id=1141 data-nosnippet>1141</a>    }
 <a href=#1142 id=1142 data-nosnippet>1142</a>
 <a href=#1143 id=1143 data-nosnippet>1143</a>    <span class="attr">#[test]
-<a href=#1144 id=1144 data-nosnippet>1144</a>    </span><span class="kw">fn </span>render_tracks_wrapped_rows() {
-<a href=#1145 id=1145 data-nosnippet>1145</a>        <span class="kw">let </span><span class="kw-2">mut </span>r = Renderer::new(<span class="number">10</span>);
+<a href=#1144 id=1144 data-nosnippet>1144</a>    </span><span class="kw">fn </span>render_draws_and_places_the_cursor() {
+<a href=#1145 id=1145 data-nosnippet>1145</a>        <span class="kw">let </span><span class="kw-2">mut </span>r = Renderer::new(<span class="number">80</span>);
 <a href=#1146 id=1146 data-nosnippet>1146</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = Vec::new();
-<a href=#1147 id=1147 data-nosnippet>1147</a>        <span class="comment">// 2 + 13 = 15 columns: two rows, the cursor on the second.
-<a href=#1148 id=1148 data-nosnippet>1148</a>        </span>r.render(<span class="string">"$ "</span>, <span class="string">"0123456789abc"</span>, <span class="number">13</span>, <span class="kw-2">&amp;mut </span>out);
+<a href=#1147 id=1147 data-nosnippet>1147</a>        r.render(<span class="string">"$ "</span>, <span class="string">"echo hi"</span>, <span class="number">4</span>, <span class="kw-2">&amp;mut </span>out);
+<a href=#1148 id=1148 data-nosnippet>1148</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\r\x1b[J$ echo hi\r\x1b[6C"</span>);
 <a href=#1149 id=1149 data-nosnippet>1149</a>        out.clear();
-<a href=#1150 id=1150 data-nosnippet>1150</a>        <span class="comment">// Redraw starts one row up; the cursor goes to column 3 of the first row.
-<a href=#1151 id=1151 data-nosnippet>1151</a>        </span>r.render(<span class="string">"$ "</span>, <span class="string">"0123456789abc"</span>, <span class="number">1</span>, <span class="kw-2">&amp;mut </span>out);
-<a href=#1152 id=1152 data-nosnippet>1152</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\x1b[1A\r\x1b[J$ 0123456789abc\x1b[1A\r\x1b[3C"</span>);
-<a href=#1153 id=1153 data-nosnippet>1153</a>        <span class="comment">// A line ending exactly at the edge keeps the cursor on that row (pending wrap).
-<a href=#1154 id=1154 data-nosnippet>1154</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>r = Renderer::new(<span class="number">10</span>);
-<a href=#1155 id=1155 data-nosnippet>1155</a>        r.echoed(<span class="string">"$ "</span>, <span class="string">"01234567"</span>);
-<a href=#1156 id=1156 data-nosnippet>1156</a>        out.clear();
-<a href=#1157 id=1157 data-nosnippet>1157</a>        r.render(<span class="string">"$ "</span>, <span class="string">"01234567"</span>, <span class="number">8</span>, <span class="kw-2">&amp;mut </span>out);
-<a href=#1158 id=1158 data-nosnippet>1158</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\r\x1b[J$ 01234567"</span>);
-<a href=#1159 id=1159 data-nosnippet>1159</a>    }
-<a href=#1160 id=1160 data-nosnippet>1160</a>
-<a href=#1161 id=1161 data-nosnippet>1161</a>    <span class="attr">#[test]
-<a href=#1162 id=1162 data-nosnippet>1162</a>    </span><span class="kw">fn </span>lists_fit_the_terminal_width() {
-<a href=#1163 id=1163 data-nosnippet>1163</a>        <span class="kw">let </span>names: Vec&lt;String&gt; = [<span class="string">"a"</span>, <span class="string">"bb"</span>, <span class="string">"ccc"</span>].iter().map(|s| s.to_string()).collect();
-<a href=#1164 id=1164 data-nosnippet>1164</a>        <span class="macro">assert_eq!</span>(format_list(<span class="kw-2">&amp;</span>names, <span class="number">80</span>), <span class="string">"a    bb   ccc\n"</span>);
-<a href=#1165 id=1165 data-nosnippet>1165</a>        <span class="macro">assert_eq!</span>(format_list(<span class="kw-2">&amp;</span>names, <span class="number">10</span>), <span class="string">"a    bb\nccc\n"</span>);
-<a href=#1166 id=1166 data-nosnippet>1166</a>    }
-<a href=#1167 id=1167 data-nosnippet>1167</a>}
+<a href=#1150 id=1150 data-nosnippet>1150</a>        r.render(<span class="string">"$ "</span>, <span class="string">"echo hi"</span>, <span class="number">7</span>, <span class="kw-2">&amp;mut </span>out);
+<a href=#1151 id=1151 data-nosnippet>1151</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\r\x1b[J$ echo hi"</span>);
+<a href=#1152 id=1152 data-nosnippet>1152</a>    }
+<a href=#1153 id=1153 data-nosnippet>1153</a>
+<a href=#1154 id=1154 data-nosnippet>1154</a>    <span class="attr">#[test]
+<a href=#1155 id=1155 data-nosnippet>1155</a>    </span><span class="kw">fn </span>render_tracks_wrapped_rows() {
+<a href=#1156 id=1156 data-nosnippet>1156</a>        <span class="kw">let </span><span class="kw-2">mut </span>r = Renderer::new(<span class="number">10</span>);
+<a href=#1157 id=1157 data-nosnippet>1157</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = Vec::new();
+<a href=#1158 id=1158 data-nosnippet>1158</a>        <span class="comment">// 2 + 13 = 15 columns: two rows, the cursor on the second.
+<a href=#1159 id=1159 data-nosnippet>1159</a>        </span>r.render(<span class="string">"$ "</span>, <span class="string">"0123456789abc"</span>, <span class="number">13</span>, <span class="kw-2">&amp;mut </span>out);
+<a href=#1160 id=1160 data-nosnippet>1160</a>        out.clear();
+<a href=#1161 id=1161 data-nosnippet>1161</a>        <span class="comment">// Redraw starts one row up; the cursor goes to column 3 of the first row.
+<a href=#1162 id=1162 data-nosnippet>1162</a>        </span>r.render(<span class="string">"$ "</span>, <span class="string">"0123456789abc"</span>, <span class="number">1</span>, <span class="kw-2">&amp;mut </span>out);
+<a href=#1163 id=1163 data-nosnippet>1163</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\x1b[1A\r\x1b[J$ 0123456789abc\x1b[1A\r\x1b[3C"</span>);
+<a href=#1164 id=1164 data-nosnippet>1164</a>        <span class="comment">// A line ending exactly at the edge keeps the cursor on that row (pending wrap).
+<a href=#1165 id=1165 data-nosnippet>1165</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>r = Renderer::new(<span class="number">10</span>);
+<a href=#1166 id=1166 data-nosnippet>1166</a>        r.echoed(<span class="string">"$ "</span>, <span class="string">"01234567"</span>);
+<a href=#1167 id=1167 data-nosnippet>1167</a>        out.clear();
+<a href=#1168 id=1168 data-nosnippet>1168</a>        r.render(<span class="string">"$ "</span>, <span class="string">"01234567"</span>, <span class="number">8</span>, <span class="kw-2">&amp;mut </span>out);
+<a href=#1169 id=1169 data-nosnippet>1169</a>        <span class="macro">assert_eq!</span>(out, <span class="string">b"\r\x1b[J$ 01234567"</span>);
+<a href=#1170 id=1170 data-nosnippet>1170</a>    }
+<a href=#1171 id=1171 data-nosnippet>1171</a>
+<a href=#1172 id=1172 data-nosnippet>1172</a>    <span class="attr">#[test]
+<a href=#1173 id=1173 data-nosnippet>1173</a>    </span><span class="kw">fn </span>lists_fit_the_terminal_width() {
+<a href=#1174 id=1174 data-nosnippet>1174</a>        <span class="kw">let </span>names: Vec&lt;String&gt; = [<span class="string">"a"</span>, <span class="string">"bb"</span>, <span class="string">"ccc"</span>].iter().map(|s| s.to_string()).collect();
+<a href=#1175 id=1175 data-nosnippet>1175</a>        <span class="macro">assert_eq!</span>(format_list(<span class="kw-2">&amp;</span>names, <span class="number">80</span>), <span class="string">"a    bb   ccc\n"</span>);
+<a href=#1176 id=1176 data-nosnippet>1176</a>        <span class="macro">assert_eq!</span>(format_list(<span class="kw-2">&amp;</span>names, <span class="number">10</span>), <span class="string">"a    bb\nccc\n"</span>);
+<a href=#1177 id=1177 data-nosnippet>1177</a>    }
+<a href=#1178 id=1178 data-nosnippet>1178</a>}
 </code></pre></div></section></main></body></html>
