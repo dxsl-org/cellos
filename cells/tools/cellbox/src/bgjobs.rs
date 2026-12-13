@@ -35,10 +35,13 @@ const CHUNKS_PER_TURN: usize = 8;
 /// Cancellation reason for `kill %N` (the interrupt reason of the external pipelines).
 const KILL_REASON: u32 = 2;
 
-/// One stage of a background job: the resolved program and its whole argv.
+/// One stage of a background job: the resolved program, its whole argv and its
+/// descriptor routing (`>&2`; `2>&1`/`&>`, already checked by admission).
 pub struct BgStage {
     pub path: String,
     pub argv: Vec<String>,
+    pub out_to_err: bool,
+    pub err_to_out: bool,
 }
 
 /// One running (or just finished, not yet reported) background job.
@@ -191,7 +194,13 @@ pub fn start(
             cwd_source: None,
             completion: false,
         };
-        let spawned = pipeline.spawn(index, &spec, stdin_for_stage, stdout_for_stage, err_writer);
+        let stdout = if stage.out_to_err {
+            err_writer
+        } else {
+            stdout_for_stage
+        };
+        let stderr = if stage.err_to_out { stdout } else { err_writer };
+        let spawned = pipeline.spawn(index, &spec, stdin_for_stage, stdout, stderr);
         // The child holds its own delegated copies now (or nothing was published): end of
         // a stream is the stage closing it.
         let _ = stdout_for_stage.close();

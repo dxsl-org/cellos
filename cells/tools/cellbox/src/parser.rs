@@ -84,6 +84,12 @@ pub enum Redirect {
     StdinFrom(Word),
     /// `2> path`
     StderrTo(Word),
+    /// `2>> path`
+    StderrAppend(Word),
+    /// `2>&1`
+    StderrToStdout,
+    /// `>&2` / `1>&2`
+    StdoutToStderr,
 }
 
 /// A single command with its arguments and any redirects.
@@ -187,17 +193,22 @@ pub enum Ast {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Tok {
     Word(Word),
-    Pipe,           // |
-    RedirectOut,    // >
-    RedirectAppend, // >>
-    RedirectIn,     // <
-    RedirectErr,    // 2>
-    Ampersand,      // &   (background marker — single &)
-    And,            // &&  (short-circuit AND)
-    Or,             // ||  (short-circuit OR)
-    Semicolon,      // ;
-    LBrace,         // {  (function body open)
-    RBrace,         // }  (function body close)
+    Pipe,               // |
+    RedirectOut,        // >
+    RedirectAppend,     // >>
+    RedirectIn,         // <
+    RedirectErr,        // 2>
+    RedirectErrAppend,  // 2>>
+    ErrToOut,           // 2>&1
+    OutToErr,           // >&2, 1>&2
+    RedirectBoth,       // &>
+    RedirectBothAppend, // &>>
+    Ampersand,          // &   (background marker — single &)
+    And,                // &&  (short-circuit AND)
+    Or,                 // ||  (short-circuit OR)
+    Semicolon,          // ;
+    LBrace,             // {  (function body open)
+    RBrace,             // }  (function body close)
     // ── Conditional keywords ─────────────────────────────────────────────────
     // These variants are NEVER emitted by the tokenizer — `if`/`then`/`else`/`fi`
     // always remain as Word tokens.  parse_if_stmt detects them by string
@@ -239,6 +250,12 @@ fn tokenize(line: &str) -> Vec<Tok> {
         if !current.is_empty() {
             tokens.push(Tok::Word(Word::from_segments(core::mem::take(current))));
         }
+    }
+
+    /// The next two characters without consuming them (`'\0'` past the end).
+    fn next_two(chars: &core::iter::Peekable<core::str::Chars<'_>>) -> [char; 2] {
+        let mut ahead = chars.clone();
+        [ahead.next().unwrap_or('\0'), ahead.next().unwrap_or('\0')]
     }
 
     fn read_quoted(chars: &mut core::iter::Peekable<core::str::Chars<'_>>, end: char) -> String {
@@ -287,6 +304,14 @@ fn tokenize(line: &str) -> Vec<Tok> {
                 if chars.peek() == Some(&'&') {
                     chars.next();
                     tokens.push(Tok::And);
+                } else if chars.peek() == Some(&'>') {
+                    chars.next();
+                    if chars.peek() == Some(&'>') {
+                        chars.next();
+                        tokens.push(Tok::RedirectBothAppend);
+                    } else {
+                        tokens.push(Tok::RedirectBoth);
+                    }
                 } else {
                     tokens.push(Tok::Ampersand);
                 }
@@ -325,15 +350,42 @@ fn tokenize(line: &str) -> Vec<Tok> {
                 if chars.peek() == Some(&'>') {
                     chars.next();
                     tokens.push(Tok::RedirectAppend);
+                } else if next_two(&chars) == ['&', '2'] {
+                    chars.next();
+                    chars.next();
+                    tokens.push(Tok::OutToErr);
+                } else {
+                    tokens.push(Tok::RedirectOut);
+                }
+            }
+            '1' if current.is_empty() && chars.peek() == Some(&'>') => {
+                // "1>", "1>>", "1>&2" at the start of a word.
+                chars.next();
+                if chars.peek() == Some(&'>') {
+                    chars.next();
+                    tokens.push(Tok::RedirectAppend);
+                } else if next_two(&chars) == ['&', '2'] {
+                    chars.next();
+                    chars.next();
+                    tokens.push(Tok::OutToErr);
                 } else {
                     tokens.push(Tok::RedirectOut);
                 }
             }
             '2' if chars.peek() == Some(&'>') => {
-                // "2>" — only if current buffer is empty (i.e. not part of a word).
+                // "2>", "2>>", "2>&1": only if current buffer is empty (not part of a word).
                 if current.is_empty() {
                     chars.next();
-                    tokens.push(Tok::RedirectErr);
+                    if chars.peek() == Some(&'>') {
+                        chars.next();
+                        tokens.push(Tok::RedirectErrAppend);
+                    } else if next_two(&chars) == ['&', '1'] {
+                        chars.next();
+                        chars.next();
+                        tokens.push(Tok::ErrToOut);
+                    } else {
+                        tokens.push(Tok::RedirectErr);
+                    }
                 } else {
                     append_segment(&mut current, String::from(c), QuoteStyle::None);
                 }
@@ -480,6 +532,11 @@ fn tokens_to_string(tokens: &[Tok]) -> String {
             Tok::RedirectAppend => ">>",
             Tok::RedirectIn => "<",
             Tok::RedirectErr => "2>",
+            Tok::RedirectErrAppend => "2>>",
+            Tok::ErrToOut => "2>&1",
+            Tok::OutToErr => ">&2",
+            Tok::RedirectBoth => "&>",
+            Tok::RedirectBothAppend => "&>>",
             Tok::LBrace => "{",
             Tok::RBrace => "}",
             _ => "",
@@ -723,10 +780,34 @@ fn parse_cmd(tokens: &[Tok]) -> Cmd {
                 cmd.argv.push(w.clone());
                 continue;
             }
+            Tok::ErrToOut => {
+                cmd.redirects.push(Redirect::StderrToStdout);
+                continue;
+            }
+            Tok::OutToErr => {
+                cmd.redirects.push(Redirect::StdoutToStderr);
+                continue;
+            }
+            Tok::RedirectBoth | Tok::RedirectBothAppend => {
+                // `&> f` is `> f 2>&1`.
+                match iter.next() {
+                    Some(Tok::Word(path)) => {
+                        cmd.redirects.push(if *tok == Tok::RedirectBoth {
+                            Redirect::StdoutTo(path.clone())
+                        } else {
+                            Redirect::StdoutAppend(path.clone())
+                        });
+                        cmd.redirects.push(Redirect::StderrToStdout);
+                    }
+                    _ => cmd.malformed = Some(MISSING_TARGET),
+                }
+                continue;
+            }
             Tok::RedirectOut => Redirect::StdoutTo,
             Tok::RedirectAppend => Redirect::StdoutAppend,
             Tok::RedirectIn => Redirect::StdinFrom,
             Tok::RedirectErr => Redirect::StderrTo,
+            Tok::RedirectErrAppend => Redirect::StderrAppend,
             _ => continue,
         };
         match iter.next() {
@@ -808,6 +889,47 @@ mod tests {
             assert!(matches!(&cmd.redirects[0], Redirect::StdoutAppend(_)));
         } else {
             panic!("expected Simple with append redirect");
+        }
+    }
+
+    #[test]
+    fn parse_descriptor_redirects() {
+        let redirects = |line: &str| match parse(line) {
+            Ast::Simple(cmd) => cmd.redirects,
+            other => panic!("{other:?}"),
+        };
+        assert!(matches!(
+            redirects("make > log 2>&1").as_slice(),
+            [Redirect::StdoutTo(_), Redirect::StderrToStdout]
+        ));
+        assert!(matches!(
+            redirects("echo oops >&2").as_slice(),
+            [Redirect::StdoutToStderr]
+        ));
+        assert!(matches!(
+            redirects("echo oops 1>&2").as_slice(),
+            [Redirect::StdoutToStderr]
+        ));
+        assert!(matches!(
+            redirects("make &> log").as_slice(),
+            [Redirect::StdoutTo(_), Redirect::StderrToStdout]
+        ));
+        assert!(matches!(
+            redirects("make &>> log").as_slice(),
+            [Redirect::StdoutAppend(_), Redirect::StderrToStdout]
+        ));
+        assert!(matches!(
+            redirects("make 2>> err").as_slice(),
+            [Redirect::StderrAppend(_)]
+        ));
+        assert!(matches!(
+            redirects("cat 1> out").as_slice(),
+            [Redirect::StdoutTo(_)]
+        ));
+        // Background `&` still parses, and a word ending in 1/2 is not a redirect.
+        assert!(matches!(parse("sleep 1 &"), Ast::Background(_)));
+        if let Ast::Simple(cmd) = parse("echo a2>f") {
+            assert_eq!(cmd.argv[1].text, "a2");
         }
     }
 

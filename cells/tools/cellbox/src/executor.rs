@@ -559,6 +559,9 @@ pub fn with_tui<R>(run: impl FnOnce(&mut TerminalSession, TuiSink<'_>) -> R) -> 
 /// `/bin/cellbox <command>` one-shot, the legacy console otherwise. Never captured, so a
 /// diagnostic from a pipeline stage or redirect stays visible.
 pub fn shell_stderr(text: &str) {
+    if state::route_err(text.as_bytes()) {
+        return;
+    }
     if SERIAL_SESSION.lock().is_some() {
         if terminal_stderr(text.as_bytes()).is_err() {
             let _ = syscall::sys_log("shell: terminal diagnostic delivery failed\n");
@@ -1790,19 +1793,7 @@ fn exec_background_line(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
 /// `exec_cmd` does.
 fn stage_input(cmd: &Cmd) -> Result<StageIn, SubstFailed> {
     let argv = expand_args(&cmd.argv)?;
-    let mut redirects = Vec::with_capacity(cmd.redirects.len());
-    for redirect in &cmd.redirects {
-        let (kind, word) = match redirect {
-            Redirect::StdoutTo(word) => (RedirKind::Out, word),
-            Redirect::StdoutAppend(word) => (RedirKind::Append, word),
-            Redirect::StdinFrom(word) => (RedirKind::In, word),
-            Redirect::StderrTo(word) => (RedirKind::Err, word),
-        };
-        redirects.push(Redir {
-            kind,
-            path: expand_word(word)?,
-        });
-    }
+    let redirects = expand_redirects(cmd)?;
     Ok(StageIn { argv, redirects })
 }
 
@@ -1859,10 +1850,7 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
             .collect();
         // Admitted with or without a terminal session: without one, admission refuses the
         // redirect (the spawned Cell would write the console, not the file).
-        let redirected_external = cmd
-            .redirects
-            .iter()
-            .any(|redirect| matches!(redirect, Redirect::StdoutTo(_) | Redirect::StdoutAppend(_)))
+        let redirected_external = !cmd.redirects.is_empty()
             && (matches!(
                 typed::classify_command(core::slice::from_ref(&first.text)),
                 typed::CmdClass::External
@@ -2188,12 +2176,31 @@ fn run_bytes(
     members: &mut [(String, i32)],
 ) -> i32 {
     let first = plan.prefix;
-    let mut run = match ExtRun::start(&stages[first..plan.externals_end], first > 0, &job_latch()) {
+    if !open_redirect_files(
+        &stages[first..plan.externals_end]
+            .iter()
+            .flat_map(|s| s.redirects.iter().cloned())
+            .collect::<Vec<_>>(),
+    ) {
+        return fail_member(members, first, 1);
+    }
+    let input = match &plan.input {
+        Some(path) => match read_redirect_input(path) {
+            Ok(bytes) => Some(bytes),
+            Err(code) => return fail_member(members, first, code),
+        },
+        None => None,
+    };
+    let mut run = match ExtRun::start(
+        &stages[first..plan.externals_end],
+        first > 0 || input.is_some(),
+        &job_latch(),
+    ) {
         Ok(run) => run,
         Err(failed) => return fail_member(members, first + failed.stage, failed.status),
     };
     let feed = match &plan.head {
-        ByteHead::None => Vec::new(),
+        ByteHead::None => input.unwrap_or_default(),
         ByteHead::Cat(path) => match crate::native_rows::read_file_bytes_exact(path) {
             Ok(bytes) if bytes.len() <= typed::MAX_SINK_BYTES => bytes,
             Ok(_) => {
@@ -2659,8 +2666,8 @@ fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
         }
     }
 
-    // echo with stdout redirect: fast path using cmd_echo_to_vec (no OutputSink needed).
-    if prog == "echo" {
+    // echo with a lone stdout redirect: fast path using cmd_echo_to_vec (no OutputSink needed).
+    if prog == "echo" && cmd.redirects.len() == 1 {
         if let Some(Redirect::StdoutTo(path)) = cmd
             .redirects
             .iter()
@@ -2707,81 +2714,32 @@ fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
         }
     }
 
-    // StdinFrom redirect: preload the file into a buffer and expose it via
-    // shell_stdin() so built-ins (grep, wc, …) can read from it.
+    let redirects = match expand_redirects(cmd) {
+        Ok(redirects) => redirects,
+        Err(failed) => return failed.abort(),
+    };
+    let streams = typed::resolve_streams(&redirects);
+
+    // `< FILE`: preload the file into a buffer and expose it via shell_stdin() so
+    // built-ins (grep, wc, …) can read from it.
     let stdin_file_buf: Vec<u8>;
-    let effective_stdin: &[u8] = if let Some(Redirect::StdinFrom(path)) = cmd
-        .redirects
-        .iter()
-        .find(|r| matches!(r, Redirect::StdinFrom(_)))
-    {
-        let path = match expand_word(path) {
-            Ok(path) => path,
-            Err(failed) => return failed.abort(),
-        };
-        stdin_file_buf = match crate::cmd_fs::read_file_vfs_owned(&path, 4096) {
+    let effective_stdin: &[u8] = if let Some(path) = &streams.input {
+        stdin_file_buf = match read_redirect_input(path) {
             Ok(bytes) => bytes,
-            Err(_) => {
-                shell_stderr("shell: cannot open '");
-                shell_stderr(&path);
-                shell_stderrln("'");
-                return 1;
-            }
+            Err(code) => return code,
         };
         &stdin_file_buf
     } else {
         _stdin
     };
 
-    // Detect stdout/stderr redirect for non-echo commands.
-    //
-    // ViCell has one output channel (serial console). `2>file` is therefore
-    // semantically equivalent to `>file` — both capture `shell_print` output.
-    // When both `>` and `2>` are present, `>` takes precedence; `2>` is a
-    // documented no-op in that case (single-channel limitation).
-    let stdout_redir = cmd
-        .redirects
-        .iter()
-        .find_map(|redirect| match redirect {
-            Redirect::StdoutTo(path) => Some((path, false)),
-            Redirect::StdoutAppend(path) => Some((path, true)),
-            _ => None,
-        })
-        .or_else(|| {
-            cmd.redirects.iter().find_map(|redirect| match redirect {
-                // Fallback: StderrTo reuses the stdout-capture path (one-channel shell).
-                Redirect::StderrTo(path) => Some((path, false)),
-                _ => None,
-            })
-        });
-    let stdout_redir = match stdout_redir {
-        Some((path, append)) => match expand_word(path) {
-            Ok(path) => Some((path, append)),
-            Err(failed) => return failed.abort(),
-        },
-        None => None,
-    };
-
     // Wire the pipe-fed stdin so pipe-aware built-ins can read it.
     state::set_stdin(effective_stdin);
 
-    let code = if let Some((path, append)) = stdout_redir {
-        // Capture this command's output into a buffer, then write to VFS.
-        let captured: Vec<u8>;
-        let status;
-        {
-            let guard = CaptureGuard::new();
-            status = dispatch_builtin(prog, &args, jobs);
-            captured = guard.finish();
-        } // capture popped here, before the VFS write
-        let write_ok = crate::cmd_fs::vfs_write_chunked(&path, &captured, append);
-        if status == 0 && !write_ok {
-            1
-        } else {
-            status
-        }
-    } else {
+    let code = if streams.out == typed::Target::Stdout && streams.err == typed::Target::Stderr {
         dispatch_builtin(prog, &args, jobs)
+    } else {
+        run_builtin_redirected(prog, &args, jobs, &streams, &redirects)
     };
 
     // Clear pipe stdin; leave the capture stack alone (exec_cmd does not own it).
@@ -2789,6 +2747,129 @@ fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
 
     state::set_status(code);
     code
+}
+
+/// Expand a command's redirect targets in order (P2.2: `2>>`, `2>&1`, `>&2` carry no
+/// path or keep their own).
+fn expand_redirects(cmd: &Cmd) -> Result<Vec<Redir>, SubstFailed> {
+    let mut redirects = Vec::with_capacity(cmd.redirects.len());
+    for redirect in &cmd.redirects {
+        let (kind, word) = match redirect {
+            Redirect::StdoutTo(word) => (RedirKind::Out, Some(word)),
+            Redirect::StdoutAppend(word) => (RedirKind::Append, Some(word)),
+            Redirect::StdinFrom(word) => (RedirKind::In, Some(word)),
+            Redirect::StderrTo(word) => (RedirKind::Err, Some(word)),
+            Redirect::StderrAppend(word) => (RedirKind::ErrAppend, Some(word)),
+            Redirect::StderrToStdout => (RedirKind::ErrToOut, None),
+            Redirect::StdoutToStderr => (RedirKind::OutToErr, None),
+        };
+        let path = match word {
+            Some(word) => expand_word(word)?,
+            None => String::new(),
+        };
+        redirects.push(Redir { kind, path });
+    }
+    Ok(redirects)
+}
+
+/// The path that discards whatever is written to it and reads as empty.
+const DEV_NULL: &str = "/dev/null";
+
+/// Bytes of a `< FILE` redirect (`/dev/null` is empty); a failure prints one
+/// diagnostic and returns status 1.
+fn read_redirect_input(path: &str) -> Result<Vec<u8>, i32> {
+    if path == DEV_NULL {
+        return Ok(Vec::new());
+    }
+    match crate::native_rows::read_file_bytes_exact(path) {
+        Ok(bytes) if bytes.len() <= typed::MAX_SINK_BYTES => Ok(bytes),
+        Ok(_) => {
+            shell_stderrln(&alloc::format!(
+                "shell: {path}: input exceeds the {} byte bound",
+                typed::MAX_SINK_BYTES
+            ));
+            Err(1)
+        }
+        Err(code) => Err(code),
+    }
+}
+
+/// Write a redirect target (`/dev/null` discards). `false` after a refused write.
+fn write_redirect(path: &str, bytes: &[u8], append: bool) -> bool {
+    path == DEV_NULL || crate::cmd_fs::vfs_write_chunked(path, bytes, append)
+}
+
+/// Create or truncate every file the redirects name, in order, before the command
+/// runs (as a shell does when it opens them). `false` after one diagnostic.
+fn open_redirect_files(redirects: &[Redir]) -> bool {
+    for (path, append) in typed::opened_files(redirects) {
+        if append || path == DEV_NULL {
+            continue;
+        }
+        if !crate::cmd_fs::vfs_write_chunked(&path, &[], false) {
+            shell_stderrln(&alloc::format!("shell: cannot write '{path}'"));
+            return false;
+        }
+    }
+    true
+}
+
+/// A built-in with its stdout and/or stderr redirected: stdout is captured, stderr
+/// routed ([`state::ErrRoute`]), then each lands where [`typed::Streams`] says.
+fn run_builtin_redirected(
+    prog: &str,
+    args: &[String],
+    jobs: &mut Jobs,
+    streams: &typed::Streams,
+    redirects: &[Redir],
+) -> i32 {
+    use typed::Target;
+    if !open_redirect_files(redirects) {
+        return 1;
+    }
+    let capture_out = streams.out != Target::Stdout;
+    // `2>&1` with stdout unchanged: diagnostics join stdout in order.
+    let err_route = match &streams.err {
+        Target::Stderr => None,
+        Target::Stdout if !capture_out => Some(state::ErrRoute::Out),
+        Target::File(..) if streams.err == streams.out => Some(state::ErrRoute::Out),
+        _ => Some(state::ErrRoute::Buffer(Vec::new())),
+    };
+    let (status, captured, errors) = {
+        let out_guard = capture_out.then(CaptureGuard::new);
+        let err_guard = err_route.map(state::ErrRouteGuard::new);
+        let status = dispatch_builtin(prog, args, jobs);
+        let errors = err_guard
+            .map(state::ErrRouteGuard::finish)
+            .unwrap_or_default();
+        let captured = out_guard.map(CaptureGuard::finish).unwrap_or_default();
+        (status, captured, errors)
+    };
+    let mut ok = true;
+    match &streams.out {
+        Target::Stdout => {}
+        Target::Stderr => shell_stderr(&String::from_utf8_lossy(&captured)),
+        Target::File(path, append) => ok &= write_redirect(path, &captured, *append),
+    }
+    if streams.err != streams.out {
+        match &streams.err {
+            Target::Stderr => {}
+            Target::Stdout => state::write_out_bytes(&errors),
+            // Truncation happened up front: the diagnostics are appended.
+            Target::File(path, _) => {
+                if !errors.is_empty() {
+                    ok &= write_redirect(path, &errors, true);
+                }
+            }
+        }
+    }
+    if !ok {
+        shell_stderrln("shell: cannot write a redirect target");
+        if status == 0 {
+            return 1;
+        }
+    }
+    status
 }
 
 /// Match a case pattern against a value.
@@ -4817,9 +4898,14 @@ fn spawn_background(
     };
     let stages: Vec<crate::bgjobs::BgStage> = stages
         .iter()
-        .map(|stage| crate::bgjobs::BgStage {
-            path: external_path(&stage.argv[0]),
-            argv: stage.argv.clone(),
+        .map(|stage| {
+            let streams = typed::resolve_streams(&stage.redirects);
+            crate::bgjobs::BgStage {
+                path: external_path(&stage.argv[0]),
+                argv: stage.argv.clone(),
+                out_to_err: streams.out == typed::Target::Stderr,
+                err_to_out: streams.err != typed::Target::Stderr,
+            }
         })
         .collect();
     crate::bgjobs::start(jid, String::from(name), &stages, &cwd, operation, sink)
@@ -5087,6 +5173,9 @@ struct ExtRun {
     error_writer: Option<Endpoint>,
     /// Shell-held endpoint copies that exist only while stages are being started.
     held: Vec<Endpoint>,
+    /// `2> FILE` streams: the reader the shell drains and the file it appends to
+    /// (`/dev/null` discards). Truncated before the run starts.
+    err_files: Vec<(Endpoint, String)>,
     output_eof: bool,
     interrupted: bool,
     cancelled: bool,
@@ -5161,6 +5250,7 @@ impl ExtRun {
             errors: None,
             error_writer: None,
             held: Vec::new(),
+            err_files: Vec::new(),
             output_eof: false,
             interrupted: false,
             cancelled: false,
@@ -5274,16 +5364,37 @@ impl ExtRun {
                 cwd_source: None,
                 completion: ssh,
             };
+            // P2.2: the stage's own descriptor table. `2>&1` (or `>F 2>&1`) hands it
+            // its stdout writer as stderr; `>&2` hands it the shared stderr writer as
+            // stdout; `2> FILE` gets a stream the shell drains into the file.
+            let streams = typed::resolve_streams(&commands[index].redirects);
+            let mut stage_stderr = error_writer;
+            let mut stage_stdout = stdout_for_stage;
+            if streams.out == typed::Target::Stderr {
+                stage_stdout = error_writer;
+            }
+            match &streams.err {
+                typed::Target::Stderr => {}
+                err if *err == streams.out => stage_stderr = stage_stdout,
+                typed::Target::Stdout => stage_stderr = stdout_for_stage,
+                typed::Target::File(path, _) => {
+                    let (reader, writer) = self.stream().map_err(setup_failure)?;
+                    self.err_files.push((reader, path.clone()));
+                    self.held.push(writer);
+                    stage_stderr = writer;
+                }
+            }
             let spawned = match self.pipeline.as_ref() {
-                Some(pipeline) => pipeline.spawn(
-                    index,
-                    &spec,
-                    stdin_for_stage,
-                    stdout_for_stage,
-                    error_writer,
-                ),
+                Some(pipeline) => {
+                    pipeline.spawn(index, &spec, stdin_for_stage, stage_stdout, stage_stderr)
+                }
                 None => Err(Status::Revoked),
             };
+            if stage_stderr.reference() != error_writer.reference()
+                && stage_stderr.reference() != stage_stdout.reference()
+            {
+                self.release(Some(stage_stderr));
+            }
             // The child holds its own delegated copies now (or nothing was published).
             self.release(Some(stdout_for_stage));
             self.release(stdin_for_stage);
@@ -5421,6 +5532,45 @@ impl ExtRun {
         if let Some(errors) = self.errors.take() {
             let _ = errors.close();
         }
+        for (reader, _) in core::mem::take(&mut self.err_files) {
+            let _ = reader.close();
+        }
+    }
+
+    /// Drain the `2> FILE` streams into their files; a stream at its end is retired.
+    fn drain_err_files(&mut self) -> bool {
+        let mut progress = false;
+        let mut chunk = ostd::session::Scrub::<512>::new();
+        let mut index = 0;
+        while index < self.err_files.len() {
+            let (reader, path) = (self.err_files[index].0, self.err_files[index].1.clone());
+            let mut pending = Vec::new();
+            let mut done = false;
+            for _ in 0..8 {
+                match reader.read(&mut chunk, 0) {
+                    Ok(count) => pending.extend_from_slice(&chunk[..count]),
+                    Err(Status::WouldBlock | Status::TimedOut) => break,
+                    Err(_) => {
+                        done = true;
+                        break;
+                    }
+                }
+            }
+            if !pending.is_empty() {
+                progress = true;
+                if !write_redirect(&path, &pending, true) {
+                    let _ = syscall::sys_log("shell: stderr redirect write failed\n");
+                }
+            }
+            if done {
+                let _ = reader.close();
+                self.err_files.remove(index);
+                progress = true;
+            } else {
+                index += 1;
+            }
+        }
+        progress
     }
 
     /// Move pending feed bytes into stage 0's stdin (serializing more rows when the
@@ -5552,6 +5702,7 @@ impl ExtRun {
         self.steps = self.steps.wrapping_add(1);
         let mut progress = self.feed_step()?;
         progress |= self.drain_errors();
+        progress |= self.drain_err_files();
         if !progress || self.steps.is_multiple_of(16) {
             self.poll_interrupt();
         }
@@ -5626,7 +5777,7 @@ impl ExtRun {
     /// After end of output: stop feeding and wait for every stage to close its stderr.
     fn settle(&mut self) -> Result<(), StreamStop> {
         self.close_input();
-        while self.errors.is_some() {
+        while self.errors.is_some() || !self.err_files.is_empty() {
             let progress = self.step()?;
             self.pause(progress);
         }
@@ -5662,6 +5813,7 @@ impl ExtRun {
             }
             // Diagnostics a stage wrote before it was stopped are still delivered.
             self.drain_errors();
+            self.drain_err_files();
         }
         self.close_input();
         self.close_output();
@@ -5867,7 +6019,7 @@ fn settle_external_segment(
     let last = statuses.last().copied().unwrap_or(0);
     if last == 0 {
         if let Some((path, append)) = redirect {
-            if !crate::cmd_fs::vfs_write_chunked(path, &collected, *append) {
+            if !write_redirect(path, &collected, *append) {
                 shell_stderr("shell: cannot write '");
                 shell_stderr(path);
                 shell_stderrln("'");

@@ -67,6 +67,88 @@ pub enum RedirKind {
     In,
     /// `2>`
     Err,
+    /// `2>>`
+    ErrAppend,
+    /// `2>&1` (no path)
+    ErrToOut,
+    /// `>&2` / `1>&2` (no path)
+    OutToErr,
+}
+
+/// Where one of a command's output descriptors ends up after its redirects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// The command's own stdout: the next stage, the terminal or the capture.
+    Stdout,
+    /// The shell's diagnostics (terminal stderr).
+    Stderr,
+    /// A file: `(path, append)`. `/dev/null` discards.
+    File(String, bool),
+}
+
+/// A command's descriptors after applying its redirects in order, like a shell's
+/// fd table: `>F 2>&1` sends both to `F`, `2>&1 >F` sends stderr to the old stdout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Streams {
+    /// `< FILE` (the last one wins).
+    pub input: Option<String>,
+    pub out: Target,
+    pub err: Target,
+}
+
+/// Apply `redirects` in order (see [`Streams`]).
+pub fn resolve_streams(redirects: &[Redir]) -> Streams {
+    let mut streams = Streams {
+        input: None,
+        out: Target::Stdout,
+        err: Target::Stderr,
+    };
+    for redirect in redirects {
+        let path = || redirect.path.clone();
+        match redirect.kind {
+            RedirKind::Out => streams.out = Target::File(path(), false),
+            RedirKind::Append => streams.out = Target::File(path(), true),
+            RedirKind::In => streams.input = Some(path()),
+            RedirKind::Err => streams.err = Target::File(path(), false),
+            RedirKind::ErrAppend => streams.err = Target::File(path(), true),
+            RedirKind::ErrToOut => streams.err = streams.out.clone(),
+            RedirKind::OutToErr => streams.out = streams.err.clone(),
+        }
+    }
+    streams
+}
+
+/// Files a command's redirects create or truncate before it runs, in order.
+pub fn opened_files(redirects: &[Redir]) -> Vec<(String, bool)> {
+    redirects
+        .iter()
+        .filter_map(|redirect| match redirect.kind {
+            RedirKind::Out | RedirKind::Err => Some((redirect.path.clone(), false)),
+            RedirKind::Append | RedirKind::ErrAppend => Some((redirect.path.clone(), true)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Refusal for an external stage's descriptor layout the pump cannot honour:
+/// stderr sent to the old stdout while stdout itself goes elsewhere.
+fn check_external_streams(stage: &StageIn) -> Result<(), String> {
+    let streams = resolve_streams(&stage.redirects);
+    if streams.err == Target::Stdout && streams.out != Target::Stdout {
+        return reject(format!(
+            "`{}`: `2>&1` before an output redirect is not supported; write `>FILE 2>&1`",
+            stage.argv[0]
+        ));
+    }
+    Ok(())
+}
+
+/// True for the redirects that route stderr or duplicate a descriptor.
+fn is_stderr_kind(kind: RedirKind) -> bool {
+    matches!(
+        kind,
+        RedirKind::Err | RedirKind::ErrAppend | RedirKind::ErrToOut | RedirKind::OutToErr
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,6 +418,8 @@ pub struct BytePlan {
     /// `(path, append)` of the final stage's stdout redirect when that stage is
     /// external; `None` shows the output (a final built-in applies its own redirect).
     pub output: Option<(String, bool)>,
+    /// `< FILE` of a leading external stage: its bytes feed stage 0.
+    pub input: Option<String>,
 }
 
 // reason: an Admission is returned once per admitted line and matched by value in
@@ -475,10 +559,13 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
             {
                 return reject(session_message(&stages[0].argv[0]));
             }
-            // An external whose stdout is redirected runs as a one-stage byte pipeline:
-            // its stdout is a stream into the file, never the terminal session.
-            if is_external(&classes[0]) && has_output_redirect(&stages[0]) {
+            // An external whose stdout, stderr or stdin is redirected runs as a one-stage
+            // byte pipeline: its streams are shell-owned, never the terminal session.
+            if is_external(&classes[0]) && !stages[0].redirects.is_empty() {
                 if !externals {
+                    if !has_output_redirect(&stages[0]) {
+                        return Ok(Admission::Legacy);
+                    }
                     return reject(no_session_message(
                         &stages[0].argv[0],
                         "redirect its output",
@@ -710,9 +797,9 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
     for (i, stage) in stages.iter().enumerate() {
         for redirect in &stage.redirects {
             match redirect.kind {
-                RedirKind::Err => {
+                kind if is_stderr_kind(kind) => {
                     return reject(
-                        "`2>` is not supported on typed pipelines: diagnostics never enter data streams",
+                        "`2>`, `2>&1` and `>&2` are not supported on typed pipelines: diagnostics never enter data streams",
                     )
                 }
                 RedirKind::In => {
@@ -721,7 +808,7 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
                         return reject(format!("`<` is not valid on `{}` in a typed pipeline", stage.argv[0]));
                     }
                 }
-                RedirKind::Out | RedirKind::Append => {
+                _ => {
                     if i + 1 != n {
                         return reject(format!("output redirect on `{}` is only allowed on the final stage", stage.argv[0]));
                     }
@@ -810,35 +897,44 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
     };
 
     let mut output: Option<(String, bool)> = None;
+    let mut input: Option<String> = None;
     for (i, stage) in stages.iter().enumerate() {
-        for redirect in &stage.redirects {
-            match redirect.kind {
-                RedirKind::Err => {
-                    return reject(
-                        "`2>` is not supported on pipelines with external commands: diagnostics never enter data streams",
-                    )
-                }
-                RedirKind::In => {
-                    if !(i == 0 && head == ByteHead::Capture) {
-                        return reject(format!(
-                            "`<` is not valid on `{}` in a pipeline with external commands",
-                            stage.argv[0]
-                        ));
-                    }
-                }
-                RedirKind::Out | RedirKind::Append => {
-                    if i + 1 != n {
-                        return reject(format!("output redirect on `{}` is only allowed on the final stage", stage.argv[0]));
-                    }
-                    if output.is_some() {
-                        return reject("more than one output redirect on the final stage");
-                    }
-                    let target = (redirect.path.clone(), redirect.kind == RedirKind::Append);
-                    // A final built-in writes its own redirect when it runs.
-                    if externals_end == n {
-                        output = Some(target);
-                    }
-                }
+        if (prefix..externals_end).contains(&i) {
+            check_external_streams(stage)?;
+        }
+        if stage
+            .redirects
+            .iter()
+            .filter(|r| matches!(r.kind, RedirKind::Out | RedirKind::Append))
+            .count()
+            > 1
+        {
+            return reject("more than one output redirect on the final stage");
+        }
+        let streams = resolve_streams(&stage.redirects);
+        if let Some(path) = &streams.input {
+            let builtin_head = i == 0 && head == ByteHead::Capture;
+            let external_head = i == 0 && prefix == 0;
+            if !(builtin_head || external_head) {
+                return reject(format!(
+                    "`<` is not valid on `{}` in a pipeline with external commands",
+                    stage.argv[0]
+                ));
+            }
+            if external_head {
+                input = Some(path.clone());
+            }
+        }
+        if let Target::File(path, append) = &streams.out {
+            if i + 1 != n {
+                return reject(format!(
+                    "output redirect on `{}` is only allowed on the final stage",
+                    stage.argv[0]
+                ));
+            }
+            // A final built-in writes its own redirect when it runs.
+            if externals_end == n {
+                output = Some((path.clone(), *append));
             }
         }
     }
@@ -847,6 +943,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
         prefix,
         externals_end,
         output,
+        input,
     }))
 }
 
@@ -887,9 +984,10 @@ pub fn background_refusal(stage: &StageIn) -> Option<String> {
 
 /// How a background (`&`) line of external commands runs: every stage an external
 /// command (ssh excluded, it is a session), output redirected only on the last stage,
-/// no `<` or `2>`. `Ok(sink)` gives the last stage's `(path, append)` target, `Err` the
-/// one-line refusal. The caller has already refused typed, stateful and session stages
-/// through [`background_refusal`].
+/// stderr shown or merged into the stage's stdout (`2>&1`, `&>`), stdout optionally sent
+/// to stderr (`>&2`); no `<` and no `2> FILE`. `Ok(sink)` gives the last stage's
+/// `(path, append)` target, `Err` the one-line refusal. The caller has already refused
+/// typed, stateful and session stages through [`background_refusal`].
 pub fn background_externals(stages: &[StageIn]) -> Result<Option<(String, bool)>, String> {
     let n = stages.len();
     let mut sink = None;
@@ -900,22 +998,32 @@ pub fn background_externals(stages: &[StageIn]) -> Result<Option<(String, bool)>
                 stage.argv[0]
             ));
         }
-        for redirect in &stage.redirects {
-            match redirect.kind {
-                RedirKind::Out | RedirKind::Append if i + 1 == n && sink.is_none() => {
-                    sink = Some((redirect.path.clone(), redirect.kind == RedirKind::Append));
-                }
-                RedirKind::Out | RedirKind::Append => {
-                    return Err(String::from(
-                        "background `&`: one output redirect, on the last stage only; the line was not started",
-                    ))
-                }
-                RedirKind::In | RedirKind::Err => {
-                    return Err(String::from(
-                        "background `&` supports only `>` and `>>`; the line was not started",
-                    ))
-                }
+        let outputs = stage
+            .redirects
+            .iter()
+            .filter(|r| matches!(r.kind, RedirKind::Out | RedirKind::Append))
+            .count();
+        let streams = resolve_streams(&stage.redirects);
+        if streams.input.is_some() {
+            return Err(String::from(
+                "background `&` does not take `<`; the line was not started",
+            ));
+        }
+        match &streams.out {
+            Target::File(path, append) if i + 1 == n && outputs == 1 => {
+                sink = Some((path.clone(), *append));
             }
+            Target::File(..) => {
+                return Err(String::from(
+                    "background `&`: one output redirect, on the last stage only; the line was not started",
+                ))
+            }
+            Target::Stdout | Target::Stderr => {}
+        }
+        if streams.err != Target::Stderr && streams.err != streams.out {
+            return Err(String::from(
+                "background `&` sends stderr to the terminal or with stdout (`2>&1`, `&>`) only; the line was not started",
+            ));
         }
     }
     Ok(sink)
@@ -2340,6 +2448,43 @@ mod tests {
         ] {
             assert!(background_externals(&bad).is_err(), "{bad:?}");
         }
+        // `&> log` and `2>&1` keep stderr with stdout.
+        assert_eq!(
+            background_externals(&[with(
+                with(stage(&["make"]), RedirKind::Out, "/tmp/log"),
+                RedirKind::ErrToOut,
+                "",
+            )]),
+            Ok(Some((String::from("/tmp/log"), false)))
+        );
+        assert_eq!(
+            background_externals(&[with(stage(&["make"]), RedirKind::ErrToOut, "")]),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn streams_follow_redirect_order() {
+        let r = |kind, path: &str| Redir {
+            kind,
+            path: String::from(path),
+        };
+        let file = |p: &str, a| Target::File(String::from(p), a);
+        let s = resolve_streams(&[r(RedirKind::Out, "/f"), r(RedirKind::ErrToOut, "")]);
+        assert_eq!((s.out, s.err), (file("/f", false), file("/f", false)));
+        let s = resolve_streams(&[r(RedirKind::ErrToOut, ""), r(RedirKind::Out, "/f")]);
+        assert_eq!((s.out, s.err), (file("/f", false), Target::Stdout));
+        let s = resolve_streams(&[r(RedirKind::OutToErr, "")]);
+        assert_eq!((s.out, s.err), (Target::Stderr, Target::Stderr));
+        let s = resolve_streams(&[r(RedirKind::ErrAppend, "/e"), r(RedirKind::In, "/i")]);
+        assert_eq!(
+            (s.input, s.err),
+            (Some(String::from("/i")), file("/e", true))
+        );
+        assert_eq!(
+            opened_files(&[r(RedirKind::Out, "/a"), r(RedirKind::ErrAppend, "/b")]),
+            vec![(String::from("/a"), false), (String::from("/b"), true)]
+        );
     }
 
     #[test]
@@ -2554,7 +2699,7 @@ mod tests {
             },
             2
         );
-        // One run of externals only; consumers take no `<` and no `2>`.
+        // One run of externals only; consumers take no `<` (P2.2: `2>` is fine).
         assert!(rejected(&[
             stage(&["/bin/cat"]),
             stage(&["grep", "x"]),
@@ -2565,10 +2710,13 @@ mod tests {
             stage(&["/bin/cat"]),
             with(stage(&["wc"]), RedirKind::In, "/tmp/i"),
         ]);
-        rejected(&[
-            stage(&["/bin/cat"]),
-            with(stage(&["wc"]), RedirKind::Err, "/tmp/e"),
-        ]);
+        assert!(matches!(
+            admit(&[
+                stage(&["/bin/cat"]),
+                with(stage(&["wc"]), RedirKind::Err, "/tmp/e"),
+            ]),
+            Admission::Bytes(_)
+        ));
         // Session and state-changing built-ins still never consume one.
         rejected(&[stage(&["/bin/cat"]), stage(&["edit"])]);
         rejected(&[stage(&["/bin/cat"]), stage(&["cd", "/"])]);
@@ -2605,30 +2753,71 @@ mod tests {
             admit(&[with(stage(&["echo", "x"]), RedirKind::Out, "/tmp/x")]),
             Admission::Legacy
         ));
-        // A lone `2>` keeps the foreground launch; `2>` with `>` is refused before effects.
+        // P2.2: `2>`, `2>&1`, `>&2` and `<` make an external a one-stage byte pipeline.
+        for kind in [RedirKind::Err, RedirKind::ErrAppend, RedirKind::In] {
+            assert!(matches!(
+                admit(&[with(stage(&["/bin/cat"]), kind, "/tmp/e")]),
+                Admission::Bytes(_)
+            ));
+        }
+        let plan = match admit(&[with(stage(&["/bin/cat"]), RedirKind::In, "/tmp/i")]) {
+            Admission::Bytes(plan) => plan,
+            other => panic!("{:?}", other),
+        };
+        assert_eq!(plan.input, Some(String::from("/tmp/i")));
         assert!(matches!(
-            admit(&[with(stage(&["/bin/cat"]), RedirKind::Err, "/tmp/e")]),
+            admit(&[with(
+                with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/x"),
+                RedirKind::Err,
+                "/tmp/e",
+            )]),
+            Admission::Bytes(_)
+        ));
+        // `>F 2>&1` is fine; `2>&1 >F` (stderr to the old stdout) is refused.
+        assert!(matches!(
+            admit(&[with(
+                with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/x"),
+                RedirKind::ErrToOut,
+                "",
+            )]),
+            Admission::Bytes(_)
+        ));
+        assert!(rejected(&[with(
+            with(stage(&["/bin/cat"]), RedirKind::ErrToOut, ""),
+            RedirKind::Out,
+            "/tmp/x",
+        )])
+        .contains("2>&1"));
+        // Without a terminal session a lone `2>` keeps the foreground launch.
+        assert!(matches!(
+            admit_legacy(&[with(stage(&["/bin/cat"]), RedirKind::Err, "/tmp/e")]),
             Admission::Legacy
         ));
-        rejected(&[with(
-            with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/x"),
-            RedirKind::Err,
-            "/tmp/e",
-        )]);
     }
 
     #[test]
     fn external_pipelines_refuse_bad_forms_before_effects() {
         rejected(&[stage(&["/bin/cat"]), stage(&["cd", "/"])]);
         rejected(&[stage(&["/bin/cat"]), stage(&["top"])]);
+        // P2.2: `2>` on any external stage and `<` on a leading external are admitted.
+        assert!(matches!(
+            admit(&[
+                stage(&["echo", "x"]),
+                stage(&["/bin/cat"]),
+                with(stage(&["/bin/cat"]), RedirKind::Err, "/tmp/e"),
+            ]),
+            Admission::Bytes(_)
+        ));
+        assert!(matches!(
+            admit(&[
+                with(stage(&["/bin/cat"]), RedirKind::In, "/tmp/i"),
+                stage(&["/bin/cat"]),
+            ]),
+            Admission::Bytes(BytePlan { input: Some(_), .. })
+        ));
         rejected(&[
-            stage(&["echo", "x"]),
             stage(&["/bin/cat"]),
-            with(stage(&["/bin/cat"]), RedirKind::Err, "/tmp/e"),
-        ]);
-        rejected(&[
             with(stage(&["/bin/cat"]), RedirKind::In, "/tmp/i"),
-            stage(&["/bin/cat"]),
         ]);
         rejected(&[
             with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/o"),

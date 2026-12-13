@@ -40,6 +40,65 @@ static FUNS: Mutex<Vec<(Vec<u8>, Vec<u8>)>> = Mutex::new(Vec::new());
 static EXIT_REQUEST: Mutex<Option<i32>> = Mutex::new(None);
 static LOOP_SIGNAL: Mutex<LoopSignal> = Mutex::new(LoopSignal::None);
 static BG_SPAWN: AtomicBool = AtomicBool::new(false);
+/// Stack of stderr routes of the built-ins being dispatched (`2>`, `2>&1`); empty
+/// means diagnostics go to the terminal.
+static ERR_ROUTE: Mutex<Vec<ErrRoute>> = Mutex::new(Vec::new());
+
+/// Where a dispatched built-in's diagnostics go (P2.2).
+pub enum ErrRoute {
+    /// Into the command's stdout (`2>&1`): the current capture, or the terminal.
+    Out,
+    /// Collected for a `2> FILE` the caller writes afterwards.
+    Buffer(Vec<u8>),
+}
+
+/// RAII entry of [`ERR_ROUTE`]: popped on drop, so an early return cannot leave
+/// diagnostics routed.
+pub struct ErrRouteGuard {
+    finished: bool,
+}
+
+impl ErrRouteGuard {
+    pub fn new(route: ErrRoute) -> Self {
+        ERR_ROUTE.lock().push(route);
+        Self { finished: false }
+    }
+
+    /// Pop the route; the collected bytes of a [`ErrRoute::Buffer`].
+    pub fn finish(mut self) -> Vec<u8> {
+        self.finished = true;
+        match ERR_ROUTE.lock().pop() {
+            Some(ErrRoute::Buffer(bytes)) => bytes,
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl Drop for ErrRouteGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            ERR_ROUTE.lock().pop();
+        }
+    }
+}
+
+/// Deliver a diagnostic through the innermost stderr route. `false` when no route is
+/// active (the caller writes the terminal).
+pub fn route_err(bytes: &[u8]) -> bool {
+    let mut routes = ERR_ROUTE.lock();
+    match routes.last_mut() {
+        Some(ErrRoute::Buffer(buffer)) => {
+            buffer.extend_from_slice(bytes);
+            true
+        }
+        Some(ErrRoute::Out) => {
+            drop(routes);
+            write_out_bytes(bytes);
+            true
+        }
+        None => false,
+    }
+}
 
 /// Truncate to `limit` bytes, then stop at the first NUL.
 ///
