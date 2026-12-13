@@ -90,6 +90,9 @@ pub enum Redirect {
     StderrToStdout,
     /// `>&2` / `1>&2`
     StdoutToStderr,
+    /// `<<DELIM` / `<<-DELIM` (P2.3): the body lines; `expand` when the delimiter
+    /// was unquoted (`$VAR`, `$(…)` expand in the body).
+    Heredoc { text: String, expand: bool },
 }
 
 /// A single command with its arguments and any redirects.
@@ -193,22 +196,24 @@ pub enum Ast {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Tok {
     Word(Word),
-    Pipe,               // |
-    RedirectOut,        // >
-    RedirectAppend,     // >>
-    RedirectIn,         // <
-    RedirectErr,        // 2>
-    RedirectErrAppend,  // 2>>
-    ErrToOut,           // 2>&1
-    OutToErr,           // >&2, 1>&2
-    RedirectBoth,       // &>
-    RedirectBothAppend, // &>>
-    Ampersand,          // &   (background marker — single &)
-    And,                // &&  (short-circuit AND)
-    Or,                 // ||  (short-circuit OR)
-    Semicolon,          // ;
-    LBrace,             // {  (function body open)
-    RBrace,             // }  (function body close)
+    Pipe,                   // |
+    RedirectOut,            // >
+    RedirectAppend,         // >>
+    RedirectIn,             // <
+    RedirectErr,            // 2>
+    RedirectErrAppend,      // 2>>
+    ErrToOut,               // 2>&1
+    OutToErr,               // >&2, 1>&2
+    RedirectBoth,           // &>
+    RedirectBothAppend,     // &>>
+    Heredoc(bool),          // << (false) / <<- (true), before its body is attached
+    HereBody(String, bool), // a heredoc body and whether it expands
+    Ampersand,              // &   (background marker — single &)
+    And,                    // &&  (short-circuit AND)
+    Or,                     // ||  (short-circuit OR)
+    Semicolon,              // ;
+    LBrace,                 // {  (function body open)
+    RBrace,                 // }  (function body close)
     // ── Conditional keywords ─────────────────────────────────────────────────
     // These variants are NEVER emitted by the tokenizer — `if`/`then`/`else`/`fi`
     // always remain as Word tokens.  parse_if_stmt detects them by string
@@ -343,7 +348,16 @@ fn tokenize(line: &str) -> Vec<Tok> {
             }
             '<' => {
                 flush!();
-                tokens.push(Tok::RedirectIn);
+                if chars.peek() == Some(&'<') {
+                    chars.next();
+                    let strip = chars.peek() == Some(&'-');
+                    if strip {
+                        chars.next();
+                    }
+                    tokens.push(Tok::Heredoc(strip));
+                } else {
+                    tokens.push(Tok::RedirectIn);
+                }
             }
             '>' => {
                 flush!();
@@ -435,8 +449,110 @@ fn tokenize(line: &str) -> Vec<Tok> {
 /// Parse a shell line into an `Ast`.
 ///
 /// Returns `Ast::Empty` for blank input.
-pub fn parse(line: &str) -> Ast {
+pub fn parse(input: &str) -> Ast {
+    // Each line is one command line; a heredoc takes its body from the lines after
+    // it, and any further line runs after it as if separated by `;`.
+    let mut asts = Vec::new();
+    let mut lines = input.lines();
+    while let Some(raw) = lines.next() {
+        let head = raw.trim();
+        if head.is_empty() || head.starts_with('#') {
+            continue;
+        }
+        let mut tokens = tokenize(head);
+        attach_heredocs(&mut tokens, &mut lines);
+        asts.push(parse_line(tokens));
+    }
+    match asts.len() {
+        0 => Ast::Empty,
+        1 => asts.pop().unwrap_or(Ast::Empty),
+        _ => Ast::Sequence(asts),
+    }
+}
+
+/// The heredocs a command line opens, in order: `(delimiter, strip_tabs)`. A shell
+/// reading interactively keeps reading lines until each delimiter closes.
+pub fn heredoc_delimiters(line: &str) -> Vec<(String, bool)> {
     let tokens = tokenize(line.trim());
+    tokens
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [Tok::Heredoc(strip), Tok::Word(word)] => Some((word.text.clone(), *strip)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// True when `line` ends the heredoc delimited by `delimiter` (`<<-` ignores
+/// leading tabs).
+pub fn closes_heredoc(line: &str, delimiter: &str, strip: bool) -> bool {
+    let line = line.trim_end_matches('\r');
+    let line = if strip {
+        line.trim_start_matches('\t')
+    } else {
+        line
+    };
+    line == delimiter
+}
+
+/// Group script text into command units: one per non-blank, non-comment line, with
+/// the body lines of the heredocs it opens attached (`source`, the rc file).
+pub fn group_lines(text: &str) -> Vec<String> {
+    let mut units = Vec::new();
+    let mut lines = text.lines();
+    while let Some(raw) = lines.next() {
+        let head = raw.trim();
+        if head.is_empty() || head.starts_with('#') {
+            continue;
+        }
+        let mut unit = String::from(head);
+        for (delimiter, strip) in heredoc_delimiters(head) {
+            for line in lines.by_ref() {
+                unit.push('\n');
+                unit.push_str(line);
+                if closes_heredoc(line, &delimiter, strip) {
+                    break;
+                }
+            }
+        }
+        units.push(unit);
+    }
+    units
+}
+
+/// Replace each `<<DELIM` with its body read from `lines` (up to the closing line, or
+/// to the end when it never closes). A `<<` without a word stays for `parse_cmd` to
+/// report.
+fn attach_heredocs(tokens: &mut Vec<Tok>, lines: &mut core::str::Lines<'_>) {
+    let mut i = 0;
+    while i + 1 < tokens.len() {
+        let (strip, delimiter) = match (&tokens[i], &tokens[i + 1]) {
+            (Tok::Heredoc(strip), Tok::Word(word)) => (*strip, word.clone()),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let mut body = String::new();
+        for line in lines.by_ref() {
+            if closes_heredoc(line, &delimiter.text, strip) {
+                break;
+            }
+            body.push_str(if strip {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            });
+            body.push('\n');
+        }
+        tokens[i] = Tok::HereBody(body, delimiter.is_unquoted());
+        tokens.remove(i + 1);
+        i += 1;
+    }
+}
+
+/// Parse one tokenized command line.
+fn parse_line(tokens: Vec<Tok>) -> Ast {
     if tokens.is_empty() {
         return Ast::Empty;
     }
@@ -784,6 +900,17 @@ fn parse_cmd(tokens: &[Tok]) -> Cmd {
                 cmd.redirects.push(Redirect::StderrToStdout);
                 continue;
             }
+            Tok::HereBody(text, expand) => {
+                cmd.redirects.push(Redirect::Heredoc {
+                    text: text.clone(),
+                    expand: *expand,
+                });
+                continue;
+            }
+            Tok::Heredoc(_) => {
+                cmd.malformed = Some(MISSING_TARGET);
+                continue;
+            }
             Tok::OutToErr => {
                 cmd.redirects.push(Redirect::StdoutToStderr);
                 continue;
@@ -845,6 +972,56 @@ mod tests {
     fn parse_empty() {
         assert!(matches!(parse(""), Ast::Empty));
         assert!(matches!(parse("   "), Ast::Empty));
+    }
+
+    #[test]
+    fn parse_heredocs() {
+        let here = |ast: &Ast| match ast {
+            Ast::Simple(cmd) => cmd.redirects.clone(),
+            other => panic!("expected Simple, got {other:?}"),
+        };
+        let text = |t: &str, expand| Redirect::Heredoc {
+            text: String::from(t),
+            expand,
+        };
+        assert_eq!(
+            here(&parse("cat <<EOF\n$A b\n  c\nEOF")),
+            [text("$A b\n  c\n", true)]
+        );
+        assert_eq!(
+            here(&parse("cat <<'EOF' > /tmp/o\nx\nEOF")),
+            [
+                text("x\n", false),
+                Redirect::StdoutTo(Word::new("/tmp/o".into(), QuoteStyle::None))
+            ]
+        );
+        assert_eq!(
+            here(&parse("cat <<-END\n\t\tx\n\tEND")),
+            [text("x\n", true)]
+        );
+        // Lines after the body run next; an unclosed body runs to the end.
+        match parse("cat <<E\nbody\nE\necho after") {
+            Ast::Sequence(seq) => {
+                assert_eq!(seq.len(), 2);
+                assert_eq!(here(&seq[0]), [text("body\n", true)]);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(here(&parse("cat <<E\nopen")), [text("open\n", true)]);
+        assert!(matches!(parse("cat <<"), Ast::Invalid(_)));
+        assert_eq!(
+            heredoc_delimiters("cat <<A; cat <<-'B'"),
+            [(String::from("A"), false), (String::from("B"), true)]
+        );
+        assert_eq!(
+            group_lines("# c\ncat <<E\n# kept\n\nE\necho x\n"),
+            [String::from("cat <<E\n# kept\n\nE"), String::from("echo x")]
+        );
+        // `<` alone is still an input redirect.
+        assert!(matches!(
+            here(&parse("cat < /f"))[..],
+            [Redirect::StdinFrom(_)]
+        ));
     }
 
     #[test]

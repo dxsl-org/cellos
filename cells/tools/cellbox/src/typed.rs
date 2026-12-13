@@ -73,6 +73,17 @@ pub enum RedirKind {
     ErrToOut,
     /// `>&2` / `1>&2` (no path)
     OutToErr,
+    /// `<<DELIM` (P2.3): `path` holds the (expanded) body text, not a path.
+    Here,
+}
+
+/// Where a command's stdin comes from when it is redirected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StdinSource {
+    /// `< FILE`
+    File(String),
+    /// A heredoc body.
+    Text(String),
 }
 
 /// Where one of a command's output descriptors ends up after its redirects.
@@ -90,8 +101,8 @@ pub enum Target {
 /// fd table: `>F 2>&1` sends both to `F`, `2>&1 >F` sends stderr to the old stdout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Streams {
-    /// `< FILE` (the last one wins).
-    pub input: Option<String>,
+    /// `< FILE` or a heredoc (the last one wins).
+    pub input: Option<StdinSource>,
     pub out: Target,
     pub err: Target,
 }
@@ -108,7 +119,8 @@ pub fn resolve_streams(redirects: &[Redir]) -> Streams {
         match redirect.kind {
             RedirKind::Out => streams.out = Target::File(path(), false),
             RedirKind::Append => streams.out = Target::File(path(), true),
-            RedirKind::In => streams.input = Some(path()),
+            RedirKind::In => streams.input = Some(StdinSource::File(path())),
+            RedirKind::Here => streams.input = Some(StdinSource::Text(path())),
             RedirKind::Err => streams.err = Target::File(path(), false),
             RedirKind::ErrAppend => streams.err = Target::File(path(), true),
             RedirKind::ErrToOut => streams.err = streams.out.clone(),
@@ -418,8 +430,8 @@ pub struct BytePlan {
     /// `(path, append)` of the final stage's stdout redirect when that stage is
     /// external; `None` shows the output (a final built-in applies its own redirect).
     pub output: Option<(String, bool)>,
-    /// `< FILE` of a leading external stage: its bytes feed stage 0.
-    pub input: Option<String>,
+    /// `< FILE` or heredoc of a leading external stage: its bytes feed stage 0.
+    pub input: Option<StdinSource>,
 }
 
 // reason: an Admission is returned once per admitted line and matched by value in
@@ -802,7 +814,7 @@ fn admit_inner(stages: &[StageIn], externals: bool, stdin_head: bool) -> Result<
                         "`2>`, `2>&1` and `>&2` are not supported on typed pipelines: diagnostics never enter data streams",
                     )
                 }
-                RedirKind::In => {
+                RedirKind::In | RedirKind::Here => {
                     let allowed = i == 0 && matches!(head, Head::FromFile(_) | Head::Capture);
                     if !allowed {
                         return reject(format!("`<` is not valid on `{}` in a typed pipeline", stage.argv[0]));
@@ -897,7 +909,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
     };
 
     let mut output: Option<(String, bool)> = None;
-    let mut input: Option<String> = None;
+    let mut input: Option<StdinSource> = None;
     for (i, stage) in stages.iter().enumerate() {
         if (prefix..externals_end).contains(&i) {
             check_external_streams(stage)?;
@@ -912,7 +924,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
             return reject("more than one output redirect on the final stage");
         }
         let streams = resolve_streams(&stage.redirects);
-        if let Some(path) = &streams.input {
+        if let Some(source) = &streams.input {
             let builtin_head = i == 0 && head == ByteHead::Capture;
             let external_head = i == 0 && prefix == 0;
             if !(builtin_head || external_head) {
@@ -922,7 +934,7 @@ fn admit_bytes(stages: &[StageIn], classes: &[Class]) -> Result<Admission, Strin
                 ));
             }
             if external_head {
-                input = Some(path.clone());
+                input = Some(source.clone());
             }
         }
         if let Target::File(path, append) = &streams.out {
@@ -2479,7 +2491,10 @@ mod tests {
         let s = resolve_streams(&[r(RedirKind::ErrAppend, "/e"), r(RedirKind::In, "/i")]);
         assert_eq!(
             (s.input, s.err),
-            (Some(String::from("/i")), file("/e", true))
+            (
+                Some(StdinSource::File(String::from("/i"))),
+                file("/e", true)
+            )
         );
         assert_eq!(
             opened_files(&[r(RedirKind::Out, "/a"), r(RedirKind::ErrAppend, "/b")]),
@@ -2764,7 +2779,7 @@ mod tests {
             Admission::Bytes(plan) => plan,
             other => panic!("{:?}", other),
         };
-        assert_eq!(plan.input, Some(String::from("/tmp/i")));
+        assert_eq!(plan.input, Some(StdinSource::File(String::from("/tmp/i"))));
         assert!(matches!(
             admit(&[with(
                 with(stage(&["/bin/cat"]), RedirKind::Out, "/tmp/x"),

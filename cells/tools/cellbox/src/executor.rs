@@ -2185,7 +2185,7 @@ fn run_bytes(
         return fail_member(members, first, 1);
     }
     let input = match &plan.input {
-        Some(path) => match read_redirect_input(path) {
+        Some(source) => match read_redirect_input(source) {
             Ok(bytes) => Some(bytes),
             Err(code) => return fail_member(members, first, code),
         },
@@ -2723,8 +2723,8 @@ fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
     // `< FILE`: preload the file into a buffer and expose it via shell_stdin() so
     // built-ins (grep, wc, …) can read from it.
     let stdin_file_buf: Vec<u8>;
-    let effective_stdin: &[u8] = if let Some(path) = &streams.input {
-        stdin_file_buf = match read_redirect_input(path) {
+    let effective_stdin: &[u8] = if let Some(source) = &streams.input {
+        stdin_file_buf = match read_redirect_input(source) {
             Ok(bytes) => bytes,
             Err(code) => return code,
         };
@@ -2762,6 +2762,20 @@ fn expand_redirects(cmd: &Cmd) -> Result<Vec<Redir>, SubstFailed> {
             Redirect::StderrAppend(word) => (RedirKind::ErrAppend, Some(word)),
             Redirect::StderrToStdout => (RedirKind::ErrToOut, None),
             Redirect::StdoutToStderr => (RedirKind::OutToErr, None),
+            Redirect::Heredoc { text, expand } => {
+                // The body is data: `$VAR`/`$(…)` expand unless the delimiter was
+                // quoted; no word splitting or globbing.
+                let path = if *expand {
+                    expand_token(text)?
+                } else {
+                    text.clone()
+                };
+                redirects.push(Redir {
+                    kind: RedirKind::Here,
+                    path,
+                });
+                continue;
+            }
         };
         let path = match word {
             Some(word) => expand_word(word)?,
@@ -2775,9 +2789,13 @@ fn expand_redirects(cmd: &Cmd) -> Result<Vec<Redir>, SubstFailed> {
 /// The path that discards whatever is written to it and reads as empty.
 const DEV_NULL: &str = "/dev/null";
 
-/// Bytes of a `< FILE` redirect (`/dev/null` is empty); a failure prints one
-/// diagnostic and returns status 1.
-fn read_redirect_input(path: &str) -> Result<Vec<u8>, i32> {
+/// Bytes of a `< FILE` redirect (`/dev/null` is empty) or a heredoc body; a failure
+/// prints one diagnostic and returns status 1.
+fn read_redirect_input(source: &typed::StdinSource) -> Result<Vec<u8>, i32> {
+    let path = match source {
+        typed::StdinSource::Text(text) => return Ok(text.clone().into_bytes()),
+        typed::StdinSource::File(path) => path.as_str(),
+    };
     if path == DEV_NULL {
         return Ok(Vec::new());
     }
@@ -3395,12 +3413,8 @@ fn cmd_source(args: &[String], jobs: &mut Jobs) -> ViResult<()> {
         shell_stderrln("'");
     })?;
     let content = core::str::from_utf8(&bytes).unwrap_or("");
-    for line in content.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let ast = crate::parser::parse(line);
+    for unit in crate::parser::group_lines(content) {
+        let ast = crate::parser::parse(&unit);
         execute(&ast, jobs);
     }
     Ok(())

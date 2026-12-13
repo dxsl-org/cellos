@@ -321,6 +321,21 @@ fn run_session_loop() -> Result<(), abi::cell_session::Status> {
             continue;
         }
         crate::history::record_history(&line);
+        // A heredoc (`cat <<EOF`) reads its body from the next lines, at a `> ` prompt.
+        for (delimiter, strip) in parser::heredoc_delimiters(&line) {
+            loop {
+                let Some(mut body) = executor::terminal_read_line("> ", &[])? else {
+                    break;
+                };
+                line.push('\n');
+                line.push_str(&body);
+                let closed = parser::closes_heredoc(&body, &delimiter, strip);
+                ostd::session::zeroize_string(&mut body);
+                if closed {
+                    break;
+                }
+            }
+        }
         run_line(&mut shell, &mut line)?;
         if let Some(code) = executor::take_exit_request() {
             executor::close_session()?;
@@ -366,12 +381,7 @@ fn run_rc_file(shell: &mut ViShell<'_>) -> Result<(), abi::cell_session::Status>
             return executor::terminal_stderr(message.as_bytes());
         }
     };
-    for raw in alloc::string::String::from_utf8_lossy(&bytes).lines() {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut line = alloc::string::String::from(trimmed);
+    for mut line in parser::group_lines(&alloc::string::String::from_utf8_lossy(&bytes)) {
         run_line(shell, &mut line)?;
         if let Some(code) = executor::take_exit_request() {
             executor::close_session()?;

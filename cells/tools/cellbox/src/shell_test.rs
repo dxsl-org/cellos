@@ -108,6 +108,28 @@ fn test_append_redirect(jobs: &mut Jobs) {
     assert_file_contains("append redirect line B", "/tmp/st_append.txt", "APPEND_B");
 }
 
+fn test_heredoc(jobs: &mut Jobs) {
+    exec(jobs, "HD=val");
+    exec(jobs, "cat <<EOF > /tmp/st_here.txt\nline $HD\n  two\nEOF");
+    assert_file_contains(
+        "heredoc expands into file",
+        "/tmp/st_here.txt",
+        "line val\n  two\n",
+    );
+    exec(jobs, "cat <<'EOF' > /tmp/st_here2.txt\nraw $HD\nEOF");
+    assert_file_contains(
+        "quoted heredoc stays literal",
+        "/tmp/st_here2.txt",
+        "raw $HD",
+    );
+    assert_equals(
+        jobs,
+        "heredoc feeds a pipeline",
+        "cat <<-E | wc -l\n\ta\n\tb\n\tE",
+        "2\n",
+    );
+}
+
 fn test_stderr_redirect(jobs: &mut Jobs) {
     // Phase 1: 2> routes output to file (single-channel shell, stderr==stdout).
     exec(jobs, "echo STDERR_OUT 2> /tmp/st_stderr.txt");
@@ -1303,6 +1325,7 @@ pub fn run() {
 
     test_stdout_redirect(&mut jobs);
     test_append_redirect(&mut jobs);
+    test_heredoc(&mut jobs);
     test_stderr_redirect(&mut jobs);
     test_pipe_grep(&mut jobs);
     test_grep_extended_flags(&mut jobs);
