@@ -1477,8 +1477,16 @@ fn is_var_name(name: &str) -> bool {
 }
 
 fn expand_word(word: &Word) -> Result<String, SubstFailed> {
+    expand_word_pattern(word).map(|(plain, _)| plain)
+}
+
+/// [`expand_word`], plus the word as a glob pattern ([`crate::glob`]): unquoted text
+/// as is, quoted text escaped so it only matches itself.
+fn expand_word_pattern(word: &Word) -> Result<(String, String), SubstFailed> {
     let mut expanded = String::new();
+    let mut pattern = String::new();
     for (index, segment) in word.segments.iter().enumerate() {
+        let start = expanded.len();
         match segment.quote {
             QuoteStyle::Single => expanded.push_str(&segment.text),
             // An unquoted leading `~` or `~/` is the home directory (`cd ~/src`).
@@ -1506,8 +1514,66 @@ fn expand_word(word: &Word) -> Result<String, SubstFailed> {
                 expanded.push_str(&expand_token(&segment.text)?);
             }
         }
+        let added = &expanded[start..];
+        if segment.quote == QuoteStyle::None {
+            pattern.push_str(added);
+        } else {
+            crate::glob::escape(added, &mut pattern);
+        }
     }
-    Ok(expanded)
+    Ok((expanded, pattern))
+}
+
+/// Whether `word` is an assignment (`NAME=value`), which is never globbed.
+fn is_assignment_word(word: &Word) -> bool {
+    let Some(first) = word.segments.first() else {
+        return false;
+    };
+    if first.quote != QuoteStyle::None {
+        return false;
+    }
+    match first.text.split_once('=') {
+        Some((name, _)) => {
+            !name.is_empty()
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }
+        None => false,
+    }
+}
+
+/// Expand a command's words: parameters, substitutions and `~`, then pathname
+/// expansion of unquoted glob characters (P2.1).
+fn expand_args(words: &[Word]) -> Result<Vec<String>, SubstFailed> {
+    let mut argv = Vec::with_capacity(words.len());
+    for word in words {
+        let (plain, pattern) = expand_word_pattern(word)?;
+        if is_assignment_word(word) || !crate::glob::has_glob(&pattern) {
+            argv.push(plain);
+            continue;
+        }
+        glob_into(&pattern, plain, &mut argv);
+    }
+    Ok(argv)
+}
+
+/// Push the paths `pattern` matches onto `argv`, or `plain` when none (or too many) do.
+fn glob_into(pattern: &str, plain: String, argv: &mut Vec<String>) {
+    let mut list = |dir: &str| {
+        crate::commands::ls_collect(if dir.is_empty() { "." } else { dir }, false, true)
+            .map(|entries| entries.into_iter().map(|e| (e.name, e.is_dir)).collect())
+    };
+    match crate::glob::expand(pattern, &mut list) {
+        crate::glob::Expansion::Paths(paths) => argv.extend(paths),
+        crate::glob::Expansion::Literal(_) => argv.push(plain),
+        crate::glob::Expansion::TooMany(_) => {
+            shell_stderrln(&alloc::format!(
+                "shell: {plain}: more than {} matches; left unexpanded",
+                crate::glob::MAX_MATCHES
+            ));
+            argv.push(plain);
+        }
+    }
 }
 
 /// Parse and execute `line`, capturing all `shell_print` output into a `Vec<u8>`.
@@ -1624,7 +1690,16 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
             0
         }
         Ast::For { var, words, body } => {
-            'for_loop: for word in words {
+            let mut items: Vec<String> = Vec::new();
+            for word in words {
+                let plain = crate::glob::unescape(word);
+                if crate::glob::has_glob(word) {
+                    glob_into(word, plain, &mut items);
+                } else {
+                    items.push(plain);
+                }
+            }
+            'for_loop: for word in &items {
                 set_var(var, word);
                 execute(body, jobs);
                 match take_loop_signal() {
@@ -1714,11 +1789,7 @@ fn exec_background_line(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
 /// admission; a failure aborts the command with the substitution's status like
 /// `exec_cmd` does.
 fn stage_input(cmd: &Cmd) -> Result<StageIn, SubstFailed> {
-    let argv = cmd
-        .argv
-        .iter()
-        .map(expand_word)
-        .collect::<Result<Vec<_>, _>>()?;
+    let argv = expand_args(&cmd.argv)?;
     let mut redirects = Vec::with_capacity(cmd.redirects.len());
     for redirect in &cmd.redirects {
         let (kind, word) = match redirect {
@@ -2565,12 +2636,7 @@ fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
     }
 
     // Failed command substitution aborts before dispatch with a nonzero status.
-    let expanded = match cmd
-        .argv
-        .iter()
-        .map(expand_word)
-        .collect::<Result<Vec<_>, _>>()
-    {
+    let expanded = match expand_args(&cmd.argv) {
         Ok(expanded) => expanded,
         Err(failed) => return failed.abort(),
     };

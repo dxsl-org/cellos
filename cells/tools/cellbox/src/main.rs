@@ -95,6 +95,7 @@ mod context_session;
 mod deflate;
 mod edit;
 mod executor;
+mod glob;
 mod jobs;
 mod man;
 mod pager;

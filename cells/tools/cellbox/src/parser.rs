@@ -524,12 +524,21 @@ fn parse_for_stmt(tokens: &[Tok]) -> Ast {
         (Some(d), Some(n)) if n > d => (d, n),
         _ => return parse_tokens(tokens),
     };
-    // Word list: tokens between `in` and `do`, stripping Semicolons.
+    // Word list: tokens between `in` and `do`, stripping Semicolons. Quoted text is
+    // escaped so the executor's pathname expansion leaves it literal.
     let words: alloc::vec::Vec<alloc::string::String> = tokens[in_pos + 1..dp]
         .iter()
         .filter_map(|t| {
             if let Tok::Word(w) = t {
-                Some(w.text.clone())
+                let mut text = String::new();
+                for segment in &w.segments {
+                    if segment.quote == QuoteStyle::None {
+                        text.push_str(&segment.text);
+                    } else {
+                        crate::glob::escape(&segment.text, &mut text);
+                    }
+                }
+                Some(text)
             } else {
                 None
             }
