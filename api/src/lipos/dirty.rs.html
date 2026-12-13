@@ -146,39 +146,45 @@
 <a href=#146 id=146 data-nosnippet>146</a>    /// lays out only if the probe reports a new size.
 <a href=#147 id=147 data-nosnippet>147</a>    </span><span class="kw">pub fn </span>mark_measure(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, probe: Rc&lt;<span class="kw">dyn </span>Measure&gt;) {
 <a href=#148 id=148 data-nosnippet>148</a>        <span class="self">self</span>.mark(rect);
-<a href=#149 id=149 data-nosnippet>149</a>        <span class="kw">let </span>queued = <span class="self">self
-<a href=#150 id=150 data-nosnippet>150</a>            </span>.measures
-<a href=#151 id=151 data-nosnippet>151</a>            .iter()
-<a href=#152 id=152 data-nosnippet>152</a>            .any(|m| core::ptr::addr_eq(Rc::as_ptr(m), Rc::as_ptr(<span class="kw-2">&amp;</span>probe)));
-<a href=#153 id=153 data-nosnippet>153</a>        <span class="kw">if </span>!queued {
-<a href=#154 id=154 data-nosnippet>154</a>            <span class="self">self</span>.measures.push(probe);
-<a href=#155 id=155 data-nosnippet>155</a>        }
-<a href=#156 id=156 data-nosnippet>156</a>    }
-<a href=#157 id=157 data-nosnippet>157</a>
-<a href=#158 id=158 data-nosnippet>158</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>take_measures(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;Rc&lt;<span class="kw">dyn </span>Measure&gt;&gt; {
-<a href=#159 id=159 data-nosnippet>159</a>        core::mem::take(<span class="kw-2">&amp;mut </span><span class="self">self</span>.measures)
-<a href=#160 id=160 data-nosnippet>160</a>    }
-<a href=#161 id=161 data-nosnippet>161</a>
-<a href=#162 id=162 data-nosnippet>162</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>take_layout_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
-<a href=#163 id=163 data-nosnippet>163</a>        core::mem::replace(<span class="kw-2">&amp;mut </span><span class="self">self</span>.layout_dirty, <span class="bool-val">false</span>)
-<a href=#164 id=164 data-nosnippet>164</a>    }
-<a href=#165 id=165 data-nosnippet>165</a>
-<a href=#166 id=166 data-nosnippet>166</a>    <span class="doccomment">/// Mark the entire surface as dirty.
-<a href=#167 id=167 data-nosnippet>167</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>mark_all(<span class="kw-2">&amp;mut </span><span class="self">self</span>, w: f32, h: f32) {
-<a href=#168 id=168 data-nosnippet>168</a>        <span class="self">self</span>.region = <span class="prelude-val">Some</span>(Rect::new(<span class="number">0.0</span>, <span class="number">0.0</span>, w, h));
-<a href=#169 id=169 data-nosnippet>169</a>    }
-<a href=#170 id=170 data-nosnippet>170</a>
-<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// Take the accumulated region and reset to clean.
-<a href=#172 id=172 data-nosnippet>172</a>    ///
-<a href=#173 id=173 data-nosnippet>173</a>    /// Returns `None` if nothing was marked dirty since the last call.
-<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>take(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="self">self</span>.region.take()
-<a href=#176 id=176 data-nosnippet>176</a>    }
-<a href=#177 id=177 data-nosnippet>177</a>}
-<a href=#178 id=178 data-nosnippet>178</a>
-<a href=#179 id=179 data-nosnippet>179</a><span class="kw">impl </span>Default <span class="kw">for </span>DirtyRect {
-<a href=#180 id=180 data-nosnippet>180</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
-<a href=#181 id=181 data-nosnippet>181</a>        <span class="self">Self</span>::new()
+<a href=#149 id=149 data-nosnippet>149</a>        <span class="self">self</span>.queue_measure(probe);
+<a href=#150 id=150 data-nosnippet>150</a>    }
+<a href=#151 id=151 data-nosnippet>151</a>
+<a href=#152 id=152 data-nosnippet>152</a>    <span class="doccomment">/// Re-measure `probe` before the next frame without repainting anything
+<a href=#153 id=153 data-nosnippet>153</a>    /// yet: the probe marks what it changed itself.
+<a href=#154 id=154 data-nosnippet>154</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>queue_measure(<span class="kw-2">&amp;mut </span><span class="self">self</span>, probe: Rc&lt;<span class="kw">dyn </span>Measure&gt;) {
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">let </span>queued = <span class="self">self
+<a href=#156 id=156 data-nosnippet>156</a>            </span>.measures
+<a href=#157 id=157 data-nosnippet>157</a>            .iter()
+<a href=#158 id=158 data-nosnippet>158</a>            .any(|m| core::ptr::addr_eq(Rc::as_ptr(m), Rc::as_ptr(<span class="kw-2">&amp;</span>probe)));
+<a href=#159 id=159 data-nosnippet>159</a>        <span class="kw">if </span>!queued {
+<a href=#160 id=160 data-nosnippet>160</a>            <span class="self">self</span>.measures.push(probe);
+<a href=#161 id=161 data-nosnippet>161</a>        }
+<a href=#162 id=162 data-nosnippet>162</a>    }
+<a href=#163 id=163 data-nosnippet>163</a>
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>take_measures(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;Rc&lt;<span class="kw">dyn </span>Measure&gt;&gt; {
+<a href=#165 id=165 data-nosnippet>165</a>        core::mem::take(<span class="kw-2">&amp;mut </span><span class="self">self</span>.measures)
+<a href=#166 id=166 data-nosnippet>166</a>    }
+<a href=#167 id=167 data-nosnippet>167</a>
+<a href=#168 id=168 data-nosnippet>168</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>take_layout_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
+<a href=#169 id=169 data-nosnippet>169</a>        core::mem::replace(<span class="kw-2">&amp;mut </span><span class="self">self</span>.layout_dirty, <span class="bool-val">false</span>)
+<a href=#170 id=170 data-nosnippet>170</a>    }
+<a href=#171 id=171 data-nosnippet>171</a>
+<a href=#172 id=172 data-nosnippet>172</a>    <span class="doccomment">/// Mark the entire surface as dirty.
+<a href=#173 id=173 data-nosnippet>173</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>mark_all(<span class="kw-2">&amp;mut </span><span class="self">self</span>, w: f32, h: f32) {
+<a href=#174 id=174 data-nosnippet>174</a>        <span class="self">self</span>.region = <span class="prelude-val">Some</span>(Rect::new(<span class="number">0.0</span>, <span class="number">0.0</span>, w, h));
+<a href=#175 id=175 data-nosnippet>175</a>    }
+<a href=#176 id=176 data-nosnippet>176</a>
+<a href=#177 id=177 data-nosnippet>177</a>    <span class="doccomment">/// Take the accumulated region and reset to clean.
+<a href=#178 id=178 data-nosnippet>178</a>    ///
+<a href=#179 id=179 data-nosnippet>179</a>    /// Returns `None` if nothing was marked dirty since the last call.
+<a href=#180 id=180 data-nosnippet>180</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>take(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt; {
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="self">self</span>.region.take()
 <a href=#182 id=182 data-nosnippet>182</a>    }
 <a href=#183 id=183 data-nosnippet>183</a>}
+<a href=#184 id=184 data-nosnippet>184</a>
+<a href=#185 id=185 data-nosnippet>185</a><span class="kw">impl </span>Default <span class="kw">for </span>DirtyRect {
+<a href=#186 id=186 data-nosnippet>186</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="self">Self</span>::new()
+<a href=#188 id=188 data-nosnippet>188</a>    }
+<a href=#189 id=189 data-nosnippet>189</a>}
 </code></pre></div></section></main></body></html>
