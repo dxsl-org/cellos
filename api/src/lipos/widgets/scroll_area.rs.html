@@ -259,147 +259,152 @@
 <a href=#259 id=259 data-nosnippet>259</a>                pos,
 <a href=#260 id=260 data-nosnippet>260</a>                delta_x,
 <a href=#261 id=261 data-nosnippet>261</a>                delta_y,
-<a href=#262 id=262 data-nosnippet>262</a>            } <span class="kw">if </span>b.contains(<span class="kw-2">*</span>pos) =&gt; {
-<a href=#263 id=263 data-nosnippet>263</a>                <span class="comment">// The sideways part goes to the content first (a wide code
-<a href=#264 id=264 data-nosnippet>264</a>                // block or table scrolls inside itself), then to this area.
-<a href=#265 id=265 data-nosnippet>265</a>                </span><span class="kw">let </span>sideways = <span class="kw-2">*</span>delta_x != <span class="number">0.0 </span>&amp;&amp; {
-<a href=#266 id=266 data-nosnippet>266</a>                    <span class="kw">let </span>only_x = Event::Scroll {
-<a href=#267 id=267 data-nosnippet>267</a>                        pos: <span class="kw-2">*</span>pos,
-<a href=#268 id=268 data-nosnippet>268</a>                        delta_x: <span class="kw-2">*</span>delta_x,
-<a href=#269 id=269 data-nosnippet>269</a>                        delta_y: <span class="number">0.0</span>,
-<a href=#270 id=270 data-nosnippet>270</a>                    };
-<a href=#271 id=271 data-nosnippet>271</a>                    <span class="self">self</span>.child.event(<span class="kw-2">&amp;</span>only_x, cx)
-<a href=#272 id=272 data-nosnippet>272</a>                };
-<a href=#273 id=273 data-nosnippet>273</a>                <span class="kw">let </span>delta_x = <span class="kw">if </span>sideways { <span class="number">0.0 </span>} <span class="kw">else </span>{ <span class="kw-2">*</span>delta_x };
-<a href=#274 id=274 data-nosnippet>274</a>                <span class="comment">// delta_y: negative = scroll down (conventional mouse wheel direction)
-<a href=#275 id=275 data-nosnippet>275</a>                </span><span class="kw">let </span>new_y =
-<a href=#276 id=276 data-nosnippet>276</a>                    (<span class="self">self</span>.scroll_y.get() - delta_y * SCROLL_SPEED).clamp(<span class="number">0.0</span>, <span class="self">self</span>.max_scroll());
-<a href=#277 id=277 data-nosnippet>277</a>                <span class="kw">let </span>new_x = <span class="kw">if </span><span class="self">self</span>.horizontal {
-<a href=#278 id=278 data-nosnippet>278</a>                    (<span class="self">self</span>.scroll_x.get() - delta_x * SCROLL_SPEED).clamp(<span class="number">0.0</span>, <span class="self">self</span>.max_scroll_x())
-<a href=#279 id=279 data-nosnippet>279</a>                } <span class="kw">else </span>{
-<a href=#280 id=280 data-nosnippet>280</a>                    <span class="number">0.0
-<a href=#281 id=281 data-nosnippet>281</a>                </span>};
-<a href=#282 id=282 data-nosnippet>282</a>                <span class="kw">if </span>new_y != <span class="self">self</span>.scroll_y.get() || new_x != <span class="self">self</span>.scroll_x.get() {
-<a href=#283 id=283 data-nosnippet>283</a>                    <span class="kw">let </span>dy = <span class="self">self</span>.scroll_y.get() - new_y;
-<a href=#284 id=284 data-nosnippet>284</a>                    <span class="kw">let </span>sideways = <span class="self">self</span>.horizontal || new_x != <span class="self">self</span>.scroll_x.get();
-<a href=#285 id=285 data-nosnippet>285</a>                    <span class="self">self</span>.scroll_y.set(new_y);
-<a href=#286 id=286 data-nosnippet>286</a>                    <span class="self">self</span>.scroll_x.set(new_x);
-<a href=#287 id=287 data-nosnippet>287</a>                    <span class="self">self</span>.scrolled.set(<span class="bool-val">true</span>);
-<a href=#288 id=288 data-nosnippet>288</a>                    cx.relayout_in_place();
-<a href=#289 id=289 data-nosnippet>289</a>                    <span class="kw">if </span>sideways {
-<a href=#290 id=290 data-nosnippet>290</a>                        cx.repaint(b);
-<a href=#291 id=291 data-nosnippet>291</a>                    } <span class="kw">else </span>{
-<a href=#292 id=292 data-nosnippet>292</a>                        <span class="comment">// The content moves as drawn; the bar is redrawn.
-<a href=#293 id=293 data-nosnippet>293</a>                        </span><span class="kw">let </span>bar = <span class="self">self</span>.bar_w.get();
-<a href=#294 id=294 data-nosnippet>294</a>                        cx.repaint_scrolled(Rect::new(b.x, b.y, (b.w - bar).max(<span class="number">0.0</span>), b.h), dy);
-<a href=#295 id=295 data-nosnippet>295</a>                        cx.repaint(Rect::new(b.x + b.w - bar, b.y, bar, b.h));
-<a href=#296 id=296 data-nosnippet>296</a>                    }
-<a href=#297 id=297 data-nosnippet>297</a>                }
-<a href=#298 id=298 data-nosnippet>298</a>                <span class="bool-val">true
-<a href=#299 id=299 data-nosnippet>299</a>            </span>}
-<a href=#300 id=300 data-nosnippet>300</a>            <span class="kw">_ </span>=&gt; <span class="self">self</span>.child.event(event, cx),
-<a href=#301 id=301 data-nosnippet>301</a>        }
-<a href=#302 id=302 data-nosnippet>302</a>    }
-<a href=#303 id=303 data-nosnippet>303</a>
-<a href=#304 id=304 data-nosnippet>304</a>    <span class="kw">fn </span>child_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
-<a href=#305 id=305 data-nosnippet>305</a>        <span class="number">1
-<a href=#306 id=306 data-nosnippet>306</a>    </span>}
-<a href=#307 id=307 data-nosnippet>307</a>
-<a href=#308 id=308 data-nosnippet>308</a>    <span class="kw">fn </span>child(<span class="kw-2">&amp;</span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>Node&gt; {
-<a href=#309 id=309 data-nosnippet>309</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;*</span><span class="self">self</span>.child)
-<a href=#310 id=310 data-nosnippet>310</a>    }
-<a href=#311 id=311 data-nosnippet>311</a>
-<a href=#312 id=312 data-nosnippet>312</a>    <span class="kw">fn </span>child_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node&gt; {
-<a href=#313 id=313 data-nosnippet>313</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;mut *</span><span class="self">self</span>.child)
-<a href=#314 id=314 data-nosnippet>314</a>    }
-<a href=#315 id=315 data-nosnippet>315</a>}
-<a href=#316 id=316 data-nosnippet>316</a>
-<a href=#317 id=317 data-nosnippet>317</a><span class="attr">#[cfg(test)]
-<a href=#318 id=318 data-nosnippet>318</a></span><span class="kw">mod </span>tests {
-<a href=#319 id=319 data-nosnippet>319</a>    <span class="kw">extern crate </span>alloc;
-<a href=#320 id=320 data-nosnippet>320</a>
-<a href=#321 id=321 data-nosnippet>321</a>    <span class="kw">use </span><span class="kw">super</span>::ScrollArea;
-<a href=#322 id=322 data-nosnippet>322</a>    <span class="kw">use </span>alloc::boxed::Box;
+<a href=#262 id=262 data-nosnippet>262</a>                unit,
+<a href=#263 id=263 data-nosnippet>263</a>            } <span class="kw">if </span>b.contains(<span class="kw-2">*</span>pos) =&gt; {
+<a href=#264 id=264 data-nosnippet>264</a>                <span class="comment">// The sideways part goes to the content first (a wide code
+<a href=#265 id=265 data-nosnippet>265</a>                // block or table scrolls inside itself), then to this area.
+<a href=#266 id=266 data-nosnippet>266</a>                </span><span class="kw">let </span>sideways = <span class="kw-2">*</span>delta_x != <span class="number">0.0 </span>&amp;&amp; {
+<a href=#267 id=267 data-nosnippet>267</a>                    <span class="kw">let </span>only_x = Event::Scroll {
+<a href=#268 id=268 data-nosnippet>268</a>                        pos: <span class="kw-2">*</span>pos,
+<a href=#269 id=269 data-nosnippet>269</a>                        delta_x: <span class="kw-2">*</span>delta_x,
+<a href=#270 id=270 data-nosnippet>270</a>                        delta_y: <span class="number">0.0</span>,
+<a href=#271 id=271 data-nosnippet>271</a>                        unit: <span class="kw-2">*</span>unit,
+<a href=#272 id=272 data-nosnippet>272</a>                    };
+<a href=#273 id=273 data-nosnippet>273</a>                    <span class="self">self</span>.child.event(<span class="kw-2">&amp;</span>only_x, cx)
+<a href=#274 id=274 data-nosnippet>274</a>                };
+<a href=#275 id=275 data-nosnippet>275</a>                <span class="kw">let </span>delta_x = <span class="kw">if </span>sideways { <span class="number">0.0 </span>} <span class="kw">else </span>{ <span class="kw-2">*</span>delta_x };
+<a href=#276 id=276 data-nosnippet>276</a>                <span class="comment">// delta_y: negative = scroll down (conventional mouse wheel direction)
+<a href=#277 id=277 data-nosnippet>277</a>                </span><span class="kw">let </span>new_y = (<span class="self">self</span>.scroll_y.get() - unit.to_pixels(<span class="kw-2">*</span>delta_y, SCROLL_SPEED))
+<a href=#278 id=278 data-nosnippet>278</a>                    .clamp(<span class="number">0.0</span>, <span class="self">self</span>.max_scroll());
+<a href=#279 id=279 data-nosnippet>279</a>                <span class="kw">let </span>new_x = <span class="kw">if </span><span class="self">self</span>.horizontal {
+<a href=#280 id=280 data-nosnippet>280</a>                    (<span class="self">self</span>.scroll_x.get() - unit.to_pixels(delta_x, SCROLL_SPEED))
+<a href=#281 id=281 data-nosnippet>281</a>                        .clamp(<span class="number">0.0</span>, <span class="self">self</span>.max_scroll_x())
+<a href=#282 id=282 data-nosnippet>282</a>                } <span class="kw">else </span>{
+<a href=#283 id=283 data-nosnippet>283</a>                    <span class="number">0.0
+<a href=#284 id=284 data-nosnippet>284</a>                </span>};
+<a href=#285 id=285 data-nosnippet>285</a>                <span class="kw">if </span>new_y != <span class="self">self</span>.scroll_y.get() || new_x != <span class="self">self</span>.scroll_x.get() {
+<a href=#286 id=286 data-nosnippet>286</a>                    <span class="kw">let </span>dy = <span class="self">self</span>.scroll_y.get() - new_y;
+<a href=#287 id=287 data-nosnippet>287</a>                    <span class="kw">let </span>sideways = <span class="self">self</span>.horizontal || new_x != <span class="self">self</span>.scroll_x.get();
+<a href=#288 id=288 data-nosnippet>288</a>                    <span class="self">self</span>.scroll_y.set(new_y);
+<a href=#289 id=289 data-nosnippet>289</a>                    <span class="self">self</span>.scroll_x.set(new_x);
+<a href=#290 id=290 data-nosnippet>290</a>                    <span class="self">self</span>.scrolled.set(<span class="bool-val">true</span>);
+<a href=#291 id=291 data-nosnippet>291</a>                    cx.relayout_in_place();
+<a href=#292 id=292 data-nosnippet>292</a>                    <span class="kw">if </span>sideways {
+<a href=#293 id=293 data-nosnippet>293</a>                        cx.repaint(b);
+<a href=#294 id=294 data-nosnippet>294</a>                    } <span class="kw">else </span>{
+<a href=#295 id=295 data-nosnippet>295</a>                        <span class="comment">// The content moves as drawn; the bar is redrawn.
+<a href=#296 id=296 data-nosnippet>296</a>                        </span><span class="kw">let </span>bar = <span class="self">self</span>.bar_w.get();
+<a href=#297 id=297 data-nosnippet>297</a>                        cx.repaint_scrolled(Rect::new(b.x, b.y, (b.w - bar).max(<span class="number">0.0</span>), b.h), dy);
+<a href=#298 id=298 data-nosnippet>298</a>                        cx.repaint(Rect::new(b.x + b.w - bar, b.y, bar, b.h));
+<a href=#299 id=299 data-nosnippet>299</a>                    }
+<a href=#300 id=300 data-nosnippet>300</a>                }
+<a href=#301 id=301 data-nosnippet>301</a>                <span class="bool-val">true
+<a href=#302 id=302 data-nosnippet>302</a>            </span>}
+<a href=#303 id=303 data-nosnippet>303</a>            <span class="kw">_ </span>=&gt; <span class="self">self</span>.child.event(event, cx),
+<a href=#304 id=304 data-nosnippet>304</a>        }
+<a href=#305 id=305 data-nosnippet>305</a>    }
+<a href=#306 id=306 data-nosnippet>306</a>
+<a href=#307 id=307 data-nosnippet>307</a>    <span class="kw">fn </span>child_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="number">1
+<a href=#309 id=309 data-nosnippet>309</a>    </span>}
+<a href=#310 id=310 data-nosnippet>310</a>
+<a href=#311 id=311 data-nosnippet>311</a>    <span class="kw">fn </span>child(<span class="kw-2">&amp;</span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>Node&gt; {
+<a href=#312 id=312 data-nosnippet>312</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;*</span><span class="self">self</span>.child)
+<a href=#313 id=313 data-nosnippet>313</a>    }
+<a href=#314 id=314 data-nosnippet>314</a>
+<a href=#315 id=315 data-nosnippet>315</a>    <span class="kw">fn </span>child_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Node&gt; {
+<a href=#316 id=316 data-nosnippet>316</a>        (index == <span class="number">0</span>).then_some(<span class="kw-2">&amp;mut *</span><span class="self">self</span>.child)
+<a href=#317 id=317 data-nosnippet>317</a>    }
+<a href=#318 id=318 data-nosnippet>318</a>}
+<a href=#319 id=319 data-nosnippet>319</a>
+<a href=#320 id=320 data-nosnippet>320</a><span class="attr">#[cfg(test)]
+<a href=#321 id=321 data-nosnippet>321</a></span><span class="kw">mod </span>tests {
+<a href=#322 id=322 data-nosnippet>322</a>    <span class="kw">extern crate </span>alloc;
 <a href=#323 id=323 data-nosnippet>323</a>
-<a href=#324 id=324 data-nosnippet>324</a>    <span class="kw">use </span><span class="kw">crate</span>::theme::{Theme, DARK_THEME, LIGHT_THEME};
-<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">use </span><span class="kw">crate</span>::widgets::space::Space;
-<a href=#326 id=326 data-nosnippet>326</a>    <span class="kw">use </span><span class="kw">crate</span>::widgets::style::test_support::{fills, paint_node};
-<a href=#327 id=327 data-nosnippet>327</a>
-<a href=#328 id=328 data-nosnippet>328</a>    <span class="attr">#[test]
-<a href=#329 id=329 data-nosnippet>329</a>    </span><span class="kw">fn </span>the_offset_is_clamped_when_the_content_shrinks() {
-<a href=#330 id=330 data-nosnippet>330</a>        <span class="kw">use </span><span class="kw">crate</span>::font_context::FontContext;
-<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">use </span><span class="kw">crate</span>::layout::{Constraints, LayoutCx, Size};
-<a href=#332 id=332 data-nosnippet>332</a>        <span class="kw">use </span><span class="kw">crate</span>::node::{send, Node};
-<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw">let </span>content = <span class="kw">crate</span>::widgets::drawing::Drawing::new(|<span class="kw">_</span>, <span class="kw">_</span>| {})
-<a href=#334 id=334 data-nosnippet>334</a>            .height(<span class="kw">crate</span>::layout::Length::Fixed(<span class="number">1000.0</span>));
-<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">let </span><span class="kw-2">mut </span>area = ScrollArea::new(content);
-<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw">let </span><span class="kw-2">mut </span>font = FontContext::default();
-<a href=#337 id=337 data-nosnippet>337</a>        <span class="kw">let </span>screen = Constraints::root(Size::new(<span class="number">100.0</span>, <span class="number">100.0</span>));
-<a href=#338 id=338 data-nosnippet>338</a>        area.layout(screen, <span class="kw-2">&amp;mut </span>LayoutCx::new(<span class="kw-2">&amp;mut </span>font));
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">100 </span>{
-<a href=#340 id=340 data-nosnippet>340</a>            send(
-<a href=#341 id=341 data-nosnippet>341</a>                <span class="kw-2">&amp;mut </span>area,
-<a href=#342 id=342 data-nosnippet>342</a>                <span class="kw-2">&amp;</span><span class="kw">crate</span>::event::Event::Scroll {
-<a href=#343 id=343 data-nosnippet>343</a>                    delta_x: <span class="number">0.0</span>,
-<a href=#344 id=344 data-nosnippet>344</a>                    pos: <span class="kw">crate</span>::layout::Point::new(<span class="number">5.0</span>, <span class="number">5.0</span>),
-<a href=#345 id=345 data-nosnippet>345</a>                    delta_y: -<span class="number">1.0</span>,
-<a href=#346 id=346 data-nosnippet>346</a>                },
-<a href=#347 id=347 data-nosnippet>347</a>            );
-<a href=#348 id=348 data-nosnippet>348</a>        }
-<a href=#349 id=349 data-nosnippet>349</a>        <span class="macro">assert_eq!</span>(area.scroll_y.get(), <span class="number">900.0</span>);
-<a href=#350 id=350 data-nosnippet>350</a>        area.child = Box::new(Space::new(<span class="number">10.0</span>, <span class="number">150.0</span>));
-<a href=#351 id=351 data-nosnippet>351</a>        area.layout(screen, <span class="kw-2">&amp;mut </span>LayoutCx::new(<span class="kw-2">&amp;mut </span>font));
-<a href=#352 id=352 data-nosnippet>352</a>        <span class="macro">assert_eq!</span>(area.scroll_y.get(), <span class="number">50.0</span>, <span class="string">"the end of the shorter content"</span>);
-<a href=#353 id=353 data-nosnippet>353</a>        <span class="macro">assert_eq!</span>(area.child.bounds().y, -<span class="number">50.0</span>);
-<a href=#354 id=354 data-nosnippet>354</a>    }
-<a href=#355 id=355 data-nosnippet>355</a>
-<a href=#356 id=356 data-nosnippet>356</a>    <span class="attr">#[test]
-<a href=#357 id=357 data-nosnippet>357</a>    </span><span class="kw">fn </span>scrollbar_track_and_thumb_use_theme_tokens() {
-<a href=#358 id=358 data-nosnippet>358</a>        <span class="kw">for </span>theme <span class="kw">in </span>[<span class="kw-2">&amp;</span>LIGHT_THEME <span class="kw">as </span><span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme, <span class="kw-2">&amp;</span>DARK_THEME] {
-<a href=#359 id=359 data-nosnippet>359</a>            <span class="kw">let </span><span class="kw-2">mut </span>area = ScrollArea::new(Space::new(<span class="number">100.0</span>, <span class="number">2000.0</span>));
-<a href=#360 id=360 data-nosnippet>360</a>            <span class="kw">let </span>painted = fills(<span class="kw-2">&amp;</span>paint_node(<span class="kw-2">&amp;mut </span>area, theme));
-<a href=#361 id=361 data-nosnippet>361</a>            <span class="kw">let </span>colors: alloc::vec::Vec&lt;<span class="kw">_</span>&gt; = painted.iter().map(|<span class="kw-2">&amp;</span>(<span class="kw">_</span>, c)| c).collect();
-<a href=#362 id=362 data-nosnippet>362</a>            <span class="macro">assert_eq!</span>(
-<a href=#363 id=363 data-nosnippet>363</a>                colors,
-<a href=#364 id=364 data-nosnippet>364</a>                [theme.surface(), theme.text_secondary().with_alpha(<span class="number">140</span>)]
-<a href=#365 id=365 data-nosnippet>365</a>            );
-<a href=#366 id=366 data-nosnippet>366</a>        }
-<a href=#367 id=367 data-nosnippet>367</a>    }
-<a href=#368 id=368 data-nosnippet>368</a>
-<a href=#369 id=369 data-nosnippet>369</a>    <span class="attr">#[test]
-<a href=#370 id=370 data-nosnippet>370</a>    </span><span class="kw">fn </span>a_horizontal_area_scrolls_sideways_with_the_wheel() {
-<a href=#371 id=371 data-nosnippet>371</a>        <span class="kw">use </span><span class="kw">crate</span>::event::{Event, MouseButton};
-<a href=#372 id=372 data-nosnippet>372</a>        <span class="kw">use </span><span class="kw">crate</span>::layout::Point;
-<a href=#373 id=373 data-nosnippet>373</a>        <span class="kw">use </span><span class="kw">crate</span>::prelude::<span class="kw-2">*</span>;
-<a href=#374 id=374 data-nosnippet>374</a>        <span class="kw">use </span><span class="kw">crate</span>::testing::Harness;
-<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">let </span>taps = alloc::rc::Rc::new(core::cell::Cell::new(<span class="number">0</span>));
-<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">let </span>t = taps.clone();
-<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw">let </span>wide = <span class="macro">crate::row!</span>[
-<a href=#378 id=378 data-nosnippet>378</a>            Space::new(<span class="number">300.0</span>, <span class="number">40.0</span>),
-<a href=#379 id=379 data-nosnippet>379</a>            TouchArea::new(Space::new(<span class="number">50.0</span>, <span class="number">40.0</span>)).on_tapped(<span class="kw">move </span>|| t.set(t.get() + <span class="number">1</span>)),
-<a href=#380 id=380 data-nosnippet>380</a>        ]
-<a href=#381 id=381 data-nosnippet>381</a>        .gap(<span class="number">0.0</span>);
-<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw">let </span><span class="kw-2">mut </span>h = Harness::new(ScrollArea::new(wide).horizontal(), (<span class="number">200</span>, <span class="number">100</span>));
-<a href=#383 id=383 data-nosnippet>383</a>        h.frame();
-<a href=#384 id=384 data-nosnippet>384</a>        h.click(<span class="number">20.0</span>, <span class="number">20.0</span>);
-<a href=#385 id=385 data-nosnippet>385</a>        <span class="macro">assert_eq!</span>(taps.get(), <span class="number">0</span>);
-<a href=#386 id=386 data-nosnippet>386</a>        h.send(<span class="kw-2">&amp;</span>[Event::Scroll {
-<a href=#387 id=387 data-nosnippet>387</a>            pos: Point::new(<span class="number">20.0</span>, <span class="number">20.0</span>),
-<a href=#388 id=388 data-nosnippet>388</a>            delta_x: -<span class="number">5.0</span>,
-<a href=#389 id=389 data-nosnippet>389</a>            delta_y: <span class="number">0.0</span>,
-<a href=#390 id=390 data-nosnippet>390</a>        }]);
-<a href=#391 id=391 data-nosnippet>391</a>        h.frame();
-<a href=#392 id=392 data-nosnippet>392</a>        h.send(<span class="kw-2">&amp;</span>[
-<a href=#393 id=393 data-nosnippet>393</a>            Event::MousePress {
-<a href=#394 id=394 data-nosnippet>394</a>                pos: Point::new(<span class="number">170.0</span>, <span class="number">20.0</span>),
-<a href=#395 id=395 data-nosnippet>395</a>                button: MouseButton::Left,
-<a href=#396 id=396 data-nosnippet>396</a>            },
-<a href=#397 id=397 data-nosnippet>397</a>            Event::MouseRelease {
-<a href=#398 id=398 data-nosnippet>398</a>                pos: Point::new(<span class="number">170.0</span>, <span class="number">20.0</span>),
-<a href=#399 id=399 data-nosnippet>399</a>                button: MouseButton::Left,
-<a href=#400 id=400 data-nosnippet>400</a>            },
-<a href=#401 id=401 data-nosnippet>401</a>        ]);
-<a href=#402 id=402 data-nosnippet>402</a>        <span class="macro">assert_eq!</span>(taps.get(), <span class="number">1</span>, <span class="string">"the right end came into view"</span>);
-<a href=#403 id=403 data-nosnippet>403</a>    }
-<a href=#404 id=404 data-nosnippet>404</a>}
+<a href=#324 id=324 data-nosnippet>324</a>    <span class="kw">use </span><span class="kw">super</span>::ScrollArea;
+<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">use </span>alloc::boxed::Box;
+<a href=#326 id=326 data-nosnippet>326</a>
+<a href=#327 id=327 data-nosnippet>327</a>    <span class="kw">use </span><span class="kw">crate</span>::theme::{Theme, DARK_THEME, LIGHT_THEME};
+<a href=#328 id=328 data-nosnippet>328</a>    <span class="kw">use </span><span class="kw">crate</span>::widgets::space::Space;
+<a href=#329 id=329 data-nosnippet>329</a>    <span class="kw">use </span><span class="kw">crate</span>::widgets::style::test_support::{fills, paint_node};
+<a href=#330 id=330 data-nosnippet>330</a>
+<a href=#331 id=331 data-nosnippet>331</a>    <span class="attr">#[test]
+<a href=#332 id=332 data-nosnippet>332</a>    </span><span class="kw">fn </span>the_offset_is_clamped_when_the_content_shrinks() {
+<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw">use </span><span class="kw">crate</span>::font_context::FontContext;
+<a href=#334 id=334 data-nosnippet>334</a>        <span class="kw">use </span><span class="kw">crate</span>::layout::{Constraints, LayoutCx, Size};
+<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">use </span><span class="kw">crate</span>::node::{send, Node};
+<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw">let </span>content = <span class="kw">crate</span>::widgets::drawing::Drawing::new(|<span class="kw">_</span>, <span class="kw">_</span>| {})
+<a href=#337 id=337 data-nosnippet>337</a>            .height(<span class="kw">crate</span>::layout::Length::Fixed(<span class="number">1000.0</span>));
+<a href=#338 id=338 data-nosnippet>338</a>        <span class="kw">let </span><span class="kw-2">mut </span>area = ScrollArea::new(content);
+<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">let </span><span class="kw-2">mut </span>font = FontContext::default();
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">let </span>screen = Constraints::root(Size::new(<span class="number">100.0</span>, <span class="number">100.0</span>));
+<a href=#341 id=341 data-nosnippet>341</a>        area.layout(screen, <span class="kw-2">&amp;mut </span>LayoutCx::new(<span class="kw-2">&amp;mut </span>font));
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">100 </span>{
+<a href=#343 id=343 data-nosnippet>343</a>            send(
+<a href=#344 id=344 data-nosnippet>344</a>                <span class="kw-2">&amp;mut </span>area,
+<a href=#345 id=345 data-nosnippet>345</a>                <span class="kw-2">&amp;</span><span class="kw">crate</span>::event::Event::Scroll {
+<a href=#346 id=346 data-nosnippet>346</a>                    delta_x: <span class="number">0.0</span>,
+<a href=#347 id=347 data-nosnippet>347</a>                    pos: <span class="kw">crate</span>::layout::Point::new(<span class="number">5.0</span>, <span class="number">5.0</span>),
+<a href=#348 id=348 data-nosnippet>348</a>                    delta_y: -<span class="number">1.0</span>,
+<a href=#349 id=349 data-nosnippet>349</a>                    unit: <span class="kw">crate</span>::event::ScrollUnit::Lines,
+<a href=#350 id=350 data-nosnippet>350</a>                },
+<a href=#351 id=351 data-nosnippet>351</a>            );
+<a href=#352 id=352 data-nosnippet>352</a>        }
+<a href=#353 id=353 data-nosnippet>353</a>        <span class="macro">assert_eq!</span>(area.scroll_y.get(), <span class="number">900.0</span>);
+<a href=#354 id=354 data-nosnippet>354</a>        area.child = Box::new(Space::new(<span class="number">10.0</span>, <span class="number">150.0</span>));
+<a href=#355 id=355 data-nosnippet>355</a>        area.layout(screen, <span class="kw-2">&amp;mut </span>LayoutCx::new(<span class="kw-2">&amp;mut </span>font));
+<a href=#356 id=356 data-nosnippet>356</a>        <span class="macro">assert_eq!</span>(area.scroll_y.get(), <span class="number">50.0</span>, <span class="string">"the end of the shorter content"</span>);
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="macro">assert_eq!</span>(area.child.bounds().y, -<span class="number">50.0</span>);
+<a href=#358 id=358 data-nosnippet>358</a>    }
+<a href=#359 id=359 data-nosnippet>359</a>
+<a href=#360 id=360 data-nosnippet>360</a>    <span class="attr">#[test]
+<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">fn </span>scrollbar_track_and_thumb_use_theme_tokens() {
+<a href=#362 id=362 data-nosnippet>362</a>        <span class="kw">for </span>theme <span class="kw">in </span>[<span class="kw-2">&amp;</span>LIGHT_THEME <span class="kw">as </span><span class="kw-2">&amp;</span><span class="kw">dyn </span>Theme, <span class="kw-2">&amp;</span>DARK_THEME] {
+<a href=#363 id=363 data-nosnippet>363</a>            <span class="kw">let </span><span class="kw-2">mut </span>area = ScrollArea::new(Space::new(<span class="number">100.0</span>, <span class="number">2000.0</span>));
+<a href=#364 id=364 data-nosnippet>364</a>            <span class="kw">let </span>painted = fills(<span class="kw-2">&amp;</span>paint_node(<span class="kw-2">&amp;mut </span>area, theme));
+<a href=#365 id=365 data-nosnippet>365</a>            <span class="kw">let </span>colors: alloc::vec::Vec&lt;<span class="kw">_</span>&gt; = painted.iter().map(|<span class="kw-2">&amp;</span>(<span class="kw">_</span>, c)| c).collect();
+<a href=#366 id=366 data-nosnippet>366</a>            <span class="macro">assert_eq!</span>(
+<a href=#367 id=367 data-nosnippet>367</a>                colors,
+<a href=#368 id=368 data-nosnippet>368</a>                [theme.surface(), theme.text_secondary().with_alpha(<span class="number">140</span>)]
+<a href=#369 id=369 data-nosnippet>369</a>            );
+<a href=#370 id=370 data-nosnippet>370</a>        }
+<a href=#371 id=371 data-nosnippet>371</a>    }
+<a href=#372 id=372 data-nosnippet>372</a>
+<a href=#373 id=373 data-nosnippet>373</a>    <span class="attr">#[test]
+<a href=#374 id=374 data-nosnippet>374</a>    </span><span class="kw">fn </span>a_horizontal_area_scrolls_sideways_with_the_wheel() {
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">use </span><span class="kw">crate</span>::event::{Event, MouseButton};
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">use </span><span class="kw">crate</span>::layout::Point;
+<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw">use </span><span class="kw">crate</span>::prelude::<span class="kw-2">*</span>;
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">use </span><span class="kw">crate</span>::testing::Harness;
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw">let </span>taps = alloc::rc::Rc::new(core::cell::Cell::new(<span class="number">0</span>));
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>t = taps.clone();
+<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span>wide = <span class="macro">crate::row!</span>[
+<a href=#382 id=382 data-nosnippet>382</a>            Space::new(<span class="number">300.0</span>, <span class="number">40.0</span>),
+<a href=#383 id=383 data-nosnippet>383</a>            TouchArea::new(Space::new(<span class="number">50.0</span>, <span class="number">40.0</span>)).on_tapped(<span class="kw">move </span>|| t.set(t.get() + <span class="number">1</span>)),
+<a href=#384 id=384 data-nosnippet>384</a>        ]
+<a href=#385 id=385 data-nosnippet>385</a>        .gap(<span class="number">0.0</span>);
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">let </span><span class="kw-2">mut </span>h = Harness::new(ScrollArea::new(wide).horizontal(), (<span class="number">200</span>, <span class="number">100</span>));
+<a href=#387 id=387 data-nosnippet>387</a>        h.frame();
+<a href=#388 id=388 data-nosnippet>388</a>        h.click(<span class="number">20.0</span>, <span class="number">20.0</span>);
+<a href=#389 id=389 data-nosnippet>389</a>        <span class="macro">assert_eq!</span>(taps.get(), <span class="number">0</span>);
+<a href=#390 id=390 data-nosnippet>390</a>        h.send(<span class="kw-2">&amp;</span>[Event::Scroll {
+<a href=#391 id=391 data-nosnippet>391</a>            pos: Point::new(<span class="number">20.0</span>, <span class="number">20.0</span>),
+<a href=#392 id=392 data-nosnippet>392</a>            delta_x: -<span class="number">5.0</span>,
+<a href=#393 id=393 data-nosnippet>393</a>            delta_y: <span class="number">0.0</span>,
+<a href=#394 id=394 data-nosnippet>394</a>            unit: <span class="kw">crate</span>::event::ScrollUnit::Lines,
+<a href=#395 id=395 data-nosnippet>395</a>        }]);
+<a href=#396 id=396 data-nosnippet>396</a>        h.frame();
+<a href=#397 id=397 data-nosnippet>397</a>        h.send(<span class="kw-2">&amp;</span>[
+<a href=#398 id=398 data-nosnippet>398</a>            Event::MousePress {
+<a href=#399 id=399 data-nosnippet>399</a>                pos: Point::new(<span class="number">170.0</span>, <span class="number">20.0</span>),
+<a href=#400 id=400 data-nosnippet>400</a>                button: MouseButton::Left,
+<a href=#401 id=401 data-nosnippet>401</a>            },
+<a href=#402 id=402 data-nosnippet>402</a>            Event::MouseRelease {
+<a href=#403 id=403 data-nosnippet>403</a>                pos: Point::new(<span class="number">170.0</span>, <span class="number">20.0</span>),
+<a href=#404 id=404 data-nosnippet>404</a>                button: MouseButton::Left,
+<a href=#405 id=405 data-nosnippet>405</a>            },
+<a href=#406 id=406 data-nosnippet>406</a>        ]);
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="macro">assert_eq!</span>(taps.get(), <span class="number">1</span>, <span class="string">"the right end came into view"</span>);
+<a href=#408 id=408 data-nosnippet>408</a>    }
+<a href=#409 id=409 data-nosnippet>409</a>}
 </code></pre></div></section></main></body></html>
