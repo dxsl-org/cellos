@@ -66,6 +66,17 @@ pub const PAGES: &[Page] = &[
         "nothing: authority comes from capabilities and VFS path policy.",
     ]),
     p("clear", "clear the terminal screen", "clear", &[]),
+    p("cmp", "compare two files byte by byte", "cmp [-s] FILE1 [FILE2]", &[
+        "Prints the first differing byte and line. Status 0 same, 1 different, 2 trouble.",
+        "-s prints nothing.",
+    ]),
+    p("column", "columnate lists", "column [-t] [-s SEPS] [-o SEP] [-c WIDTH] [FILE...]", &[
+        "-t aligns fields (split on blanks, or on any -s character) into a table;",
+        "without it the lines fill columns within WIDTH (80).",
+    ]),
+    p("comm", "compare two sorted files line by line", "comm [-123] FILE1 FILE2", &[
+        "Column 1: lines only in FILE1, 2: only in FILE2, 3: in both. -N hides column N.",
+    ]),
     p("completion", "show the last ssh completion record", "completion", &[]),
     p("continue", "start the next loop iteration", "continue", &[]),
     p("cp", "copy files and directories", "cp [-r] SOURCE... TARGET", &[]),
@@ -111,6 +122,9 @@ pub const PAGES: &[Page] = &[
     p("find", "search for files by name", "find [DIR] [-name PATTERN]", &[
         "Lists files below DIR (default .) whose name contains PATTERN, 16 levels deep.",
     ]),
+    p("fold", "wrap lines to a width", "fold [-s] [-w WIDTH] [FILE...]", &[
+        "Width 80 by default; -s breaks after the last blank that fits.",
+    ]),
     p("free", "show physical memory", "free", &[]),
     p("from", "typed stage: parse JSON input into records", "... | from json|jsonl [--typed]", &[]),
     p("grep", "print lines that match a pattern", "grep [-E|-F] [-i] [-v] [-n] [-c] [-q] [-x] [-r] [-e PAT | -f FILE] PATTERN [FILE...]", &[
@@ -134,6 +148,10 @@ pub const PAGES: &[Page] = &[
     p("ifconfig", "show the network address", "ifconfig", &["Same as ip."]),
     p("ip", "show the network address", "ip", &[]),
     p("jobs", "list background jobs", "jobs", &[]),
+    p("join", "join lines of two files on a common field", "join [-t CHAR] [-1 FIELD] [-2 FIELD] [-a 1|2] [-v 1|2] FILE1 FILE2", &[
+        "Both files must be sorted on the join field. -a also prints unpaired lines",
+        "of that file, -v only those.",
+    ]),
     p("kill", "stop background jobs", "kill %JOB...", &[
         "Only the shell's own background jobs; other Cells need lifecycle authority.",
     ]),
@@ -157,9 +175,23 @@ pub const PAGES: &[Page] = &[
         "-k lists the pages whose name or summary contains KEYWORD (any case).",
         "Status 16 when a page is missing.",
     ]),
+    p("md5sum", "compute or check MD5 checksums", "md5sum [-c] [FILE...]", &[
+        "Like sha256sum. MD5 is for compatibility only, not for security.",
+    ]),
     p("mkdir", "make directories", "mkdir [-p] [-v] DIR...", &[]),
     p("more", "page through text", "more [FILE...]", &["Same as less."]),
     p("mv", "move or rename files", "mv SOURCE... TARGET", &[]),
+    p("nl", "number lines", "nl [-b a|t|n] [-w N] [-s SEP] [-v N] [-i N] [FILE...]", &[
+        "Default -b t: number non-empty lines, width 6, a tab after the number.",
+    ]),
+    p("od", "dump bytes in octal, hex, decimal or characters", "od [-A o|x|d|n] [-t TYPE] [-b|-c|-x|-d|-o] [-v] [FILE...]", &[
+        "TYPE is o, x, d or u with a size 1, 2, 4 or 8 (x1, u2...), or c.",
+        "Default -t o2 with octal addresses; repeated lines print as * unless -v.",
+    ]),
+    p("paste", "merge lines of files", "paste [-s] [-d LIST] FILE...", &[
+        "Joins the Nth lines of each FILE with tabs (or the -d characters in turn;",
+        "\\0 is none). -s joins all lines of each FILE instead. - is stdin.",
+    ]),
     p("pkg", "install user programs into /data/bin", "pkg install FILE [NAME] | pkg remove NAME | pkg list | pkg info NAME|FILE", &[
         "Installed programs run with an empty capability ceiling.",
     ]),
@@ -171,6 +203,7 @@ pub const PAGES: &[Page] = &[
     p("return", "end a function, script or sourced file", "return [N]", &[
         "N defaults to the last status.",
     ]),
+    p("rev", "reverse the characters of each line", "rev [FILE...]", &[]),
     p("rg", "search files recursively (ripgrep)", "rg [OPTIONS] PATTERN [PATH...]", &[
         "See rg --help for every option. Rows are typed search records; --text prints",
         "PATH:LINE:TEXT when not at the terminal.",
@@ -192,6 +225,10 @@ pub const PAGES: &[Page] = &[
         "is shared. exit N ends only the script. ./FILE runs a script whose first line is",
         "#!/bin/sh or #!/bin/cellbox (or that has no #! line) the same way.",
     ]),
+    p("sha256sum", "compute or check SHA-256 checksums", "sha256sum [-c] [FILE...]", &[
+        "Prints HASH  FILE per file (- or none: stdin). -c reads such lines and checks",
+        "each file: status 1 when one does not match.",
+    ]),
     p("shift", "drop positional parameters", "shift [N]", &[]),
     p("shutdown", "power off (use /bin/shutdown)", "shutdown", &[]),
     p("sleep", "wait for some seconds", "sleep SECONDS", &[]),
@@ -201,8 +238,16 @@ pub const PAGES: &[Page] = &[
     p("source", "run a script in the current shell", "source PATH", &[
         "Variables, functions and cd stay; return N ends the file. Also `. PATH`.",
     ]),
+    p("split", "split a file into pieces", "split [-l LINES | -b SIZE] [-d] [-a LEN] [FILE [PREFIX]]", &[
+        "Writes PREFIXaa, PREFIXab... (default prefix x, 1000 lines each; -d numeric",
+        "suffixes, -a suffix length, SIZE may end in K or M).",
+    ]),
     p("ssh", "outbound SSH client", "ssh --user USER --auth password|publickey [--identity KEY_ID] [-p PORT] HOST [--command COMMAND]", &[]),
     p("stat", "show file status", "stat PATH...", &[]),
+    p("strings", "print printable character runs", "strings [-n MIN] [FILE...]", &[
+        "Runs of at least MIN (4) printable ASCII characters, one per line.",
+    ]),
+    p("tac", "print lines in reverse order", "tac [FILE...]", &[]),
     p("tail", "print the last lines of a file", "tail [-n N] [FILE]", &[
         "N defaults to 10; -nN and -N also work. Without FILE, reads stdin.",
     ]),
@@ -238,6 +283,10 @@ pub const PAGES: &[Page] = &[
     p("which", "show where a command comes from", "which NAME...", &[]),
     p("xargs", "build and run commands from stdin", "xargs [-0] [-r] [-n MAX] [COMMAND [ARG...]]", &[
         "Status 123 a run failed, 124 a run was 255, 126/127 stop.",
+    ]),
+    p("yes", "repeat a line", "yes [STRING...]", &[
+        "At a terminal repeats until Ctrl-C. Into a pipe or file it stops after",
+        "64 KiB, since a builtin stage finishes before the next one starts.",
     ]),
     p("zcat", "print decompressed .gz files", "zcat [FILE...]", &["Same as gzip -dc."]),
 ];

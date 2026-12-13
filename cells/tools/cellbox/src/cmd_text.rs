@@ -12,7 +12,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 /// Invalid options or operands.
-const USAGE: i32 = 2;
+pub(crate) const USAGE: i32 = 2;
 /// Most numbers one `seq` prints.
 pub const SEQ_MAX: u64 = 1_000_000;
 /// Edit distance above which `diff` gives up rather than exhaust the heap.
@@ -707,17 +707,17 @@ pub fn diff(name_a: &str, a: &[u8], name_b: &str, b: &[u8]) -> Result<Option<Vec
 
 // ── adapters (the shell's I/O) ───────────────────────────────────────────────
 
-fn out(bytes: &[u8]) {
+pub(crate) fn out(bytes: &[u8]) {
     crate::shell_state::write_out_bytes(bytes);
 }
 
-fn fail(message: &str, status: i32) -> i32 {
+pub(crate) fn fail(message: &str, status: i32) -> i32 {
     crate::executor::shell_stderrln(message);
     status
 }
 
 /// The bytes of operand `path` (`-`: stdin), or the diagnostic.
-fn read_operand(tool: &str, path: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn read_operand(tool: &str, path: &str) -> Result<Vec<u8>, String> {
     if path == "-" {
         return Ok(crate::executor::shell_stdin());
     }
@@ -726,7 +726,7 @@ fn read_operand(tool: &str, path: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Every operand concatenated, or stdin without operands.
-fn read_inputs(tool: &str, files: &[String]) -> Result<Vec<u8>, String> {
+pub(crate) fn read_inputs(tool: &str, files: &[String]) -> Result<Vec<u8>, String> {
     if files.is_empty() {
         return Ok(crate::executor::shell_stdin());
     }

@@ -250,6 +250,21 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `shift` | InSuite |
 | builtin | `local` | InSuite |
 | builtin | `return` | InSuite |
+| builtin | `sha256sum` | InSuite |
+| builtin | `md5sum` | InSuite |
+| builtin | `cmp` | InSuite |
+| builtin | `nl` | InSuite |
+| builtin | `rev` | InSuite |
+| builtin | `tac` | InSuite |
+| builtin | `paste` | InSuite |
+| builtin | `fold` | InSuite |
+| builtin | `column` | InSuite |
+| builtin | `comm` | InSuite |
+| builtin | `join` | InSuite |
+| builtin | `od` | InSuite |
+| builtin | `strings` | InSuite |
+| builtin | `yes` | InSuite |
+| builtin | `split` | InSuite |
 | sys-tool | `ls` | RetainedWorker |
 | sys-tool | `cat` | RetainedWorker |
 | sys-tool | `echo` | RetainedWorker |
@@ -361,6 +376,21 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `less` | Run (reads stdin) |
 | `more` | Run (reads stdin) |
 | `man` | Run |
+| `sha256sum` | Run (reads stdin) |
+| `md5sum` | Run (reads stdin) |
+| `cmp` | Run (reads stdin) |
+| `nl` | Run (reads stdin) |
+| `rev` | Run (reads stdin) |
+| `tac` | Run (reads stdin) |
+| `paste` | Run (reads stdin) |
+| `fold` | Run (reads stdin) |
+| `column` | Run (reads stdin) |
+| `comm` | Run (reads stdin) |
+| `join` | Run (reads stdin) |
+| `od` | Run (reads stdin) |
+| `strings` | Run (reads stdin) |
+| `yes` | Run |
+| `split` | Run (reads stdin) |
 | `alias` | Refused 2: shell state |
 | `unalias` | Refused 2: shell state |
 | `cd` | Refused 2: shell state |

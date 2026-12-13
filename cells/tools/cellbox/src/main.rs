@@ -91,6 +91,7 @@ mod cmd_fs;
 mod cmd_machine;
 mod cmd_sys;
 mod cmd_text;
+mod cmd_util;
 mod commands;
 mod context_session;
 mod deflate;

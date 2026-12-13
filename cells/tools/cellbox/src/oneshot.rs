@@ -123,6 +123,21 @@ pub const TABLE: &[(&str, Class)] = &[
     ("less", Class::Run),
     ("more", Class::Run),
     ("man", Class::Run),
+    ("sha256sum", Class::Run),
+    ("md5sum", Class::Run),
+    ("cmp", Class::Run),
+    ("nl", Class::Run),
+    ("rev", Class::Run),
+    ("tac", Class::Run),
+    ("paste", Class::Run),
+    ("fold", Class::Run),
+    ("column", Class::Run),
+    ("comm", Class::Run),
+    ("join", Class::Run),
+    ("od", Class::Run),
+    ("strings", Class::Run),
+    ("yes", Class::Run),
+    ("split", Class::Run),
     ("alias", Class::State),
     ("unalias", Class::State),
     ("cd", Class::State),
@@ -170,8 +185,40 @@ pub fn class_of(name: &str) -> Option<Class> {
 /// Run rows that read stdin when the command itself asks for it (it got no file operand).
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const STDIN_CONSUMERS: &[&str] = &[
-    "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg", "cut", "tr",
-    "hexdump", "diff", "gzip", "gunzip", "zcat", "less", "more",
+    "cat",
+    "grep",
+    "wc",
+    "head",
+    "tail",
+    "sort",
+    "uniq",
+    "tee",
+    "sed",
+    "awk",
+    "rg",
+    "cut",
+    "tr",
+    "hexdump",
+    "diff",
+    "gzip",
+    "gunzip",
+    "zcat",
+    "less",
+    "more",
+    "sha256sum",
+    "md5sum",
+    "cmp",
+    "nl",
+    "rev",
+    "tac",
+    "paste",
+    "fold",
+    "column",
+    "comm",
+    "join",
+    "od",
+    "strings",
+    "split",
 ];
 
 /// True when `name`'s row may read the Stdin grant.
@@ -525,7 +572,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 100);
+        assert_eq!(TABLE.len(), 115);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -536,7 +583,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [68, 20, 1, 4, 1, 6]
+            [83, 20, 1, 4, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));
@@ -686,8 +733,40 @@ mod tests {
             .map(|(name, _)| *name)
             .collect();
         let expected: BTreeSet<&str> = [
-            "cat", "grep", "wc", "head", "tail", "sort", "uniq", "tee", "sed", "awk", "rg", "cut",
-            "tr", "hexdump", "diff", "gzip", "gunzip", "zcat", "less", "more",
+            "cat",
+            "grep",
+            "wc",
+            "head",
+            "tail",
+            "sort",
+            "uniq",
+            "tee",
+            "sed",
+            "awk",
+            "rg",
+            "cut",
+            "tr",
+            "hexdump",
+            "diff",
+            "gzip",
+            "gunzip",
+            "zcat",
+            "less",
+            "more",
+            "sha256sum",
+            "md5sum",
+            "cmp",
+            "nl",
+            "rev",
+            "tac",
+            "paste",
+            "fold",
+            "column",
+            "comm",
+            "join",
+            "od",
+            "strings",
+            "split",
         ]
         .into_iter()
         .collect();

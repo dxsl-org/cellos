@@ -9,7 +9,7 @@ pub fn cmd_help() -> ViResult<()> {
         "  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  ln  readlink  chmod  tar  gzip  gunzip  zcat  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit",
     );
     crate::executor::shell_println(
-        "  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  xargs  true  false  less  more",
+        "  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  xargs  true  false  less  more  sha256sum  md5sum  cmp  nl  rev  tac  paste  fold  column  comm  join  od  strings  yes  split",
     );
     crate::executor::shell_println(
         "  System:  ps  top  pwd  uname  free  df  du  env  uptime  sleep  clear  exec  (power off: /bin/shutdown)",

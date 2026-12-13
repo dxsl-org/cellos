@@ -154,6 +154,21 @@ pub const LEDGER: &[Entry] = &[
     e(Builtin, "shift", InSuite),
     e(Builtin, "local", InSuite),
     e(Builtin, "return", InSuite),
+    e(Builtin, "sha256sum", InSuite),
+    e(Builtin, "md5sum", InSuite),
+    e(Builtin, "cmp", InSuite),
+    e(Builtin, "nl", InSuite),
+    e(Builtin, "rev", InSuite),
+    e(Builtin, "tac", InSuite),
+    e(Builtin, "paste", InSuite),
+    e(Builtin, "fold", InSuite),
+    e(Builtin, "column", InSuite),
+    e(Builtin, "comm", InSuite),
+    e(Builtin, "join", InSuite),
+    e(Builtin, "od", InSuite),
+    e(Builtin, "strings", InSuite),
+    e(Builtin, "yes", InSuite),
+    e(Builtin, "split", InSuite),
     // sys-tools (`cells/tools/sys-tools/Cargo.toml` [[bin]]): every one stays a separate ELF.
     e(SysTool, "ls", RetainedWorker),
     e(SysTool, "cat", RetainedWorker),
@@ -262,7 +277,7 @@ mod tests {
         // installer), plus the twelve B4 text/path tools (`cmd_text`), `df`/`du`/`xargs` and the
         // `cmd_files` tools `ln`/`readlink`/`chmod`/`tar`/`gzip`/`gunzip`/`zcat`, the pager
         // `less`/`more` and `man`.
-        assert_eq!(names_of(Builtin).len(), 92);
+        assert_eq!(names_of(Builtin).len(), 107);
         assert_eq!(names_of(SysTool).len(), 11);
         assert_eq!(names_of(NetTool).len(), 6);
     }
