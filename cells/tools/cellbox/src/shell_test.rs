@@ -284,12 +284,18 @@ fn test_scripts(jobs: &mut Jobs) {
 }
 
 fn test_stderr_redirect(jobs: &mut Jobs) {
-    // Phase 1: 2> routes output to file (single-channel shell, stderr==stdout).
-    exec(jobs, "echo STDERR_OUT 2> /tmp/st_stderr.txt");
+    // P2.2: `2>` takes the command's stderr only; `>&2` routes stdout there.
+    exec(jobs, "echo STDERR_OUT >&2 2> /tmp/st_stderr.txt");
     assert_file_contains(
         "stderr redirect writes file",
         "/tmp/st_stderr.txt",
         "STDERR_OUT",
+    );
+    assert_equals(
+        jobs,
+        "stderr redirect leaves stdout alone",
+        "echo KEEP_OUT 2> /tmp/st_stderr2.txt",
+        "KEEP_OUT\n",
     );
 }
 
@@ -659,7 +665,15 @@ fn test_shell_cwd(jobs: &mut Jobs) {
         "/\n",
     );
 
-    assert_status(jobs, "shell cwd zero operands fails", "cd", 1);
+    // P1: a bare `cd` goes to $HOME (default /data). Point HOME at a missing
+    // directory: the cd fails and keeps the CWD; two operands are still refused.
+    assert_status(
+        jobs,
+        "shell cwd zero operands fails",
+        "HOME=/tmp/st_no_home; cd",
+        1,
+    );
+    exec(jobs, "unset HOME");
     assert_equals(jobs, "shell cwd zero operands retains CWD", "pwd", "/\n");
 
     assert_status(jobs, "shell cwd two operands fail", "cd /BIN /TMP", 1);
