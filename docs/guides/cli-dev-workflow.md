@@ -86,8 +86,9 @@ into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packa
 path, so run `bash scripts/gen-disk-ci.sh` (or `gen_disk.ps1`) again before other lanes.
 
 `scp` and `scp -p` copy without warnings: `SETSTAT`/`FSETSTAT` apply a size (one VFS
-`Truncate`: cut, keep, grow with zeros) and accept modes and times without keeping them; files always list as
-`0644`, directories as `0755`. A CellosFS volume (`/srv`) holds 2048 inodes in total; one directory may hold all of
+`Truncate`: cut, keep, grow with zeros) and the modification time (VFS `SetTimes`; kept on `/srv`,
+`/data`, `/tmp` and FAT files, so `scp -p` keeps it), and accept modes without keeping them; files always list as
+`0644`, directories as `0755`, with their modification time. A CellosFS volume (`/srv`) holds 2048 inodes in total; one directory may hold all of
 them. A volume that has grown past inode 256 no longer opens on a kernel built before that
 limit (it reports the volume as corrupted).
 

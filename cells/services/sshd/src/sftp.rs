@@ -17,8 +17,9 @@
 //!   [`GAP_MAX`] bytes. A handle may be opened for reading and writing.
 //! - `SETSTAT`/`FSETSTAT` apply a size: truncate (to a nonzero size through a copy
 //!   of the prefix, see [`shrink`]), keep, or grow with zeros
-//!   up to [`GAP_MAX`]. Permissions, owner
-//!   and times are accepted and not kept: the store has no modes or times, and
+//!   up to [`GAP_MAX`]. The modification time is kept (VFS `SetTimes`, seconds;
+//!   where the backend keeps none it is ignored as before) and reported back;
+//!   permissions and owner are accepted and not kept: the store has no modes, and
 //!   `stat` always reports `0644`/`0755`. Extended attributes are `OP_UNSUPPORTED`.
 //! - `SYMLINK` stores a link (OpenSSH order: target, then link path) and `READLINK`
 //!   returns its text; neither the VFS nor this server ever follows one, so `STAT`
@@ -109,12 +110,15 @@ pub enum FsError {
     Failure,
 }
 
-/// Size and kind of a path. A link is never followed: `size` is its target's length.
+/// Size, kind and modification time of a path. A link is never followed: `size` is
+/// its target's length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stat {
     pub size: u64,
     pub dir: bool,
     pub link: bool,
+    /// Seconds since the epoch; 0 when the backend keeps none.
+    pub mtime: u32,
 }
 
 impl Stat {
@@ -123,6 +127,7 @@ impl Stat {
             size,
             dir: false,
             link: false,
+            mtime: 0,
         }
     }
     pub const fn dir() -> Self {
@@ -130,7 +135,11 @@ impl Stat {
             size: 0,
             dir: true,
             link: false,
+            mtime: 0,
         }
+    }
+    pub const fn at(self, mtime: u32) -> Self {
+        Self { mtime, ..self }
     }
 }
 
@@ -148,6 +157,9 @@ pub trait Fs {
     fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError>;
     /// Set the length of the existing file `path`: cut, or grow with zeros.
     fn truncate(&mut self, path: &str, len: u64) -> Result<(), FsError>;
+    /// Set the modification time (seconds) of the existing entry `path`;
+    /// `Unsupported` where the backend keeps none.
+    fn set_mtime(&mut self, path: &str, mtime: u32) -> Result<(), FsError>;
     /// Entry names of a directory with their stat.
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError>;
     fn mkdir(&mut self, path: &str) -> Result<(), FsError>;
@@ -259,8 +271,8 @@ impl<'a> Cursor<'a> {
         let n = self.u32()? as usize;
         self.take(n)
     }
-    /// An ATTRS block. Only the size and whether extended pairs were sent are kept;
-    /// owner, permissions and times have nowhere to go.
+    /// An ATTRS block. The size, the modification time and whether extended pairs
+    /// were sent are kept; owner, permissions and the access time have nowhere to go.
     fn attrs(&mut self) -> Option<Attrs> {
         let flags = self.u32()?;
         let mut attrs = Attrs::default();
@@ -274,7 +286,8 @@ impl<'a> Cursor<'a> {
             self.u32()?;
         }
         if flags & ATTR_ACMODTIME != 0 {
-            self.take(8)?;
+            self.u32()?; // atime
+            attrs.mtime = Some(self.u32()?);
         }
         if flags & ATTR_EXTENDED != 0 {
             let pairs = self.u32()?;
@@ -292,6 +305,7 @@ impl<'a> Cursor<'a> {
 #[derive(Default)]
 struct Attrs {
     size: Option<u64>,
+    mtime: Option<u32>,
     extended: bool,
 }
 
@@ -314,13 +328,19 @@ impl Out {
     fn attrs(&mut self, stat: Option<Stat>) {
         match stat {
             Some(stat) => {
-                self.u32(ATTR_SIZE | ATTR_PERMISSIONS);
+                let times = if stat.mtime != 0 { ATTR_ACMODTIME } else { 0 };
+                self.u32(ATTR_SIZE | ATTR_PERMISSIONS | times);
                 self.u64(stat.size);
                 self.u32(match (stat.link, stat.dir) {
                     (true, _) => 0o120_777,
                     (false, true) => 0o040_755,
                     (false, false) => 0o100_644,
                 });
+                if stat.mtime != 0 {
+                    // No access time is kept: report the modification time for both.
+                    self.u32(stat.mtime);
+                    self.u32(stat.mtime);
+                }
             }
             None => self.u32(0),
         }
@@ -335,9 +355,28 @@ fn long_name(name: &str, stat: Stat) -> String {
         (false, false) => "-rw-r--r--",
     };
     format!(
-        "{mode}    1 cellos   cellos   {:>10} Jan  1  1970 {name}",
-        stat.size
+        "{mode}    1 cellos   cellos   {:>10} {} {name}",
+        stat.size,
+        long_date(stat.mtime)
     )
+}
+
+/// `Mon DD  YYYY` (UTC) of `secs` since the epoch.
+fn long_date(secs: u32) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    // Days to a civil date (Howard Hinnant's algorithm; the epoch is past 0000-03-01).
+    let z = i64::from(secs / 86_400) + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{} {day:>2} {year:>5}", MONTHS[(month - 1) as usize])
 }
 
 /// One SFTP server per subsystem channel.
@@ -600,6 +639,7 @@ impl Server {
                 let attrs = r.attrs().ok_or(BAD)?;
                 let stat = fs.stat(&path).map_err(fs_status)?;
                 let size = set_size(fs, &path, stat, &attrs)?;
+                set_time(fs, &path, &attrs)?;
                 // A write handle on the same file continues from the new end.
                 for handle in self.handles.iter_mut().flatten() {
                     if let Handle::Writer {
@@ -622,14 +662,19 @@ impl Server {
                     Some(Handle::Writer { path, size, .. }) => {
                         let stat = Stat::file(*size);
                         *size = set_size(fs, path, stat, &attrs)?;
+                        set_time(fs, path, &attrs)?;
                         Ok(OK)
                     }
-                    // Nothing to change through a read or directory handle but
-                    // attributes that are not kept anyway.
+                    // No size through a read or directory handle; a time is set
+                    // through a read handle as SETSTAT would (the VFS decides).
                     _ if attrs.size.is_some() => {
                         Err((FX_PERMISSION_DENIED, "handle not open for writing"))
                     }
                     _ if attrs.extended => Err((FX_OP_UNSUPPORTED, "no extended attributes")),
+                    Some(Handle::Reader { path }) => {
+                        let path = path.clone();
+                        set_time(fs, &path, &attrs).map(|()| OK)
+                    }
                     _ => Ok(OK),
                 }
             }
@@ -732,6 +777,19 @@ fn set_size<F: Fs>(fs: &mut F, path: &str, stat: Stat, attrs: &Attrs) -> Result<
     }
     fs.truncate(path, want).map_err(fs_status)?;
     Ok(want)
+}
+
+/// Apply the modification time of `attrs`, if any. A backend that keeps no times
+/// (`Unsupported`) leaves it unset without failing the request, as before times
+/// were kept: `scp -p` to such a volume still copies.
+fn set_time<F: Fs>(fs: &mut F, path: &str, attrs: &Attrs) -> Result<(), Status> {
+    let Some(mtime) = attrs.mtime else {
+        return Ok(());
+    };
+    match fs.set_mtime(path, mtime) {
+        Ok(()) | Err(FsError::Unsupported) => Ok(()),
+        Err(error) => Err(fs_status(error)),
+    }
 }
 
 /// One `WRITE` of `data` at `offset` through a handle whose file is `*size` long.

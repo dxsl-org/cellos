@@ -34,6 +34,11 @@ fn error(e: ViError) -> FsError {
     }
 }
 
+/// SFTP v3 times are 32-bit seconds; later times saturate.
+fn seconds(ns: u64) -> u32 {
+    u32::try_from(ns / 1_000_000_000).unwrap_or(u32::MAX)
+}
+
 /// `/a/b/c` → (`/a/b`, `c`).
 fn split(path: &str) -> Option<(&str, &str)> {
     let at = path.rfind('/')?;
@@ -88,17 +93,13 @@ impl VfsFs {
 
 impl Fs for VfsFs {
     fn stat(&mut self, path: &str) -> Result<Stat, FsError> {
-        match self.vfs.stat(path) {
-            Ok((size, true)) => Ok(Stat {
+        use wire::ipc::vfs_stat_kind::{DIR, SYMLINK};
+        match self.vfs.stat_ex(path) {
+            Ok((size, kind, mtime_ns)) => Ok(Stat {
                 size,
-                dir: true,
-                link: false,
-            }),
-            // The VFS stat does not tell a link from a file; only a link has a target.
-            Ok((size, false)) => Ok(Stat {
-                size,
-                dir: false,
-                link: self.vfs.read_link(path).is_ok(),
+                dir: kind == DIR,
+                link: kind == SYMLINK,
+                mtime: seconds(mtime_ns),
             }),
             // The VFS answers a missing path with `IO`.
             Err(ViError::IO) => Err(FsError::NotFound),
@@ -147,6 +148,15 @@ impl Fs for VfsFs {
         self.vfs.truncate(path, len).map_err(error)
     }
 
+    fn set_mtime(&mut self, path: &str, mtime: u32) -> Result<(), FsError> {
+        self.vfs
+            .set_times(path, u64::from(mtime) * 1_000_000_000)
+            .map_err(|e| match e {
+                ViError::IO => FsError::NotFound,
+                e => error(e),
+            })
+    }
+
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError> {
         let dir = self.vfs.open_root_dir(path).map_err(error)?;
         let mut names: Vec<(String, EntryKind)> = Vec::new();
@@ -175,19 +185,29 @@ impl Fs for VfsFs {
             .map(|(name, kind)| {
                 let child = alloc::format!("{base}/{name}");
                 let stat = match kind {
-                    EntryKind::Dir | EntryKind::Mount => Stat::dir(),
+                    EntryKind::Dir | EntryKind::Mount => Stat::dir().at(self
+                        .vfs
+                        .stat_ex(&child)
+                        .map_or(0, |(_, _, mtime)| seconds(mtime))),
                     // CellosFS lists a link as `Other`; its size is the target's length.
                     EntryKind::Other => match self.vfs.read_link(&child) {
                         Ok(target) => Stat {
                             size: target.len() as u64,
                             dir: false,
                             link: true,
+                            mtime: self
+                                .vfs
+                                .stat_ex(&child)
+                                .map_or(0, |(_, _, mtime)| seconds(mtime)),
                         },
                         Err(_) => Stat::file(0),
                     },
-                    EntryKind::File => {
-                        Stat::file(self.vfs.stat(&child).map_or(0, |(size, _)| size))
-                    }
+                    EntryKind::File => self
+                        .vfs
+                        .stat_ex(&child)
+                        .map_or(Stat::file(0), |(size, _, mtime)| {
+                            Stat::file(size).at(seconds(mtime))
+                        }),
                 };
                 (name, stat)
             })

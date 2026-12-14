@@ -665,9 +665,11 @@ Bước 4: Kernel unsafe blocks
    `GrantShare`, `GrantSlice` and `GrantFree` (one Grant per request, shared read-only
    with the VFS, freed on return; the VFS re-checks path policy and quota for each).
    `syscall_pin::the_syscall_list_is_pinned_and_grants_are_dev_sftp_only` pins both
-   lists. `SETSTAT`/`FSETSTAT` change only the size, through one VFS `Truncate` request
+   lists. `SETSTAT`/`FSETSTAT` change the size, through one VFS `Truncate` request
    (cut, or grow with zeros; the VFS checks path policy, mutation authority and quota
-   as for a write); modes, owner and times are accepted and not stored. `SYMLINK` stores a
+   as for a write), and the modification time, through one VFS `SetTimes` request (same
+   policy and authority; a backend that keeps no times is skipped without failing the
+   request); modes and owner are accepted and not stored. `SYMLINK` stores a
    link on CellosFS through the VFS `Symlink` request, under the same write policy, mutation
    authority and quota as a write, and never replaces an existing name. `READLINK` reads the
    link's text. Nothing resolves a link: neither the VFS nor sshd follows one, so a link

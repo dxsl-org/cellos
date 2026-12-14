@@ -13,6 +13,8 @@ struct MemFs {
     /// Paths the "VFS policy" refuses.
     denied: Vec<&'static str>,
     released: Vec<String>,
+    /// Modification times (seconds) the server set.
+    times: BTreeMap<String, u32>,
 }
 
 impl MemFs {
@@ -61,11 +63,13 @@ impl Fs for MemFs {
                 size: target.len() as u64,
                 dir: false,
                 link: true,
+                mtime: 0,
             });
         }
+        let mtime = self.times.get(path).copied().unwrap_or(0);
         self.files
             .get(path)
-            .map(|f| Stat::file(f.len() as u64))
+            .map(|f| Stat::file(f.len() as u64).at(mtime))
             .ok_or(FsError::NotFound)
     }
     fn read(&mut self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
@@ -97,6 +101,17 @@ impl Fs for MemFs {
             .get_mut(path)
             .ok_or(FsError::NotFound)?
             .resize(len as usize, 0);
+        Ok(())
+    }
+    fn set_mtime(&mut self, path: &str, mtime: u32) -> Result<(), FsError> {
+        self.check(path)?;
+        if !path.starts_with("/data/") {
+            return Err(FsError::Unsupported);
+        }
+        if !self.files.contains_key(path) {
+            return Err(FsError::NotFound);
+        }
+        self.times.insert(path.into(), mtime);
         Ok(())
     }
     fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError> {
@@ -251,9 +266,12 @@ enum R {
 
 fn attrs(c: &mut Cursor) -> (u64, bool) {
     let flags = c.u32().unwrap();
-    assert_eq!(flags, ATTR_SIZE | ATTR_PERMISSIONS);
+    assert_eq!(flags & !ATTR_ACMODTIME, ATTR_SIZE | ATTR_PERMISSIONS);
     let size = c.u64().unwrap();
     let mode = c.u32().unwrap();
+    if flags & ATTR_ACMODTIME != 0 {
+        c.u64().unwrap();
+    }
     (size, mode & 0o170_000 == 0o040_000)
 }
 
@@ -283,6 +301,9 @@ fn call(s: &mut Server, fs: &mut MemFs, request: Vec<u8>) -> R {
                 } else {
                     let size = c.u64().unwrap();
                     let mode = c.u32().unwrap();
+                    if flags & ATTR_ACMODTIME != 0 {
+                        c.u64().unwrap();
+                    }
                     (size, mode & 0o170_000 == 0o040_000)
                 };
                 names.push((name, size, dir));
@@ -1020,4 +1041,75 @@ fn fsetstat_moves_the_write_handle_end() {
     });
     assert_eq!(call(&mut s, &mut fs, write), R::Status(FX_OK));
     assert_eq!(fs.files["/data/hello.txt"], b"z");
+}
+
+#[test]
+fn setstat_keeps_the_modification_time_and_stat_reports_it() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    let setstat = |id, path: &str| {
+        frame(FXP_SETSTAT, id, |w| {
+            w.string(path.as_bytes());
+            set_attrs(w, None, false);
+        })
+    };
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(1, "/data/hello.txt")),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.times["/data/hello.txt"], 1_700_000_000);
+    // STAT carries ACMODTIME with that time.
+    s.feed(&path_req(FXP_STAT, 2, "/data/hello.txt"));
+    let reply = s.step(&mut fs, usize::MAX).unwrap();
+    let mut c = Cursor { rest: &reply[9..] };
+    assert_eq!(c.u32(), Some(ATTR_SIZE | ATTR_PERMISSIONS | ATTR_ACMODTIME));
+    c.u64();
+    c.u32();
+    assert_eq!(
+        (c.u32(), c.u32()),
+        (Some(1_700_000_000), Some(1_700_000_000))
+    );
+    // A backend that keeps no times: still OK, nothing stored.
+    fs.files.insert("/srv/f".into(), b"x".to_vec());
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(3, "/srv/f")),
+        R::Status(FX_OK)
+    );
+    assert!(!fs.times.contains_key("/srv/f"));
+    // A refusal is reported.
+    fs.denied.push("/data/hello.txt");
+    assert_eq!(
+        call(&mut s, &mut fs, setstat(4, "/data/hello.txt")),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+}
+
+#[test]
+fn fsetstat_sets_the_time_through_write_and_read_handles() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    let R::Handle(w) = call(
+        &mut s,
+        &mut fs,
+        open_req(1, "/data/new", PF_WRITE | PF_CREAT | PF_TRUNC),
+    ) else {
+        panic!("no handle");
+    };
+    let fset =
+        |id, handle: &[u8]| handle_req(FXP_FSETSTAT, id, handle, |w| set_attrs(w, None, false));
+    assert_eq!(call(&mut s, &mut fs, fset(2, &w)), R::Status(FX_OK));
+    assert_eq!(fs.times["/data/new"], 1_700_000_000);
+    fs.times.clear();
+    let R::Handle(r) = call(&mut s, &mut fs, open_req(3, "/data/hello.txt", PF_READ)) else {
+        panic!("no handle");
+    };
+    assert_eq!(call(&mut s, &mut fs, fset(4, &r)), R::Status(FX_OK));
+    assert_eq!(fs.times["/data/hello.txt"], 1_700_000_000);
+}
+
+#[test]
+fn long_names_carry_the_date() {
+    assert!(long_name("f", Stat::file(3).at(1_700_000_000)).contains(" Nov 14  2023 f"));
+    assert!(long_name("f", Stat::file(3)).contains(" Jan  1  1970 f"));
+    assert!(long_name("f", Stat::file(3).at(951_827_696)).contains(" Feb 29  2000 f"));
 }
