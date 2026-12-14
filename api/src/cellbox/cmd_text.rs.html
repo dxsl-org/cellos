@@ -896,30 +896,40 @@
 <a href=#896 id=896 data-nosnippet>896</a>    status
 <a href=#897 id=897 data-nosnippet>897</a>}
 <a href=#898 id=898 data-nosnippet>898</a>
-<a href=#899 id=899 data-nosnippet>899</a><span class="kw">pub fn </span>cmd_stat(args: <span class="kw-2">&amp;</span>[String]) -&gt; i32 {
-<a href=#900 id=900 data-nosnippet>900</a>    <span class="kw">if </span>args.is_empty() {
-<a href=#901 id=901 data-nosnippet>901</a>        <span class="kw">return </span>fail(<span class="string">"Usage: stat PATH..."</span>, USAGE);
-<a href=#902 id=902 data-nosnippet>902</a>    }
-<a href=#903 id=903 data-nosnippet>903</a>    <span class="kw">let </span><span class="kw-2">mut </span>status = <span class="number">0</span>;
-<a href=#904 id=904 data-nosnippet>904</a>    <span class="kw">for </span>path <span class="kw">in </span>args {
-<a href=#905 id=905 data-nosnippet>905</a>        <span class="kw">let </span>resolved = <span class="kw">crate</span>::cmd_fs::resolve_shell_path(path);
-<a href=#906 id=906 data-nosnippet>906</a>        <span class="kw">match </span><span class="kw">crate</span>::cmd_fs::stat_file_vfs(<span class="kw-2">&amp;</span>resolved) {
-<a href=#907 id=907 data-nosnippet>907</a>            <span class="prelude-val">Some</span>((size, dir)) =&gt; out(<span class="macro">format!</span>(
-<a href=#908 id=908 data-nosnippet>908</a>                <span class="string">"  File: {resolved}\n  Size: {size:&lt;12}Type: {}\n"</span>,
-<a href=#909 id=909 data-nosnippet>909</a>                <span class="kw">if </span>dir { <span class="string">"directory" </span>} <span class="kw">else </span>{ <span class="string">"regular file" </span>}
-<a href=#910 id=910 data-nosnippet>910</a>            )
-<a href=#911 id=911 data-nosnippet>911</a>            .as_bytes()),
-<a href=#912 id=912 data-nosnippet>912</a>            <span class="prelude-val">None </span>=&gt; {
-<a href=#913 id=913 data-nosnippet>913</a>                status = fail(
-<a href=#914 id=914 data-nosnippet>914</a>                    <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"stat: cannot stat '{path}': No such file or directory"</span>),
-<a href=#915 id=915 data-nosnippet>915</a>                    <span class="number">1</span>,
-<a href=#916 id=916 data-nosnippet>916</a>                );
-<a href=#917 id=917 data-nosnippet>917</a>            }
-<a href=#918 id=918 data-nosnippet>918</a>        }
-<a href=#919 id=919 data-nosnippet>919</a>    }
-<a href=#920 id=920 data-nosnippet>920</a>    status
-<a href=#921 id=921 data-nosnippet>921</a>}
-<a href=#922 id=922 data-nosnippet>922</a>
-<a href=#923 id=923 data-nosnippet>923</a><span class="attr">#[cfg(test)]
-<a href=#924 id=924 data-nosnippet>924</a></span><span class="kw">mod </span>tests;
+<a href=#899 id=899 data-nosnippet>899</a><span class="doccomment">/// The `stat` report of one entry.
+<a href=#900 id=900 data-nosnippet>900</a></span><span class="kw">pub fn </span>stat_text(path: <span class="kw-2">&amp;</span>str, size: u64, kind: u8, mtime_ns: u64) -&gt; String {
+<a href=#901 id=901 data-nosnippet>901</a>    <span class="kw">use </span>wire::ipc::vfs_stat_kind::{DIR, SYMLINK};
+<a href=#902 id=902 data-nosnippet>902</a>    <span class="kw">let </span>kind = <span class="kw">match </span>kind {
+<a href=#903 id=903 data-nosnippet>903</a>        DIR =&gt; <span class="string">"directory"</span>,
+<a href=#904 id=904 data-nosnippet>904</a>        SYMLINK =&gt; <span class="string">"symbolic link"</span>,
+<a href=#905 id=905 data-nosnippet>905</a>        <span class="kw">_ </span>=&gt; <span class="string">"regular file"</span>,
+<a href=#906 id=906 data-nosnippet>906</a>    };
+<a href=#907 id=907 data-nosnippet>907</a>    <span class="macro">format!</span>(
+<a href=#908 id=908 data-nosnippet>908</a>        <span class="string">"  File: {path}\n  Size: {size:&lt;12}Type: {kind}\nModify: {}\n"</span>,
+<a href=#909 id=909 data-nosnippet>909</a>        <span class="kw">crate</span>::mtime::stat_time(mtime_ns)
+<a href=#910 id=910 data-nosnippet>910</a>    )
+<a href=#911 id=911 data-nosnippet>911</a>}
+<a href=#912 id=912 data-nosnippet>912</a>
+<a href=#913 id=913 data-nosnippet>913</a><span class="kw">pub fn </span>cmd_stat(args: <span class="kw-2">&amp;</span>[String]) -&gt; i32 {
+<a href=#914 id=914 data-nosnippet>914</a>    <span class="kw">if </span>args.is_empty() {
+<a href=#915 id=915 data-nosnippet>915</a>        <span class="kw">return </span>fail(<span class="string">"Usage: stat PATH..."</span>, USAGE);
+<a href=#916 id=916 data-nosnippet>916</a>    }
+<a href=#917 id=917 data-nosnippet>917</a>    <span class="kw">let </span><span class="kw-2">mut </span>status = <span class="number">0</span>;
+<a href=#918 id=918 data-nosnippet>918</a>    <span class="kw">for </span>path <span class="kw">in </span>args {
+<a href=#919 id=919 data-nosnippet>919</a>        <span class="kw">let </span>resolved = <span class="kw">crate</span>::cmd_fs::resolve_shell_path(path);
+<a href=#920 id=920 data-nosnippet>920</a>        <span class="kw">match </span><span class="kw">crate</span>::cmd_fs::stat_ex_vfs(<span class="kw-2">&amp;</span>resolved) {
+<a href=#921 id=921 data-nosnippet>921</a>            <span class="prelude-val">Some</span>((size, kind, mtime)) =&gt; out(stat_text(<span class="kw-2">&amp;</span>resolved, size, kind, mtime).as_bytes()),
+<a href=#922 id=922 data-nosnippet>922</a>            <span class="prelude-val">None </span>=&gt; {
+<a href=#923 id=923 data-nosnippet>923</a>                status = fail(
+<a href=#924 id=924 data-nosnippet>924</a>                    <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"stat: cannot stat '{path}': No such file or directory"</span>),
+<a href=#925 id=925 data-nosnippet>925</a>                    <span class="number">1</span>,
+<a href=#926 id=926 data-nosnippet>926</a>                );
+<a href=#927 id=927 data-nosnippet>927</a>            }
+<a href=#928 id=928 data-nosnippet>928</a>        }
+<a href=#929 id=929 data-nosnippet>929</a>    }
+<a href=#930 id=930 data-nosnippet>930</a>    status
+<a href=#931 id=931 data-nosnippet>931</a>}
+<a href=#932 id=932 data-nosnippet>932</a>
+<a href=#933 id=933 data-nosnippet>933</a><span class="attr">#[cfg(test)]
+<a href=#934 id=934 data-nosnippet>934</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

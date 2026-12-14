@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["NS_PER_SEC"],"fn":["civil_from_days","civil_from_ns","days_from_civil","now_ns","ns_from_civil"],"type":["Civil"]};

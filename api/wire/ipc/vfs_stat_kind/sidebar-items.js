@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DIR","FILE","SYMLINK"]};

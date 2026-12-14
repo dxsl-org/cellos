@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MONTHS","NS","RECENT_NS"],"enum":["TouchTime"],"fn":["age_matches","civil","days_from_civil","from_civil","ls_time","now_ns","number","parse_date","parse_stamp","parse_touch","stat_time"],"struct":["Civil","TouchArgs"]};
