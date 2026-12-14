@@ -11,7 +11,7 @@ use crate::syscall;
 use alloc::string::String;
 use alloc::vec::Vec;
 use types::*;
-use wire::ipc::{VfsRequest, VfsResponse};
+use wire::ipc::{VfsRequest, VfsResponse, IPC_BUF_SIZE};
 
 /// Iterator over directory entries returned by the kernel.
 pub struct ReadDir {
@@ -124,29 +124,36 @@ impl File {
     /// Multiple `write_all` calls accumulate — correct for `embedded_io::Write`.
     /// For overwrite / truncate semantics, that is future work.
     ///
-    /// Large buffers are chunked into ≤400-byte pieces to fit the 512-byte
-    /// `vfs_call` send buffer (path + content + postcard framing ≤ 512 bytes).
+    /// Large buffers are sent in chunks of up to 3 KiB ([`append_chunk_len`]), as
+    /// many as fit one 4 KiB IPC frame with the path.
     /// Not atomic across chunks — a quota failure mid-write leaves a partial append.
     ///
     /// # Errors
     /// - `NotFound` if VFS is unavailable (re-open after VFS restarts to refresh tid).
-    /// - `InvalidInput` if `path.len() > 96` (postcard frame would overflow send buffer).
+    /// - `InvalidInput` if the path leaves no room for content in one IPC frame.
     /// - `IO` on VFS error response (permission denied, quota exceeded, backend failure).
     pub fn write_all(&mut self, buf: &[u8]) -> ViResult<()> {
         if self.vfs_tid == 0 {
             return Err(ViError::NotFound);
         }
-        if self.path.len() > 96 {
-            // postcard: discriminant(1) + path_len(2) + path(≤96) + content_len(2) + content(≤400) = ≤501 < 512
+        let chunk = append_chunk_len(self.path.len());
+        if chunk == 0 {
             return Err(ViError::InvalidInput);
         }
-        for chunk in buf.chunks(CHUNK_CONTENT) {
+        let mut send_buf = alloc::vec![0u8; IPC_BUF_SIZE];
+        let mut resp_buf = [0u8; 512];
+        for piece in buf.chunks(chunk) {
             let req = VfsRequest::Append {
                 path: &self.path,
-                content: chunk,
+                content: piece,
             };
-            let mut resp_buf = [0u8; 512];
-            match vfs_call(self.vfs_tid, &req, &mut resp_buf) {
+            match crate::ipc::service_call_typed_bounded(
+                self.vfs_tid,
+                &req,
+                &mut send_buf,
+                &mut resp_buf,
+                50,
+            ) {
                 Ok(VfsResponse::Ok) => {}
                 _ => {
                     self.vfs_tid = 0; // Poison generation after error
@@ -228,13 +235,18 @@ impl Drop for File {
 
 // ─── embedded-io trait impls ─────────────────────────────────────────────────
 
-/// Max content bytes per `VfsRequest::Append` IPC call.
-///
-/// Bound by `vfs_call`'s 512-byte send buffer: discriminant(1) + path_len(1,
-/// since ≤96 < 128 → 1-byte postcard varint) + path(≤96) + content_len(2,
-/// since 400 ≥ 128 → 2-byte varint) + content(≤400) + slack(12) = 512.
-/// Changing this constant requires re-verifying that budget.
-const CHUNK_CONTENT: usize = 400;
+/// Largest content of one `VfsRequest::Append` from [`File::write_all`].
+const APPEND_CHUNK_MAX: usize = 3 * 1024;
+/// Request framing besides path and content: variant tag and two length varints.
+const APPEND_FRAMING: usize = 16;
+
+/// Content bytes one `Append` for a `path_len`-byte path carries so the encoded
+/// request fits one [`IPC_BUF_SIZE`] frame; 0 when the path alone leaves no room.
+fn append_chunk_len(path_len: usize) -> usize {
+    IPC_BUF_SIZE
+        .saturating_sub(APPEND_FRAMING + path_len)
+        .min(APPEND_CHUNK_MAX)
+}
 
 impl embedded_io::ErrorType for File {
     type Error = crate::io::OstdError;
@@ -393,5 +405,27 @@ fn grant_write(cap_id: u64, offset: u64, data: &[u8], vfs_tid: usize) -> ViResul
     match resp {
         VfsResponse::GrantDone { bytes: written } if written == bytes => Ok(written),
         _ => Err(ViError::IO),
+    }
+}
+
+#[cfg(test)]
+mod append_chunk_tests {
+    use super::*;
+    use wire::ipc::encode;
+
+    #[test]
+    fn a_full_append_and_its_path_fit_one_ipc_frame() {
+        let mut frame = alloc::vec![0u8; IPC_BUF_SIZE];
+        for path_len in [1, 96, 97, 127, 128, 900, 2000, 4000] {
+            let path = "p".repeat(path_len);
+            let content = alloc::vec![0xA5u8; append_chunk_len(path_len)];
+            let req = VfsRequest::Append {
+                path: &path,
+                content: &content,
+            };
+            assert!(encode(&req, &mut frame).is_ok(), "path {path_len}");
+        }
+        assert_eq!(append_chunk_len(40), APPEND_CHUNK_MAX);
+        assert_eq!(append_chunk_len(IPC_BUF_SIZE), 0);
     }
 }

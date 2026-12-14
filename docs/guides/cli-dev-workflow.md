@@ -117,8 +117,9 @@ NAME` and `pkg remove NAME` manage the rest. `which NAME` shows which file a nam
 On the serial shell of a headless image there is no terminal session; the shell runs external
 stages under its own root Operation instead, so `mytool > FILE`, `mytool >> FILE` and pipelines
 made of external commands (`a | b | mytool > FILE`, `echo x | mytool`) work there as under a
-terminal session. A built-in still cannot consume an external stage's output (`mytool | tr …` is
-refused with status 2, as everywhere). There an unknown program in a pipeline or redirect reports
+terminal session. A built-in may consume an external stage's output there too (`mytool | grep x`,
+`mytool | less`; the output is collected, at most 4 MiB). There an unknown program in a pipeline or
+redirect reports
 `cannot start …: Denied`, status 126, not 127.
 
 ## Version control: local `git`
