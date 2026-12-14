@@ -13,7 +13,7 @@
     rows: u16,
     cols: u16,
     pty: bool,
-) -&gt; Result&lt;Self, <a class="enum" href="../../abi/cell_session/enum.Status.html" title="enum abi::cell_session::Status">Status</a>&gt;</h4></section></summary><div class="docblock"><p>Launch the shell and wait until it attached this frontend. <code>pty</code>: the client asked
+) -&gt; Result&lt;Self, Status&gt;</h4></section></summary><div class="docblock"><p>Launch the shell and wait until it attached this frontend. <code>pty</code>: the client asked
 for a terminal; without one an <code>exec</code>’s input is its command’s stdin, byte exact.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.accepts_input" class="method"><a class="src rightside" href="../../src/service_sshd/remote.rs.html#87-90">Source</a><h4 class="code-header">pub fn <a href="#method.accepts_input" class="fn">accepts_input</a>(&amp;self) -&gt; bool</h4></section></summary><div class="docblock"><p>Whether the reactor may read more client input.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.input" class="method"><a class="src rightside" href="../../src/service_sshd/remote.rs.html#95-103">Source</a><h4 class="code-header">pub fn <a href="#method.input" class="fn">input</a>(&amp;mut self, bytes: &amp;[u8])</h4></section></summary><div class="docblock"><p>Bytes from the client: stdin data for an <code>exec</code> without a pty, else terminal
