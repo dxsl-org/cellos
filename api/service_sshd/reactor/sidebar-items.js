@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DRAIN_TURN","RECV_CHUNK","SSH_PORT"],"fn":["now_ms","run","status_name"],"struct":["Client","Net"],"type":["Sftp"]};
+window.SIDEBAR_ITEMS = {"constant":["DRAIN_TURN","MAX_CLIENTS","RECV_CHUNK","SSH_PORT"],"fn":["now_ms","run","serve","status_name"],"struct":["Client","Net"],"type":["Sftp"]};
