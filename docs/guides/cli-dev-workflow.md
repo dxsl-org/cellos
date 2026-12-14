@@ -159,7 +159,8 @@ and sftp connections:
 - a background job's log followed with `tail -f` from the other session, Tab completion, Ctrl-R;
 - `sftp get -r` of the repository, then `git fsck --strict` on the host.
 
-It exits 0 only when all 24 steps pass. On an image that is already built, run
+It exits 0 only when all 24 steps pass. CI runs it as the `cli-dev-day` job (a QEMU lane: the
+self-hosted runner, or a manual `heavy` dispatch). On an image that is already built, run
 `--no-build --disk IMG --key KEY`; the drive takes about 90 s.
 
 ## Not covered yet

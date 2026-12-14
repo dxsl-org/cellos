@@ -227,8 +227,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [x] **P9 smoke một ngày dev:** `scripts/qemu-cli-dev-day.sh` + `scripts/cli_dev_day.py`, 24 bước qua 2 phiên
   `ssh -tt` + exec + sftp (git, heredoc, sed, grep -rn, find -newer, patch, `sh` + `set -e`, `#!` python,
   job nền + `tail -f`, Tab, Ctrl-R, `sftp get -r` + host `git fsck --strict`). Lỗi bắt được: `grep -r` dừng
-  ở object git (giờ bỏ qua file nhị phân), `wc` thừa dấu cách cuối. CI: chưa thêm (job `cli-only` không có
-  toolchain riscv + QEMU); chạy tay trước push.
+  ở object git (giờ bỏ qua file nhị phân), `wc` thừa dấu cách cuối. CI: job `cli-dev-day` (QEMU lane, chạy trên
+  runner self-hosted hoặc workflow_dispatch `heavy`).
 
 ## Desktop Ecosystem & GUI Roadmap
 

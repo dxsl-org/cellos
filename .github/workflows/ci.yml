@@ -2319,6 +2319,71 @@ jobs:
         # once and refuse every later request unpublished.
         run: cargo test --manifest-path tests/integration/Cargo.toml --test virtio-blk-stall
 
+  cli-dev-day:
+    # P9 acceptance (.agents/261213-1200-cli-dev-parity/plan.md): one developer day
+    # on the CLI. Builds the DEV sshd image (dev-sshd-shell kernel, dev-sshd-sftp
+    # sshd; never a canonical image) with a throw-away key and drives 24 steps
+    # over two `ssh -tt` sessions, exec and sftp, ending with the host's
+    # `git fsck --strict` on the repository Cellos wrote. The PDF and QuickJS
+    # engine cells stay out: the lane does not use them and the cell store
+    # keeps inside its P6 window without them.
+    name: CLI dev day (riscv64, ssh + sftp)
+    if: ${{ vars.CI_SELF_HOSTED == 'true' || inputs.heavy }}
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
+        with:
+          toolchain: nightly-2026-11-21
+          components: rust-src
+
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+          key: cli-dev-day
+
+      - name: Install dependencies
+        timeout-minutes: 15
+        uses: ./.github/actions/apt-install
+        with:
+          packages: qemu-system-misc gcc-riscv64-unknown-elf libclang-dev openssh-client git
+
+      - name: Install Python cryptography (cell signing)
+        timeout-minutes: 5
+        run: python3 scripts/ensure-ci-python-deps.py
+
+      # The lane runs a #! python script: /bin/python must be in the image.
+      - name: Fetch Monty at the pin and apply the Cellos patches
+        run: bash scripts/fetch-monty.sh
+
+      - name: Cache the python cell build (std overlay + Monty)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cells/runtimes/python/target
+          key: python-cell-rv64-nightly-2026-11-21-${{ hashFiles('patches/rust-std-cellos.patch', 'cells/runtimes/python/Cargo.lock', 'third_party/monty/**') }}
+
+      - name: Build the dev image and drive one developer day
+        env:
+          OBJCOPY: riscv64-unknown-elf-objcopy
+          CELLOS_PYTHON: require
+          CELLOS_NO_OCEL_PDF: "1"
+          CELLOS_NO_OCEL_QUICKJS: "1"
+        run: bash scripts/qemu-cli-dev-day.sh
+
+      - name: Upload the serial log on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cli-dev-day-serial
+          path: /tmp/cli-dev-day-qemu.log
+          if-no-files-found: ignore
+
   unit-tests:
     name: Host unit tests (types + api)
     runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
