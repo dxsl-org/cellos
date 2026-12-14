@@ -1,0 +1,66 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `libs/lipos/src/widgets/window_chrome/glyphs.rs`."><title>glyphs.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="lipos" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">lipos/widgets/window_chrome/</div>glyphs.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MIT OR Apache-2.0
+<a href=#2 id=2 data-nosnippet>2</a></span><span class="doccomment">//! The caption buttons' glyphs: Windows 11's 10-px shapes, with strokes a
+<a href=#3 id=3 data-nosnippet>3</a>//! whole number of device pixels wide wherever they land.
+<a href=#4 id=4 data-nosnippet>4</a>
+<a href=#5 id=5 data-nosnippet>5</a></span><span class="kw">use </span><span class="kw">crate</span>::canvas::{Canvas, Color};
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span><span class="kw">crate</span>::layout::{Point, Rect};
+<a href=#7 id=7 data-nosnippet>7</a>
+<a href=#8 id=8 data-nosnippet>8</a><span class="doccomment">/// A glyph's side in pixels, strokes included.
+<a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const </span>SIDE: f32 = <span class="number">10.0</span>;
+<a href=#10 id=10 data-nosnippet>10</a>
+<a href=#11 id=11 data-nosnippet>11</a><span class="doccomment">/// Which caption glyph.
+<a href=#12 id=12 data-nosnippet>12</a></span><span class="attr">#[derive(Clone, Copy)]
+<a href=#13 id=13 data-nosnippet>13</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">enum </span>Glyph {
+<a href=#14 id=14 data-nosnippet>14</a>    Minimize,
+<a href=#15 id=15 data-nosnippet>15</a>    Maximize,
+<a href=#16 id=16 data-nosnippet>16</a>    <span class="doccomment">/// A square with another behind it.
+<a href=#17 id=17 data-nosnippet>17</a>    </span>Restore,
+<a href=#18 id=18 data-nosnippet>18</a>    Close,
+<a href=#19 id=19 data-nosnippet>19</a>}
+<a href=#20 id=20 data-nosnippet>20</a>
+<a href=#21 id=21 data-nosnippet>21</a><span class="doccomment">/// Draw `glyph` centred in `button`.
+<a href=#22 id=22 data-nosnippet>22</a>///
+<a href=#23 id=23 data-nosnippet>23</a>/// A stroke is `round(scale)` device pixels (at least one) wherever it
+<a href=#24 id=24 data-nosnippet>24</a>/// lands: every edge is first put on a device pixel, then a stroke is that
+<a href=#25 id=25 data-nosnippet>25</a>/// many device pixels wide (a 1-px stroke at 125 % would round to 1 or 2
+<a href=#26 id=26 data-nosnippet>26</a>/// pixels by position, and an edge exactly between two pixels either way).
+<a href=#27 id=27 data-nosnippet>27</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>draw(canvas: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Canvas, glyph: Glyph, button: Rect, ink: Color) {
+<a href=#28 id=28 data-nosnippet>28</a>    <span class="kw">let </span>scale = canvas.scale();
+<a href=#29 id=29 data-nosnippet>29</a>    <span class="kw">let </span>snap = |v: f32| libm::roundf(v * scale) / scale;
+<a href=#30 id=30 data-nosnippet>30</a>    <span class="kw">let </span>w = libm::roundf(scale).max(<span class="number">1.0</span>) / scale;
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">let </span>(l, t) = (
+<a href=#32 id=32 data-nosnippet>32</a>        snap(libm::roundf(button.x + (button.w - SIDE) / <span class="number">2.0</span>)),
+<a href=#33 id=33 data-nosnippet>33</a>        snap(libm::roundf(button.y + (button.h - SIDE) / <span class="number">2.0</span>)),
+<a href=#34 id=34 data-nosnippet>34</a>    );
+<a href=#35 id=35 data-nosnippet>35</a>    <span class="kw">let </span>(r, b) = (snap(l + SIDE), snap(t + SIDE));
+<a href=#36 id=36 data-nosnippet>36</a>    <span class="comment">// The last device column and the X's far row: a scaled canvas stacks
+<a href=#37 id=37 data-nosnippet>37</a>    // `round(scale)` 1-px lines down the minor axis, so its far row is one
+<a href=#38 id=38 data-nosnippet>38</a>    // stroke short of the box's bottom.
+<a href=#39 id=39 data-nosnippet>39</a>    </span><span class="kw">let </span>(last, far) = (r - <span class="number">1.0 </span>/ scale, b - w);
+<a href=#40 id=40 data-nosnippet>40</a>    <span class="kw">let </span><span class="kw-2">mut </span>bar = |x: f32, y: f32, bw: f32, bh: f32| canvas.fill_rect(Rect::new(x, y, bw, bh), ink);
+<a href=#41 id=41 data-nosnippet>41</a>    <span class="kw">match </span>glyph {
+<a href=#42 id=42 data-nosnippet>42</a>        Glyph::Minimize =&gt; bar(l, snap(t + SIDE / <span class="number">2.0</span>), r - l, w),
+<a href=#43 id=43 data-nosnippet>43</a>        Glyph::Maximize =&gt; frame(<span class="kw-2">&amp;mut </span>bar, (l, t, r, b), w),
+<a href=#44 id=44 data-nosnippet>44</a>        Glyph::Restore =&gt; {
+<a href=#45 id=45 data-nosnippet>45</a>            <span class="kw">let </span>(front_r, back_b) = (snap(l + SIDE - <span class="number">2.0</span>), snap(t + SIDE - <span class="number">2.0</span>));
+<a href=#46 id=46 data-nosnippet>46</a>            frame(<span class="kw-2">&amp;mut </span>bar, (l, snap(t + <span class="number">2.0</span>), front_r, b), w);
+<a href=#47 id=47 data-nosnippet>47</a>            <span class="kw">let </span>back_l = snap(l + <span class="number">2.0</span>);
+<a href=#48 id=48 data-nosnippet>48</a>            bar(back_l, t, r - back_l, w);
+<a href=#49 id=49 data-nosnippet>49</a>            bar(r - w, t + w, w, back_b - t - w);
+<a href=#50 id=50 data-nosnippet>50</a>        }
+<a href=#51 id=51 data-nosnippet>51</a>        Glyph::Close =&gt; {
+<a href=#52 id=52 data-nosnippet>52</a>            canvas.draw_line(Point::new(l, t), Point::new(last, far), ink);
+<a href=#53 id=53 data-nosnippet>53</a>            canvas.draw_line(Point::new(l, far), Point::new(last, t), ink);
+<a href=#54 id=54 data-nosnippet>54</a>        }
+<a href=#55 id=55 data-nosnippet>55</a>    }
+<a href=#56 id=56 data-nosnippet>56</a>}
+<a href=#57 id=57 data-nosnippet>57</a>
+<a href=#58 id=58 data-nosnippet>58</a><span class="doccomment">/// The outline of the box from (`l`, `t`) to (`r`, `b`) in strokes `w` wide,
+<a href=#59 id=59 data-nosnippet>59</a>/// its sides not overlapping (a translucent ink stays even).
+<a href=#60 id=60 data-nosnippet>60</a></span><span class="kw">fn </span>frame(bar: <span class="kw-2">&amp;mut </span><span class="kw">impl </span>FnMut(f32, f32, f32, f32), (l, t, r, b): (f32, f32, f32, f32), w: f32) {
+<a href=#61 id=61 data-nosnippet>61</a>    bar(l, t, r - l, w);
+<a href=#62 id=62 data-nosnippet>62</a>    bar(l, b - w, r - l, w);
+<a href=#63 id=63 data-nosnippet>63</a>    bar(l, t + w, w, b - t - <span class="number">2.0 </span>* w);
+<a href=#64 id=64 data-nosnippet>64</a>    bar(r - w, t + w, w, b - t - <span class="number">2.0 </span>* w);
+<a href=#65 id=65 data-nosnippet>65</a>}
+</code></pre></div></section></main></body></html>

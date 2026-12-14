@@ -171,73 +171,79 @@
 <a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// Surface height in pixels.
 <a href=#172 id=172 data-nosnippet>172</a>    </span><span class="kw">fn </span>height(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32;
 <a href=#173 id=173 data-nosnippet>173</a>
-<a href=#174 id=174 data-nosnippet>174</a>    <span class="doccomment">/// Fill `rect` with `color`.
-<a href=#175 id=175 data-nosnippet>175</a>    </span><span class="kw">fn </span>fill_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, color: Color);
-<a href=#176 id=176 data-nosnippet>176</a>
-<a href=#177 id=177 data-nosnippet>177</a>    <span class="doccomment">/// Fill `rect` with rounded corners.
-<a href=#178 id=178 data-nosnippet>178</a>    </span><span class="kw">fn </span>fill_round_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, paint: <span class="kw-2">&amp;</span>Paint);
+<a href=#174 id=174 data-nosnippet>174</a>    <span class="doccomment">/// Device pixels per surface pixel: 1 unless the canvas scales what it
+<a href=#175 id=175 data-nosnippet>175</a>    /// draws. A shape `n / scale` wide lands on `n` whole device pixels.
+<a href=#176 id=176 data-nosnippet>176</a>    </span><span class="kw">fn </span>scale(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; f32 {
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="number">1.0
+<a href=#178 id=178 data-nosnippet>178</a>    </span>}
 <a href=#179 id=179 data-nosnippet>179</a>
-<a href=#180 id=180 data-nosnippet>180</a>    <span class="doccomment">/// Outline `rect` with rounded corners: a band `width` pixels wide along
-<a href=#181 id=181 data-nosnippet>181</a>    /// the inside of the shape [`fill_round_rect`](Self::fill_round_rect)
-<a href=#182 id=182 data-nosnippet>182</a>    /// fills.
-<a href=#183 id=183 data-nosnippet>183</a>    </span><span class="kw">fn </span>stroke_round_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, width: f32, paint: <span class="kw-2">&amp;</span>Paint);
-<a href=#184 id=184 data-nosnippet>184</a>
-<a href=#185 id=185 data-nosnippet>185</a>    <span class="doccomment">/// A 1 px line from `a` to `b`, both ends included.
-<a href=#186 id=186 data-nosnippet>186</a>    </span><span class="kw">fn </span>draw_line(<span class="kw-2">&amp;mut </span><span class="self">self</span>, a: Point, b: Point, color: Color);
-<a href=#187 id=187 data-nosnippet>187</a>
-<a href=#188 id=188 data-nosnippet>188</a>    <span class="doccomment">/// A line `width` pixels wide from `a` to `b` with round ends, for short
-<a href=#189 id=189 data-nosnippet>189</a>    /// strokes such as check marks.
-<a href=#190 id=190 data-nosnippet>190</a>    </span><span class="kw">fn </span>stroke_line(<span class="kw-2">&amp;mut </span><span class="self">self</span>, a: Point, b: Point, width: f32, color: Color);
-<a href=#191 id=191 data-nosnippet>191</a>
-<a href=#192 id=192 data-nosnippet>192</a>    <span class="doccomment">/// Draw `run` (from [`Fonts::shape`]) with its line's top-left at
-<a href=#193 id=193 data-nosnippet>193</a>    /// `origin`. `fonts` holds the font data its glyph ids refer to.
-<a href=#194 id=194 data-nosnippet>194</a>    </span><span class="kw">fn </span>draw_text_run(<span class="kw-2">&amp;mut </span><span class="self">self</span>, origin: Point, run: <span class="kw-2">&amp;</span>TextRun, color: Color, fonts: <span class="kw-2">&amp;</span>Fonts);
-<a href=#195 id=195 data-nosnippet>195</a>
-<a href=#196 id=196 data-nosnippet>196</a>    <span class="doccomment">/// Draw `bitmap` scaled to `dest`, filtered (interpolated when enlarged,
-<a href=#197 id=197 data-nosnippet>197</a>    /// averaged when shrunk); at its own size it is copied pixel for pixel.
-<a href=#198 id=198 data-nosnippet>198</a>    </span><span class="kw">fn </span>draw_bitmap(<span class="kw-2">&amp;mut </span><span class="self">self</span>, dest: Rect, bitmap: <span class="kw-2">&amp;</span>Bitmap);
-<a href=#199 id=199 data-nosnippet>199</a>
-<a href=#200 id=200 data-nosnippet>200</a>    <span class="doccomment">/// Draw `shadow` cast by the box `rect` with `radii`, before the box
-<a href=#201 id=201 data-nosnippet>201</a>    /// itself. It may reach [`BoxShadow::REACH`] past `rect`.
-<a href=#202 id=202 data-nosnippet>202</a>    </span><span class="kw">fn </span>draw_shadow(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, shadow: <span class="kw-2">&amp;</span>BoxShadow);
-<a href=#203 id=203 data-nosnippet>203</a>
-<a href=#204 id=204 data-nosnippet>204</a>    <span class="doccomment">/// Clip further drawing to `rect` with rounded corners (intersected with
-<a href=#205 id=205 data-nosnippet>205</a>    /// the active clip) until the matching [`pop_clip`](Self::pop_clip).
-<a href=#206 id=206 data-nosnippet>206</a>    </span><span class="kw">fn </span>push_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii);
-<a href=#207 id=207 data-nosnippet>207</a>
-<a href=#208 id=208 data-nosnippet>208</a>    <span class="doccomment">/// End the most recent [`push_clip`](Self::push_clip).
-<a href=#209 id=209 data-nosnippet>209</a>    </span><span class="kw">fn </span>pop_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
-<a href=#210 id=210 data-nosnippet>210</a>
-<a href=#211 id=211 data-nosnippet>211</a>    <span class="doccomment">/// The active clip's bounding rectangle.
-<a href=#212 id=212 data-nosnippet>212</a>    </span><span class="kw">fn </span>clip_rect(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt;;
+<a href=#180 id=180 data-nosnippet>180</a>    <span class="doccomment">/// Fill `rect` with `color`.
+<a href=#181 id=181 data-nosnippet>181</a>    </span><span class="kw">fn </span>fill_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, color: Color);
+<a href=#182 id=182 data-nosnippet>182</a>
+<a href=#183 id=183 data-nosnippet>183</a>    <span class="doccomment">/// Fill `rect` with rounded corners.
+<a href=#184 id=184 data-nosnippet>184</a>    </span><span class="kw">fn </span>fill_round_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, paint: <span class="kw-2">&amp;</span>Paint);
+<a href=#185 id=185 data-nosnippet>185</a>
+<a href=#186 id=186 data-nosnippet>186</a>    <span class="doccomment">/// Outline `rect` with rounded corners: a band `width` pixels wide along
+<a href=#187 id=187 data-nosnippet>187</a>    /// the inside of the shape [`fill_round_rect`](Self::fill_round_rect)
+<a href=#188 id=188 data-nosnippet>188</a>    /// fills.
+<a href=#189 id=189 data-nosnippet>189</a>    </span><span class="kw">fn </span>stroke_round_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, width: f32, paint: <span class="kw-2">&amp;</span>Paint);
+<a href=#190 id=190 data-nosnippet>190</a>
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="doccomment">/// A 1 px line from `a` to `b`, both ends included.
+<a href=#192 id=192 data-nosnippet>192</a>    </span><span class="kw">fn </span>draw_line(<span class="kw-2">&amp;mut </span><span class="self">self</span>, a: Point, b: Point, color: Color);
+<a href=#193 id=193 data-nosnippet>193</a>
+<a href=#194 id=194 data-nosnippet>194</a>    <span class="doccomment">/// A line `width` pixels wide from `a` to `b` with round ends, for short
+<a href=#195 id=195 data-nosnippet>195</a>    /// strokes such as check marks.
+<a href=#196 id=196 data-nosnippet>196</a>    </span><span class="kw">fn </span>stroke_line(<span class="kw-2">&amp;mut </span><span class="self">self</span>, a: Point, b: Point, width: f32, color: Color);
+<a href=#197 id=197 data-nosnippet>197</a>
+<a href=#198 id=198 data-nosnippet>198</a>    <span class="doccomment">/// Draw `run` (from [`Fonts::shape`]) with its line's top-left at
+<a href=#199 id=199 data-nosnippet>199</a>    /// `origin`. `fonts` holds the font data its glyph ids refer to.
+<a href=#200 id=200 data-nosnippet>200</a>    </span><span class="kw">fn </span>draw_text_run(<span class="kw-2">&amp;mut </span><span class="self">self</span>, origin: Point, run: <span class="kw-2">&amp;</span>TextRun, color: Color, fonts: <span class="kw-2">&amp;</span>Fonts);
+<a href=#201 id=201 data-nosnippet>201</a>
+<a href=#202 id=202 data-nosnippet>202</a>    <span class="doccomment">/// Draw `bitmap` scaled to `dest`, filtered (interpolated when enlarged,
+<a href=#203 id=203 data-nosnippet>203</a>    /// averaged when shrunk); at its own size it is copied pixel for pixel.
+<a href=#204 id=204 data-nosnippet>204</a>    </span><span class="kw">fn </span>draw_bitmap(<span class="kw-2">&amp;mut </span><span class="self">self</span>, dest: Rect, bitmap: <span class="kw-2">&amp;</span>Bitmap);
+<a href=#205 id=205 data-nosnippet>205</a>
+<a href=#206 id=206 data-nosnippet>206</a>    <span class="doccomment">/// Draw `shadow` cast by the box `rect` with `radii`, before the box
+<a href=#207 id=207 data-nosnippet>207</a>    /// itself. It may reach [`BoxShadow::REACH`] past `rect`.
+<a href=#208 id=208 data-nosnippet>208</a>    </span><span class="kw">fn </span>draw_shadow(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii, shadow: <span class="kw-2">&amp;</span>BoxShadow);
+<a href=#209 id=209 data-nosnippet>209</a>
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="doccomment">/// Clip further drawing to `rect` with rounded corners (intersected with
+<a href=#211 id=211 data-nosnippet>211</a>    /// the active clip) until the matching [`pop_clip`](Self::pop_clip).
+<a href=#212 id=212 data-nosnippet>212</a>    </span><span class="kw">fn </span>push_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rect: Rect, radii: Radii);
 <a href=#213 id=213 data-nosnippet>213</a>
-<a href=#214 id=214 data-nosnippet>214</a>    <span class="doccomment">/// Draw what follows, until the matching
-<a href=#215 id=215 data-nosnippet>215</a>    /// [`pop_opacity`](Self::pop_opacity), as one group with `alpha`
-<a href=#216 id=216 data-nosnippet>216</a>    /// (0 transparent to 1 opaque) applied to the whole group.
-<a href=#217 id=217 data-nosnippet>217</a>    </span><span class="kw">fn </span>push_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>, alpha: f32);
-<a href=#218 id=218 data-nosnippet>218</a>
-<a href=#219 id=219 data-nosnippet>219</a>    <span class="doccomment">/// End the most recent [`push_opacity`](Self::push_opacity).
-<a href=#220 id=220 data-nosnippet>220</a>    </span><span class="kw">fn </span>pop_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
-<a href=#221 id=221 data-nosnippet>221</a>
-<a href=#222 id=222 data-nosnippet>222</a>    <span class="doccomment">/// Draw what `paint` draws, in the layer's own coordinates (where
-<a href=#223 id=223 data-nosnippet>223</a>    /// `bounds`, what it covers, is), as one layer moved into place by
-<a href=#224 id=224 data-nosnippet>224</a>    /// `style.transform` and faded by `style.opacity`. A move or an even
-<a href=#225 id=225 data-nosnippet>225</a>    /// scale draws straight through; a rotation or skew needs an offscreen
-<a href=#226 id=226 data-nosnippet>226</a>    /// layer, which a canvas without one may draw untransformed.
-<a href=#227 id=227 data-nosnippet>227</a>    </span><span class="kw">fn </span>paint_layer(
-<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#229 id=229 data-nosnippet>229</a>        bounds: Rect,
-<a href=#230 id=230 data-nosnippet>230</a>        style: <span class="kw-2">&amp;</span>LayerStyle,
-<a href=#231 id=231 data-nosnippet>231</a>        paint: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>FnMut(<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Canvas),
-<a href=#232 id=232 data-nosnippet>232</a>    );
-<a href=#233 id=233 data-nosnippet>233</a>
-<a href=#234 id=234 data-nosnippet>234</a>    <span class="doccomment">/// Move the pixels of `rect` down by `dy` pixels (up when negative),
-<a href=#235 id=235 data-nosnippet>235</a>    /// inside `rect`: what scrolls out is lost, the strip it uncovers keeps
-<a href=#236 id=236 data-nosnippet>236</a>    /// its old pixels for the caller to repaint. `false` (the default) when
-<a href=#237 id=237 data-nosnippet>237</a>    /// the canvas cannot (no pixels of its own, or `rect`/`dy` not on whole
-<a href=#238 id=238 data-nosnippet>238</a>    /// pixels): the caller repaints all of `rect`.
-<a href=#239 id=239 data-nosnippet>239</a>    </span><span class="kw">fn </span>scroll_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _rect: Rect, _dy: f32) -&gt; bool {
-<a href=#240 id=240 data-nosnippet>240</a>        <span class="bool-val">false
-<a href=#241 id=241 data-nosnippet>241</a>    </span>}
-<a href=#242 id=242 data-nosnippet>242</a>}
+<a href=#214 id=214 data-nosnippet>214</a>    <span class="doccomment">/// End the most recent [`push_clip`](Self::push_clip).
+<a href=#215 id=215 data-nosnippet>215</a>    </span><span class="kw">fn </span>pop_clip(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
+<a href=#216 id=216 data-nosnippet>216</a>
+<a href=#217 id=217 data-nosnippet>217</a>    <span class="doccomment">/// The active clip's bounding rectangle.
+<a href=#218 id=218 data-nosnippet>218</a>    </span><span class="kw">fn </span>clip_rect(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Rect&gt;;
+<a href=#219 id=219 data-nosnippet>219</a>
+<a href=#220 id=220 data-nosnippet>220</a>    <span class="doccomment">/// Draw what follows, until the matching
+<a href=#221 id=221 data-nosnippet>221</a>    /// [`pop_opacity`](Self::pop_opacity), as one group with `alpha`
+<a href=#222 id=222 data-nosnippet>222</a>    /// (0 transparent to 1 opaque) applied to the whole group.
+<a href=#223 id=223 data-nosnippet>223</a>    </span><span class="kw">fn </span>push_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>, alpha: f32);
+<a href=#224 id=224 data-nosnippet>224</a>
+<a href=#225 id=225 data-nosnippet>225</a>    <span class="doccomment">/// End the most recent [`push_opacity`](Self::push_opacity).
+<a href=#226 id=226 data-nosnippet>226</a>    </span><span class="kw">fn </span>pop_opacity(<span class="kw-2">&amp;mut </span><span class="self">self</span>);
+<a href=#227 id=227 data-nosnippet>227</a>
+<a href=#228 id=228 data-nosnippet>228</a>    <span class="doccomment">/// Draw what `paint` draws, in the layer's own coordinates (where
+<a href=#229 id=229 data-nosnippet>229</a>    /// `bounds`, what it covers, is), as one layer moved into place by
+<a href=#230 id=230 data-nosnippet>230</a>    /// `style.transform` and faded by `style.opacity`. A move or an even
+<a href=#231 id=231 data-nosnippet>231</a>    /// scale draws straight through; a rotation or skew needs an offscreen
+<a href=#232 id=232 data-nosnippet>232</a>    /// layer, which a canvas without one may draw untransformed.
+<a href=#233 id=233 data-nosnippet>233</a>    </span><span class="kw">fn </span>paint_layer(
+<a href=#234 id=234 data-nosnippet>234</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#235 id=235 data-nosnippet>235</a>        bounds: Rect,
+<a href=#236 id=236 data-nosnippet>236</a>        style: <span class="kw-2">&amp;</span>LayerStyle,
+<a href=#237 id=237 data-nosnippet>237</a>        paint: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>FnMut(<span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Canvas),
+<a href=#238 id=238 data-nosnippet>238</a>    );
+<a href=#239 id=239 data-nosnippet>239</a>
+<a href=#240 id=240 data-nosnippet>240</a>    <span class="doccomment">/// Move the pixels of `rect` down by `dy` pixels (up when negative),
+<a href=#241 id=241 data-nosnippet>241</a>    /// inside `rect`: what scrolls out is lost, the strip it uncovers keeps
+<a href=#242 id=242 data-nosnippet>242</a>    /// its old pixels for the caller to repaint. `false` (the default) when
+<a href=#243 id=243 data-nosnippet>243</a>    /// the canvas cannot (no pixels of its own, or `rect`/`dy` not on whole
+<a href=#244 id=244 data-nosnippet>244</a>    /// pixels): the caller repaints all of `rect`.
+<a href=#245 id=245 data-nosnippet>245</a>    </span><span class="kw">fn </span>scroll_rect(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _rect: Rect, _dy: f32) -&gt; bool {
+<a href=#246 id=246 data-nosnippet>246</a>        <span class="bool-val">false
+<a href=#247 id=247 data-nosnippet>247</a>    </span>}
+<a href=#248 id=248 data-nosnippet>248</a>}
 </code></pre></div></section></main></body></html>
