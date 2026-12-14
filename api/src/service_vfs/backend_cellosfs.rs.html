@@ -877,7 +877,7 @@
 <a href=#877 id=877 data-nosnippet>877</a>        <span class="macro">assert!</span>(backend.write(<span class="string">"/srv/keep"</span>, <span class="string">b"kept"</span>).is_ok());
 <a href=#878 id=878 data-nosnippet>878</a>        <span class="macro">assert!</span>(backend.write(<span class="string">"/srv/nodir/x"</span>, <span class="string">b"x"</span>).is_err());
 <a href=#879 id=879 data-nosnippet>879</a>        <span class="macro">assert!</span>(backend
-<a href=#880 id=880 data-nosnippet>880</a>            .write(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"/srv/{}"</span>, <span class="string">"n"</span>.repeat(<span class="number">47</span>)), <span class="string">b"x"</span>)
+<a href=#880 id=880 data-nosnippet>880</a>            .write(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"/srv/{}"</span>, <span class="string">"n"</span>.repeat(<span class="number">256</span>)), <span class="string">b"x"</span>)
 <a href=#881 id=881 data-nosnippet>881</a>            .is_err());
 <a href=#882 id=882 data-nosnippet>882</a>        <span class="macro">assert!</span>(backend.append(<span class="string">"/srv"</span>, <span class="string">b"x"</span>).is_err());
 <a href=#883 id=883 data-nosnippet>883</a>        <span class="macro">assert!</span>(backend.mkdir(<span class="string">"/srv/d"</span>).is_ok());

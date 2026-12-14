@@ -11,7 +11,7 @@
 <a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span>alloc::string::String;
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span>alloc::vec::Vec;
 <a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>types::<span class="kw-2">*</span>;
-<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>wire::ipc::{VfsRequest, VfsResponse};
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>wire::ipc::{VfsRequest, VfsResponse, IPC_BUF_SIZE};
 <a href=#15 id=15 data-nosnippet>15</a>
 <a href=#16 id=16 data-nosnippet>16</a><span class="doccomment">/// Iterator over directory entries returned by the kernel.
 <a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">pub struct </span>ReadDir {
@@ -124,275 +124,309 @@
 <a href=#124 id=124 data-nosnippet>124</a>    /// Multiple `write_all` calls accumulate — correct for `embedded_io::Write`.
 <a href=#125 id=125 data-nosnippet>125</a>    /// For overwrite / truncate semantics, that is future work.
 <a href=#126 id=126 data-nosnippet>126</a>    ///
-<a href=#127 id=127 data-nosnippet>127</a>    /// Large buffers are chunked into ≤400-byte pieces to fit the 512-byte
-<a href=#128 id=128 data-nosnippet>128</a>    /// `vfs_call` send buffer (path + content + postcard framing ≤ 512 bytes).
+<a href=#127 id=127 data-nosnippet>127</a>    /// Large buffers are sent in chunks of up to 3 KiB ([`append_chunk_len`]), as
+<a href=#128 id=128 data-nosnippet>128</a>    /// many as fit one 4 KiB IPC frame with the path.
 <a href=#129 id=129 data-nosnippet>129</a>    /// Not atomic across chunks — a quota failure mid-write leaves a partial append.
 <a href=#130 id=130 data-nosnippet>130</a>    ///
 <a href=#131 id=131 data-nosnippet>131</a>    /// # Errors
 <a href=#132 id=132 data-nosnippet>132</a>    /// - `NotFound` if VFS is unavailable (re-open after VFS restarts to refresh tid).
-<a href=#133 id=133 data-nosnippet>133</a>    /// - `InvalidInput` if `path.len() &gt; 96` (postcard frame would overflow send buffer).
+<a href=#133 id=133 data-nosnippet>133</a>    /// - `InvalidInput` if the path leaves no room for content in one IPC frame.
 <a href=#134 id=134 data-nosnippet>134</a>    /// - `IO` on VFS error response (permission denied, quota exceeded, backend failure).
 <a href=#135 id=135 data-nosnippet>135</a>    </span><span class="kw">pub fn </span>write_all(<span class="kw-2">&amp;mut </span><span class="self">self</span>, buf: <span class="kw-2">&amp;</span>[u8]) -&gt; ViResult&lt;()&gt; {
 <a href=#136 id=136 data-nosnippet>136</a>        <span class="kw">if </span><span class="self">self</span>.vfs_tid == <span class="number">0 </span>{
 <a href=#137 id=137 data-nosnippet>137</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::NotFound);
 <a href=#138 id=138 data-nosnippet>138</a>        }
-<a href=#139 id=139 data-nosnippet>139</a>        <span class="kw">if </span><span class="self">self</span>.path.len() &gt; <span class="number">96 </span>{
-<a href=#140 id=140 data-nosnippet>140</a>            <span class="comment">// postcard: discriminant(1) + path_len(2) + path(≤96) + content_len(2) + content(≤400) = ≤501 &lt; 512
-<a href=#141 id=141 data-nosnippet>141</a>            </span><span class="kw">return </span><span class="prelude-val">Err</span>(ViError::InvalidInput);
+<a href=#139 id=139 data-nosnippet>139</a>        <span class="kw">let </span>chunk = append_chunk_len(<span class="self">self</span>.path.len());
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="kw">if </span>chunk == <span class="number">0 </span>{
+<a href=#141 id=141 data-nosnippet>141</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::InvalidInput);
 <a href=#142 id=142 data-nosnippet>142</a>        }
-<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">for </span>chunk <span class="kw">in </span>buf.chunks(CHUNK_CONTENT) {
-<a href=#144 id=144 data-nosnippet>144</a>            <span class="kw">let </span>req = VfsRequest::Append {
-<a href=#145 id=145 data-nosnippet>145</a>                path: <span class="kw-2">&amp;</span><span class="self">self</span>.path,
-<a href=#146 id=146 data-nosnippet>146</a>                content: chunk,
-<a href=#147 id=147 data-nosnippet>147</a>            };
-<a href=#148 id=148 data-nosnippet>148</a>            <span class="kw">let </span><span class="kw-2">mut </span>resp_buf = [<span class="number">0u8</span>; <span class="number">512</span>];
-<a href=#149 id=149 data-nosnippet>149</a>            <span class="kw">match </span>vfs_call(<span class="self">self</span>.vfs_tid, <span class="kw-2">&amp;</span>req, <span class="kw-2">&amp;mut </span>resp_buf) {
-<a href=#150 id=150 data-nosnippet>150</a>                <span class="prelude-val">Ok</span>(VfsResponse::Ok) =&gt; {}
-<a href=#151 id=151 data-nosnippet>151</a>                <span class="kw">_ </span>=&gt; {
-<a href=#152 id=152 data-nosnippet>152</a>                    <span class="self">self</span>.vfs_tid = <span class="number">0</span>; <span class="comment">// Poison generation after error
-<a href=#153 id=153 data-nosnippet>153</a>                    </span><span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
-<a href=#154 id=154 data-nosnippet>154</a>                }
-<a href=#155 id=155 data-nosnippet>155</a>            }
-<a href=#156 id=156 data-nosnippet>156</a>        }
-<a href=#157 id=157 data-nosnippet>157</a>        <span class="prelude-val">Ok</span>(())
-<a href=#158 id=158 data-nosnippet>158</a>    }
-<a href=#159 id=159 data-nosnippet>159</a>
-<a href=#160 id=160 data-nosnippet>160</a>    <span class="doccomment">/// Explicitly close the file and revoke its capability.
-<a href=#161 id=161 data-nosnippet>161</a>    /// Read up to `buf.len()` bytes at `offset`.
-<a href=#162 id=162 data-nosnippet>162</a>    </span><span class="kw">pub fn </span>read_at(<span class="kw-2">&amp;mut </span><span class="self">self</span>, offset: u64, buf: <span class="kw-2">&amp;mut </span>[u8]) -&gt; ViResult&lt;usize&gt; {
-<a href=#163 id=163 data-nosnippet>163</a>        <span class="kw">use </span>embedded_io::{Seek, SeekFrom};
-<a href=#164 id=164 data-nosnippet>164</a>        <span class="self">self</span>.seek(SeekFrom::Start(offset))
-<a href=#165 id=165 data-nosnippet>165</a>            .map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
-<a href=#166 id=166 data-nosnippet>166</a>        <span class="self">self</span>.read(buf)
-<a href=#167 id=167 data-nosnippet>167</a>    }
-<a href=#168 id=168 data-nosnippet>168</a>
-<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// Write all of `buf` at `offset`.
-<a href=#170 id=170 data-nosnippet>170</a>    </span><span class="kw">pub fn </span>write_at(<span class="kw-2">&amp;mut </span><span class="self">self</span>, offset: u64, buf: <span class="kw-2">&amp;</span>[u8]) -&gt; ViResult&lt;()&gt; {
-<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">use </span>embedded_io::{Seek, SeekFrom, Write};
-<a href=#172 id=172 data-nosnippet>172</a>        <span class="self">self</span>.seek(SeekFrom::Start(offset))
-<a href=#173 id=173 data-nosnippet>173</a>            .map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
-<a href=#174 id=174 data-nosnippet>174</a>        <span class="kw">let </span><span class="kw-2">mut </span>written = <span class="number">0</span>;
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="kw">while </span>written &lt; buf.len() {
-<a href=#176 id=176 data-nosnippet>176</a>            <span class="kw">let </span>n = <span class="self">self</span>.write(<span class="kw-2">&amp;</span>buf[written..]).map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
-<a href=#177 id=177 data-nosnippet>177</a>            <span class="kw">if </span>n == <span class="number">0 </span>{
-<a href=#178 id=178 data-nosnippet>178</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
-<a href=#179 id=179 data-nosnippet>179</a>            }
-<a href=#180 id=180 data-nosnippet>180</a>            written += n;
-<a href=#181 id=181 data-nosnippet>181</a>        }
-<a href=#182 id=182 data-nosnippet>182</a>        <span class="prelude-val">Ok</span>(())
-<a href=#183 id=183 data-nosnippet>183</a>    }
-<a href=#184 id=184 data-nosnippet>184</a>
-<a href=#185 id=185 data-nosnippet>185</a>    <span class="doccomment">/// Synchronously flush all modifications to the storage media.
-<a href=#186 id=186 data-nosnippet>186</a>    </span><span class="kw">pub fn </span>sync_all(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; ViResult&lt;()&gt; {
-<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">crate</span>::syscall::sys_sync_cap(<span class="self">self</span>.cap_id).map_err(|<span class="kw">_</span>| ViError::IO)
-<a href=#188 id=188 data-nosnippet>188</a>    }
-<a href=#189 id=189 data-nosnippet>189</a>    <span class="kw">pub fn </span>close(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; ViResult&lt;()&gt; {
-<a href=#190 id=190 data-nosnippet>190</a>        <span class="self">self</span>.closed = <span class="bool-val">true</span>;
-<a href=#191 id=191 data-nosnippet>191</a>        syscall::sys_close_cap(<span class="self">self</span>.cap_id);
-<a href=#192 id=192 data-nosnippet>192</a>        <span class="prelude-val">Ok</span>(())
-<a href=#193 id=193 data-nosnippet>193</a>    }
-<a href=#194 id=194 data-nosnippet>194</a>
-<a href=#195 id=195 data-nosnippet>195</a>    <span class="doccomment">/// Return the file's size in bytes without moving the cursor.
-<a href=#196 id=196 data-nosnippet>196</a>    ///
-<a href=#197 id=197 data-nosnippet>197</a>    /// # Errors
-<a href=#198 id=198 data-nosnippet>198</a>    /// Returns `ViError::IO` if the cap is invalid or the query fails.
-<a href=#199 id=199 data-nosnippet>199</a>    </span><span class="kw">pub fn </span>size(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; ViResult&lt;u64&gt; {
-<a href=#200 id=200 data-nosnippet>200</a>        syscall::sys_stat_cap(<span class="self">self</span>.cap_id).map_err(|<span class="kw">_</span>| ViError::IO)
-<a href=#201 id=201 data-nosnippet>201</a>    }
-<a href=#202 id=202 data-nosnippet>202</a>
-<a href=#203 id=203 data-nosnippet>203</a>    <span class="doccomment">/// Truncate the file to exactly `len` bytes.
-<a href=#204 id=204 data-nosnippet>204</a>    ///
-<a href=#205 id=205 data-nosnippet>205</a>    /// Returns `ViError::IO` if `len &gt; current_size` or the backend does not
-<a href=#206 id=206 data-nosnippet>206</a>    /// support truncation.  Use `write` / `embedded_io::Write` to extend a file.
-<a href=#207 id=207 data-nosnippet>207</a>    </span><span class="kw">pub fn </span>truncate(<span class="kw-2">&amp;</span><span class="self">self</span>, len: u64) -&gt; ViResult&lt;()&gt; {
-<a href=#208 id=208 data-nosnippet>208</a>        syscall::sys_truncate_cap(<span class="self">self</span>.cap_id, len).map_err(|<span class="kw">_</span>| ViError::IO)
-<a href=#209 id=209 data-nosnippet>209</a>    }
-<a href=#210 id=210 data-nosnippet>210</a>
-<a href=#211 id=211 data-nosnippet>211</a>    <span class="doccomment">/// Return the raw capability ID (for passing to kernel APIs).
-<a href=#212 id=212 data-nosnippet>212</a>    </span><span class="kw">pub fn </span>cap_id(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="self">self</span>.cap_id
-<a href=#214 id=214 data-nosnippet>214</a>    }
-<a href=#215 id=215 data-nosnippet>215</a>}
-<a href=#216 id=216 data-nosnippet>216</a>
-<a href=#217 id=217 data-nosnippet>217</a><span class="kw">impl </span>Drop <span class="kw">for </span>File {
-<a href=#218 id=218 data-nosnippet>218</a>    <span class="kw">fn </span>drop(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#219 id=219 data-nosnippet>219</a>        <span class="kw">if </span>!<span class="self">self</span>.closed {
-<a href=#220 id=220 data-nosnippet>220</a>            <span class="comment">// Revoke the kernel capability so it doesn't leak after the File is gone.
-<a href=#221 id=221 data-nosnippet>221</a>            // This is the normal Rust drop path (error propagation, end-of-scope, etc.).
-<a href=#222 id=222 data-nosnippet>222</a>            // Calling `File::close()` first is preferred so errors can be observed,
-<a href=#223 id=223 data-nosnippet>223</a>            // but this implicit close is always safe.
-<a href=#224 id=224 data-nosnippet>224</a>            </span>syscall::sys_close_cap(<span class="self">self</span>.cap_id);
-<a href=#225 id=225 data-nosnippet>225</a>        }
-<a href=#226 id=226 data-nosnippet>226</a>    }
-<a href=#227 id=227 data-nosnippet>227</a>}
-<a href=#228 id=228 data-nosnippet>228</a>
-<a href=#229 id=229 data-nosnippet>229</a><span class="comment">// ─── embedded-io trait impls ─────────────────────────────────────────────────
-<a href=#230 id=230 data-nosnippet>230</a>
-<a href=#231 id=231 data-nosnippet>231</a></span><span class="doccomment">/// Max content bytes per `VfsRequest::Append` IPC call.
-<a href=#232 id=232 data-nosnippet>232</a>///
-<a href=#233 id=233 data-nosnippet>233</a>/// Bound by `vfs_call`'s 512-byte send buffer: discriminant(1) + path_len(1,
-<a href=#234 id=234 data-nosnippet>234</a>/// since ≤96 &lt; 128 → 1-byte postcard varint) + path(≤96) + content_len(2,
-<a href=#235 id=235 data-nosnippet>235</a>/// since 400 ≥ 128 → 2-byte varint) + content(≤400) + slack(12) = 512.
-<a href=#236 id=236 data-nosnippet>236</a>/// Changing this constant requires re-verifying that budget.
-<a href=#237 id=237 data-nosnippet>237</a></span><span class="kw">const </span>CHUNK_CONTENT: usize = <span class="number">400</span>;
-<a href=#238 id=238 data-nosnippet>238</a>
-<a href=#239 id=239 data-nosnippet>239</a><span class="kw">impl </span>embedded_io::ErrorType <span class="kw">for </span>File {
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">type </span>Error = <span class="kw">crate</span>::io::OstdError;
-<a href=#241 id=241 data-nosnippet>241</a>}
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">let </span><span class="kw-2">mut </span>send_buf = <span class="macro">alloc::vec!</span>[<span class="number">0u8</span>; IPC_BUF_SIZE];
+<a href=#144 id=144 data-nosnippet>144</a>        <span class="kw">let </span><span class="kw-2">mut </span>resp_buf = [<span class="number">0u8</span>; <span class="number">512</span>];
+<a href=#145 id=145 data-nosnippet>145</a>        <span class="kw">for </span>piece <span class="kw">in </span>buf.chunks(chunk) {
+<a href=#146 id=146 data-nosnippet>146</a>            <span class="kw">let </span>req = VfsRequest::Append {
+<a href=#147 id=147 data-nosnippet>147</a>                path: <span class="kw-2">&amp;</span><span class="self">self</span>.path,
+<a href=#148 id=148 data-nosnippet>148</a>                content: piece,
+<a href=#149 id=149 data-nosnippet>149</a>            };
+<a href=#150 id=150 data-nosnippet>150</a>            <span class="kw">match </span><span class="kw">crate</span>::ipc::service_call_typed_bounded(
+<a href=#151 id=151 data-nosnippet>151</a>                <span class="self">self</span>.vfs_tid,
+<a href=#152 id=152 data-nosnippet>152</a>                <span class="kw-2">&amp;</span>req,
+<a href=#153 id=153 data-nosnippet>153</a>                <span class="kw-2">&amp;mut </span>send_buf,
+<a href=#154 id=154 data-nosnippet>154</a>                <span class="kw-2">&amp;mut </span>resp_buf,
+<a href=#155 id=155 data-nosnippet>155</a>                <span class="number">50</span>,
+<a href=#156 id=156 data-nosnippet>156</a>            ) {
+<a href=#157 id=157 data-nosnippet>157</a>                <span class="prelude-val">Ok</span>(VfsResponse::Ok) =&gt; {}
+<a href=#158 id=158 data-nosnippet>158</a>                <span class="kw">_ </span>=&gt; {
+<a href=#159 id=159 data-nosnippet>159</a>                    <span class="self">self</span>.vfs_tid = <span class="number">0</span>; <span class="comment">// Poison generation after error
+<a href=#160 id=160 data-nosnippet>160</a>                    </span><span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
+<a href=#161 id=161 data-nosnippet>161</a>                }
+<a href=#162 id=162 data-nosnippet>162</a>            }
+<a href=#163 id=163 data-nosnippet>163</a>        }
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="prelude-val">Ok</span>(())
+<a href=#165 id=165 data-nosnippet>165</a>    }
+<a href=#166 id=166 data-nosnippet>166</a>
+<a href=#167 id=167 data-nosnippet>167</a>    <span class="doccomment">/// Explicitly close the file and revoke its capability.
+<a href=#168 id=168 data-nosnippet>168</a>    /// Read up to `buf.len()` bytes at `offset`.
+<a href=#169 id=169 data-nosnippet>169</a>    </span><span class="kw">pub fn </span>read_at(<span class="kw-2">&amp;mut </span><span class="self">self</span>, offset: u64, buf: <span class="kw-2">&amp;mut </span>[u8]) -&gt; ViResult&lt;usize&gt; {
+<a href=#170 id=170 data-nosnippet>170</a>        <span class="kw">use </span>embedded_io::{Seek, SeekFrom};
+<a href=#171 id=171 data-nosnippet>171</a>        <span class="self">self</span>.seek(SeekFrom::Start(offset))
+<a href=#172 id=172 data-nosnippet>172</a>            .map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="self">self</span>.read(buf)
+<a href=#174 id=174 data-nosnippet>174</a>    }
+<a href=#175 id=175 data-nosnippet>175</a>
+<a href=#176 id=176 data-nosnippet>176</a>    <span class="doccomment">/// Write all of `buf` at `offset`.
+<a href=#177 id=177 data-nosnippet>177</a>    </span><span class="kw">pub fn </span>write_at(<span class="kw-2">&amp;mut </span><span class="self">self</span>, offset: u64, buf: <span class="kw-2">&amp;</span>[u8]) -&gt; ViResult&lt;()&gt; {
+<a href=#178 id=178 data-nosnippet>178</a>        <span class="kw">use </span>embedded_io::{Seek, SeekFrom, Write};
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="self">self</span>.seek(SeekFrom::Start(offset))
+<a href=#180 id=180 data-nosnippet>180</a>            .map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="kw">let </span><span class="kw-2">mut </span>written = <span class="number">0</span>;
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">while </span>written &lt; buf.len() {
+<a href=#183 id=183 data-nosnippet>183</a>            <span class="kw">let </span>n = <span class="self">self</span>.write(<span class="kw-2">&amp;</span>buf[written..]).map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
+<a href=#184 id=184 data-nosnippet>184</a>            <span class="kw">if </span>n == <span class="number">0 </span>{
+<a href=#185 id=185 data-nosnippet>185</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
+<a href=#186 id=186 data-nosnippet>186</a>            }
+<a href=#187 id=187 data-nosnippet>187</a>            written += n;
+<a href=#188 id=188 data-nosnippet>188</a>        }
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="prelude-val">Ok</span>(())
+<a href=#190 id=190 data-nosnippet>190</a>    }
+<a href=#191 id=191 data-nosnippet>191</a>
+<a href=#192 id=192 data-nosnippet>192</a>    <span class="doccomment">/// Synchronously flush all modifications to the storage media.
+<a href=#193 id=193 data-nosnippet>193</a>    </span><span class="kw">pub fn </span>sync_all(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; ViResult&lt;()&gt; {
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">crate</span>::syscall::sys_sync_cap(<span class="self">self</span>.cap_id).map_err(|<span class="kw">_</span>| ViError::IO)
+<a href=#195 id=195 data-nosnippet>195</a>    }
+<a href=#196 id=196 data-nosnippet>196</a>    <span class="kw">pub fn </span>close(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; ViResult&lt;()&gt; {
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="self">self</span>.closed = <span class="bool-val">true</span>;
+<a href=#198 id=198 data-nosnippet>198</a>        syscall::sys_close_cap(<span class="self">self</span>.cap_id);
+<a href=#199 id=199 data-nosnippet>199</a>        <span class="prelude-val">Ok</span>(())
+<a href=#200 id=200 data-nosnippet>200</a>    }
+<a href=#201 id=201 data-nosnippet>201</a>
+<a href=#202 id=202 data-nosnippet>202</a>    <span class="doccomment">/// Return the file's size in bytes without moving the cursor.
+<a href=#203 id=203 data-nosnippet>203</a>    ///
+<a href=#204 id=204 data-nosnippet>204</a>    /// # Errors
+<a href=#205 id=205 data-nosnippet>205</a>    /// Returns `ViError::IO` if the cap is invalid or the query fails.
+<a href=#206 id=206 data-nosnippet>206</a>    </span><span class="kw">pub fn </span>size(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; ViResult&lt;u64&gt; {
+<a href=#207 id=207 data-nosnippet>207</a>        syscall::sys_stat_cap(<span class="self">self</span>.cap_id).map_err(|<span class="kw">_</span>| ViError::IO)
+<a href=#208 id=208 data-nosnippet>208</a>    }
+<a href=#209 id=209 data-nosnippet>209</a>
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="doccomment">/// Truncate the file to exactly `len` bytes.
+<a href=#211 id=211 data-nosnippet>211</a>    ///
+<a href=#212 id=212 data-nosnippet>212</a>    /// Returns `ViError::IO` if `len &gt; current_size` or the backend does not
+<a href=#213 id=213 data-nosnippet>213</a>    /// support truncation.  Use `write` / `embedded_io::Write` to extend a file.
+<a href=#214 id=214 data-nosnippet>214</a>    </span><span class="kw">pub fn </span>truncate(<span class="kw-2">&amp;</span><span class="self">self</span>, len: u64) -&gt; ViResult&lt;()&gt; {
+<a href=#215 id=215 data-nosnippet>215</a>        syscall::sys_truncate_cap(<span class="self">self</span>.cap_id, len).map_err(|<span class="kw">_</span>| ViError::IO)
+<a href=#216 id=216 data-nosnippet>216</a>    }
+<a href=#217 id=217 data-nosnippet>217</a>
+<a href=#218 id=218 data-nosnippet>218</a>    <span class="doccomment">/// Return the raw capability ID (for passing to kernel APIs).
+<a href=#219 id=219 data-nosnippet>219</a>    </span><span class="kw">pub fn </span>cap_id(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="self">self</span>.cap_id
+<a href=#221 id=221 data-nosnippet>221</a>    }
+<a href=#222 id=222 data-nosnippet>222</a>}
+<a href=#223 id=223 data-nosnippet>223</a>
+<a href=#224 id=224 data-nosnippet>224</a><span class="kw">impl </span>Drop <span class="kw">for </span>File {
+<a href=#225 id=225 data-nosnippet>225</a>    <span class="kw">fn </span>drop(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#226 id=226 data-nosnippet>226</a>        <span class="kw">if </span>!<span class="self">self</span>.closed {
+<a href=#227 id=227 data-nosnippet>227</a>            <span class="comment">// Revoke the kernel capability so it doesn't leak after the File is gone.
+<a href=#228 id=228 data-nosnippet>228</a>            // This is the normal Rust drop path (error propagation, end-of-scope, etc.).
+<a href=#229 id=229 data-nosnippet>229</a>            // Calling `File::close()` first is preferred so errors can be observed,
+<a href=#230 id=230 data-nosnippet>230</a>            // but this implicit close is always safe.
+<a href=#231 id=231 data-nosnippet>231</a>            </span>syscall::sys_close_cap(<span class="self">self</span>.cap_id);
+<a href=#232 id=232 data-nosnippet>232</a>        }
+<a href=#233 id=233 data-nosnippet>233</a>    }
+<a href=#234 id=234 data-nosnippet>234</a>}
+<a href=#235 id=235 data-nosnippet>235</a>
+<a href=#236 id=236 data-nosnippet>236</a><span class="comment">// ─── embedded-io trait impls ─────────────────────────────────────────────────
+<a href=#237 id=237 data-nosnippet>237</a>
+<a href=#238 id=238 data-nosnippet>238</a></span><span class="doccomment">/// Largest content of one `VfsRequest::Append` from [`File::write_all`].
+<a href=#239 id=239 data-nosnippet>239</a></span><span class="kw">const </span>APPEND_CHUNK_MAX: usize = <span class="number">3 </span>* <span class="number">1024</span>;
+<a href=#240 id=240 data-nosnippet>240</a><span class="doccomment">/// Request framing besides path and content: variant tag and two length varints.
+<a href=#241 id=241 data-nosnippet>241</a></span><span class="kw">const </span>APPEND_FRAMING: usize = <span class="number">16</span>;
 <a href=#242 id=242 data-nosnippet>242</a>
-<a href=#243 id=243 data-nosnippet>243</a><span class="kw">impl </span>embedded_io::Read <span class="kw">for </span>File {
-<a href=#244 id=244 data-nosnippet>244</a>    <span class="kw">fn </span>read(<span class="kw-2">&amp;mut </span><span class="self">self</span>, buf: <span class="kw-2">&amp;mut </span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;usize, <span class="kw">crate</span>::io::OstdError&gt; {
-<a href=#245 id=245 data-nosnippet>245</a>        <span class="comment">// Explicit path to avoid ambiguity with the trait method of the same name.
-<a href=#246 id=246 data-nosnippet>246</a>        // Inherent methods win in Rust method resolution, but this is clearer.
-<a href=#247 id=247 data-nosnippet>247</a>        </span>File::read(<span class="self">self</span>, buf).map_err(<span class="kw">crate</span>::io::OstdError)
-<a href=#248 id=248 data-nosnippet>248</a>    }
+<a href=#243 id=243 data-nosnippet>243</a><span class="doccomment">/// Content bytes one `Append` for a `path_len`-byte path carries so the encoded
+<a href=#244 id=244 data-nosnippet>244</a>/// request fits one [`IPC_BUF_SIZE`] frame; 0 when the path alone leaves no room.
+<a href=#245 id=245 data-nosnippet>245</a></span><span class="kw">fn </span>append_chunk_len(path_len: usize) -&gt; usize {
+<a href=#246 id=246 data-nosnippet>246</a>    IPC_BUF_SIZE
+<a href=#247 id=247 data-nosnippet>247</a>        .saturating_sub(APPEND_FRAMING + path_len)
+<a href=#248 id=248 data-nosnippet>248</a>        .min(APPEND_CHUNK_MAX)
 <a href=#249 id=249 data-nosnippet>249</a>}
 <a href=#250 id=250 data-nosnippet>250</a>
-<a href=#251 id=251 data-nosnippet>251</a><span class="kw">impl </span>embedded_io::Seek <span class="kw">for </span>File {
-<a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">fn </span>seek(<span class="kw-2">&amp;mut </span><span class="self">self</span>, pos: embedded_io::SeekFrom) -&gt; <span class="prelude-ty">Result</span>&lt;u64, <span class="kw">crate</span>::io::OstdError&gt; {
-<a href=#253 id=253 data-nosnippet>253</a>        <span class="kw">let </span>(offset, whence) = <span class="kw">match </span>pos {
-<a href=#254 id=254 data-nosnippet>254</a>            embedded_io::SeekFrom::Start(n) =&gt; (n <span class="kw">as </span>i64, <span class="number">0u8</span>),
-<a href=#255 id=255 data-nosnippet>255</a>            embedded_io::SeekFrom::Current(n) =&gt; (n, <span class="number">1u8</span>),
-<a href=#256 id=256 data-nosnippet>256</a>            embedded_io::SeekFrom::End(n) =&gt; (n, <span class="number">2u8</span>),
-<a href=#257 id=257 data-nosnippet>257</a>        };
-<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw">crate</span>::syscall::sys_seek_cap(<span class="self">self</span>.cap_id, offset, whence)
-<a href=#259 id=259 data-nosnippet>259</a>            .map_err(|<span class="kw">_</span>| <span class="kw">crate</span>::io::OstdError(ViError::IO))
+<a href=#251 id=251 data-nosnippet>251</a><span class="kw">impl </span>embedded_io::ErrorType <span class="kw">for </span>File {
+<a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">type </span>Error = <span class="kw">crate</span>::io::OstdError;
+<a href=#253 id=253 data-nosnippet>253</a>}
+<a href=#254 id=254 data-nosnippet>254</a>
+<a href=#255 id=255 data-nosnippet>255</a><span class="kw">impl </span>embedded_io::Read <span class="kw">for </span>File {
+<a href=#256 id=256 data-nosnippet>256</a>    <span class="kw">fn </span>read(<span class="kw-2">&amp;mut </span><span class="self">self</span>, buf: <span class="kw-2">&amp;mut </span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;usize, <span class="kw">crate</span>::io::OstdError&gt; {
+<a href=#257 id=257 data-nosnippet>257</a>        <span class="comment">// Explicit path to avoid ambiguity with the trait method of the same name.
+<a href=#258 id=258 data-nosnippet>258</a>        // Inherent methods win in Rust method resolution, but this is clearer.
+<a href=#259 id=259 data-nosnippet>259</a>        </span>File::read(<span class="self">self</span>, buf).map_err(<span class="kw">crate</span>::io::OstdError)
 <a href=#260 id=260 data-nosnippet>260</a>    }
 <a href=#261 id=261 data-nosnippet>261</a>}
 <a href=#262 id=262 data-nosnippet>262</a>
-<a href=#263 id=263 data-nosnippet>263</a><span class="kw">impl </span>embedded_io::Write <span class="kw">for </span>File {
-<a href=#264 id=264 data-nosnippet>264</a>    <span class="doccomment">/// Write `buf` into the file at the current cursor position via `WriteCap` syscall.
-<a href=#265 id=265 data-nosnippet>265</a>    ///
-<a href=#266 id=266 data-nosnippet>266</a>    /// Uses the kernel cap path (symmetric with `ReadCap`) rather than VFS IPC.
-<a href=#267 id=267 data-nosnippet>267</a>    /// Read-only filesystems (BootFS) will return `Err(IO)` from the kernel.
-<a href=#268 id=268 data-nosnippet>268</a>    </span><span class="kw">fn </span>write(<span class="kw-2">&amp;mut </span><span class="self">self</span>, buf: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;usize, <span class="kw">crate</span>::io::OstdError&gt; {
-<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">crate</span>::syscall::sys_write_cap(<span class="self">self</span>.cap_id, buf)
-<a href=#270 id=270 data-nosnippet>270</a>            .map_err(|<span class="kw">_</span>| <span class="kw">crate</span>::io::OstdError(ViError::IO))
-<a href=#271 id=271 data-nosnippet>271</a>    }
-<a href=#272 id=272 data-nosnippet>272</a>
-<a href=#273 id=273 data-nosnippet>273</a>    <span class="kw">fn </span>flush(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::io::OstdError&gt; {
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">crate</span>::syscall::sys_sync_cap(<span class="self">self</span>.cap_id).map_err(|<span class="kw">_</span>| <span class="kw">crate</span>::io::OstdError(ViError::IO))
-<a href=#275 id=275 data-nosnippet>275</a>    }
-<a href=#276 id=276 data-nosnippet>276</a>}
-<a href=#277 id=277 data-nosnippet>277</a>
-<a href=#278 id=278 data-nosnippet>278</a><span class="comment">// ── Zero-Copy Grant I/O (Storage 2.0, Phase 02) ──────────────────────────────
-<a href=#279 id=279 data-nosnippet>279</a>
-<a href=#280 id=280 data-nosnippet>280</a></span><span class="doccomment">/// Blocking IPC call to the VFS service: encode `req`, send, receive, decode.
-<a href=#281 id=281 data-nosnippet>281</a>///
-<a href=#282 id=282 data-nosnippet>282</a>/// Uses a stack-allocated 512-byte buffer for both directions.
-<a href=#283 id=283 data-nosnippet>283</a></span><span class="kw">fn </span>vfs_call&lt;<span class="lifetime">'r</span>&gt;(
-<a href=#284 id=284 data-nosnippet>284</a>    vfs_tid: usize,
-<a href=#285 id=285 data-nosnippet>285</a>    req: <span class="kw-2">&amp;</span>VfsRequest&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#286 id=286 data-nosnippet>286</a>    resp_buf: <span class="kw-2">&amp;</span><span class="lifetime">'r </span><span class="kw-2">mut </span>[u8; <span class="number">512</span>],
-<a href=#287 id=287 data-nosnippet>287</a>) -&gt; ViResult&lt;VfsResponse&lt;<span class="lifetime">'r</span>&gt;&gt; {
-<a href=#288 id=288 data-nosnippet>288</a>    <span class="kw">let </span><span class="kw-2">mut </span>send_buf = [<span class="number">0u8</span>; <span class="number">512</span>];
-<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">crate</span>::ipc::service_call_typed_bounded(vfs_tid, req, <span class="kw-2">&amp;mut </span>send_buf, resp_buf, <span class="number">50</span>)
-<a href=#290 id=290 data-nosnippet>290</a>        .map_err(|<span class="kw">_</span>| ViError::IO)
-<a href=#291 id=291 data-nosnippet>291</a>}
-<a href=#292 id=292 data-nosnippet>292</a>
-<a href=#293 id=293 data-nosnippet>293</a><span class="doccomment">/// Read the ENTIRE file at `path` into a freshly-allocated Grant via the VFS mount
-<a href=#294 id=294 data-nosnippet>294</a>/// table (so it reaches the `/bin` cell-store overlay AND VIFS1 bootstrap cells).
-<a href=#295 id=295 data-nosnippet>295</a>/// Returns `(grant_id, len)`; the caller OWNS the grant and MUST `sys_grant_free`
-<a href=#296 id=296 data-nosnippet>296</a>/// it after use. Backs `sys_spawn_from_path`'s VFS routing — reads a cell ELF for
-<a href=#297 id=297 data-nosnippet>297</a>/// `sys_spawn_from_elf` so the kernel loader needs no disk access post-boot.
-<a href=#298 id=298 data-nosnippet>298</a>///
-<a href=#299 id=299 data-nosnippet>299</a>/// Uses operation-correlated `service_call_typed`, so input events cannot be
-<a href=#300 id=300 data-nosnippet>300</a>/// decoded as replies and provider death terminates the spawning cell's RPC.
-<a href=#301 id=301 data-nosnippet>301</a></span><span class="kw">pub fn </span>read_full_via_grant(path: <span class="kw-2">&amp;</span>str, vfs_tid: usize) -&gt; ViResult&lt;(usize, usize)&gt; {
-<a href=#302 id=302 data-nosnippet>302</a>    <span class="comment">// 1. Stat for the file size (bounds the grant).
-<a href=#303 id=303 data-nosnippet>303</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>sb = [<span class="number">0u8</span>; <span class="number">512</span>];
-<a href=#304 id=304 data-nosnippet>304</a>    <span class="kw">let </span><span class="kw-2">mut </span>rb = [<span class="number">0u8</span>; <span class="number">64</span>];
-<a href=#305 id=305 data-nosnippet>305</a>    <span class="kw">let </span>size = <span class="kw">match </span><span class="kw">crate</span>::ipc::service_call_typed::&lt;<span class="kw">_</span>, VfsResponse&gt;(
-<a href=#306 id=306 data-nosnippet>306</a>        vfs_tid,
-<a href=#307 id=307 data-nosnippet>307</a>        <span class="kw-2">&amp;</span>VfsRequest::Stat(path),
-<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw-2">&amp;mut </span>sb,
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw-2">&amp;mut </span>rb,
-<a href=#310 id=310 data-nosnippet>310</a>    ) {
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="prelude-val">Ok</span>(VfsResponse::Stat { size, is_dir }) <span class="kw">if </span>!is_dir &amp;&amp; size &gt; <span class="number">0 </span>=&gt; size <span class="kw">as </span>usize,
-<a href=#312 id=312 data-nosnippet>312</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::NotFound),
-<a href=#313 id=313 data-nosnippet>313</a>    };
-<a href=#314 id=314 data-nosnippet>314</a>    <span class="comment">// 2. Allocate a grant sized to the file; share RW so VFS can fill it.
-<a href=#315 id=315 data-nosnippet>315</a>    </span><span class="kw">let </span>grant_id = syscall::sys_grant_alloc(size).ok_or(ViError::OutOfMemory)<span class="question-mark">?</span>;
-<a href=#316 id=316 data-nosnippet>316</a>    syscall::sys_grant_share(grant_id, vfs_tid, <span class="number">2 </span><span class="comment">/* ReadWrite */</span>);
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="comment">// 3. One-shot full-file read into the grant (bounded by `max = size`).
-<a href=#318 id=318 data-nosnippet>318</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>sb2 = [<span class="number">0u8</span>; <span class="number">512</span>];
-<a href=#319 id=319 data-nosnippet>319</a>    <span class="kw">let </span><span class="kw-2">mut </span>rb2 = [<span class="number">0u8</span>; <span class="number">64</span>];
-<a href=#320 id=320 data-nosnippet>320</a>    <span class="kw">let </span>bytes = <span class="kw">match </span><span class="kw">crate</span>::ipc::service_call_typed::&lt;<span class="kw">_</span>, VfsResponse&gt;(
-<a href=#321 id=321 data-nosnippet>321</a>        vfs_tid,
-<a href=#322 id=322 data-nosnippet>322</a>        <span class="kw-2">&amp;</span>VfsRequest::ReadFileGrant {
-<a href=#323 id=323 data-nosnippet>323</a>            path,
-<a href=#324 id=324 data-nosnippet>324</a>            grant: grant_id,
-<a href=#325 id=325 data-nosnippet>325</a>            max: size,
-<a href=#326 id=326 data-nosnippet>326</a>        },
-<a href=#327 id=327 data-nosnippet>327</a>        <span class="kw-2">&amp;mut </span>sb2,
-<a href=#328 id=328 data-nosnippet>328</a>        <span class="kw-2">&amp;mut </span>rb2,
-<a href=#329 id=329 data-nosnippet>329</a>    ) {
-<a href=#330 id=330 data-nosnippet>330</a>        <span class="prelude-val">Ok</span>(VfsResponse::GrantDone { bytes }) <span class="kw">if </span>bytes &gt; <span class="number">0 </span>=&gt; bytes,
-<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">_ </span>=&gt; {
-<a href=#332 id=332 data-nosnippet>332</a>            syscall::sys_grant_free(grant_id);
-<a href=#333 id=333 data-nosnippet>333</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
-<a href=#334 id=334 data-nosnippet>334</a>        }
-<a href=#335 id=335 data-nosnippet>335</a>    };
-<a href=#336 id=336 data-nosnippet>336</a>    <span class="prelude-val">Ok</span>((grant_id, bytes))
-<a href=#337 id=337 data-nosnippet>337</a>}
-<a href=#338 id=338 data-nosnippet>338</a>
-<a href=#339 id=339 data-nosnippet>339</a><span class="doccomment">/// Write `data` through a VFS-issued file-handle ID.
-<a href=#340 id=340 data-nosnippet>340</a>///
-<a href=#341 id=341 data-nosnippet>341</a>/// Every write uses the same VFS `WriteGrant` authority path. Data is sent in
-<a href=#342 id=342 data-nosnippet>342</a>/// contiguous 4 KiB grant chunks, each acknowledged only after its commit.
-<a href=#343 id=343 data-nosnippet>343</a>/// A failure can therefore leave earlier chunks visible, just like the existing
-<a href=#344 id=344 data-nosnippet>344</a>/// append helper's chunked writes.
-<a href=#345 id=345 data-nosnippet>345</a>///
-<a href=#346 id=346 data-nosnippet>346</a>/// # F14 contract
-<a href=#347 id=347 data-nosnippet>347</a>/// The caller waits for `GrantDone` before freeing each grant, so VFS finishes
-<a href=#348 id=348 data-nosnippet>348</a>/// writing that chunk before its frames are returned to the allocator.
-<a href=#349 id=349 data-nosnippet>349</a></span><span class="kw">pub fn </span>write_all(cap_id: u64, data: <span class="kw-2">&amp;</span>[u8], vfs_tid: usize) -&gt; ViResult&lt;usize&gt; {
-<a href=#350 id=350 data-nosnippet>350</a>    <span class="kw">let </span><span class="kw-2">mut </span>total = <span class="number">0usize</span>;
-<a href=#351 id=351 data-nosnippet>351</a>    <span class="kw">for </span>chunk <span class="kw">in </span>data.chunks(<span class="number">4096</span>) {
-<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">let </span>offset = u64::try_from(total).map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
-<a href=#353 id=353 data-nosnippet>353</a>        <span class="kw">let </span>written = grant_write(cap_id, offset, chunk, vfs_tid)<span class="question-mark">?</span>;
-<a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">if </span>written != chunk.len() {
-<a href=#355 id=355 data-nosnippet>355</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
-<a href=#356 id=356 data-nosnippet>356</a>        }
-<a href=#357 id=357 data-nosnippet>357</a>        total = total.checked_add(written).ok_or(ViError::IO)<span class="question-mark">?</span>;
-<a href=#358 id=358 data-nosnippet>358</a>    }
-<a href=#359 id=359 data-nosnippet>359</a>    <span class="prelude-val">Ok</span>(total)
-<a href=#360 id=360 data-nosnippet>360</a>}
-<a href=#361 id=361 data-nosnippet>361</a>
-<a href=#362 id=362 data-nosnippet>362</a><span class="kw">fn </span>grant_write(cap_id: u64, offset: u64, data: <span class="kw-2">&amp;</span>[u8], vfs_tid: usize) -&gt; ViResult&lt;usize&gt; {
-<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>bytes = data.len();
-<a href=#364 id=364 data-nosnippet>364</a>    <span class="kw">if </span>bytes == <span class="number">0 </span>|| bytes &gt; <span class="number">4096 </span>{
-<a href=#365 id=365 data-nosnippet>365</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
-<a href=#366 id=366 data-nosnippet>366</a>    }
-<a href=#367 id=367 data-nosnippet>367</a>    <span class="kw">let </span>grant_id = syscall::sys_grant_alloc(bytes).ok_or(ViError::OutOfMemory)<span class="question-mark">?</span>;
-<a href=#368 id=368 data-nosnippet>368</a>
-<a href=#369 id=369 data-nosnippet>369</a>    <span class="comment">// Fill grant buffer BEFORE sharing — we own it exclusively here.
-<a href=#370 id=370 data-nosnippet>370</a>    // SAFETY: grant was allocated for `bytes`; ptr is valid for that range.
-<a href=#371 id=371 data-nosnippet>371</a>    </span><span class="kw">let </span>ptr = syscall::sys_grant_slice(grant_id).ok_or_else(|| {
-<a href=#372 id=372 data-nosnippet>372</a>        syscall::sys_grant_free(grant_id);
-<a href=#373 id=373 data-nosnippet>373</a>        ViError::IO
-<a href=#374 id=374 data-nosnippet>374</a>    })<span class="question-mark">?</span>;
-<a href=#375 id=375 data-nosnippet>375</a>    <span class="kw">unsafe </span>{ core::ptr::copy_nonoverlapping(data.as_ptr(), ptr, bytes) };
-<a href=#376 id=376 data-nosnippet>376</a>
-<a href=#377 id=377 data-nosnippet>377</a>    <span class="comment">// Share WriteOnly (VFS reads, can't modify).
-<a href=#378 id=378 data-nosnippet>378</a>    </span>syscall::sys_grant_share(grant_id, vfs_tid, <span class="number">1 </span><span class="comment">/* WriteOnly */</span>);
-<a href=#379 id=379 data-nosnippet>379</a>
-<a href=#380 id=380 data-nosnippet>380</a>    <span class="kw">let </span>req = VfsRequest::WriteGrant {
-<a href=#381 id=381 data-nosnippet>381</a>        cap: cap_id,
-<a href=#382 id=382 data-nosnippet>382</a>        offset,
-<a href=#383 id=383 data-nosnippet>383</a>        grant: grant_id,
-<a href=#384 id=384 data-nosnippet>384</a>        bytes,
-<a href=#385 id=385 data-nosnippet>385</a>    };
-<a href=#386 id=386 data-nosnippet>386</a>    <span class="kw">let </span><span class="kw-2">mut </span>resp_buf = [<span class="number">0u8</span>; <span class="number">512</span>];
-<a href=#387 id=387 data-nosnippet>387</a>    <span class="comment">// ipc_call blocks until VFS replies — F14 guarantees VFS drained the grant.
-<a href=#388 id=388 data-nosnippet>388</a>    </span><span class="kw">let </span>resp = vfs_call(vfs_tid, <span class="kw-2">&amp;</span>req, <span class="kw-2">&amp;mut </span>resp_buf).inspect_err(|_e| {
-<a href=#389 id=389 data-nosnippet>389</a>        syscall::sys_grant_free(grant_id);
-<a href=#390 id=390 data-nosnippet>390</a>    })<span class="question-mark">?</span>;
+<a href=#263 id=263 data-nosnippet>263</a><span class="kw">impl </span>embedded_io::Seek <span class="kw">for </span>File {
+<a href=#264 id=264 data-nosnippet>264</a>    <span class="kw">fn </span>seek(<span class="kw-2">&amp;mut </span><span class="self">self</span>, pos: embedded_io::SeekFrom) -&gt; <span class="prelude-ty">Result</span>&lt;u64, <span class="kw">crate</span>::io::OstdError&gt; {
+<a href=#265 id=265 data-nosnippet>265</a>        <span class="kw">let </span>(offset, whence) = <span class="kw">match </span>pos {
+<a href=#266 id=266 data-nosnippet>266</a>            embedded_io::SeekFrom::Start(n) =&gt; (n <span class="kw">as </span>i64, <span class="number">0u8</span>),
+<a href=#267 id=267 data-nosnippet>267</a>            embedded_io::SeekFrom::Current(n) =&gt; (n, <span class="number">1u8</span>),
+<a href=#268 id=268 data-nosnippet>268</a>            embedded_io::SeekFrom::End(n) =&gt; (n, <span class="number">2u8</span>),
+<a href=#269 id=269 data-nosnippet>269</a>        };
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">crate</span>::syscall::sys_seek_cap(<span class="self">self</span>.cap_id, offset, whence)
+<a href=#271 id=271 data-nosnippet>271</a>            .map_err(|<span class="kw">_</span>| <span class="kw">crate</span>::io::OstdError(ViError::IO))
+<a href=#272 id=272 data-nosnippet>272</a>    }
+<a href=#273 id=273 data-nosnippet>273</a>}
+<a href=#274 id=274 data-nosnippet>274</a>
+<a href=#275 id=275 data-nosnippet>275</a><span class="kw">impl </span>embedded_io::Write <span class="kw">for </span>File {
+<a href=#276 id=276 data-nosnippet>276</a>    <span class="doccomment">/// Write `buf` into the file at the current cursor position via `WriteCap` syscall.
+<a href=#277 id=277 data-nosnippet>277</a>    ///
+<a href=#278 id=278 data-nosnippet>278</a>    /// Uses the kernel cap path (symmetric with `ReadCap`) rather than VFS IPC.
+<a href=#279 id=279 data-nosnippet>279</a>    /// Read-only filesystems (BootFS) will return `Err(IO)` from the kernel.
+<a href=#280 id=280 data-nosnippet>280</a>    </span><span class="kw">fn </span>write(<span class="kw-2">&amp;mut </span><span class="self">self</span>, buf: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;usize, <span class="kw">crate</span>::io::OstdError&gt; {
+<a href=#281 id=281 data-nosnippet>281</a>        <span class="kw">crate</span>::syscall::sys_write_cap(<span class="self">self</span>.cap_id, buf)
+<a href=#282 id=282 data-nosnippet>282</a>            .map_err(|<span class="kw">_</span>| <span class="kw">crate</span>::io::OstdError(ViError::IO))
+<a href=#283 id=283 data-nosnippet>283</a>    }
+<a href=#284 id=284 data-nosnippet>284</a>
+<a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">fn </span>flush(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::io::OstdError&gt; {
+<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">crate</span>::syscall::sys_sync_cap(<span class="self">self</span>.cap_id).map_err(|<span class="kw">_</span>| <span class="kw">crate</span>::io::OstdError(ViError::IO))
+<a href=#287 id=287 data-nosnippet>287</a>    }
+<a href=#288 id=288 data-nosnippet>288</a>}
+<a href=#289 id=289 data-nosnippet>289</a>
+<a href=#290 id=290 data-nosnippet>290</a><span class="comment">// ── Zero-Copy Grant I/O (Storage 2.0, Phase 02) ──────────────────────────────
+<a href=#291 id=291 data-nosnippet>291</a>
+<a href=#292 id=292 data-nosnippet>292</a></span><span class="doccomment">/// Blocking IPC call to the VFS service: encode `req`, send, receive, decode.
+<a href=#293 id=293 data-nosnippet>293</a>///
+<a href=#294 id=294 data-nosnippet>294</a>/// Uses a stack-allocated 512-byte buffer for both directions.
+<a href=#295 id=295 data-nosnippet>295</a></span><span class="kw">fn </span>vfs_call&lt;<span class="lifetime">'r</span>&gt;(
+<a href=#296 id=296 data-nosnippet>296</a>    vfs_tid: usize,
+<a href=#297 id=297 data-nosnippet>297</a>    req: <span class="kw-2">&amp;</span>VfsRequest&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#298 id=298 data-nosnippet>298</a>    resp_buf: <span class="kw-2">&amp;</span><span class="lifetime">'r </span><span class="kw-2">mut </span>[u8; <span class="number">512</span>],
+<a href=#299 id=299 data-nosnippet>299</a>) -&gt; ViResult&lt;VfsResponse&lt;<span class="lifetime">'r</span>&gt;&gt; {
+<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">let </span><span class="kw-2">mut </span>send_buf = [<span class="number">0u8</span>; <span class="number">512</span>];
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="kw">crate</span>::ipc::service_call_typed_bounded(vfs_tid, req, <span class="kw-2">&amp;mut </span>send_buf, resp_buf, <span class="number">50</span>)
+<a href=#302 id=302 data-nosnippet>302</a>        .map_err(|<span class="kw">_</span>| ViError::IO)
+<a href=#303 id=303 data-nosnippet>303</a>}
+<a href=#304 id=304 data-nosnippet>304</a>
+<a href=#305 id=305 data-nosnippet>305</a><span class="doccomment">/// Read the ENTIRE file at `path` into a freshly-allocated Grant via the VFS mount
+<a href=#306 id=306 data-nosnippet>306</a>/// table (so it reaches the `/bin` cell-store overlay AND VIFS1 bootstrap cells).
+<a href=#307 id=307 data-nosnippet>307</a>/// Returns `(grant_id, len)`; the caller OWNS the grant and MUST `sys_grant_free`
+<a href=#308 id=308 data-nosnippet>308</a>/// it after use. Backs `sys_spawn_from_path`'s VFS routing — reads a cell ELF for
+<a href=#309 id=309 data-nosnippet>309</a>/// `sys_spawn_from_elf` so the kernel loader needs no disk access post-boot.
+<a href=#310 id=310 data-nosnippet>310</a>///
+<a href=#311 id=311 data-nosnippet>311</a>/// Uses operation-correlated `service_call_typed`, so input events cannot be
+<a href=#312 id=312 data-nosnippet>312</a>/// decoded as replies and provider death terminates the spawning cell's RPC.
+<a href=#313 id=313 data-nosnippet>313</a></span><span class="kw">pub fn </span>read_full_via_grant(path: <span class="kw-2">&amp;</span>str, vfs_tid: usize) -&gt; ViResult&lt;(usize, usize)&gt; {
+<a href=#314 id=314 data-nosnippet>314</a>    <span class="comment">// 1. Stat for the file size (bounds the grant).
+<a href=#315 id=315 data-nosnippet>315</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>sb = [<span class="number">0u8</span>; <span class="number">512</span>];
+<a href=#316 id=316 data-nosnippet>316</a>    <span class="kw">let </span><span class="kw-2">mut </span>rb = [<span class="number">0u8</span>; <span class="number">64</span>];
+<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">let </span>size = <span class="kw">match </span><span class="kw">crate</span>::ipc::service_call_typed::&lt;<span class="kw">_</span>, VfsResponse&gt;(
+<a href=#318 id=318 data-nosnippet>318</a>        vfs_tid,
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw-2">&amp;</span>VfsRequest::Stat(path),
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw-2">&amp;mut </span>sb,
+<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw-2">&amp;mut </span>rb,
+<a href=#322 id=322 data-nosnippet>322</a>    ) {
+<a href=#323 id=323 data-nosnippet>323</a>        <span class="prelude-val">Ok</span>(VfsResponse::Stat { size, is_dir }) <span class="kw">if </span>!is_dir &amp;&amp; size &gt; <span class="number">0 </span>=&gt; size <span class="kw">as </span>usize,
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::NotFound),
+<a href=#325 id=325 data-nosnippet>325</a>    };
+<a href=#326 id=326 data-nosnippet>326</a>    <span class="comment">// 2. Allocate a grant sized to the file; share RW so VFS can fill it.
+<a href=#327 id=327 data-nosnippet>327</a>    </span><span class="kw">let </span>grant_id = syscall::sys_grant_alloc(size).ok_or(ViError::OutOfMemory)<span class="question-mark">?</span>;
+<a href=#328 id=328 data-nosnippet>328</a>    syscall::sys_grant_share(grant_id, vfs_tid, <span class="number">2 </span><span class="comment">/* ReadWrite */</span>);
+<a href=#329 id=329 data-nosnippet>329</a>    <span class="comment">// 3. One-shot full-file read into the grant (bounded by `max = size`).
+<a href=#330 id=330 data-nosnippet>330</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>sb2 = [<span class="number">0u8</span>; <span class="number">512</span>];
+<a href=#331 id=331 data-nosnippet>331</a>    <span class="kw">let </span><span class="kw-2">mut </span>rb2 = [<span class="number">0u8</span>; <span class="number">64</span>];
+<a href=#332 id=332 data-nosnippet>332</a>    <span class="kw">let </span>bytes = <span class="kw">match </span><span class="kw">crate</span>::ipc::service_call_typed::&lt;<span class="kw">_</span>, VfsResponse&gt;(
+<a href=#333 id=333 data-nosnippet>333</a>        vfs_tid,
+<a href=#334 id=334 data-nosnippet>334</a>        <span class="kw-2">&amp;</span>VfsRequest::ReadFileGrant {
+<a href=#335 id=335 data-nosnippet>335</a>            path,
+<a href=#336 id=336 data-nosnippet>336</a>            grant: grant_id,
+<a href=#337 id=337 data-nosnippet>337</a>            max: size,
+<a href=#338 id=338 data-nosnippet>338</a>        },
+<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw-2">&amp;mut </span>sb2,
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw-2">&amp;mut </span>rb2,
+<a href=#341 id=341 data-nosnippet>341</a>    ) {
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="prelude-val">Ok</span>(VfsResponse::GrantDone { bytes }) <span class="kw">if </span>bytes &gt; <span class="number">0 </span>=&gt; bytes,
+<a href=#343 id=343 data-nosnippet>343</a>        <span class="kw">_ </span>=&gt; {
+<a href=#344 id=344 data-nosnippet>344</a>            syscall::sys_grant_free(grant_id);
+<a href=#345 id=345 data-nosnippet>345</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
+<a href=#346 id=346 data-nosnippet>346</a>        }
+<a href=#347 id=347 data-nosnippet>347</a>    };
+<a href=#348 id=348 data-nosnippet>348</a>    <span class="prelude-val">Ok</span>((grant_id, bytes))
+<a href=#349 id=349 data-nosnippet>349</a>}
+<a href=#350 id=350 data-nosnippet>350</a>
+<a href=#351 id=351 data-nosnippet>351</a><span class="doccomment">/// Write `data` through a VFS-issued file-handle ID.
+<a href=#352 id=352 data-nosnippet>352</a>///
+<a href=#353 id=353 data-nosnippet>353</a>/// Every write uses the same VFS `WriteGrant` authority path. Data is sent in
+<a href=#354 id=354 data-nosnippet>354</a>/// contiguous 4 KiB grant chunks, each acknowledged only after its commit.
+<a href=#355 id=355 data-nosnippet>355</a>/// A failure can therefore leave earlier chunks visible, just like the existing
+<a href=#356 id=356 data-nosnippet>356</a>/// append helper's chunked writes.
+<a href=#357 id=357 data-nosnippet>357</a>///
+<a href=#358 id=358 data-nosnippet>358</a>/// # F14 contract
+<a href=#359 id=359 data-nosnippet>359</a>/// The caller waits for `GrantDone` before freeing each grant, so VFS finishes
+<a href=#360 id=360 data-nosnippet>360</a>/// writing that chunk before its frames are returned to the allocator.
+<a href=#361 id=361 data-nosnippet>361</a></span><span class="kw">pub fn </span>write_all(cap_id: u64, data: <span class="kw-2">&amp;</span>[u8], vfs_tid: usize) -&gt; ViResult&lt;usize&gt; {
+<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">let </span><span class="kw-2">mut </span>total = <span class="number">0usize</span>;
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">for </span>chunk <span class="kw">in </span>data.chunks(<span class="number">4096</span>) {
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="kw">let </span>offset = u64::try_from(total).map_err(|<span class="kw">_</span>| ViError::IO)<span class="question-mark">?</span>;
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="kw">let </span>written = grant_write(cap_id, offset, chunk, vfs_tid)<span class="question-mark">?</span>;
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">if </span>written != chunk.len() {
+<a href=#367 id=367 data-nosnippet>367</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
+<a href=#368 id=368 data-nosnippet>368</a>        }
+<a href=#369 id=369 data-nosnippet>369</a>        total = total.checked_add(written).ok_or(ViError::IO)<span class="question-mark">?</span>;
+<a href=#370 id=370 data-nosnippet>370</a>    }
+<a href=#371 id=371 data-nosnippet>371</a>    <span class="prelude-val">Ok</span>(total)
+<a href=#372 id=372 data-nosnippet>372</a>}
+<a href=#373 id=373 data-nosnippet>373</a>
+<a href=#374 id=374 data-nosnippet>374</a><span class="kw">fn </span>grant_write(cap_id: u64, offset: u64, data: <span class="kw-2">&amp;</span>[u8], vfs_tid: usize) -&gt; ViResult&lt;usize&gt; {
+<a href=#375 id=375 data-nosnippet>375</a>    <span class="kw">let </span>bytes = data.len();
+<a href=#376 id=376 data-nosnippet>376</a>    <span class="kw">if </span>bytes == <span class="number">0 </span>|| bytes &gt; <span class="number">4096 </span>{
+<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(ViError::IO);
+<a href=#378 id=378 data-nosnippet>378</a>    }
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">let </span>grant_id = syscall::sys_grant_alloc(bytes).ok_or(ViError::OutOfMemory)<span class="question-mark">?</span>;
+<a href=#380 id=380 data-nosnippet>380</a>
+<a href=#381 id=381 data-nosnippet>381</a>    <span class="comment">// Fill grant buffer BEFORE sharing — we own it exclusively here.
+<a href=#382 id=382 data-nosnippet>382</a>    // SAFETY: grant was allocated for `bytes`; ptr is valid for that range.
+<a href=#383 id=383 data-nosnippet>383</a>    </span><span class="kw">let </span>ptr = syscall::sys_grant_slice(grant_id).ok_or_else(|| {
+<a href=#384 id=384 data-nosnippet>384</a>        syscall::sys_grant_free(grant_id);
+<a href=#385 id=385 data-nosnippet>385</a>        ViError::IO
+<a href=#386 id=386 data-nosnippet>386</a>    })<span class="question-mark">?</span>;
+<a href=#387 id=387 data-nosnippet>387</a>    <span class="kw">unsafe </span>{ core::ptr::copy_nonoverlapping(data.as_ptr(), ptr, bytes) };
+<a href=#388 id=388 data-nosnippet>388</a>
+<a href=#389 id=389 data-nosnippet>389</a>    <span class="comment">// Share WriteOnly (VFS reads, can't modify).
+<a href=#390 id=390 data-nosnippet>390</a>    </span>syscall::sys_grant_share(grant_id, vfs_tid, <span class="number">1 </span><span class="comment">/* WriteOnly */</span>);
 <a href=#391 id=391 data-nosnippet>391</a>
-<a href=#392 id=392 data-nosnippet>392</a>    syscall::sys_grant_free(grant_id);
-<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">match </span>resp {
-<a href=#394 id=394 data-nosnippet>394</a>        VfsResponse::GrantDone { bytes: written } <span class="kw">if </span>written == bytes =&gt; <span class="prelude-val">Ok</span>(written),
-<a href=#395 id=395 data-nosnippet>395</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">Err</span>(ViError::IO),
-<a href=#396 id=396 data-nosnippet>396</a>    }
-<a href=#397 id=397 data-nosnippet>397</a>}
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">let </span>req = VfsRequest::WriteGrant {
+<a href=#393 id=393 data-nosnippet>393</a>        cap: cap_id,
+<a href=#394 id=394 data-nosnippet>394</a>        offset,
+<a href=#395 id=395 data-nosnippet>395</a>        grant: grant_id,
+<a href=#396 id=396 data-nosnippet>396</a>        bytes,
+<a href=#397 id=397 data-nosnippet>397</a>    };
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">let </span><span class="kw-2">mut </span>resp_buf = [<span class="number">0u8</span>; <span class="number">512</span>];
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="comment">// ipc_call blocks until VFS replies — F14 guarantees VFS drained the grant.
+<a href=#400 id=400 data-nosnippet>400</a>    </span><span class="kw">let </span>resp = vfs_call(vfs_tid, <span class="kw-2">&amp;</span>req, <span class="kw-2">&amp;mut </span>resp_buf).inspect_err(|_e| {
+<a href=#401 id=401 data-nosnippet>401</a>        syscall::sys_grant_free(grant_id);
+<a href=#402 id=402 data-nosnippet>402</a>    })<span class="question-mark">?</span>;
+<a href=#403 id=403 data-nosnippet>403</a>
+<a href=#404 id=404 data-nosnippet>404</a>    syscall::sys_grant_free(grant_id);
+<a href=#405 id=405 data-nosnippet>405</a>    <span class="kw">match </span>resp {
+<a href=#406 id=406 data-nosnippet>406</a>        VfsResponse::GrantDone { bytes: written } <span class="kw">if </span>written == bytes =&gt; <span class="prelude-val">Ok</span>(written),
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">Err</span>(ViError::IO),
+<a href=#408 id=408 data-nosnippet>408</a>    }
+<a href=#409 id=409 data-nosnippet>409</a>}
+<a href=#410 id=410 data-nosnippet>410</a>
+<a href=#411 id=411 data-nosnippet>411</a><span class="attr">#[cfg(test)]
+<a href=#412 id=412 data-nosnippet>412</a></span><span class="kw">mod </span>append_chunk_tests {
+<a href=#413 id=413 data-nosnippet>413</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#414 id=414 data-nosnippet>414</a>    <span class="kw">use </span>wire::ipc::encode;
+<a href=#415 id=415 data-nosnippet>415</a>
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="attr">#[test]
+<a href=#417 id=417 data-nosnippet>417</a>    </span><span class="kw">fn </span>a_full_append_and_its_path_fit_one_ipc_frame() {
+<a href=#418 id=418 data-nosnippet>418</a>        <span class="kw">let </span><span class="kw-2">mut </span>frame = <span class="macro">alloc::vec!</span>[<span class="number">0u8</span>; IPC_BUF_SIZE];
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw">for </span>path_len <span class="kw">in </span>[<span class="number">1</span>, <span class="number">96</span>, <span class="number">97</span>, <span class="number">127</span>, <span class="number">128</span>, <span class="number">900</span>, <span class="number">2000</span>, <span class="number">4000</span>] {
+<a href=#420 id=420 data-nosnippet>420</a>            <span class="kw">let </span>path = <span class="string">"p"</span>.repeat(path_len);
+<a href=#421 id=421 data-nosnippet>421</a>            <span class="kw">let </span>content = <span class="macro">alloc::vec!</span>[<span class="number">0xA5u8</span>; append_chunk_len(path_len)];
+<a href=#422 id=422 data-nosnippet>422</a>            <span class="kw">let </span>req = VfsRequest::Append {
+<a href=#423 id=423 data-nosnippet>423</a>                path: <span class="kw-2">&amp;</span>path,
+<a href=#424 id=424 data-nosnippet>424</a>                content: <span class="kw-2">&amp;</span>content,
+<a href=#425 id=425 data-nosnippet>425</a>            };
+<a href=#426 id=426 data-nosnippet>426</a>            <span class="macro">assert!</span>(encode(<span class="kw-2">&amp;</span>req, <span class="kw-2">&amp;mut </span>frame).is_ok(), <span class="string">"path {path_len}"</span>);
+<a href=#427 id=427 data-nosnippet>427</a>        }
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="macro">assert_eq!</span>(append_chunk_len(<span class="number">40</span>), APPEND_CHUNK_MAX);
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="macro">assert_eq!</span>(append_chunk_len(IPC_BUF_SIZE), <span class="number">0</span>);
+<a href=#430 id=430 data-nosnippet>430</a>    }
+<a href=#431 id=431 data-nosnippet>431</a>}
 </code></pre></div></section></main></body></html>
