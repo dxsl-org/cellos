@@ -892,6 +892,41 @@ pub fn terminal_read_line(prompt: &str, history: &[String]) -> Result<Option<Str
     }
 }
 
+/// `sh -s` under a frontend (an SSH `exec` too long for the launch argv): the command
+/// line is the first bracketed paste of the session's input, at most `max` bytes. Text
+/// and keys before it are ignored; `Ok(None)` on end of input or Ctrl-C before the paste
+/// completed, `Err(Status::QuotaExceeded)` for a longer paste.
+pub fn terminal_read_paste(max: usize) -> Result<Option<String>, Status> {
+    let mut line = String::new();
+    let mut inside = false;
+    loop {
+        let event = {
+            let mut slot = SERIAL_SESSION.lock();
+            ScrubbedEvent(
+                slot.as_mut()
+                    .ok_or(Status::WrongSession)?
+                    .next_event(u64::MAX)?,
+            )
+        };
+        match &event.0.kind {
+            EventKind::PasteBegin => inside = true,
+            EventKind::Text(text) if inside => {
+                if line.len() + text.len() > max {
+                    ostd::session::zeroize_string(&mut line);
+                    return Err(Status::QuotaExceeded);
+                }
+                line.push_str(text);
+            }
+            EventKind::PasteEnd if inside => return Ok(Some(line)),
+            EventKind::Interrupt | EventKind::Eof => {
+                ostd::session::zeroize_string(&mut line);
+                return Ok(None);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Width used to lay out completion lists.
 fn screen_cols() -> usize {
     terminal_cols().clamp(20, 512)

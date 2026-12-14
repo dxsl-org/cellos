@@ -286,6 +286,10 @@ pub enum Launch {
     /// A terminal frontend with `["sh", "-c", LINE]`: the frontend shell runs LINE once
     /// and exits with its status.
     ShellCommand,
+    /// A terminal frontend with `["sh", "-s"]`: the frontend shell takes its command
+    /// line from the first bracketed paste of its input (an SSH `exec` longer than the
+    /// launch argv holds), runs it once and exits; later input stays the commands' stdin.
+    ShellStdin,
     /// A terminal frontend with any other argv: 2 on the holder's stderr writer.
     FrontendArgv,
     /// `["sh", …]` without a frontend: 125, the shell needs a terminal.
@@ -312,6 +316,7 @@ pub fn classify<S: AsRef<str>>(frontend: bool, argv: &[S]) -> Launch {
         return match (first, argv.len()) {
             (None, _) | (Some("sh"), 1) => Launch::Shell,
             (Some("sh"), 3) if argv[1].as_ref() == "-c" => Launch::ShellCommand,
+            (Some("sh"), 2) if argv[1].as_ref() == "-s" => Launch::ShellStdin,
             _ => Launch::FrontendArgv,
         };
     }
@@ -400,7 +405,9 @@ pub fn prefixed<S: AsRef<str>>(argv: &[S]) -> Prefixed {
             text: unknown_message(name),
         },
         // `classify(false, …)` never answers with a frontend decision.
-        Launch::Shell | Launch::ShellCommand | Launch::FrontendArgv => refuse(String::from(USAGE)),
+        Launch::Shell | Launch::ShellCommand | Launch::ShellStdin | Launch::FrontendArgv => {
+            refuse(String::from(USAGE))
+        }
     }
 }
 
@@ -510,7 +517,9 @@ mod runtime {
             }
             Launch::Run => run_command(context, argv),
             // `main` handles these before a one-shot exists.
-            Launch::Ssh | Launch::Shell | Launch::ShellCommand => REFUSED_STATUS,
+            Launch::Ssh | Launch::Shell | Launch::ShellCommand | Launch::ShellStdin => {
+                REFUSED_STATUS
+            }
         };
         let (status, report) = final_status(status, state::oneshot_stdout_failure());
         if report {
@@ -674,6 +683,9 @@ mod tests {
         assert_eq!(classify(true, &["sh"]), Launch::Shell);
         assert_eq!(classify(true, &["sh", "-c"]), Launch::FrontendArgv);
         assert_eq!(classify(true, &["sh", "-c", "ls /"]), Launch::ShellCommand);
+        assert_eq!(classify(true, &["sh", "-s"]), Launch::ShellStdin);
+        assert_eq!(classify(true, &["sh", "-s", "x"]), Launch::FrontendArgv);
+        assert_eq!(classify(false, &["sh", "-s"]), Launch::NeedsTerminal);
         assert_eq!(classify(true, &["sh", "-x", "ls /"]), Launch::FrontendArgv);
         assert_eq!(
             classify(true, &["sh", "-c", "ls", "x"]),

@@ -170,12 +170,14 @@ fn cellbox_main() {
                 oneshot::Launch::Ssh => {
                     ostd::syscall::sys_exit(ssh::run_child(&context) as u32 as usize)
                 }
-                oneshot::Launch::Shell => run_frontend_shell(&context, None),
+                oneshot::Launch::Shell => run_frontend_shell(&context, FrontendRun::Prompt),
                 // `sh -c LINE` under a frontend (an SSH `exec` request).
                 oneshot::Launch::ShellCommand => {
                     let line = argv[2].clone();
-                    run_frontend_shell(&context, Some(line))
+                    run_frontend_shell(&context, FrontendRun::Line(line))
                 }
+                // `sh -s`: an `exec` line too long for argv arrives as a paste.
+                oneshot::Launch::ShellStdin => run_frontend_shell(&context, FrontendRun::Paste),
                 launch => {
                     let status = oneshot::run(&context, launch, &argv);
                     ostd::syscall::sys_exit(status as u32 as usize)
@@ -195,18 +197,27 @@ fn cellbox_main() {
     }
 }
 
+/// What a frontend shell runs.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+enum FrontendRun {
+    /// The prompt loop.
+    Prompt,
+    /// One command line from argv (`sh -c LINE`).
+    Line(alloc::string::String),
+    /// One command line from the first bracketed paste of the input (`sh -s`).
+    Paste,
+}
+
 /// A context carrying an input frontend (a GUI Terminal or another `FrontendHost`
 /// launched this shell with `sh`) makes the shell create and control its own session for
 /// that frontend and run the serial controller path, relaying output to the holder's
 /// writers: it never calls `create_serial`, never touches the physical UART and never
 /// reads legacy fd 0. A context that cannot be bound is refused, not downgraded to the
-/// serial path. With `command` the shell runs that one line instead of the prompt loop and
-/// exits with its status (`$?`, or the `exit` code it asked for).
+/// serial path. With a command line ([`FrontendRun::Line`], [`FrontendRun::Paste`]) the
+/// shell runs that one line instead of the prompt loop and exits with its status (`$?`,
+/// or the `exit` code it asked for).
 #[cfg(all(not(test), not(feature = "shell_test")))]
-fn run_frontend_shell(
-    context: &ostd::child_context::ChildContext,
-    command: Option<alloc::string::String>,
-) {
+fn run_frontend_shell(context: &ostd::child_context::ChildContext, run: FrontendRun) {
     let _ = ostd::syscall::sys_log("shell: starting\n");
     match context_session::open(context) {
         Ok(launch) => {
@@ -217,13 +228,24 @@ fn run_frontend_shell(
                     status
                 ));
             }
-            let result = match command {
-                Some(line) => {
+            let result = match run {
+                FrontendRun::Line(line) => {
                     // One command line (an SSH `exec`): nobody reads a pager screen.
                     pager::set_passthrough();
                     run_command_line(line)
                 }
-                None => run_session_loop(),
+                FrontendRun::Paste => {
+                    pager::set_passthrough();
+                    match executor::terminal_read_paste(wire::session::PASTE_MAX) {
+                        Ok(Some(line)) => run_command_line(line),
+                        Ok(None) => {
+                            let _ = executor::close_session();
+                            ostd::syscall::sys_exit(130)
+                        }
+                        Err(status) => Err(status),
+                    }
+                }
+                FrontendRun::Prompt => run_session_loop(),
             };
             if let Err(status) = result {
                 let _ = ostd::syscall::sys_log(&alloc::format!(

@@ -1,7 +1,8 @@
 //! The shell a session channel hosts: a [`FrontendHost`] of the Ssh kind running the
-//! real `/bin/cellbox sh` (or `sh -c LINE` for `exec`). The SSH client's terminal bytes
-//! are decoded into the same logical keys and text the GUI Terminal submits; the shell's
-//! two output rings are drained back into the channel by the reactor.
+//! real `/bin/cellbox sh` (or `sh -c LINE` for `exec`; `sh -s` with LINE as the first
+//! bracketed paste when LINE is longer than the launch argv holds). The SSH client's
+//! terminal bytes are decoded into the same logical keys and text the GUI Terminal
+//! submits; the shell's two output rings are drained back into the channel by the reactor.
 //!
 //! Needs a kernel built with `dev-sshd-shell` (the `sshd -> /bin/cellbox` edge); without
 //! it [`Remote::start`] fails and the channel reports exit status 127.
@@ -38,8 +39,17 @@ impl Remote {
     /// Launch the shell and wait until it attached this frontend.
     pub fn start(command: Option<&str>, rows: u16, cols: u16) -> Result<Self, Status> {
         let mut host = FrontendHost::open_ssh(rows, cols)?;
+        let mut pending = VecDeque::new();
         let launched = match command {
-            Some(line) => host.launch(SHELL, &["sh", "-c", line], &[]),
+            Some(line) if line.len() <= crate::connection::ARGV_COMMAND => {
+                host.launch(SHELL, &["sh", "-c", line], &[])
+            }
+            // Too long for argv: the line is the first input the shell reads, ahead of
+            // anything the client sends on stdin.
+            Some(line) => {
+                pending.push_back(KeyAction::Paste(alloc::string::String::from(line)));
+                host.launch(SHELL, &["sh", "-s"], &[])
+            }
             None => host.launch(SHELL, &["sh"], &[]),
         };
         launched?;
@@ -53,7 +63,7 @@ impl Remote {
         Ok(Self {
             host,
             decoder: Decoder::new(),
-            pending: VecDeque::new(),
+            pending,
             eof: false,
             eof_sent: false,
         })

@@ -38,9 +38,18 @@ const DATA_CHUNK: usize = 16 * 1024;
 /// Shell output held for the client's window; the reactor stops draining the shell
 /// while it is full.
 pub const OUTPUT_LIMIT: usize = 64 * 1024;
-/// Longest `exec` command line: the shell's launch argv (`sh`, `-c`, LINE) is bounded
-/// at 512 bytes by the launch context.
-pub const MAX_COMMAND: usize = 480;
+/// Longest `exec` command line passed as the shell's launch argv (`sh`, `-c`, LINE),
+/// which the launch context bounds at 512 bytes. A longer one starts `sh -s` and reaches
+/// the shell as the first bracketed paste of its input (`remote`).
+pub const ARGV_COMMAND: usize = 480;
+/// Longest `exec` command line: the dev flavour (`dev-sshd-sftp`) takes up to 32 KiB
+/// through `sh -s` (below the 64 KiB paste bound and the 35000-byte packet); otherwise
+/// only what fits argv.
+pub const MAX_COMMAND: usize = if cfg!(feature = "dev-sshd-sftp") {
+    32 * 1024
+} else {
+    ARGV_COMMAND
+};
 /// Terminal size of an `exec` without `pty-req`.
 pub const DEFAULT_ROWS: u16 = 24;
 pub const DEFAULT_COLS: u16 = 80;
@@ -321,7 +330,11 @@ impl SshSession {
             }
             b"exec" if idle => {
                 let command = r.read_utf8_string().ok_or(MALFORMED)?.trim();
-                if command.is_empty() || command.len() > MAX_COMMAND {
+                // A line past argv travels as a paste: refuse what a paste cannot carry
+                // (control bytes other than tab and line ends) now, not in the shell.
+                let pasteable = command.len() <= ARGV_COMMAND
+                    || wire::session::validate_paste(command.as_bytes()).is_ok();
+                if command.is_empty() || command.len() > MAX_COMMAND || !pasteable {
                     false
                 } else {
                     self.start(Some(String::from(command)), want_reply);

@@ -290,6 +290,39 @@ fn refused_requests_and_bounds() {
     assert_eq!(replies[0][0], crate::ssh_packet::SSH_MSG_DISCONNECT);
 }
 
+/// P5: the dev flavour takes an `exec` line longer than the launch argv (it reaches the
+/// shell through `sh -s`); the default one refuses it.
+#[test]
+fn an_exec_line_longer_than_argv_needs_the_dev_flavour() {
+    let mut s = active();
+    open(&mut s, 1 << 20, 32768);
+    let long = String::from("echo ") + &"y".repeat(ARGV_COMMAND);
+    let replies = s.dispatch(&exec(&long));
+    if cfg!(feature = "dev-sshd-sftp") {
+        assert!(replies.is_empty());
+        assert_eq!(
+            s.take_actions(),
+            [ShellAction::Start {
+                command: Some(long),
+                rows: DEFAULT_ROWS,
+                cols: DEFAULT_COLS,
+            }]
+        );
+    } else {
+        assert_eq!(replies, [vec![SSH_MSG_CHANNEL_FAILURE, 0, 0, 0, 9]]);
+        assert!(s.take_actions().is_empty());
+    }
+    // An escape byte cannot travel as a paste: refused in every flavour.
+    let mut s = active();
+    open(&mut s, 1 << 20, 32768);
+    let escaped = String::from("echo \u{1b}[1m") + &"y".repeat(ARGV_COMMAND);
+    assert_eq!(
+        s.dispatch(&exec(&escaped)),
+        [vec![SSH_MSG_CHANNEL_FAILURE, 0, 0, 0, 9]]
+    );
+    assert!(s.take_actions().is_empty());
+}
+
 #[test]
 fn output_waits_for_the_client_window_and_the_trailer_follows_it() {
     let mut s = active();
