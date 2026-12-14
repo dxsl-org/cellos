@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["base_name","cmd_chmod","cmd_gunzip","cmd_gzip","cmd_gzip_as","cmd_ln","cmd_readlink","cmd_tar","cmd_zcat","collect","ensure_dir","extract","fail","join","read_archive","read_archive_raw","read_input","why"]};
+window.SIDEBAR_ITEMS = {"constant":["CHMOD_TREE_MAX"],"fn":["base_name","chmod_one","chmod_tree","cmd_chmod","cmd_gunzip","cmd_gzip","cmd_gzip_as","cmd_ln","cmd_readlink","cmd_tar","cmd_zcat","collect","ensure_dir","extract","fail","join","read_archive","read_archive_raw","read_input","why"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["may_alias","may_alias_within","parent_of","set_times_file","symlink_file","truncate_file","unlink_file","write_file"]};
+window.SIDEBAR_ITEMS = {"fn":["may_alias","may_alias_within","parent_of","set_mode_file","set_times_file","symlink_file","truncate_file","unlink_file","write_file"]};
