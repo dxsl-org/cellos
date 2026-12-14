@@ -67,7 +67,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   data, flow control hai chiều, `exit-status`/`exit-signal`, `onlcr` khi có pty. Docs: security-model KL5.
   Smoke QEMU RV64 (2026-12-09, `scripts/build-dev-sshd-image.sh`): `ssh exec` (echo, `false`→1, pipe builtin,
   stderr + mã lỗi, redirect lệnh ngoài), `ssh -tt` shell có pty, key lạ bị từ chối (255) đều PASS.
-  Còn mở: `env` bị từ chối; vẫn một kết nối một lúc; assembler x86 vẫn cấm `/bin/sshd`.
+  Còn mở: assembler x86 vẫn cấm `/bin/sshd`. (`env`: P2.6/B6; nhiều kết nối: P5, chỉ bản dev.)
   Đã sửa (2026-12-10): `ssh host cmd < /dev/null` với lệnh ngoài không còn `BrokenPipe` (input cho launch sau
   EndInput, stdin của con đọc EOF ngay, shell giữ EOF khi lấy lại foreground); `exec` ngắn không còn thỉnh thoảng
   `exec request failed` (sshd coi frontend `Closed` trong lúc chờ attach là shell đã chạy xong, lấy output + status).
@@ -76,7 +76,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `260712-1000-cell-package-distribution/pkg-v0-sandbox.md`):** `pkg install FILE [NAME] | remove | list | info`
   cài vào sandbox `/data/bin/` (ceiling rỗng: không mạng/thiết bị/ghi file), kiểm cấu trúc ELF/manifest/arch
   trước khi ghi, giữ `.prev`; tìm lệnh `/bin/NAME` trước rồi mới `/data/bin/NAME`. Không đổi kernel/ABI/VFS.
-  Còn mở (vẫn lock 0024): ghi `/bin`, gói có quyền, upgrade service, nguồn HTTP; chưa smoke QEMU.
+  Còn mở (vẫn lock 0024): ghi `/bin`, gói có quyền, upgrade service, nguồn HTTP. Smoke QEMU: xem B8.
 - [x] **B3 chép file vào/ra (2026-12-09, sshd feature dev `dev-sshd-sftp`):** subsystem SFTP v3
   (`sftp.rs` pure protocol + `sftp_vfs.rs`), OpenSSH `sftp`/`scp` chạy được: open/read/write tuần tự/close,
   stat, ls, mkdir, rm, rmdir, rename. Danh tính sshd + luật VFS; `/srv/sshd` bị chặn trước VFS. Docs: KL5.
@@ -124,7 +124,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `/bin/cat` (sys-tools) đọc boot image rồi VFS qua handle từ cwd grant (`/data`, path tương đối, `..`), không path
   hoặc `-` thì đọc stdin; path ngoài cwd báo "outside the working directory". Smoke QEMU 19 ca PASS.
   Từ 2026-12-13 in lần lượt mọi đối số (`cat a b c`, `-` xen giữa), path lỗi báo rồi in tiếp, status cao nhất.
-- [ ] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
+- [x] **B5 chạy nền `&` lệnh ngoài:** xong phần lõi (`cells/tools/cellbox/src/bgjobs.rs`): `cmd &` trên shell có
   session chạy lệnh ngoài thành Cell riêng qua `Pipeline` một stage (stdin rỗng, stdout/stderr là stream shell đọc,
   không `authorize_input` → không bao giờ giữ terminal; đúng CBX-09 spec §3). Prompt thức mỗi 50 ms để relay
   output, báo `[N] Done/Exit S`; `$!`, `jobs`, `kill %N` (huỷ Operation của job), tối đa 8 job; hết session thì
@@ -134,12 +134,12 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `&`" trong `aarch64-boot.rs` và `qemu-phase03-pipeline-test.sh` đã sửa (các ca đó vẫn chạy foreground có chủ
   đích). Output job giờ cũng relay trong lúc lệnh foreground chờ
   Ctrl-C (`job_latch` → `bgjobs::relay_during_foreground`, tối đa 1 lượt/50 ms); TUI (`less`/`edit`/`top`) giữ
-  output vào bộ đệm ≤64 KiB, in ở prompt sau (P1.6); còn mở: lệnh ngoài trần tự đọc console không poll.
+  output vào bộ đệm ≤64 KiB, in ở prompt sau (P1.6); `fg` xong ở P8. Chốt 2026-12-15; phần còn lại ở "Nợ CLI còn lại".
 - [x] **B6 `PATH`:** giữ `PATH`/`OS` là key hệ thống bất biến của Config (D-Q2). Shell có biến `PATH` riêng
   (`pkg::resolve_in`): `/bin` luôn trước, rồi các thư mục tuyệt đối trong `PATH` (mặc định `/data/bin`, ≤16, bỏ `.`/tương
   đối); `env`, `which` và mọi launch ngoài dùng chung. `export PATH` vẫn 1 nhưng gợi ý cách gán. Ghi ở
   `docs/cellbox-cli.md` (Command lookup and `PATH`).
-- [ ] **B7 ghi file:** mô tả cũ sai. Đúng là: wire không có giới hạn u16, giới hạn thật là khung IPC 4 KiB;
+- [x] **B7 ghi file:** mô tả cũ sai. Đúng là: wire không có giới hạn u16, giới hạn thật là khung IPC 4 KiB;
   `/data` là CellosFs (littlefs, `manager/disks.rs`), FAT16 chỉ là VIFS1 boot, `/mnt/sd` FAT32; backend đã có
   `write_at`, ghi theo offset có sẵn qua handle (`WriteHandleGrant`, ≤64 KiB/lần, có quota).
   Xong (2026-12-09): `cmd_fs::vfs_write_chunked` (cp, redirect `>`/`>>`, tee, pkg) dùng chunk ≤3 KiB vừa khung
@@ -171,7 +171,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   2026-12-12: theo quyết định chủ dự án, `/bin/cellbox` giữ SpawnCap trên mọi image (catalog row, SHELL_EDGE,
   DEV_POLICY, selftest; security-model "Shell SpawnCap").
   Đã sửa (2026-12-12): lệnh không tồn tại trả 127 (launch `Denied` + VFS báo không có file → "command not found").
-  Còn mở: builtin vẫn không đọc được output của lệnh ngoài (`ext | tr`, như mọi nơi).
+  Builtin đọc output lệnh ngoài (`ext | tr`): xong 2026-12-13 (xem B4).
   `push` đã smoke trên image dev (`scripts/build-dev-sshd-image.sh`): push hello-pkg rồi `ssh … hello-pkg` PASS;
   `gen_disk.ps1` fail khi có zig trong PATH (`zig-mlibc-smoke` lỗi build → `cellos-sign` từ chối cả bộ); compiler
   trên Cellos, hộp dev Linux Tier 3.
@@ -202,7 +202,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   copy giữ mtime. Xong SFTP: ATTRS trả `ACMODTIME`, `SETSTAT`/`FSETSTAT` lưu mtime qua `SetTimes`
   (backend không giữ time thì bỏ qua, vẫn OK), `ls -l` của sftp có ngày. Xong parser hiểu `\X` giữa
   dòng (`expr 6 \* 7`, `-exec … \;`, `\$`, trong `"…"` chỉ `\$ \` \" \\`). Đã smoke QEMU + push (`3453cc6292`).
-- [ ] **P5 sshd nhiều phiên (D3):** xong reactor bảng client ≤4 (`MAX_CLIENTS`, chỉ bản `dev-sshd-sftp`;
+- [x] **P5 sshd nhiều phiên (D3):** xong reactor bảng client ≤4 (`MAX_CLIENTS`, chỉ bản `dev-sshd-sftp`;
   bản thường 1), input giữ riêng phím từng frontend Ssh (test âm, trần 8 frontend/holder có sẵn),
   `exec` > 480 B (≤32 KiB, chỉ bản dev) chạy `cellbox sh -s`, dòng lệnh vào như paste đầu tiên.
   Ghi security-model KL5, cli-dev-workflow. Smoke QEMU 15/15 (`.agents/.tmp-p5-smoke.py`): 2 shell ssh song song +
@@ -210,7 +210,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong nợ stdin của `exec` không pty: sshd gửi byte thô (`SubmitRaw`, `ShellAction::Start{pty}`) và launch
   với `CELLBOX_STDIN=stream`; shell bật raw, lệnh đầu tiên không có stdin riêng đọc nó (lệnh `/bin` đứng
   đầu stream qua `ExtRun`, builtin đọc tới EOF ≤4 MiB); `rm` chỉ đọc stdin khi `-i`.
-- [ ] **P6 git local (D2):** builtin `git` (`cells/tools/cellbox/src/git/`): zlib (`deflate::zlib/unzlib`),
+- [x] **P6 git local (D2):** builtin `git` (`cells/tools/cellbox/src/git/`): zlib (`deflate::zlib/unzlib`),
   SHA-1, loose object, đọc pack/idx v2 + delta + `packed-refs`, index DIRC v2/v3, `.gitignore`. Lệnh: init config
   add rm mv restore status diff log show commit branch switch checkout reset tag stash rev-parse cat-file
   ls-files hash-object. Không mạng, không merge/rebase, không mở editor (`-m`/`-F`). Host test chéo với git 2.43:
@@ -228,7 +228,18 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `ssh -tt` + exec + sftp (git, heredoc, sed, grep -rn, find -newer, patch, `sh` + `set -e`, `#!` python,
   job nền + `tail -f`, Tab, Ctrl-R, `sftp get -r` + host `git fsck --strict`). Lỗi bắt được: `grep -r` dừng
   ở object git (giờ bỏ qua file nhị phân), `wc` thừa dấu cách cuối. CI: job `cli-dev-day` (QEMU lane, chạy trên
-  runner self-hosted hoặc workflow_dispatch `heavy`).
+  runner self-hosted hoặc workflow_dispatch `heavy`). Lần chạy CI đầu (run 49309792234) 23/24: dòng `[N] TID`
+  (stderr) có thể đến sau prompt qua ssh; driver không còn neo `^` (`e8681f1062`).
+  Cùng đợt: "Host unit tests" đỏ từ `1912c18c3f` (`entry symbol main declared multiple times`, chỉ với
+  `CARGO_INCREMENTAL=0 --features display`): `ostd/startup.rs` khai `extern "C" fn main` cả ở build host; nay chỉ
+  bare metal (`271b943a70`).
+
+**Nợ CLI còn lại (ngoài plan, chốt 2026-12-15; làm khi anh chọn)**
+- `bg`, Ctrl-Z (không có stop/continue cho Cell); lệnh ngoài trần tự đọc console thì shell không relay job nền.
+- `chmod` thật / mode bit (cần request wire mới, ABI); `netstat`/`ss` (cần request liệt kê socket của net).
+- `git` qua mạng, merge/rebase; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).
+- Image: `cell_store.img` 36 MB > cửa sổ 32 MB P6 khi có cell PDF/QuickJS (lane RV64 integration disk đỏ);
+  `gen_disk.ps1` lỗi khi có zig trong PATH; assembler x86 cấm `/bin/sshd`.
 
 ## Desktop Ecosystem & GUI Roadmap
 
