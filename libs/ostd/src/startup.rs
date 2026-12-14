@@ -83,10 +83,17 @@ pub unsafe extern "C" fn _start() -> ! {
 // User applications must define `fn main() -> !` or `fn main()`.
 // Since we don't have a standardized `main` signature yet in ostd macro,
 // we will assume the app defines `no_mangle pub extern "C" fn main()`.
+//
+// Bare metal only, like `_start`: in a hosted test build libtest emits the
+// entry `main`, and this import of the same symbol in the same codegen unit is
+// "entry symbol `main` declared multiple times" (whether they share a unit
+// depends on how rustc partitions the crate, so it broke on an unrelated change).
+#[cfg(any(target_os = "none", target_os = "cellos"))]
 extern "C" {
     fn main();
 }
 
+#[cfg(any(target_os = "none", target_os = "cellos"))]
 #[no_mangle]
 pub extern "C" fn generic_main() -> ! {
     unsafe {
