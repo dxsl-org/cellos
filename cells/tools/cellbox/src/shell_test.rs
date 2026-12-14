@@ -284,12 +284,12 @@ fn test_scripts(jobs: &mut Jobs) {
 }
 
 fn test_stderr_redirect(jobs: &mut Jobs) {
-    // P2.2: `2>` takes the command's stderr only; `>&2` routes stdout there.
-    exec(jobs, "echo STDERR_OUT >&2 2> /tmp/st_stderr.txt");
+    // P2.2: `2>` takes the command's stderr only.
+    exec(jobs, "cd /tmp/st_stderr_missing 2> /tmp/st_stderr.txt");
     assert_file_contains(
         "stderr redirect writes file",
         "/tmp/st_stderr.txt",
-        "STDERR_OUT",
+        "st_stderr_missing",
     );
     assert_equals(
         jobs,
