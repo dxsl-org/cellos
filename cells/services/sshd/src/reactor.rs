@@ -1,6 +1,6 @@
-//! The TCP side: listen on :22, serve one connection at a time, and pump the hosted
-//! shell (`remote`) or, with `dev-sshd-sftp`, the SFTP server between the socket and
-//! the session channel.
+//! The TCP side: listen on :22, serve up to [`MAX_CLIENTS`] connections at once, and
+//! pump each one's hosted shell (`remote`) or, with `dev-sshd-sftp`, its SFTP server
+//! between the socket and the session channel.
 
 extern crate alloc;
 use alloc::vec::Vec;
@@ -20,6 +20,16 @@ const SSH_PORT: u16 = 22;
 const RECV_CHUNK: u32 = 2048;
 /// Output drained from the shell per reactor turn and stream.
 const DRAIN_TURN: usize = 4096;
+/// Connections served at once. The dev flavour (`dev-sshd-sftp`, never in a canonical
+/// or release image) takes 4, so a second terminal can follow a log or copy files
+/// while the first one works; otherwise one. Each costs at most about 0.5 MiB of the
+/// 6 MiB heap (SFTP inbox 256 KiB + reply 33 KiB, channel output 64 KiB, one packet
+/// 64 KiB) and one shell (an input-service frontend: 8 per holder, so 4 fit).
+pub const MAX_CLIENTS: usize = if cfg!(feature = "dev-sshd-sftp") {
+    4
+} else {
+    1
+};
 
 struct Net {
     tid: usize,
@@ -284,11 +294,11 @@ pub fn run(host_key: KeyPair) -> ! {
         sys_yield();
     };
 
-    let mut active: Option<Client> = None;
+    let mut clients: Vec<Client> = Vec::new();
     loop {
         let mut work_done = false;
 
-        if active.is_none() {
+        if clients.len() < MAX_CLIENTS {
             if let Ok(NetResponse::CapId(cap)) =
                 net.call(&NetRequest::TcpAccept { cap_id: listen_cap })
             {
@@ -301,7 +311,7 @@ pub fn run(host_key: KeyPair) -> ! {
                     authorized_keys::load(),
                 );
                 net.send(cap, session.initial_outbound());
-                active = Some(Client {
+                clients.push(Client {
                     cap,
                     session,
                     accepted_ms: now_ms(),
@@ -312,53 +322,64 @@ pub fn run(host_key: KeyPair) -> ! {
             }
         }
 
-        let Some(client) = active.as_mut() else {
-            sys_yield();
-            continue;
-        };
-        let cap = client.cap;
-        let mut done = false;
-        if client.accepts_input() {
-            match net.call(&NetRequest::TcpRecv {
-                cap_id: cap,
-                buf_len: RECV_CHUNK,
-            }) {
-                Ok(NetResponse::Data(chunk)) if !chunk.is_empty() => {
-                    work_done = true;
-                    let mut outbound = client.session.process_incoming(chunk);
-                    outbound.extend(client.apply_actions());
-                    net.send(cap, &outbound);
-                }
-                Ok(NetResponse::Eof) | Ok(NetResponse::Err(_)) | Err(_) => {
-                    log("[sshd] client disconnected");
-                    done = true;
-                }
-                _ => {}
-            }
-        }
-        if !done {
-            let (outbound, moved) = client.pump_shell();
-            if !outbound.is_empty() {
-                net.send(cap, &outbound);
-            }
+        let mut i = 0;
+        while i < clients.len() {
+            let (moved, done) = serve(&mut net, &mut clients[i]);
             work_done |= moved;
-            done = client.session.phase == SessionPhase::Closed;
-        }
-        if !done
-            && !client.session.is_authenticated()
-            && now_ms().saturating_sub(client.accepted_ms) > LOGIN_GRACE_MS
-        {
-            log("[sshd] login grace time expired");
-            done = true;
-        }
-        if done {
-            client.shutdown();
-            net.close(cap);
-            active = None;
-            work_done = true;
+            if done {
+                let mut client = clients.swap_remove(i);
+                client.shutdown();
+                net.close(client.cap);
+                work_done = true;
+            } else {
+                i += 1;
+            }
         }
         if !work_done {
             sys_yield();
         }
     }
+}
+
+/// One reactor turn of one connection: read what the client sent, pump its shell or
+/// SFTP server, enforce the login grace time. Returns whether anything moved and
+/// whether the connection is over.
+fn serve(net: &mut Net, client: &mut Client) -> (bool, bool) {
+    let cap = client.cap;
+    let mut work_done = false;
+    let mut done = false;
+    if client.accepts_input() {
+        match net.call(&NetRequest::TcpRecv {
+            cap_id: cap,
+            buf_len: RECV_CHUNK,
+        }) {
+            Ok(NetResponse::Data(chunk)) if !chunk.is_empty() => {
+                work_done = true;
+                let mut outbound = client.session.process_incoming(chunk);
+                outbound.extend(client.apply_actions());
+                net.send(cap, &outbound);
+            }
+            Ok(NetResponse::Eof) | Ok(NetResponse::Err(_)) | Err(_) => {
+                log("[sshd] client disconnected");
+                done = true;
+            }
+            _ => {}
+        }
+    }
+    if !done {
+        let (outbound, moved) = client.pump_shell();
+        if !outbound.is_empty() {
+            net.send(cap, &outbound);
+        }
+        work_done |= moved;
+        done = client.session.phase == SessionPhase::Closed;
+    }
+    if !done
+        && !client.session.is_authenticated()
+        && now_ms().saturating_sub(client.accepted_ms) > LOGIN_GRACE_MS
+    {
+        log("[sshd] login grace time expired");
+        done = true;
+    }
+    (work_done, done)
 }

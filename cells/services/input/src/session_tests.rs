@@ -631,10 +631,13 @@ impl Harness {
         self.call(HOLDER, H_OP, 24, &body)
     }
     fn create(&mut self, p: Principal, frontend: Ref) -> (Status, Vec<u8>) {
+        self.create_from(p, frontend, BOOT)
+    }
+    fn create_from(&mut self, p: Principal, frontend: Ref, boot: Ref) -> (Status, Vec<u8>) {
         let mut body = [0; 56];
         fe::CreateForFrontendV1 {
             operation: S_OP,
-            bootstrap: BOOT,
+            bootstrap: boot,
             frontend,
             rows: 0,
             cols: 0,
@@ -652,15 +655,20 @@ impl Harness {
     }
     /// [`Self::attach`] for a frontend of `kind` (Gui or Ssh).
     fn attach_kind(&mut self, kind: u8) -> Attached {
+        self.attach_child(kind, 0, CHILD, BOOT)
+    }
+    /// [`Self::attach_kind`] with the shell `child` of `model().prepared[slot]` started
+    /// from `boot`: a second frontend of the same holder gets its own shell.
+    fn attach_child(&mut self, kind: u8, slot: usize, child: ChildRefV1, boot: Ref) -> Attached {
         let frontend = self.register_kind(HOLDER, H_OP, kind);
         assert_eq!(self.query(frontend).state, fe::FRONTEND_STATE_PENDING);
-        model(|m| m.prepared[0].frontend = frontend);
-        let (status, receipt) = self.bind(frontend, CHILD);
+        model(|m| m.prepared[slot].frontend = frontend);
+        let (status, receipt) = self.bind(frontend, child);
         assert_eq!(status, Status::Ok);
         let receipt = Ref::from_bytes(&receipt).unwrap();
         assert_eq!(self.query(frontend).state, fe::FRONTEND_STATE_BOUND);
-        model(|m| m.commit(CHILD));
-        let (status, result) = self.create(SHELL, frontend);
+        model(|m| m.commit(child));
+        let (status, result) = self.create_from(SHELL, frontend, boot);
         assert_eq!(status, Status::Ok);
         let result = fe::CreateForFrontendResultV1::decode(&result).unwrap();
         assert_eq!(
@@ -670,10 +678,10 @@ impl Harness {
         assert_eq!(
             result.endpoints,
             [
-                endpoint(BOOT, 0),
-                endpoint(BOOT, 1),
-                endpoint(BOOT, 2),
-                endpoint(BOOT, 3)
+                endpoint(boot, 0),
+                endpoint(boot, 1),
+                endpoint(boot, 2),
+                endpoint(boot, 3)
             ]
         );
         let status = self.query(frontend);
@@ -760,6 +768,69 @@ impl Harness {
             .unwrap();
         self.call(p, lane, 28, &body)
     }
+}
+
+/// P5 (dev sshd, several connections): one holder runs two Ssh frontends, each with its
+/// own shell session; a key submitted on one never reaches the other, and the holder
+/// cannot submit on the second session through the first's attachment.
+#[test]
+fn two_ssh_frontends_of_one_holder_keep_their_input_apart() {
+    const CHILD2: ChildRefV1 = ChildRefV1 {
+        principal: SHELL,
+        root_tid: 78,
+        publication_generation: 5,
+    };
+    const BOOT2: Ref = Ref {
+        id: 3001,
+        generation: 1,
+    };
+    let mut h = Harness::new();
+    model(|m| {
+        m.boots.push(Boot {
+            reference: BOOT2,
+            controller: SHELL,
+            operation: S_OP,
+            state: 0,
+        });
+        m.prepared.push(Prep {
+            child: CHILD2,
+            operation: H_OP,
+            preparer: HOLDER,
+            owner: HOLDER,
+            frontend: ZERO,
+            committed: false,
+            aborted: false,
+            exited: false,
+        });
+    });
+    let a = h.attach_child(fe::FRONTEND_KIND_SSH, 0, CHILD, BOOT);
+    let b = h.attach_child(fe::FRONTEND_KIND_SSH, 1, CHILD2, BOOT2);
+    assert_ne!(a.session, b.session);
+    assert_ne!(a.attachment, b.attachment);
+    assert_eq!(
+        h.submit(HOLDER, H_OP, a.session, a.attachment, 0),
+        Status::Ok
+    );
+    assert_eq!(h.session(a.session).typed.len(), 1);
+    assert_eq!(h.session(b.session).typed.len(), 0, "a's key leaked into b");
+    // Crossed references: b's session through a's attachment and the reverse.
+    assert_ne!(
+        h.submit(HOLDER, H_OP, b.session, a.attachment, 0),
+        Status::Ok
+    );
+    assert_ne!(
+        h.submit(HOLDER, H_OP, a.session, b.attachment, 0),
+        Status::Ok
+    );
+    assert_eq!(h.session(b.session).typed.len(), 0);
+    // Releasing one connection's frontend leaves the other attached and typing.
+    assert_eq!(h.release(a.frontend), Status::Ok);
+    assert_eq!(
+        h.submit(HOLDER, H_OP, b.session, b.attachment, 0),
+        Status::Ok
+    );
+    assert_eq!(h.session(b.session).typed.len(), 1);
+    assert_eq!(h.query(b.frontend).state, fe::FRONTEND_STATE_ATTACHED);
 }
 
 #[test]
