@@ -289,7 +289,12 @@ pub(crate) fn ls_collect(
             if kind == wire::ipc::vfs_stat_kind::DIR {
                 dir_found = true;
             } else {
-                let name = resolved.rsplit('/').next().unwrap_or(&resolved);
+                // A file operand prints as typed (`ls -l /data/a.txt`), as GNU ls.
+                let name = if raw_path.is_empty() {
+                    resolved.rsplit('/').next().unwrap_or(&resolved)
+                } else {
+                    raw_path
+                };
                 entries.push(LsEntry {
                     name: alloc::string::String::from(name),
                     is_dir: false,
