@@ -28,7 +28,7 @@
 <a href=#28 id=28 data-nosnippet>28</a>    <span class="kw">pub</span>(<span class="kw">super</span>) layer: Layer,
 <a href=#29 id=29 data-nosnippet>29</a>    <span class="doccomment">/// Focusable nodes of `layer` and their bounds, in tab order.
 <a href=#30 id=30 data-nosnippet>30</a>    </span>list: Vec&lt;(NodePath, Rect)&gt;,
-<a href=#31 id=31 data-nosnippet>31</a>    current: <span class="prelude-ty">Option</span>&lt;NodePath&gt;,
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">pub</span>(<span class="kw">super</span>) current: <span class="prelude-ty">Option</span>&lt;NodePath&gt;,
 <a href=#32 id=32 data-nosnippet>32</a>    <span class="doccomment">/// Root focus to restore once no modal holds the focus.
 <a href=#33 id=33 data-nosnippet>33</a>    </span>saved: <span class="prelude-ty">Option</span>&lt;NodePath&gt;,
 <a href=#34 id=34 data-nosnippet>34</a>}

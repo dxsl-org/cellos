@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ROOT_ID"],"enum":["AccessAction","AccessRole"],"struct":["AccessEntry","AccessNode","AccessRequest","AccessUpdate"]};
