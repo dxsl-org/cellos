@@ -215,7 +215,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   add rm mv restore status diff log show commit branch switch checkout reset tag stash rev-parse cat-file
   ls-files hash-object. Không mạng, không merge/rebase, không mở editor (`-m`/`-F`). Host test chéo với git 2.43:
   `git fsck --strict` pass trên repo Cellos ghi; Cellos đọc repo host sau `git gc --aggressive`; output
-  status/diff/log/show/ls-files giống hệt từng byte. Còn: smoke QEMU + push.
+  status/diff/log/show/ls-files giống hệt từng byte. Smoke: phát hiện tên CellosFS ≤46 B (`MAX_NAME_LEN`)
+  nên `pack-<sha>.idx` (49 B) không lưu được trên `/data` — repo host phải `unpack-objects` trước khi scp.
+  Nợ P8: `wc -l` trên stdin rỗng in "Usage" thay vì `0`.
 - [ ] P7 shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap
