@@ -107,7 +107,7 @@ for src_name in "${!CELLS[@]}"; do
     fi
 done
 echo "[format-disk-arm] Formatting P6 FAT cell-store..."
-python3 tools/mkfat32.py "$P6_IMG" "${CELLSTORE_ARGS[@]}"
+python3 tools/mkfat32.py --sectors "$PART_CELLSTORE_SECTORS" "$P6_IMG" "${CELLSTORE_ARGS[@]}"
 
 # ---------- 3. Assemble Full Sparse MBR Disk Image ----------
 rm -f "$OUT"

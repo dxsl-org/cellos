@@ -202,7 +202,8 @@ def dot_entries(self_cluster: int, parent_cluster: int) -> bytes:
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def create_fat32_image(output_path: str, files: list, config_features="",
-                       config_artifacts=(), config_dir=None, config_output_dir=None):
+                       config_artifacts=(), config_dir=None, config_output_dir=None,
+                       fixed_sectors=None):
     """
     Create a FAT16 disk image at *output_path* containing *files*.
 
@@ -210,6 +211,10 @@ def create_fat32_image(output_path: str, files: list, config_features="",
 
     *files* is a list of (source_path, dest_path) pairs where dest_path may
     include directory components, e.g. '/bin/init' or '/etc/hostname'.
+
+    *fixed_sectors* sizes the volume to exactly that many sectors (a fixed
+    partition window such as P6) instead of the 1.2x-plus-slack estimate;
+    ValueError when the files do not fit.
     """
 
     # ── 1. Load file data ────────────────────────────────────────────────────
@@ -253,6 +258,8 @@ def create_fat32_image(output_path: str, files: list, config_features="",
     needed      = int(total_bytes * 1.2) + 1 * 1024 * 1024   # 1 MB FAT+dir overhead
     min_sectors = max(2048, (needed + SECTOR_SIZE - 1) // SECTOR_SIZE)
     sector_count = ((min_sectors + 8191) // 8192) * 8192      # align to 4 MB
+    if fixed_sectors is not None:
+        min_sectors = sector_count = fixed_sectors
 
     # Auto-select sectors/cluster: start at 1, double until data fits in FAT16
     # window (<=65524 clusters).  Valid values per FAT spec: 1,2,4,8,16,32,64,128.
@@ -278,7 +285,7 @@ def create_fat32_image(output_path: str, files: list, config_features="",
         data_clusters = data_sectors // sectors_per_cluster
 
         # Guard: keep the cluster count inside the FAT16 window.
-        if data_clusters < FAT16_MIN_CLUSTERS:
+        if data_clusters < FAT16_MIN_CLUSTERS and fixed_sectors is None:
             sector_count = data_start + FAT16_MIN_CLUSTERS * sectors_per_cluster + 16
             sector_count = ((sector_count + 8191) // 8192) * 8192
             data_sectors = sector_count - data_start
@@ -295,7 +302,12 @@ def create_fat32_image(output_path: str, files: list, config_features="",
                 f"({total_bytes // (1024*1024)} MB); reduce embedded file size"
             )
         # Recalculate sector_count at the new cluster granularity.
-        sector_count = ((min_sectors + 8191) // 8192) * 8192
+        if fixed_sectors is None:
+            sector_count = ((min_sectors + 8191) // 8192) * 8192
+
+    if data_clusters < FAT16_MIN_CLUSTERS:
+        raise ValueError(f"{sector_count} sectors hold only {data_clusters} clusters; "
+                         f"FAT16 needs at least {FAT16_MIN_CLUSTERS}")
 
     # ── 3. Cluster allocator (FAT16: 2-byte entries) ─────────────────────────
     fat = bytearray(fat_sectors * SECTOR_SIZE)
@@ -309,6 +321,11 @@ def create_fat32_image(output_path: str, files: list, config_features="",
         if num_clusters == 0:
             return 0
         start = next_cluster[0]
+        used = start - 2 + num_clusters
+        if used > data_clusters:
+            raise ValueError(
+                f"files need more than {data_clusters} clusters of {cluster_size} B; "
+                f"the {sector_count}-sector volume is full")
         for i in range(num_clusters):
             c = next_cluster[0]
             next_cluster[0] += 1
@@ -377,6 +394,12 @@ def create_fat32_image(output_path: str, files: list, config_features="",
         parent = dst.rsplit('/', 1)[0] if '/' in dst else ''
         name   = dst.rsplit('/', 1)[-1]
         dir_files[parent].append((name, fc, len(data), ATTR_ARCHIVE))
+
+    root_entry_slots = sum(1 if not needs_lfn(n) else (len(n) + 1 + 12) // 13 + 1
+                           for n, *_ in dir_files[''])
+    if root_entry_slots > ROOT_ENTRIES:
+        raise ValueError(f"root directory needs {root_entry_slots} entries; "
+                         f"FAT16 root holds {ROOT_ENTRIES}")
 
     root_dir_start = RESERVED + FATS * fat_sectors  # sector of fixed root dir
 
@@ -476,6 +499,8 @@ if __name__ == '__main__':
     parser.add_argument("--config-features", default=os.environ.get("CELLOS_INIT_FEATURES", ""))
     parser.add_argument("--config-dir", default=os.environ.get("CELLOS_CONFIG_DIR"))
     parser.add_argument("--config-output-dir")
+    parser.add_argument("--sectors", type=int,
+                        help="exact volume size in 512 B sectors (a fixed partition window)")
     parser.add_argument("--config-artifact", action="append", default=[],
                         metavar="/bin/NAME=HOST_FILE")
     parser.add_argument("output")
@@ -490,5 +515,8 @@ if __name__ == '__main__':
             parser.error("--config-artifact must be /bin/NAME=HOST_FILE")
         artifacts.append((src, dst))
     pairs = list(zip(args.pairs[::2], args.pairs[1::2]))
-    create_fat32_image(args.output, pairs, args.config_features, artifacts,
-                       args.config_dir, args.config_output_dir)
+    try:
+        create_fat32_image(args.output, pairs, args.config_features, artifacts,
+                           args.config_dir, args.config_output_dir, args.sectors)
+    except ValueError as err:
+        sys.exit(f"mkfat32: {err}")

@@ -432,7 +432,7 @@ for row in "${table_args[@]:1}"; do
     name="${row%%=*}"
     store_args+=("$src" "/${name#/bin/}")
 done
-"$PYTHON_BIN" tools/mkfat32.py "${store_args[@]}"
+"$PYTHON_BIN" tools/mkfat32.py --sectors "$CELLSTORE_SECTORS" "${store_args[@]}"
 
 store_bytes=$(stat -c%s "$CELLSTORE")
 if (( store_bytes > CELLSTORE_SECTORS * 512 )); then

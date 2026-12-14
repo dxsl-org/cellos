@@ -845,7 +845,7 @@ foreach ($entry in $table_args) {
     $basename = $kv[0] -replace '^/bin/', ''    # "<name>" — FAT root, matches FatBackend("/bin") strip
     $cellstore_args += @($kv[1], "/$basename")
 }
-& $python "$tools_dir/mkfat32.py" @cellstore_args
+& $python "$tools_dir/mkfat32.py" --sectors $CELLSTORE_SECTORS @cellstore_args
 if ($LASTEXITCODE -ne 0) {
     Write-Host "FATAL: mkfat32.py failed — cell_store.img is invalid." -ForegroundColor Red
     exit 1
