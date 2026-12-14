@@ -4,7 +4,7 @@
     dir: <a class="struct" href="../../abi/dir_handles/struct.ViDirHandle.html" title="struct abi::dir_handles::ViDirHandle">ViDirHandle</a>,
     cursor: u32,
     resp_buf: &amp;'a mut [u8; 4096],
-) -&gt; VfsResponse&lt;'a&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>One <code>ListAtPage</code> reply. Authorization, health and directory kind are
+) -&gt; <a class="enum" href="../../wire/ipc/enum.VfsResponse.html" title="enum wire::ipc::VfsResponse">VfsResponse</a>&lt;'a&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>One <code>ListAtPage</code> reply. Authorization, health and directory kind are
 checked again on every page, so a listing cannot outlive a policy change,
 and only a complete walk of the cursor chain reports <code>COMPLETE</code>.</p>
 </div></details></section></div></main></body></html>
