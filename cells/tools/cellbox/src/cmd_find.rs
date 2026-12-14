@@ -4,14 +4,17 @@
 //! `-o`/`-or` and `( )`; the tests `-name -iname -path -ipath -type -size -empty
 //! -true -false`; the actions `-print -print0 -prune -quit -delete -exec CMD {} ;`
 //! and `-exec CMD {} +`; the options `-maxdepth -mindepth -depth`. With no action
-//! the whole expression is followed by `-print`. File times (`-newer`, `-mtime`)
-//! are refused until the VFS reports them.
+//! the whole expression is followed by `-print`. Times: `-mtime N` (days),
+//! `-mmin N` (minutes), `-newer FILE`, each `+N`/`-N`/`N` as GNU; an entry whose
+//! time is unknown (0) never matches a time test. `-atime`/`-ctime` are refused:
+//! only modification times are kept.
 //!
 //! The parser and the walk are pure over [`FindHost`] so they run on the host; the
 //! shell adapter lists directories page by page (`OpenRootDir` + `ListDirPage`), so
 //! a large directory is never cut at one reply.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -35,6 +38,10 @@ pub enum Kind {
 pub trait FindHost {
     /// `(size, is_dir)` of `path`; `None` when it does not exist.
     fn stat(&mut self, path: &str) -> Option<(u64, bool)>;
+    /// Modification time of `path` in ns; 0 when missing or unknown.
+    fn mtime(&mut self, path: &str) -> u64;
+    /// The wall clock in ns; 0 without one.
+    fn now(&mut self) -> u64;
     /// The entries of directory `path`; `None` when it cannot be read.
     fn list(&mut self, path: &str) -> Option<Vec<(String, Kind)>>;
     fn emit(&mut self, bytes: &[u8]);
@@ -71,6 +78,14 @@ enum Expr {
         unit: u64,
     },
     Empty,
+    /// `-mtime`/`-mmin`: age in whole `unit_ns`.
+    Age {
+        cmp: Cmp,
+        count: u64,
+        unit_ns: u64,
+    },
+    /// `-newer FILE`, resolved to the file's time when the walk starts.
+    Newer(String),
     Print,
     Print0,
     Prune,
@@ -255,10 +270,27 @@ impl Parser<'_> {
             }
             "-prune" => Expr::Prune,
             "-exec" => self.exec()?,
-            "-newer" | "-mtime" | "-mmin" | "-atime" | "-amin" | "-ctime" | "-cmin"
-            | "-newermt" => {
+            "-mtime" | "-mmin" => {
+                let value = self.value(&flag)?;
+                let (cmp, digits) = match value.as_bytes().first() {
+                    Some(b'+') => (Cmp::More, &value[1..]),
+                    Some(b'-') => (Cmp::Less, &value[1..]),
+                    _ => (Cmp::Exact, value.as_str()),
+                };
+                let count = digits
+                    .parse()
+                    .map_err(|_| format!("find: {flag}: invalid argument '{value}'"))?;
+                let unit_ns = if flag == "-mtime" { 86_400 } else { 60 } * 1_000_000_000;
+                Expr::Age {
+                    cmp,
+                    count,
+                    unit_ns,
+                }
+            }
+            "-newer" => Expr::Newer(self.value(&flag)?),
+            "-atime" | "-amin" | "-ctime" | "-cmin" | "-anewer" | "-cnewer" | "-newermt" => {
                 return Err(format!(
-                    "find: {flag}: file times are not available on this file system yet"
+                    "find: {flag}: only modification times are kept (-mtime, -mmin, -newer)"
                 ))
             }
             other => return Err(format!("find: unknown predicate '{other}'")),
@@ -294,6 +326,21 @@ impl Parser<'_> {
         Err(String::from(
             "find: missing argument to '-exec' (end it with \\; or {} +)",
         ))
+    }
+}
+
+impl Expr {
+    /// Call `f` with the operand of every `-newer`.
+    fn visit_newer(&self, f: &mut dyn FnMut(&str)) {
+        match self {
+            Expr::Newer(file) => f(file),
+            Expr::Not(inner) => inner.visit_newer(f),
+            Expr::And(left, right) | Expr::Or(left, right) => {
+                left.visit_newer(f);
+                right.visit_newer(f);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -345,6 +392,10 @@ struct Walk<'h, 'p> {
     prune: bool,
     quit: bool,
     exec_refused: bool,
+    /// The wall clock when the walk started.
+    now: u64,
+    /// `-newer FILE` operand → that file's time, looked up once.
+    newer: BTreeMap<String, u64>,
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -393,6 +444,27 @@ impl Walk<'_, '_> {
                 Kind::File => self.host.stat(node.path).is_some_and(|(size, _)| size == 0),
                 _ => false,
             },
+            Expr::Age {
+                cmp,
+                count,
+                unit_ns,
+            } => {
+                let mtime = self.host.mtime(node.path);
+                let now = self.now;
+                let order = match cmp {
+                    Cmp::Less => -1,
+                    Cmp::Exact => 0,
+                    Cmp::More => 1,
+                };
+                mtime != 0
+                    && now != 0
+                    && crate::mtime::age_matches(mtime, now, *unit_ns, order, *count)
+            }
+            Expr::Newer(file) => {
+                let mtime = self.host.mtime(node.path);
+                let reference = self.newer.get(file).copied().unwrap_or(0);
+                mtime != 0 && reference != 0 && mtime > reference
+            }
             Expr::Print | Expr::Print0 => {
                 let mut line = Vec::with_capacity(node.label.len() + 1);
                 line.extend_from_slice(node.label.as_bytes());
@@ -504,6 +576,23 @@ impl Walk<'_, '_> {
 
 /// Run `plan`. `resolve` maps a root operand to the path the host understands.
 pub fn run(plan: &FindPlan, host: &mut dyn FindHost, resolve: &dyn Fn(&str) -> String) -> i32 {
+    let mut newer = BTreeMap::new();
+    let mut missing = None;
+    plan.expr.visit_newer(&mut |file| {
+        if newer.contains_key(file) || missing.is_some() {
+            return;
+        }
+        let path = resolve(file);
+        if host.stat(&path).is_none() {
+            missing = Some(String::from(file));
+        }
+        newer.insert(String::from(file), host.mtime(&path));
+    });
+    if let Some(file) = missing {
+        host.error(&format!("find: '{file}': No such file or directory"));
+        return 1;
+    }
+    let now = host.now();
     let mut walk = Walk {
         host,
         plan,
@@ -512,6 +601,8 @@ pub fn run(plan: &FindPlan, host: &mut dyn FindHost, resolve: &dyn Fn(&str) -> S
         prune: false,
         quit: false,
         exec_refused: false,
+        now,
+        newer,
     };
     for root in &plan.roots {
         let path = resolve(root);
@@ -551,6 +642,14 @@ struct VfsHost<'a> {
 impl FindHost for VfsHost<'_> {
     fn stat(&mut self, path: &str) -> Option<(u64, bool)> {
         crate::cmd_fs::stat_file_vfs(path).map(|(size, dir)| (size as u64, dir))
+    }
+
+    fn mtime(&mut self, path: &str) -> u64 {
+        crate::cmd_fs::mtime_of(path)
+    }
+
+    fn now(&mut self) -> u64 {
+        crate::mtime::now_ns()
     }
 
     fn list(&mut self, path: &str) -> Option<Vec<(String, Kind)>> {

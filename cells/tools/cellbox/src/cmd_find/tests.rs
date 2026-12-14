@@ -10,6 +10,8 @@ struct Fake {
     errors: Vec<String>,
     runs: Vec<Vec<String>>,
     can_exec: bool,
+    times: BTreeMap<String, u64>,
+    clock: u64,
 }
 
 fn fake(entries: &[(&str, u64, Kind)]) -> Fake {
@@ -24,6 +26,8 @@ fn fake(entries: &[(&str, u64, Kind)]) -> Fake {
         errors: Vec::new(),
         runs: Vec::new(),
         can_exec: true,
+        times: BTreeMap::new(),
+        clock: 0,
     }
 }
 
@@ -32,6 +36,12 @@ impl FindHost for Fake {
         self.nodes
             .get(path)
             .map(|(size, kind)| (*size, *kind == Kind::Dir))
+    }
+    fn mtime(&mut self, path: &str) -> u64 {
+        self.times.get(path).copied().unwrap_or(0)
+    }
+    fn now(&mut self) -> u64 {
+        self.clock
     }
     fn list(&mut self, path: &str) -> Option<Vec<(String, Kind)>> {
         let prefix = format!("{path}/");
@@ -251,9 +261,47 @@ fn parse_errors() {
         &["(", "-name", "a"],
         &["-exec", "echo", "{}"],
         &["-size", "1q"],
-        &["-newer", "f"],
+        &["-newer"],
+        &["-mtime", "x"],
+        &["-mmin"],
+        &["-atime", "1"],
         &["-maxdepth", "x"],
     ] {
         assert!(parse(&s(bad)).is_err(), "{bad:?}");
     }
+}
+
+#[test]
+fn mtime_mmin_and_newer() {
+    const MIN: u64 = 60 * 1_000_000_000;
+    let mut host = tree();
+    host.clock = 10_000 * MIN;
+    host.times
+        .insert(String::from("/w/a.rs"), host.clock - 5 * MIN);
+    host.times
+        .insert(String::from("/w/b.txt"), host.clock - 3 * 1440 * MIN);
+    host.times
+        .insert(String::from("/w/src/main.rs"), host.clock - 30 * MIN);
+    // Unknown times (0) never match.
+    assert_eq!(find(&mut host, &["/w", "-mmin", "-10"]).0, "/w/a.rs\n");
+    host.out.clear();
+    assert_eq!(
+        find(&mut host, &["/w", "-type", "f", "-mmin", "+10"]).0,
+        "/w/b.txt\n/w/src/main.rs\n"
+    );
+    host.out.clear();
+    assert_eq!(find(&mut host, &["/w", "-mtime", "+1"]).0, "/w/b.txt\n");
+    host.out.clear();
+    assert_eq!(
+        find(&mut host, &["/w", "-mtime", "0", "-type", "f"]).0,
+        "/w/a.rs\n/w/src/main.rs\n"
+    );
+    host.out.clear();
+    assert_eq!(
+        find(&mut host, &["/w", "-newer", "src/main.rs"]).0,
+        "/w/a.rs\n"
+    );
+    host.out.clear();
+    let (out, status) = find(&mut host, &["/w", "-newer", "nope"]);
+    assert_eq!((out.as_str(), status), ("", 1));
 }

@@ -197,8 +197,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [ ] **P4 mtime (D1):** xong server: VFS `StatEx` (0x32 → `StatEx{size,kind,mtime_ns}` 0x11) và
   `SetTimes` (0x33, cần quyền mutate); CellosFS đóng dấu `mtime/ctime` mỗi inode staged từ RTC
   (`set_now`, không đổi format), RamFS `/tmp`, FAT `WallClock` thay `NullTimeProvider`; ostd
-  `stat_ex`/`set_times`; ghi ABI §38. Còn: cellbox (`ls -l/-t`, `stat`, `touch`, `find -newer/-mtime`,
-  `cp -p`), SFTP ATTRS/SETSTAT mtime.
+  `stat_ex`/`set_times`; ghi ABI §38. Xong cellbox: `ls -l` có ngày giờ UTC, `ls -t`, `stat` có
+  `Modify:`, `touch -c -d -t -r` (SetTimes), `find -mtime/-mmin/-newer`, `cp -p/-a` và `mv` qua
+  copy giữ mtime. Còn: SFTP ATTRS/SETSTAT mtime.
 - [ ] P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
   shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 

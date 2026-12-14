@@ -104,6 +104,7 @@ mod executor;
 mod glob;
 mod jobs;
 mod man;
+mod mtime;
 mod pager;
 // Command disposition ledger: plain data, consumed only by host tests (S2-lite).
 #[allow(dead_code)]

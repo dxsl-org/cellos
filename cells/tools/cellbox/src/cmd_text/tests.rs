@@ -165,3 +165,19 @@ fn the_edit_script_is_minimal_and_bounded() {
         "1000 deletions exceed the bound"
     );
 }
+
+#[test]
+fn stat_reports_kind_and_time() {
+    let text = stat_text(
+        "/data/f",
+        3,
+        wire::ipc::vfs_stat_kind::FILE,
+        1_700_000_000_000_000_000,
+    );
+    assert_eq!(
+        text,
+        "  File: /data/f\n  Size: 3           Type: regular file\nModify: 2023-11-14 22:13:20.000000000 +0000\n"
+    );
+    assert!(stat_text("/d", 0, wire::ipc::vfs_stat_kind::DIR, 0)
+        .ends_with("Type: directory\nModify: -\n"));
+}

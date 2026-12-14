@@ -146,6 +146,8 @@ pub(crate) struct LsEntry {
     pub(crate) is_dir: bool,
     /// `None` when the size was not requested or the backend could not report it.
     pub(crate) size: Option<u64>,
+    /// Modification time in ns; 0 when not requested or unknown.
+    pub(crate) mtime: u64,
 }
 
 /// Append an entry unless the directory already lists that name.
@@ -159,16 +161,27 @@ fn push_unique(
     name: alloc::string::String,
     is_dir: bool,
     size: Option<u64>,
+    mtime: u64,
 ) {
     if entries.iter().any(|e| e.name.eq_ignore_ascii_case(&name)) {
         return;
     }
-    entries.push(LsEntry { name, is_dir, size });
+    entries.push(LsEntry {
+        name,
+        is_dir,
+        size,
+        mtime,
+    });
+}
+
+/// `(size, mtime)` of a VFS entry for `ls -l`/`-S`/`-t`; `(None, 0)` when unknown.
+fn vfs_meta(path: &str) -> (Option<u64>, u64) {
+    crate::cmd_fs::stat_ex_vfs(path).map_or((None, 0), |(size, _, mtime)| (Some(size), mtime))
 }
 
 /// Collect, de-duplicate, filter and sort the entries `ls` would show for `raw_path`.
 ///
-/// `long` requests per-entry VFS sizes (BootFS sizes are always known); `all` keeps dot entries
+/// `long` requests per-entry VFS sizes and times (BootFS sizes are always known); `all` keeps dot entries
 /// and adds the synthetic `.`/`..`. Returns `None` when the path does not exist.
 pub(crate) fn ls_collect(
     raw_path: &str,
@@ -185,12 +198,12 @@ pub(crate) fn ls_collect(
         if let Some(vfs_list) = crate::cmd_fs::vfs_list_dir_details("/") {
             for (name, is_dir) in vfs_list {
                 let full_path = alloc::format!("/{name}");
-                let size = if long {
-                    crate::cmd_fs::stat_file_vfs(&full_path).map(|(s, _)| s as u64)
+                let (size, mtime) = if long {
+                    vfs_meta(&full_path)
                 } else {
-                    None
+                    (None, 0)
                 };
-                push_unique(&mut entries, name, is_dir, size);
+                push_unique(&mut entries, name, is_dir, size, mtime);
             }
         }
 
@@ -209,6 +222,7 @@ pub(crate) fn ls_collect(
                     alloc::string::String::from(name),
                     is_dir,
                     Some(entry.size),
+                    0,
                 );
             }
         }
@@ -218,12 +232,12 @@ pub(crate) fn ls_collect(
             dir_found = true;
             for (name, is_dir) in vfs_list {
                 let full_path = alloc::format!("{}/{}", resolved.trim_end_matches('/'), name);
-                let size = if long {
-                    crate::cmd_fs::stat_file_vfs(&full_path).map(|(s, _)| s as u64)
+                let (size, mtime) = if long {
+                    vfs_meta(&full_path)
                 } else {
-                    None
+                    (None, 0)
                 };
-                push_unique(&mut entries, name, is_dir, size);
+                push_unique(&mut entries, name, is_dir, size, mtime);
             }
         } else if crate::cmd_fs::bootfs_fallback_allowed(&resolved) {
             // Fallback to Kernel BootFS with resolved path
@@ -242,6 +256,7 @@ pub(crate) fn ls_collect(
                         name: alloc::string::String::from(name),
                         is_dir,
                         size: Some(entry.size),
+                        mtime: 0,
                     });
                     found = true;
                 }
@@ -261,6 +276,7 @@ pub(crate) fn ls_collect(
                             name: alloc::string::String::from(name),
                             is_dir,
                             size: Some(entry.size),
+                            mtime: 0,
                         });
                     }
                 }
@@ -269,15 +285,16 @@ pub(crate) fn ls_collect(
     }
 
     if !dir_found && entries.is_empty() {
-        if let Some((size, is_dir)) = crate::cmd_fs::stat_file_vfs(&resolved) {
-            if is_dir {
+        if let Some((size, kind, mtime)) = crate::cmd_fs::stat_ex_vfs(&resolved) {
+            if kind == wire::ipc::vfs_stat_kind::DIR {
                 dir_found = true;
             } else {
                 let name = resolved.rsplit('/').next().unwrap_or(&resolved);
                 entries.push(LsEntry {
                     name: alloc::string::String::from(name),
                     is_dir: false,
-                    size: Some(size as u64),
+                    size: Some(size),
+                    mtime,
                 });
             }
         }
@@ -292,11 +309,13 @@ pub(crate) fn ls_collect(
             name: alloc::string::String::from("."),
             is_dir: true,
             size: Some(0),
+            mtime: 0,
         });
         with_dots.push(LsEntry {
             name: alloc::string::String::from(".."),
             is_dir: true,
             size: Some(0),
+            mtime: 0,
         });
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         with_dots.extend(entries);
@@ -320,10 +339,12 @@ pub(crate) struct LsFlags {
     pub human: bool,
     /// `-d`: list a directory operand itself, not its entries.
     pub directory: bool,
+    /// `-t`: newest first.
+    pub by_time: bool,
 }
 
-/// Parse `ls [-aAlFSrh1d] [PATH...]`. `-1` is accepted (output is always one
-/// name per line); `-t` is refused until the file system reports times.
+/// Parse `ls [-aAlFSrth1d] [PATH...]`. `-1` is accepted (output is always one
+/// name per line); `-u`/`-c` are refused: only modification times are kept.
 pub(crate) fn ls_flags<'a>(
     words: impl IntoIterator<Item = &'a str>,
 ) -> Result<(LsFlags, Vec<&'a str>), String> {
@@ -343,10 +364,11 @@ pub(crate) fn ls_flags<'a>(
                 'r' => flags.reverse = true,
                 'h' => flags.human = true,
                 'd' => flags.directory = true,
+                't' => flags.by_time = true,
                 '1' => {}
-                't' | 'u' | 'c' => {
+                'u' | 'c' => {
                     return Err(alloc::format!(
-                        "ls: -{c}: file times are not available on this file system yet"
+                        "ls: -{c}: only modification times are kept (use -t)"
                     ))
                 }
                 other => return Err(alloc::format!("ls: invalid option -- '{other}'")),
@@ -356,8 +378,12 @@ pub(crate) fn ls_flags<'a>(
     Ok((flags, paths))
 }
 
-/// Order `entries` for `-S` (largest first, then by name) and `-r`.
+/// Order `entries` for `-S` (largest first, then by name), `-t` (newest first,
+/// then by name; `-S` wins when both are given) and `-r`.
 pub(crate) fn ls_order(entries: &mut [LsEntry], flags: &LsFlags) {
+    if flags.by_time && !flags.by_size {
+        entries.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.name.cmp(&b.name)));
+    }
     if flags.by_size {
         entries.sort_by(|a, b| {
             b.size
@@ -371,8 +397,9 @@ pub(crate) fn ls_order(entries: &mut [LsEntry], flags: &LsFlags) {
     }
 }
 
-/// One output line of `ls`.
-pub(crate) fn ls_line(entry: &LsEntry, flags: &LsFlags) -> alloc::string::String {
+/// One output line of `ls`; `-l` shows type, size, modification time (blank when
+/// unknown) and name. `now_ns` picks the clock or the year for the time.
+pub(crate) fn ls_line(entry: &LsEntry, flags: &LsFlags, now_ns: u64) -> alloc::string::String {
     let mut name = entry.name.clone();
     if flags.classify && entry.is_dir {
         name.push('/');
@@ -382,10 +409,14 @@ pub(crate) fn ls_line(entry: &LsEntry, flags: &LsFlags) -> alloc::string::String
     }
     let type_char = if entry.is_dir { 'd' } else { '-' };
     let size = entry.size.unwrap_or(0);
+    let time = crate::mtime::ls_time(entry.mtime, now_ns);
     if flags.human {
-        alloc::format!("{type_char} {:>8} {name}", crate::cmd_disk::human(size))
+        alloc::format!(
+            "{type_char} {:>8} {time} {name}",
+            crate::cmd_disk::human(size)
+        )
     } else {
-        alloc::format!("{type_char} {size:>8} {name}")
+        alloc::format!("{type_char} {size:>8} {time} {name}")
     }
 }
 
@@ -401,23 +432,33 @@ pub fn cmd_ls(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
         paths.push("");
     }
     let headers = paths.len() > 1;
+    let now = if flags.long {
+        crate::mtime::now_ns()
+    } else {
+        0
+    };
     let mut failure = None;
     for (i, raw_path) in paths.iter().copied().enumerate() {
         let collected = if flags.directory {
             let resolved = crate::cmd_fs::resolve_shell_path(raw_path);
-            crate::cmd_fs::stat_file_vfs(&resolved).map(|(size, is_dir)| {
+            crate::cmd_fs::stat_ex_vfs(&resolved).map(|(size, kind, mtime)| {
                 alloc::vec![LsEntry {
                     name: alloc::string::String::from(if raw_path.is_empty() {
                         "."
                     } else {
                         raw_path
                     }),
-                    is_dir,
-                    size: Some(size as u64),
+                    is_dir: kind == wire::ipc::vfs_stat_kind::DIR,
+                    size: Some(size),
+                    mtime,
                 }]
             })
         } else {
-            ls_collect(raw_path, flags.long || flags.by_size, flags.all)
+            ls_collect(
+                raw_path,
+                flags.long || flags.by_size || flags.by_time,
+                flags.all,
+            )
         };
         let Some(mut entries) = collected else {
             let display_path = if raw_path.is_empty() { "/" } else { raw_path };
@@ -435,7 +476,7 @@ pub fn cmd_ls(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
             crate::executor::shell_println(&alloc::format!("{raw_path}:"));
         }
         for entry in &entries {
-            crate::executor::shell_println(&ls_line(entry, &flags));
+            crate::executor::shell_println(&ls_line(entry, &flags, now));
         }
     }
     failure.map_or(Ok(()), Err)
@@ -450,6 +491,7 @@ mod ls_flag_tests {
             name: alloc::string::String::from(name),
             is_dir,
             size: Some(size),
+            mtime: 0,
         }
     }
 
@@ -458,7 +500,8 @@ mod ls_flag_tests {
         let (flags, paths) = ls_flags(["-lSrh1", "a", "b"]).unwrap();
         assert!(flags.long && flags.by_size && flags.reverse && flags.human);
         assert_eq!(paths, ["a", "b"]);
-        assert!(ls_flags(["-t"]).unwrap_err().contains("times"));
+        assert!(ls_flags(["-lt"]).unwrap().0.by_time);
+        assert!(ls_flags(["-u"]).unwrap_err().contains("-t"));
         assert!(ls_flags(["-Z"]).is_err());
         assert_eq!(ls_flags(["-"]).unwrap().1, ["-"]);
     }
@@ -490,9 +533,51 @@ mod ls_flag_tests {
             classify: true,
             ..LsFlags::default()
         };
-        assert_eq!(ls_line(&entry("d", 0, true), &long), "d        0 d/");
-        assert_eq!(ls_line(&entry("f", 4096, false), &long), "-     4.0K f");
-        assert_eq!(ls_line(&entry("f", 7, false), &LsFlags::default()), "f");
+        let blank = "            ";
+        assert_eq!(
+            ls_line(&entry("d", 0, true), &long, 0),
+            alloc::format!("d        0 {blank} d/")
+        );
+        assert_eq!(
+            ls_line(&entry("f", 4096, false), &long, 0),
+            alloc::format!("-     4.0K {blank} f")
+        );
+        assert_eq!(ls_line(&entry("f", 7, false), &LsFlags::default(), 0), "f");
+        let dated = LsEntry {
+            mtime: 1_700_000_000_000_000_000,
+            ..entry("g", 5, false)
+        };
+        let plain_long = LsFlags {
+            long: true,
+            ..LsFlags::default()
+        };
+        assert_eq!(
+            ls_line(&dated, &plain_long, dated.mtime),
+            "-        5 Nov 14 22:13 g"
+        );
+    }
+
+    #[test]
+    fn time_order_newest_first_then_name() {
+        let at = |name: &str, mtime: u64| LsEntry {
+            mtime,
+            ..entry(name, 0, false)
+        };
+        let mut entries = alloc::vec![at("old", 1), at("b", 9), at("a", 9)];
+        let flags = LsFlags {
+            by_time: true,
+            ..LsFlags::default()
+        };
+        ls_order(&mut entries, &flags);
+        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "old"]);
+        let flags = LsFlags {
+            by_time: true,
+            reverse: true,
+            ..LsFlags::default()
+        };
+        ls_order(&mut entries, &flags);
+        assert_eq!(entries[0].name, "old");
     }
 }
 
@@ -924,24 +1009,28 @@ mod ls_tests {
             alloc::string::String::from("config"),
             false,
             Some(0),
+            0,
         );
         push_unique(
             &mut entries,
             alloc::string::String::from("input"),
             false,
             Some(0),
+            0,
         );
         push_unique(
             &mut entries,
             alloc::string::String::from("config"),
             false,
             Some(0),
+            0,
         );
         push_unique(
             &mut entries,
             alloc::string::String::from("CONFIG"),
             false,
             Some(0),
+            0,
         );
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].name, "config");

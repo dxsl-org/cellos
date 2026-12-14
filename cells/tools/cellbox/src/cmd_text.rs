@@ -896,6 +896,20 @@ pub fn cmd_which(args: &[String]) -> i32 {
     status
 }
 
+/// The `stat` report of one entry.
+pub fn stat_text(path: &str, size: u64, kind: u8, mtime_ns: u64) -> String {
+    use wire::ipc::vfs_stat_kind::{DIR, SYMLINK};
+    let kind = match kind {
+        DIR => "directory",
+        SYMLINK => "symbolic link",
+        _ => "regular file",
+    };
+    format!(
+        "  File: {path}\n  Size: {size:<12}Type: {kind}\nModify: {}\n",
+        crate::mtime::stat_time(mtime_ns)
+    )
+}
+
 pub fn cmd_stat(args: &[String]) -> i32 {
     if args.is_empty() {
         return fail("Usage: stat PATH...", USAGE);
@@ -903,12 +917,8 @@ pub fn cmd_stat(args: &[String]) -> i32 {
     let mut status = 0;
     for path in args {
         let resolved = crate::cmd_fs::resolve_shell_path(path);
-        match crate::cmd_fs::stat_file_vfs(&resolved) {
-            Some((size, dir)) => out(format!(
-                "  File: {resolved}\n  Size: {size:<12}Type: {}\n",
-                if dir { "directory" } else { "regular file" }
-            )
-            .as_bytes()),
+        match crate::cmd_fs::stat_ex_vfs(&resolved) {
+            Some((size, kind, mtime)) => out(stat_text(&resolved, size, kind, mtime).as_bytes()),
             None => {
                 status = fail(
                     &format!("stat: cannot stat '{path}': No such file or directory"),

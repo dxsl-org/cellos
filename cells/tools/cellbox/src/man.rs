@@ -84,7 +84,7 @@ pub const PAGES: &[Page] = &[
     p("continue", "start the next loop iteration", "continue", &[]),
     p("cp", "copy files and directories", "cp [-r|-a] [-f|-i|-n] [-v] [-p] SOURCE... TARGET", &[
         "-r/-R/-a copy directories; -n never replaces, -i asks (no answer without a terminal), -f replaces.",
-        "-v names each copy. -p and -a keep no times or modes yet: the file system does not report them.",
+        "-v names each copy. -p and -a keep modification times (modes are not kept).",
     ]),
     p("cut", "select bytes, characters or fields of each line", "cut -b LIST | -c LIST | -f LIST [-d DELIM] [-s] [FILE...]", &[]),
     p("date", "print the date and time (UTC)", "date", &[
@@ -136,7 +136,8 @@ pub const PAGES: &[Page] = &[
         "Actions: -print (default), -print0, -prune, -quit, -delete, -exec CMD {} ; and -exec CMD {} +.",
         "Options: -maxdepth N, -mindepth N, -depth. Operators: ! -not, -a -and, -o -or, ( ).",
         "-exec runs builtins and /bin commands in the interactive shell, not in one-shot mode.",
-        "File times (-newer, -mtime) are not available yet. Walks at most 32 levels.",
+        "Times: -mtime [+-]N (days), -mmin [+-]N (minutes), -newer FILE; unknown times never match.",
+        "Walks at most 32 levels.",
     ]),
     p("fold", "wrap lines to a width", "fold [-s] [-w WIDTH] [FILE...]", &[
         "Width 80 by default; -s breaks after the last blank that fits.",
@@ -194,9 +195,9 @@ pub const PAGES: &[Page] = &[
     p("local", "make a function variable local", "local NAME[=VALUE]...", &[
         "The variable gets its previous value back when the function returns.",
     ]),
-    p("ls", "list directory contents", "ls [-aAlFSrhd1] [PATH...]", &[
-        "-S largest first, -r reverse, -h human sizes with -l, -d the directory itself, -1 one per line (always).",
-        "-t is refused until the file system reports times. --records emits typed rows for the typed stages.",
+    p("ls", "list directory contents", "ls [-aAlFSrthd1] [PATH...]", &[
+        "-l type, size, modification time (UTC) and name; -t newest first; -S largest first; -r reverse.",
+        "-h human sizes with -l, -d the directory itself, -1 one per line (always). --records emits typed rows.",
     ]),
     p("machine", "pin this machine's identity", "machine pin [--confirm]", &[]),
     p("man", "show manual pages", "man NAME...  |  man -k KEYWORD", &[
@@ -292,7 +293,7 @@ pub const PAGES: &[Page] = &[
         "suffixes, -a suffix length, SIZE may end in K or M).",
     ]),
     p("ssh", "outbound SSH client", "ssh --user USER --auth password|publickey [--identity KEY_ID] [-p PORT] HOST [--command COMMAND]", &[]),
-    p("stat", "show file status", "stat PATH...", &[]),
+    p("stat", "show file status", "stat PATH...", &["Size, type and modification time (UTC; - when unknown)."]),
     p("strings", "print printable character runs", "strings [-n MIN] [FILE...]", &[
         "Runs of at least MIN (4) printable ASCII characters, one per line.",
     ]),
@@ -321,7 +322,10 @@ pub const PAGES: &[Page] = &[
     p("top", "live task and cell monitor", "top [-a] [-b] [-n COUNT] [-d SECS] [-o FIELD] [--tasks | --cell ID:GEN]", &[
         "-b prints text frames instead of the full-screen view; q quits.",
     ]),
-    p("touch", "create empty files", "touch PATH...", &["An existing file is left unchanged."]),
+    p("touch", "create files or set their time", "touch [-c] [-d DATE|-t STAMP|-r FILE] PATH...", &[
+        "Sets the modification time (now, -d YYYY-MM-DD[ HH:MM[:SS]] or @SECONDS, -t [[CC]YY]MMDDhhmm[.ss], -r another file's).",
+        "-c never creates. Times are UTC; /tmp and CellosFS keep them, FAT to 2 s.",
+    ]),
     p("tr", "translate or delete characters", "tr [-d] [-s] SET1 [SET2]", &[]),
     p("tree", "list a directory tree", "tree [-a] [-d] [-L LEVEL] [DIR...]", &[
         "-a: show dotfiles; -d: directories only; -L: depth limit (at most 16).",

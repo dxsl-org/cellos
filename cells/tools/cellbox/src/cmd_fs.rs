@@ -34,6 +34,33 @@ pub(crate) fn stat_file_vfs(path: &str) -> Option<(usize, bool)> {
     }
 }
 
+/// Size, kind ([`wire::ipc::vfs_stat_kind`]) and modification time (ns, 0 when
+/// unknown) of `path`. A VFS that predates `StatEx` still answers `Stat`; the
+/// time is then 0.
+pub(crate) fn stat_ex_vfs(path: &str) -> Option<(u64, u8, u64)> {
+    use wire::ipc::vfs_stat_kind::{DIR, FILE};
+    let mut vfs = ostd::clients::VfsClient::new();
+    match vfs.stat_ex(path) {
+        Ok(stat) => Some(stat),
+        // An older VFS rejects the unknown request as malformed.
+        Err(ViError::NotSupported | ViError::InvalidInput | ViError::Unknown) => vfs
+            .stat(path)
+            .ok()
+            .map(|(size, dir)| (size, if dir { DIR } else { FILE }, 0)),
+        Err(_) => None,
+    }
+}
+
+/// Modification time of `path` in ns; 0 when missing or unknown.
+pub(crate) fn mtime_of(path: &str) -> u64 {
+    stat_ex_vfs(path).map_or(0, |(_, _, mtime)| mtime)
+}
+
+/// Set the modification time of the existing `path` (already resolved).
+pub(crate) fn set_mtime(path: &str, mtime_ns: u64) -> ViResult<()> {
+    ostd::clients::VfsClient::new().set_times(path, mtime_ns)
+}
+
 /// Whether the VFS answers "no such entry" for `path`. A refusal or no answer is not
 /// absence: the caller still reports the launch failure as it was.
 pub(crate) fn program_absent(path: &str) -> bool {
@@ -487,25 +514,76 @@ pub fn cmd_rm(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
 
 // ─── touch ────────────────────────────────────────────────────────────────────
 
-/// `touch <path>...` — create an empty file or update timestamp via VFS IPC.
+/// `touch [-c] [-a|-m] [-d DATE|-t STAMP|-r FILE] PATH...` — create an empty file,
+/// or set the modification time of an existing one (`SetTimes`).
 pub fn cmd_touch(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
-    let mut any = false;
-    for path in args {
-        if path.starts_with('-') {
+    use crate::mtime::{now_ns, parse_touch, TouchTime};
+    let words: Vec<&str> = args.collect();
+    let now = now_ns();
+    let parsed = match parse_touch(&words, now) {
+        Ok(parsed) => parsed,
+        Err(why) => {
+            crate::executor::shell_stderrln(&why);
+            return Err(ViError::InvalidInput);
+        }
+    };
+    let time = match parsed.time {
+        TouchTime::Now => now,
+        TouchTime::At(ns) => ns,
+        TouchTime::Reference(file) => match stat_ex_vfs(&resolve_shell_path(file)) {
+            Some((_, _, mtime)) if mtime != 0 => mtime,
+            Some(_) => {
+                crate::executor::shell_stderrln(&alloc::format!(
+                    "touch: '{file}' has no modification time"
+                ));
+                return Err(ViError::InvalidInput);
+            }
+            None => {
+                crate::executor::shell_stderrln(&alloc::format!(
+                    "touch: failed to get attributes of '{file}': No such file or directory"
+                ));
+                return Err(ViError::NotFound);
+            }
+        },
+    };
+    let mut failed = false;
+    for path in parsed.paths {
+        let resolved = resolve_shell_path(path);
+        if stat_file_vfs(&resolved).is_none() {
+            if parsed.no_create {
+                continue;
+            }
+            if !write_file(&resolved, &[]) {
+                crate::executor::shell_stderrln(&alloc::format!("touch: cannot touch '{path}'"));
+                failed = true;
+                continue;
+            }
+            if parsed.time == TouchTime::Now {
+                // The file system stamped the new file already.
+                continue;
+            }
+        }
+        // No wall clock (no RTC): nothing better to set than what is there.
+        if time == 0 {
             continue;
         }
-        any = true;
-        let resolved = resolve_shell_path(path);
-        if stat_file_vfs(&resolved).is_none() && !write_file(&resolved, &[]) {
-            crate::executor::shell_stderr("touch: cannot touch '");
-            crate::executor::shell_stderr(path);
-            crate::executor::shell_stderrln("'");
+        if let Err(error) = set_mtime(&resolved, time) {
+            let why = match error {
+                ViError::NotSupported => "Operation not supported",
+                ViError::PermissionDenied => "Permission denied",
+                _ => "Input/output error",
+            };
+            crate::executor::shell_stderrln(&alloc::format!(
+                "touch: setting times of '{path}': {why}"
+            ));
+            failed = true;
         }
     }
-    if !any {
-        crate::executor::shell_stderrln("Usage: touch <path>...");
+    if failed {
+        Err(ViError::IO)
+    } else {
+        Ok(())
     }
-    Ok(())
 }
 
 // ─── mv ───────────────────────────────────────────────────────────────────────
@@ -530,7 +608,16 @@ fn copy_single_file(src: &str, dst: &str) -> bool {
     vfs_write_chunked(dst, &data, false)
 }
 
-fn copy_dir_recursive(src: &str, dst: &str) -> bool {
+/// `cp -p`/`-a`: give `dst` the modification time of `src`. Best effort: a
+/// source without a time or a target that keeps none is left as copied.
+fn keep_mtime(src: &str, dst: &str) {
+    let mtime = mtime_of(src);
+    if mtime != 0 {
+        let _ = set_mtime(dst, mtime);
+    }
+}
+
+fn copy_dir_recursive(src: &str, dst: &str, preserve: bool) -> bool {
     let _ = vfs_req_ok(&wire::ipc::VfsRequest::Mkdir(dst));
     let entries = match vfs_list_dir_details(src) {
         Some(e) => e,
@@ -549,10 +636,18 @@ fn copy_dir_recursive(src: &str, dst: &str) -> bool {
             alloc::format!("{}/{}", dst.trim_end_matches('/'), name)
         };
         if is_dir {
-            ok &= copy_dir_recursive(&child_src, &child_dst);
+            ok &= copy_dir_recursive(&child_src, &child_dst, preserve);
+        } else if copy_single_file(&child_src, &child_dst) {
+            if preserve {
+                keep_mtime(&child_src, &child_dst);
+            }
         } else {
-            ok &= copy_single_file(&child_src, &child_dst);
+            ok = false;
         }
+    }
+    // After the children: writing them stamps the directory.
+    if ok && preserve {
+        keep_mtime(src, dst);
     }
     ok
 }
@@ -616,7 +711,7 @@ pub fn cmd_mv(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
                 .map(|(_, d)| d)
                 .unwrap_or(false);
             if is_dir {
-                if copy_dir_recursive(&src_resolved, &final_dst) {
+                if copy_dir_recursive(&src_resolved, &final_dst, true) {
                     if src_resolved.starts_with("/data/") {
                         rm_recursive(&src_resolved)
                     } else {
@@ -626,6 +721,7 @@ pub fn cmd_mv(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
                     false
                 }
             } else if copy_single_file(&src_resolved, &final_dst) {
+                keep_mtime(&src_resolved, &final_dst);
                 vfs_req_ok(&wire::ipc::VfsRequest::Unlink(&src_resolved))
             } else {
                 false
@@ -655,11 +751,12 @@ pub(crate) struct CopyFlags {
     /// `-i`: ask before replacing an existing target.
     pub interactive: bool,
     pub verbose: bool,
+    /// `-p`/`-a`: keep the modification time (modes are not kept).
+    pub preserve: bool,
 }
 
 /// Flags (letters from `allowed`, last of `-f`/`-i`/`-n` wins) and operands of
-/// `cp`/`mv`. `-a` is `-r` here; `-p` is accepted and keeps nothing more until the
-/// file system reports times and modes.
+/// `cp`/`mv`. `-a` is `-r -p`.
 pub(crate) fn copy_flags<'a>(
     words: impl IntoIterator<Item = &'a str>,
     allowed: &str,
@@ -681,7 +778,9 @@ pub(crate) fn copy_flags<'a>(
                 return Err(c);
             }
             match c {
-                'r' | 'R' | 'a' => flags.recursive = true,
+                'r' | 'R' => flags.recursive = true,
+                'a' => (flags.recursive, flags.preserve) = (true, true),
+                'p' => flags.preserve = true,
                 'f' => (flags.no_clobber, flags.interactive) = (false, false),
                 'i' => (flags.no_clobber, flags.interactive) = (false, true),
                 'n' => (flags.no_clobber, flags.interactive) = (true, false),
@@ -716,7 +815,7 @@ fn may_replace(tool: &str, flags: &CopyFlags, dst: &str) -> bool {
 // ─── cp ───────────────────────────────────────────────────────────────────────
 
 /// `cp [-r|-R|-a] [-f|-i|-n] [-v] [-p] <source>... <target>` — copy files or directories via
-/// VFS IPC.
+/// VFS IPC; `-p`/`-a` keep modification times.
 pub fn cmd_cp(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
     let (flags, mut paths) = match copy_flags(args, "rRafinvp") {
         Ok(parsed) => parsed,
@@ -724,7 +823,7 @@ pub fn cmd_cp(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
             return bad_flag(
                 "cp",
                 flag,
-                "usage: cp [-r|-a] [-f|-i|-n] [-v] SOURCE... TARGET",
+                "usage: cp [-r|-a] [-p] [-f|-i|-n] [-v] SOURCE... TARGET",
             )
         }
     };
@@ -773,13 +872,16 @@ pub fn cmd_cp(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
                 crate::executor::shell_stderrln("'");
                 continue;
             }
-            if !copy_dir_recursive(&src_resolved, &final_dst) {
+            if !copy_dir_recursive(&src_resolved, &final_dst, flags.preserve) {
                 failed = true;
                 crate::executor::shell_stderr("cp: failed to copy directory '");
                 crate::executor::shell_stderr(src);
                 crate::executor::shell_stderrln("'");
             }
         } else if copy_single_file(&src_resolved, &final_dst) {
+            if flags.preserve {
+                keep_mtime(&src_resolved, &final_dst);
+            }
             if flags.verbose {
                 crate::executor::shell_println(&alloc::format!("'{src}' -> '{final_dst}'"));
             }
@@ -1389,6 +1491,7 @@ mod filter_flag_tests {
                 no_clobber: true,
                 interactive: false,
                 verbose: true,
+                preserve: true,
             }
         );
         assert_eq!(paths, ["x", "y"]);
