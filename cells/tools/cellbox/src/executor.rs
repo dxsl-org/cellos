@@ -3739,13 +3739,18 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
             print_jobs(jobs);
             0
         }
-        "fg" | "bg" => {
-            // CBX-09: background jobs own no resumable session and the runtime has no
-            // suspend/resume, so neither transfers or resumes anything.
-            shell_stderrln(&alloc::format!(
-                "{}: background jobs have no resumable session; stop one with `kill %N`",
-                prog
-            ));
+        "fg" => {
+            // P8: wait for a background job, relaying its output; Ctrl-C cancels it.
+            let status = crate::bgjobs::foreground(args);
+            crate::bgjobs::report(jobs);
+            status
+        }
+        "bg" => {
+            // CBX-09: the runtime has no suspend/resume, so a job started with `&`
+            // already runs in the background and nothing is resumed.
+            shell_stderrln(
+                "bg: background jobs are never stopped (no suspend); start one with `&`, wait with `fg %N`",
+            );
             2
         }
         "source" | "." => cmd_source(args, jobs),

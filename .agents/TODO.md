@@ -143,7 +143,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `/data` là CellosFs (littlefs, `manager/disks.rs`), FAT16 chỉ là VIFS1 boot, `/mnt/sd` FAT32; backend đã có
   `write_at`, ghi theo offset có sẵn qua handle (`WriteHandleGrant`, ≤64 KiB/lần, có quota).
   Xong (2026-12-09): `cmd_fs::vfs_write_chunked` (cp, redirect `>`/`>>`, tee, pkg) dùng chunk ≤3 KiB vừa khung
-  4 KiB thay vì 400 byte (ít IPC hơn ~8 lần), có test encode. Còn mở: `ostd::fs::File` vẫn 400 byte (buffer 512);
+  4 KiB thay vì 400 byte (ít IPC hơn ~8 lần), có test encode. `ostd::fs::File` cũng ≤3 KiB (P8);
   chmod cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau); symlink xong (a1). setstat size đã có (`Truncate`).
   Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
   `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
@@ -222,7 +222,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 - [x] **P7 shebang:** `#!/bin/python[3]`/`env python[3]` chạy `python --name F - ARG…`, script qua stdin (Here),
   đầu pipe/redirect/PATH như lệnh ngoài (không `&`, không đứng sau `|`: stdin là chương trình); interpreter khác 126. Monty patch 0002 `set_argv` → `sys.argv[1:]`.
   Tập con Monty ghi ở `docs/guides/tier2-python.md`. Lua không có trong image dev (build lỗi newlib).
-- [ ] P8 nợ nhỏ · P9 smoke một ngày dev.
+- [x] **P8 nợ nhỏ:** `wc` stdin rỗng in 0; `ostd::fs::File::write_all` chunk ≤3 KiB (đóng B7 phần ostd);
+  `fg [%N]` chờ job, relay output, Ctrl-C huỷ (130), không trao phím; `bg` vẫn 2; gỡ ghi chú cũ ở cli-dev-workflow.
+- [ ] P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap
 

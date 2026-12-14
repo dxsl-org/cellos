@@ -51,7 +51,7 @@ pub const PAGES: &[Page] = &[
     ]),
     p("basename", "strip directory and suffix from a path", "basename PATH [SUFFIX]", &[]),
     p("bg", "resume a job in the background (not supported)", "bg [%JOB]", &[
-        "Cellos has no suspend/resume; prints a notice. Start background jobs with &.",
+        "Cellos has no suspend/resume: a job started with & is never stopped. Status 2.",
     ]),
     p("blktest", "check that raw block access is denied", "blktest", &[
         "Attempts a raw sector read and reports `denied` (expected) or `ALLOWED (BUG)`.",
@@ -125,8 +125,10 @@ pub const PAGES: &[Page] = &[
         "Operators | & < <= = != >= > + - * / % and STRING : REGEX (basic regex anchored at the start: the first \\(group\\) or the matched length); length, substr, index, match. Status 1 when the value is null or 0, 2 on an error.",
     ]),
     p("false", "do nothing, unsuccessfully", "false", &[]),
-    p("fg", "bring a job to the foreground (not supported)", "fg [%JOB]", &[
-        "Cellos has no suspend/resume; prints a notice.",
+    p("fg", "wait for a background job in the foreground", "fg [%JOB]", &[
+        "Relays the job's output and waits for it (default: the newest running job); its",
+        "status becomes fg's. Ctrl-C cancels it (130). The job never reads the keyboard.",
+        "Status 1 when there is no such job.",
     ]),
     p("file", "determine file type", "file [-b] FILE...", &[
         "Looks at the first 1 KiB: ELF (class, byte order, type, machine), gzip, tar, zip, PNG, PDF, JPEG, wasm, scripts by their #! line, ASCII or UTF-8 text, else data.",

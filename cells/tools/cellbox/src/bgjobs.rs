@@ -62,6 +62,8 @@ struct BgJob {
     /// completion notice printed; [`report`] then moves it into the shell's job table.
     status: Option<i32>,
     killed: bool,
+    /// `fg` waits for it: no completion notice (the status is `fg`'s own).
+    foreground: bool,
 }
 
 impl BgJob {
@@ -267,6 +269,7 @@ pub fn start(
         errors: Some(err_reader),
         status: None,
         killed: false,
+        foreground: false,
     });
     Ok(tid)
 }
@@ -551,6 +554,9 @@ fn finish(
 ) -> Result<(), Status> {
     job.release();
     job.status = Some(status);
+    if job.foreground {
+        return Ok(());
+    }
     if at_prompt && !line.printed {
         terminal_stdout(b"\r\x1b[2K")?;
     } else if line.printed && !line.at_line_start {
@@ -599,6 +605,77 @@ pub fn parse_job_spec(word: &str) -> Option<usize> {
         return None;
     }
     digits.parse().ok().filter(|jid| *jid > 0)
+}
+
+/// The job `fg`'s operands name: `Ok(None)` for none (the newest running job),
+/// `Ok(Some(N))` for `%N` or `N`, `Err` for anything else. Pure so it can be tested.
+fn fg_operand(args: &[String]) -> Result<Option<usize>, String> {
+    match args {
+        [] => Ok(None),
+        [spec] => parse_job_spec(spec)
+            .or_else(|| parse_job_spec(&alloc::format!("%{spec}")))
+            .map(Some)
+            .ok_or_else(|| alloc::format!("fg: {spec}: no such job")),
+        _ => Err(String::from("fg: usage: fg [%N]")),
+    }
+}
+
+/// `fg [%N]` (P8): wait in the foreground for background job N (default: the newest
+/// running one), relaying its output, and return its status. Ctrl-C cancels it (130).
+/// The job never gets the keyboard: its stages were started without input
+/// authorization, which cannot be granted afterwards. Status 1 when there is no such job.
+pub fn foreground(args: &[String]) -> i32 {
+    let wanted = match fg_operand(args) {
+        Ok(wanted) => wanted,
+        Err(message) => {
+            crate::executor::shell_stderrln(&message);
+            return if args.len() > 1 { 2 } else { 1 };
+        }
+    };
+    let found = {
+        let mut jobs = JOBS.lock();
+        let mut running = jobs.iter_mut().filter(|job| job.status.is_none());
+        let job = match wanted {
+            Some(jid) => running.find(|job| job.jid == jid),
+            None => running.max_by_key(|job| job.jid),
+        };
+        job.map(|job| {
+            job.foreground = true;
+            (job.jid, job.name.clone())
+        })
+    };
+    let Some((jid, name)) = found else {
+        crate::executor::shell_stderrln(&match wanted {
+            Some(jid) => alloc::format!("fg: %{jid}: no such job"),
+            None => String::from("fg: no current job"),
+        });
+        return 1;
+    };
+    crate::executor::shell_stderrln(&name);
+    let latch = crate::executor::job_latch();
+    let mut cancelled = false;
+    loop {
+        if relay_turn(Mode::Foreground, true).is_err() {
+            // The terminal is gone: leave the job to the prompt (or session end).
+            if let Some(job) = JOBS.lock().iter_mut().find(|job| job.jid == jid) {
+                job.foreground = false;
+            }
+            return 1;
+        }
+        let status = JOBS
+            .lock()
+            .iter()
+            .find(|job| job.jid == jid)
+            .and_then(|job| job.status);
+        if let Some(status) = status {
+            return status;
+        }
+        if !cancelled && latch.poll_now() {
+            cancelled = true;
+            let _ = kill(&[alloc::format!("%{jid}")]);
+        }
+        let _ = ostd::syscall::sys_set_timer(1);
+    }
 }
 
 /// The `kill` builtin: background job ids (`kill %1 %2`) are cancelled here; any other
@@ -684,6 +761,18 @@ mod tests {
             ]
         );
         assert_eq!(held_len(&held), 4);
+    }
+
+    #[test]
+    fn fg_names_one_job_or_the_newest() {
+        let s = |w: &[&str]| w.iter().map(|w| String::from(*w)).collect::<Vec<_>>();
+        assert_eq!(fg_operand(&[]), Ok(None));
+        assert_eq!(fg_operand(&s(&["%2"])), Ok(Some(2)));
+        assert_eq!(fg_operand(&s(&["3"])), Ok(Some(3)));
+        for bad in ["%0", "x", "%+", "-1"] {
+            assert!(fg_operand(&s(&[bad])).is_err(), "{bad:?}");
+        }
+        assert!(fg_operand(&s(&["%1", "%2"])).is_err());
     }
 
     #[test]
