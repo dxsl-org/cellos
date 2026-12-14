@@ -218,11 +218,8 @@ pub fn cmd_wc(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
     };
     let owned;
     let data: &[u8] = if path.is_empty() {
+        // Empty stdin counts as empty input (`: | wc -l` prints 0), as in POSIX.
         owned = crate::executor::shell_stdin();
-        if owned.is_empty() {
-            crate::executor::shell_println("Usage: wc [-l] [-w] [-c] [file]");
-            return Ok(());
-        }
         &owned
     } else {
         owned = read_file_bytes(path).map_err(|_| {

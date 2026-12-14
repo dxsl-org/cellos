@@ -356,6 +356,13 @@ fn test_wc_l(jobs: &mut Jobs) {
         "echo -e 'a\\nb\\nc' | wc",
         "3",
     );
+    // Empty stdin is empty input, not a usage error.
+    assert_contains(
+        jobs,
+        "wc -l on empty stdin prints 0",
+        "printf '' | wc -l",
+        "0",
+    );
 }
 
 fn test_sort(jobs: &mut Jobs) {
