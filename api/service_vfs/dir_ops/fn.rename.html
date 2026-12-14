@@ -3,7 +3,7 @@
     caller: <a class="struct" href="../caller/struct.Caller.html" title="struct service_vfs::caller::Caller">Caller</a>,
     old: &amp;str,
     new: &amp;str,
-) -&gt; <a class="enum" href="../../wire/ipc/enum.VfsResponse.html" title="enum wire::ipc::VfsResponse">VfsResponse</a>&lt;'static&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Where a rename may happen. Both names under <code>/srv/</code> or both under <code>/data/</code>:
+) -&gt; VfsResponse&lt;'static&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Where a rename may happen. Both names under <code>/srv/</code> or both under <code>/data/</code>:
 atomic, never replacing (CellosFS; files and directories, a directory with its
 subtree). Both under <code>/mnt/disk/</code>: POSIX, replacing (FAT,
 <code>backend_fat::rename</code>), and on one volume — two volumes answer

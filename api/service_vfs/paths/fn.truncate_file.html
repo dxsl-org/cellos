@@ -3,7 +3,7 @@
     caller: <a class="struct" href="../caller/struct.Caller.html" title="struct service_vfs::caller::Caller">Caller</a>,
     path: &amp;str,
     len: u64,
-) -&gt; <a class="enum" href="../../wire/ipc/enum.VfsResponse.html" title="enum wire::ipc::VfsResponse">VfsResponse</a>&lt;'a&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Authorize, charge and perform a resize of an existing file. Accounted like
+) -&gt; VfsResponse&lt;'a&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Authorize, charge and perform a resize of an existing file. Accounted like
 a whole-file replacement by <code>len</code> bytes (<a href="fn.write_file.html" title="fn service_vfs::paths::write_file"><code>write_file</code></a>): the cell charged
 for the old contents gets them back, the caller pays the new length.</p>
 </div></details></section></div></main></body></html>

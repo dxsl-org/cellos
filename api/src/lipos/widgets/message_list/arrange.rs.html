@@ -8,7 +8,7 @@
 <a href=#8 id=8 data-nosnippet>8</a>
 <a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">super</span>::provider::{Command, ScrollAlign};
 <a href=#10 id=10 data-nosnippet>10</a><span class="kw">use super</span>::{Fenwick, MessageList, OVERSCAN};
-<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span><span class="kw">crate</span>::layout::{Constraints, LayoutCx, Point, Rect, Size, UNBOUNDED};
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span><span class="kw">crate</span>::layout::{Constraints, LayoutCx, Point, Size, UNBOUNDED};
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">crate</span>::node::Node;
 <a href=#13 id=13 data-nosnippet>13</a>
 <a href=#14 id=14 data-nosnippet>14</a><span class="doccomment">/// Passes that may re-place rows after heights changed under the anchor.
@@ -318,31 +318,5 @@
 <a href=#318 id=318 data-nosnippet>318</a>            <span class="self">self</span>.at_bottom.set(at_bottom);
 <a href=#319 id=319 data-nosnippet>319</a>        }
 <a href=#320 id=320 data-nosnippet>320</a>    }
-<a href=#321 id=321 data-nosnippet>321</a>
-<a href=#322 id=322 data-nosnippet>322</a>    <span class="doccomment">/// An in-place layout: apply the scroll, serve handle commands and row
-<a href=#323 id=323 data-nosnippet>323</a>    /// changes, then repaint what moved — by moving the drawn pixels when
-<a href=#324 id=324 data-nosnippet>324</a>    /// only the scroll position changed.
-<a href=#325 id=325 data-nosnippet>325</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>scroll_in_place(<span class="kw-2">&amp;mut </span><span class="self">self</span>, cx: <span class="kw-2">&amp;mut </span>LayoutCx&lt;<span class="lifetime">'_</span>&gt;) {
-<a href=#326 id=326 data-nosnippet>326</a>        <span class="kw">let </span>before = <span class="self">self</span>.scroll_y;
-<a href=#327 id=327 data-nosnippet>327</a>        <span class="kw">let </span>structure = {
-<a href=#328 id=328 data-nosnippet>328</a>            <span class="kw">let </span>c = <span class="self">self</span>.changes.borrow();
-<a href=#329 id=329 data-nosnippet>329</a>            c.structure || c.all_stale || !c.stale.is_empty()
-<a href=#330 id=330 data-nosnippet>330</a>        };
-<a href=#331 id=331 data-nosnippet>331</a>        <span class="self">self</span>.apply_step();
-<a href=#332 id=332 data-nosnippet>332</a>        <span class="kw">let </span>resized = <span class="self">self</span>.arrange(<span class="bool-val">false</span>, cx);
-<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((region, <span class="kw">_</span>)) = <span class="self">self</span>.shared.borrow().region.clone() <span class="kw">else </span>{
-<a href=#334 id=334 data-nosnippet>334</a>            <span class="kw">return</span>;
-<a href=#335 id=335 data-nosnippet>335</a>        };
-<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw">let </span>b = <span class="self">self</span>.bounds;
-<a href=#337 id=337 data-nosnippet>337</a>        <span class="kw">let </span><span class="kw-2">mut </span>region = region.borrow_mut();
-<a href=#338 id=338 data-nosnippet>338</a>        <span class="kw">let </span>dy = before - <span class="self">self</span>.scroll_y;
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">if </span>structure || resized {
-<a href=#340 id=340 data-nosnippet>340</a>            region.mark(b);
-<a href=#341 id=341 data-nosnippet>341</a>        } <span class="kw">else if </span>dy != <span class="number">0.0 </span>{
-<a href=#342 id=342 data-nosnippet>342</a>            <span class="kw">let </span>bar = <span class="self">self</span>.bar_w();
-<a href=#343 id=343 data-nosnippet>343</a>            region.scroll(Rect::new(b.x, b.y, (b.w - bar).max(<span class="number">0.0</span>), b.h), dy);
-<a href=#344 id=344 data-nosnippet>344</a>            region.mark(Rect::new(b.x + b.w - bar, b.y, bar, b.h));
-<a href=#345 id=345 data-nosnippet>345</a>        }
-<a href=#346 id=346 data-nosnippet>346</a>    }
-<a href=#347 id=347 data-nosnippet>347</a>}
+<a href=#321 id=321 data-nosnippet>321</a>}
 </code></pre></div></section></main></body></html>
