@@ -649,6 +649,17 @@ Bước 4: Kernel unsafe blocks
    (canonical and release kernels) the edge does not exist and `shell`/`exec` end with
    exit status 127; `launch_profile::tests::sshd_shell_edge_is_feature_gated_and_exact`
    checks both builds, and the image assemblers still refuse `/bin/sshd`.
+   With `dev-sshd-sftp` sshd serves up to 4 connections at once (`reactor::MAX_CLIENTS`;
+   one otherwise), each with its own shell and Ssh frontend. The input owner keeps the
+   frontends of one holder apart: a key submitted on one attachment never reaches another
+   connection's session, a crossed session/attachment pair is refused, and releasing one
+   frontend leaves the others attached
+   (`session::frontend_tests::two_ssh_frontends_of_one_holder_keep_their_input_apart`);
+   the existing cap of 8 frontends per holder bounds it. Each connection costs at most
+   about 0.5 MiB of sshd's 6 MiB heap. An `exec` line over 480 bytes (up to 32 KiB, dev
+   flavour only) starts `cellbox sh -s` and is submitted as the first bracketed paste: the
+   512-byte launch-context argv bound is unchanged, and the line takes the same input path
+   (and the same trust-prompt refusal) as anything the client types.
 
    **File copy over SSH (`dev-sshd-sftp`, sshd dev builds only):** an sshd built with
    this feature runs the `sftp` subsystem (SFTP v3; OpenSSH `sftp` and `scp`). It acts

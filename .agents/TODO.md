@@ -194,16 +194,19 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong cp/mv (`-n -i -f -v -a`), ls (`-S -r -h -d -1`, nhiều path). Chờ P4 (mtime): `ls -t`, `cp -p`, `find -newer/-mtime`.
   Đã smoke QEMU + push (`df57656f2a`); `find -newer`, `ls -t`, `cp -p` chuyển sang P4.
   `netstat`/`ss` hoãn: `NetRequest` chưa có request liệt kê socket (cần ABI net mới).
-- [ ] **P4 mtime (D1):** xong server: VFS `StatEx` (0x32 → `StatEx{size,kind,mtime_ns}` 0x11) và
+- [x] **P4 mtime (D1):** xong server: VFS `StatEx` (0x32 → `StatEx{size,kind,mtime_ns}` 0x11) và
   `SetTimes` (0x33, cần quyền mutate); CellosFS đóng dấu `mtime/ctime` mỗi inode staged từ RTC
   (`set_now`, không đổi format), RamFS `/tmp`, FAT `WallClock` thay `NullTimeProvider`; ostd
   `stat_ex`/`set_times`; ghi ABI §38. Xong cellbox: `ls -l` có ngày giờ UTC, `ls -t`, `stat` có
   `Modify:`, `touch -c -d -t -r` (SetTimes), `find -mtime/-mmin/-newer`, `cp -p/-a` và `mv` qua
   copy giữ mtime. Xong SFTP: ATTRS trả `ACMODTIME`, `SETSTAT`/`FSETSTAT` lưu mtime qua `SetTimes`
   (backend không giữ time thì bỏ qua, vẫn OK), `ls -l` của sftp có ngày. Xong parser hiểu `\X` giữa
-  dòng (`expr 6 \* 7`, `-exec … \;`, `\$`, trong `"…"` chỉ `\$ \` \" \\`). Còn: smoke + push.
-- [ ] P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
-  shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
+  dòng (`expr 6 \* 7`, `-exec … \;`, `\$`, trong `"…"` chỉ `\$ \` \" \\`). Đã smoke QEMU + push (`3453cc6292`).
+- [ ] **P5 sshd nhiều phiên (D3):** xong reactor bảng client ≤4 (`MAX_CLIENTS`, chỉ bản `dev-sshd-sftp`;
+  bản thường 1), input giữ riêng phím từng frontend Ssh (test âm, trần 8 frontend/holder có sẵn),
+  `exec` > 480 B (≤32 KiB, chỉ bản dev) chạy `cellbox sh -s`, dòng lệnh vào như paste đầu tiên.
+  Ghi security-model KL5, cli-dev-workflow. Còn: smoke + push.
+- [ ] P6 git local (D2) · P7 shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap
 

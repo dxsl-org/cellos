@@ -78,6 +78,11 @@ python3 scripts/cellos-pkg-build.py push target/riscv64gc-unknown-none-elf/relea
 `pkg install /data/NAME.pkg NAME; rm /data/NAME.pkg` through `ssh` exec. The key must be in
 `/srv/sshd/authorized_keys`.
 
+The dev sshd serves up to 4 connections at once, each with its own `cellbox sh`, so one
+terminal can `tail -f` a log or run `scp` while another works (a canonical sshd serves one).
+An `exec` line longer than 480 bytes (up to 32 KiB) starts `cellbox sh -s` and reaches the
+shell as the first paste of its input, ahead of anything the client sends on stdin.
+
 Such an image is built by `scripts/build-dev-sshd-image.sh --pubkey ~/.ssh/id_ed25519.pub`
 (default `disk_dev_sshd.img`; it refuses `disk_v3.img`). It builds sshd with `dev-sshd-sftp`
 into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packaging feature
