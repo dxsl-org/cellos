@@ -184,8 +184,9 @@ def day(ssh, work):
     # A background job writes a log; session B follows it.
     a.lines(["cat > job.py <<'EOF'", "import time", "for i in range(1, 6):",
              "    print('tick', i)", "    time.sleep(1)", "EOF"])
-    ok, out = a.run("python job.py > job.log &\r")
-    check("background job starts", ok and re.search(r"^\[\d+\] \d+$", out, re.M), out)
+    # `[N] TID` goes to stderr: over ssh it may land after the next prompt on the same line.
+    ok, out = a.run("python job.py > job.log &\r", r"\[\d+\] \d+$")
+    check("background job starts", ok, out)
     ok, out = b.run("tail -f /data/proj/job.log\r", r"^tick 5$", 90)
     check("B: tail -f follows A's background job to its end", ok, out)
     ok, out = b.run("\x03", PROMPT, 15)
