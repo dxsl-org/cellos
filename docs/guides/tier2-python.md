@@ -21,17 +21,45 @@ binary is removed). The build needs `bash scripts/fetch-monty.sh` first.
 ## Usage
 
 ```text
-python [--write] [--timeout SECS] [FILE.py | -c CODE]
+python [--write] [--timeout SECS] [--name NAME] [FILE.py | -c CODE | -] [ARG...]
   FILE.py         run a script (relative to the working directory)
   -c CODE         run CODE
+  -               run the program read from stdin (how `#!` scripts run)
   (none)          interactive prompt; Ctrl-D exits
+  ARG...          the program's arguments: sys.argv[1:]
   --write         allow writes when the working directory is /
   --timeout SECS  stop a run after SECS seconds (default 60, 0 = no limit)
+  --name NAME     the program's name (sys.argv[0], tracebacks) for `-`
 ```
 
-Scripts take no arguments. Output goes to the terminal the shell runs in, never to the kernel log.
+Everything after the program is its own: `python t.py -v x` gives `sys.argv == ['t.py', '-v', 'x']`
+(`sys.argv[0]` is the script's last path component; `-c` gives `<string>`). Options go before it.
+Output goes to the terminal the shell runs in, never to the kernel log.
 At the prompt, open brackets and block headers continue on `...` lines, a blank line ends a block,
 and a line is limited to 64 KiB (a longer one is discarded with a message).
+
+## `#!` scripts
+
+A file whose first line is `#!/bin/python`, `#!/bin/python3` or `#!/usr/bin/env python[3]` runs
+when named by path (`./tool.py ARG...`, `/data/bin/tool.py`, or by name from a `PATH` directory):
+the shell reads it (at most 256 KiB) and runs `python --name ./tool.py - ARG...` with the text as
+stdin. The script itself may lie anywhere the shell can read, the files it opens still only at or
+below the working directory. It can head a pipeline and its output can be redirected; it cannot
+read piped input or `<` (its stdin is the program), so it is refused as a later pipeline stage and
+with `&`. A script for another interpreter (`#!/usr/bin/env lua`)
+fails with 126. A file with no `#!` line, or one naming `sh`, runs in the shell.
+
+```sh
+cat > /data/bin/count.py <<'EOF'
+#!/usr/bin/env python3
+import sys
+from pathlib import Path
+for name in sys.argv[1:]:
+    print(name, len(Path(name).read_text().splitlines()))
+EOF
+cd /data/proj && count.py README.md src/main.rs | sort -k2 -n
+python -c 'import json; print(json.dumps({"ok": True}))'
+```
 
 ## Files
 
@@ -82,8 +110,11 @@ for keys or tokens there.
 
 ## Language subset
 
-Monty implements a subset of Python 3: no third-party packages, no `+` file modes (`r+`, `w+`),
-and `OSError` has no `errno` attribute (the code is in the message). Language support follows
+Monty implements a subset of Python 3. The modules are `asyncio base64 binascii
+bisect collections dataclasses datetime functools itertools json math os pathlib random re sys
+typing unicodedata` (`sys.builtin_module_names`) plus `.py` files from the working directory. There
+are no third-party packages, no `subprocess`, sockets or threads, no `+` file modes (`r+`, `w+`), and `OSError` has no `errno` attribute (the code is in
+the message). `os.environ` is empty. Language support follows
 upstream Monty; see `third_party/README.md` for the pin and the platform patches.
 
 ## Evidence

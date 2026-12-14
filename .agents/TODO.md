@@ -219,7 +219,10 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   nên `pack-<sha>.idx` (49 B) không lưu được trên `/data`. Nợ P8: `wc -l` trên stdin rỗng in "Usage" thay vì `0`.
 - [x] **Tên CellosFS dài tới 255 B** (`INODE_FLAG_LONG_NAMES`, slot tiếp nối; anh duyệt đổi format 2026-12-15):
   repo host đã pack chép thẳng vào `/data`. `docs/abi-boundary-records.md` §39; test `libs/cellos-fs/tests/long_names.rs`.
-- [ ] P7 shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
+- [x] **P7 shebang:** `#!/bin/python[3]`/`env python[3]` chạy `python --name F - ARG…`, script qua stdin (Here),
+  đầu pipe/redirect/PATH như lệnh ngoài (không `&`, không đứng sau `|`: stdin là chương trình); interpreter khác 126. Monty patch 0002 `set_argv` → `sys.argv[1:]`.
+  Tập con Monty ghi ở `docs/guides/tier2-python.md`. Lua không có trong image dev (build lỗi newlib).
+- [ ] P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap
 

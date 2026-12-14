@@ -1,0 +1,114 @@
+diff --git a/crates/monty/src/modules/sys.rs b/crates/monty/src/modules/sys.rs
+index 5e0d558..26b3221 100644
+--- a/crates/monty/src/modules/sys.rs
++++ b/crates/monty/src/modules/sys.rs
+@@ -215,17 +215,19 @@ fn version_info(vm: &VM<'_>) -> Value {
+     Value::Ref(vm.heap.allocate(HeapData::NamedTuple(Box::new(named_tuple))))
+ }
+ 
+-/// Builds `sys.argv`, holding the script name and nothing else.
+-///
+-/// Monty runs no command line, so there are no arguments after `argv[0]`;
+-/// host-supplied ones are not wired up yet. The name is the script's final
++/// Builds `sys.argv`: the script name, then the arguments the host set with
++/// `MontyRun::set_argv` (none by default). The name is the script's final
+ /// path component, the same basis as `__file__`, so a host path never reaches
+ /// the sandbox. Like CPython's, the list is mutable — but Monty builds a fresh
+ /// module per `import`, so edits do not survive one (see
+ /// `limitations/modules.md`).
+ fn argv(vm: &VM<'_>) -> Value {
+-    let script = allocate_string(vm.env.script_basename(), vm.heap);
+-    Value::Ref(vm.heap.allocate(HeapData::List(List::new(vec![script]))))
++    let mut items = Vec::with_capacity(1 + vm.env.argv.len());
++    items.push(allocate_string(vm.env.script_basename(), vm.heap));
++    for arg in vm.env.argv {
++        items.push(allocate_string(arg.as_str(), vm.heap));
++    }
++    Value::Ref(vm.heap.allocate(HeapData::List(List::new(items))))
+ }
+ 
+ /// Builds `sys.float_info` from Rust's `f64` constants.
+diff --git a/crates/monty/src/run.rs b/crates/monty/src/run.rs
+index 6dc9799..0dbe69e 100644
+--- a/crates/monty/src/run.rs
++++ b/crates/monty/src/run.rs
+@@ -124,6 +124,12 @@ impl MontyRun {
+         self.executor.program.cwd = canonical_cwd(cwd);
+     }
+ 
++    /// Sets the arguments `sys.argv` lists after the script name (default
++    /// none), as a command line host passes them to the script.
++    pub fn set_argv(&mut self, args: Vec<String>) {
++        self.executor.program.argv = args;
++    }
++
+     /// Executes the code and returns both the result and reference count data, used for testing only.
+     #[cfg(feature = "ref-count-return")]
+     pub fn run_ref_counts(&mut self, inputs: Vec<MontyObject>) -> Result<RefCountOutput, MontyException> {
+@@ -282,6 +288,9 @@ pub(crate) struct Program {
+     /// `/` unless the host set one (see [`MontyRun::set_cwd`]). Shared with
+     /// the REPL session like `script_name`.
+     pub(crate) cwd: Arc<str>,
++    /// Host-supplied `sys.argv[1:]`; empty unless set by [`MontyRun::set_argv`].
++    #[serde(default)]
++    pub(crate) argv: Vec<String>,
+ }
+ 
+ /// Per-run environment handed to a fresh VM: the sandbox working directory,
+@@ -298,6 +307,8 @@ pub(crate) struct VmEnv<'h> {
+     pub(crate) initial_cwd: &'h str,
+     /// User-facing script name (`main.py`), the basis of `__file__`.
+     pub(crate) script_name: &'h str,
++    /// `sys.argv[1:]`.
++    pub(crate) argv: &'h [String],
+     /// UTF-8 byte cap for each operand repr in introspected assert messages.
+     pub(crate) assert_repr_max_bytes: u32,
+     /// Compile options for code compiled at runtime by `eval()` / `exec()`.
+@@ -333,6 +344,7 @@ impl Default for VmEnv<'static> {
+             cwd: Cow::Borrowed(DEFAULT_CWD),
+             initial_cwd: DEFAULT_CWD,
+             script_name: "",
++            argv: &[],
+             assert_repr_max_bytes: AssertMessageAnnotations::DEFAULT_MAX_BYTES.get(),
+             options: CompileOptions::default(),
+             os_policy: &DEFAULT_OS_POLICY,
+@@ -402,6 +414,7 @@ impl Executor {
+                 legacy_binary_writes: false,
+                 script_name: Arc::from(script_name),
+                 cwd: Arc::from(DEFAULT_CWD),
++                argv: Vec::new(),
+             },
+             heap_capacity: namespace_size,
+         })
+@@ -459,6 +472,7 @@ impl Executor {
+                 legacy_binary_writes: session.legacy_binary_writes,
+                 script_name: Arc::clone(session.script_name),
+                 cwd: Arc::clone(session.cwd),
++                argv: Vec::new(),
+             },
+             heap_capacity: 0,
+         })
+@@ -542,6 +556,7 @@ impl Executor {
+                 legacy_binary_writes: session.legacy_binary_writes,
+                 script_name: Arc::clone(session.script_name),
+                 cwd: Arc::clone(session.cwd),
++                argv: Vec::new(),
+             },
+             heap_capacity: 0,
+         })
+@@ -707,6 +722,7 @@ impl Program {
+             cwd: Cow::Borrowed(&self.cwd),
+             initial_cwd: &self.cwd,
+             script_name: &self.script_name,
++            argv: &self.argv,
+             assert_repr_max_bytes: self.assert_repr_max_bytes,
+             options: self.options,
+             os_policy: &self.os_policy,
+@@ -727,6 +743,7 @@ impl Program {
+             legacy_binary_writes: false,
+             script_name: Arc::from(""),
+             cwd: Arc::from(DEFAULT_CWD),
++            argv: Vec::new(),
+         }
+     }
+ 

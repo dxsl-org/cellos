@@ -21,11 +21,12 @@ pub fn os_policy() -> OsPolicy {
     }
 }
 
-/// Compile and run `source`; `Err` is the uncaught exception (a syntax error
-/// included).
+/// Compile and run `source` with `args` as `sys.argv[1:]`; `Err` is the
+/// uncaught exception (a syntax error included).
 pub fn run_program(
     name: &str,
     source: String,
+    args: Vec<String>,
     host: &mut Host,
     out: &mut Output,
     limits: ResourceLimits,
@@ -33,6 +34,7 @@ pub fn run_program(
     let mut runner =
         MontyRun::new(source, name, vec![], pycell::compile_options())?.with_os_policy(os_policy());
     runner.set_cwd(host.files.policy.cwd());
+    runner.set_argv(args);
     host.budget = Budget::start(
         monotonic_ns(),
         limits.max_feed_duration,
@@ -73,4 +75,23 @@ pub fn no_futures() -> MontyException {
         ExcType::RuntimeError,
         Some("internal error: no pending futures to resolve".to_owned()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use monty::MontyRun;
+    use monty_types::{MontyObject, PrintWriter, ResourceTracker};
+
+    #[test]
+    fn arguments_reach_sys_argv() {
+        let code = "import sys\nsys.argv".to_owned();
+        let mut runner = MontyRun::new(code, "./tool.py", vec![], pycell::compile_options())
+            .expect("compiles");
+        runner.set_argv(vec!["a b".to_owned(), "-x".to_owned()]);
+        let argv = runner
+            .run(vec![], ResourceTracker::default(), PrintWriter::Stdout)
+            .expect("runs");
+        let expected = MontyObject::list(["tool.py", "a b", "-x"].map(MontyObject::string));
+        assert_eq!(argv, expected);
+    }
 }

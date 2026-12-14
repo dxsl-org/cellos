@@ -5,6 +5,8 @@
 //! only at or below the shell's working directory (by VFS handle; the cell is
 //! sealed), and exits with a status: 0 ok, 1 uncaught exception, 2 usage or
 //! environment, 130 Ctrl-C, 137 hard memory limit, 141 output stream stalled.
+//! `python - ARG…` runs the program on stdin: how the shell runs a `#!` script
+//! (the script need not lie below the working directory).
 #![cfg_attr(not(test), no_main)]
 #![deny(unsafe_code)]
 
@@ -29,7 +31,7 @@ use std::sync::OnceLock;
 
 use abi::dir_handles::ViDirHandle;
 use monty_types::{ExtFunctionResult, MontyPath, OsFunctionCall};
-use ostd::child_context::ChildContext;
+use ostd::child_context::{ChildContext, GrantSlot};
 use ostd::io::ProcessOutput;
 use pycell::{counting_alloc, entropy, limits};
 
@@ -119,8 +121,19 @@ fn status() -> usize {
         budget: budget::Budget::unlimited(),
     };
     let limits = limits::defaults(invocation.timeout);
+    let args = invocation.args;
     let (name, source) = match invocation.mode {
         Mode::Command(code) => ("<string>".to_owned(), code),
+        Mode::Stdin => {
+            let name = invocation.name.unwrap_or_else(|| "<stdin>".to_owned());
+            match read_stdin(&context) {
+                Ok(source) => (name, source),
+                Err(why) => {
+                    out.err(&format!("python: {name}: {why}\n"));
+                    return 2;
+                }
+            }
+        }
         Mode::Script(path) => match read_script(&mut host, cwd, &path) {
             Ok(source) => (path, source),
             Err(why) => {
@@ -139,7 +152,7 @@ fn status() -> usize {
         }
         Mode::Help => unreachable!("answered above"),
     };
-    match run::run_program(&name, source, &mut host, &mut out, limits) {
+    match run::run_program(&name, source, args, &mut host, &mut out, limits) {
         Ok(()) => 0,
         Err(exception) => {
             out.err(&format!("{exception}\n"));
@@ -164,6 +177,38 @@ fn read_script(host: &mut oscall::Host, cwd: &str, path: &str) -> Result<String,
         ExtFunctionResult::Error(exception) => Err(exception.summary()),
         _ => Err("unreadable".to_owned()),
     }
+}
+
+/// Largest program `python -` reads from stdin.
+const STDIN_PROGRAM_MAX: usize = 1024 * 1024;
+
+/// The program text on the Stdin grant, read to end of stream.
+fn read_stdin(context: &ChildContext) -> Result<String, String> {
+    use terminal_sdk::stream::{Endpoint, EndpointRef, OperationRef};
+    let input = OperationRef::from_raw(context.operation())
+        .ok()
+        .and_then(|operation| {
+            let grant = context
+                .grants()
+                .find(|grant| grant.slot == GrantSlot::Stdin && grant.kind == 1)?;
+            Some(Endpoint::new(EndpointRef::from_raw(grant.object).ok()?, operation))
+        })
+        .ok_or("no stdin to read the program from")?;
+    let mut text = Vec::new();
+    let mut buf = [0u8; 512];
+    loop {
+        match input.read(&mut buf, u64::MAX) {
+            Ok(count) => {
+                if text.len() + count > STDIN_PROGRAM_MAX {
+                    return Err(format!("program larger than {STDIN_PROGRAM_MAX} bytes"));
+                }
+                text.extend_from_slice(&buf[..count]);
+            }
+            Err(abi::cell_session::Status::Eof) => break,
+            Err(_) => return Err("stdin read failed".to_owned()),
+        }
+    }
+    String::from_utf8(text).map_err(|_| "the program is not UTF-8".to_owned())
 }
 
 /// Runs inside the allocator with the heap exhausted: no allocation.

@@ -1981,6 +1981,9 @@ pub fn execute(ast: &Ast, jobs: &mut Jobs) -> i32 {
 /// effect: `&` is never silently ignored and never mutates the parent context.
 fn exec_background(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
     if let Ok(stage) = stage_input(cmd) {
+        if is_interpreted(cmd, &stage) {
+            return reject_line("a `#!` python script cannot run in the background (`&`)");
+        }
         let stage = match explicit_stage(stage) {
             Ok(stage) => stage,
             Err(code) => return code,
@@ -2135,6 +2138,11 @@ fn exec_background_line(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
             Ok(stage) => stage,
             Err(failed) => return failed.abort(),
         };
+        if is_interpreted(cmd, &stage) {
+            return reject_line(
+                "a `#!` python script cannot run in the background (`&`); the line was not started",
+            );
+        }
         let stage = match explicit_stage(stage) {
             Ok(stage) => stage,
             Err(code) => return code,
@@ -2181,6 +2189,62 @@ fn exec_background_line(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
 fn stage_input(cmd: &Cmd) -> Result<StageIn, SubstFailed> {
     let argv = expand_args(&cmd.argv)?;
     let redirects = expand_redirects(cmd)?;
+    interpreted_stage(StageIn { argv, redirects })
+}
+
+/// A stage naming a `#!` script another interpreter runs (P7), rewritten to run it:
+/// `./tool.py ARG…` becomes `python --name ./tool.py - ARG…` with the script text as
+/// its stdin, so it runs wherever it lies and opens files below the working directory.
+/// A script for an interpreter this system lacks fails with 126; one with its own `<`
+/// is refused (its stdin carries the program). Any other stage is unchanged.
+fn interpreted_stage(stage: StageIn) -> Result<StageIn, SubstFailed> {
+    let Some((interpreter, text)) = stage.argv.first().and_then(|prog| foreign_script(prog)) else {
+        return Ok(stage);
+    };
+    interpreter_stage(stage, interpreter, text).map_err(|(message, status)| {
+        shell_stderrln(&message);
+        SubstFailed(status)
+    })
+}
+
+/// [`interpreted_stage`] once the script is read: the rewritten stage, or the
+/// diagnostic and status.
+fn interpreter_stage(
+    stage: StageIn,
+    interpreter: Interpreter,
+    text: String,
+) -> Result<StageIn, (String, i32)> {
+    let name = stage.argv[0].as_str();
+    if let Interpreter::Other(program) = interpreter {
+        return Err((
+            alloc::format!(
+                "shell: {name}: no interpreter `{program}` on this system (`#!` runs sh and python scripts)"
+            ),
+            126,
+        ));
+    }
+    if stage
+        .redirects
+        .iter()
+        .any(|r| matches!(r.kind, RedirKind::In | RedirKind::Here))
+    {
+        return Err((
+            alloc::format!(
+                "shell: {name}: a python script reads its program on stdin; `<` is not supported"
+            ),
+            2,
+        ));
+    }
+    let mut argv: Vec<String> = ["python", "--name", name, "-"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    argv.extend(stage.argv[1..].iter().cloned());
+    let mut redirects = alloc::vec![Redir {
+        kind: RedirKind::Here,
+        path: text,
+    }];
+    redirects.extend(stage.redirects);
     Ok(StageIn { argv, redirects })
 }
 
@@ -2253,7 +2317,9 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
                 && typed::is_ssh_stage(&cmd.argv.iter().map(|word| word.text.clone()).collect::<Vec<String>>())));
         // A shell script (`./build.sh > log`) runs in this shell, never as a Cell.
         let redirected_external = redirected_external && script_text(&first.text).is_none();
-        if typed::might_be_typed(&first.text, &args) || redirected_external {
+        // A `#!` script of another interpreter runs as that interpreter's byte stage.
+        let foreign = foreign_script(&first.text).is_some();
+        if typed::might_be_typed(&first.text, &args) || redirected_external || foreign {
             let stage = match stage_input(cmd) {
                 Ok(stage) => stage,
                 Err(failed) => return failed.abort(),
@@ -2304,11 +2370,17 @@ fn exec_pipeline(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
         return 0;
     }
     let mut stages = Vec::with_capacity(cmds.len());
-    for cmd in cmds {
+    for (i, cmd) in cmds.iter().enumerate() {
         let stage = match stage_input(cmd) {
             Ok(stage) => stage,
             Err(failed) => return failed.abort(),
         };
+        if i > 0 && is_interpreted(cmd, &stage) {
+            return reject_line(&alloc::format!(
+                "{}: a `#!` python script reads its program on stdin, so it cannot follow `|`",
+                cmd.argv[0].text
+            ));
+        }
         match explicit_stage(stage) {
             Ok(stage) => stages.push(stage),
             Err(code) => return code,
@@ -3763,31 +3835,86 @@ fn call_function(name: &str, body: &Ast, args: &[String], jobs: &mut Jobs) -> i3
     code
 }
 
-/// The text of the shell script `prog` names, or `None` when `prog` is not one: only a
-/// path (it has a `/`) to a readable file of at most [`SCRIPT_MAX`] bytes that is not
-/// an ELF image and either starts with `#!` naming `sh`/`cellbox` (directly or through
+/// The text of the shell script `prog` names, or `None` when `prog` is not one: a
+/// file [`script_bytes`] accepts that either starts with `#!` naming `sh`/`cellbox`
+/// (directly or through
 /// `env`) or has no `#!` line at all (POSIX runs those with the shell). Any other
-/// interpreter is left to the external launch.
+/// interpreter's script is a stage rewritten by [`interpreted_stage`].
 fn script_text(prog: &str) -> Option<String> {
-    if !prog.contains('/') || cfg!(test) {
-        return None;
-    }
-    let path = crate::cmd_fs::resolve_shell_path(prog);
-    match crate::cmd_fs::stat_file_vfs(&path) {
-        Some((size, false)) if size <= SCRIPT_MAX => {}
-        _ => return None,
-    }
-    let bytes = crate::cmd_fs::read_file_vfs_owned(&path, SCRIPT_MAX).ok()?;
-    if bytes.starts_with(b"\x7fELF") || !shell_shebang(&bytes) {
+    let bytes = script_bytes(prog)?;
+    if !shell_shebang(&bytes) {
         return None;
     }
     String::from_utf8(bytes).ok()
 }
 
-/// True when `text` has no `#!` line or one that names the shell.
-fn shell_shebang(text: &[u8]) -> bool {
+/// Bytes of the file `prog` names when it may be a script: a path (it has a `/`) to a
+/// readable file of at most [`SCRIPT_MAX`] bytes that is not an ELF image, or an
+/// external command name found in a `PATH` directory other than `/bin` whose file
+/// starts with `#!` (a name never runs an unmarked file in the shell).
+fn script_bytes(prog: &str) -> Option<Vec<u8>> {
+    if prog.is_empty() || cfg!(test) {
+        return None;
+    }
+    let by_name = !prog.contains('/');
+    let path = if by_name {
+        let word = [String::from(prog)];
+        if typed::classify_command(&word) != typed::CmdClass::External {
+            return None;
+        }
+        let found = external_path(prog);
+        if found.starts_with("/bin/") {
+            return None;
+        }
+        found
+    } else {
+        crate::cmd_fs::resolve_shell_path(prog)
+    };
+    match crate::cmd_fs::stat_file_vfs(&path) {
+        Some((size, false)) if size <= SCRIPT_MAX => {}
+        _ => return None,
+    }
+    let bytes = crate::cmd_fs::read_file_vfs_owned(&path, SCRIPT_MAX).ok()?;
+    let script = if by_name {
+        bytes.starts_with(b"#!")
+    } else {
+        !bytes.starts_with(b"\x7fELF")
+    };
+    script.then_some(bytes)
+}
+
+/// The interpreter and text of the `#!` script `prog` names when it is not the shell
+/// (see [`interpreted_stage`]); `None` for anything else.
+fn foreign_script(prog: &str) -> Option<(Interpreter, String)> {
+    let bytes = script_bytes(prog)?;
+    match interpreter_of(&bytes) {
+        Interpreter::Shell => None,
+        other => Some((other, String::from_utf8(bytes).ok()?)),
+    }
+}
+
+/// True when [`interpreted_stage`] rewrote `cmd` into `stage` (a `#!` python script).
+fn is_interpreted(cmd: &Cmd, stage: &StageIn) -> bool {
+    cmd.argv.first().map(|word| word.text.as_str()) != Some("python")
+        && stage.argv.first().map(String::as_str) == Some("python")
+        && stage.argv.get(1).map(String::as_str) == Some("--name")
+}
+
+/// Who runs a script file.
+#[derive(Debug, PartialEq, Eq)]
+enum Interpreter {
+    /// No `#!` line (POSIX runs those with the shell), or `#!` naming `sh`/`cellbox`.
+    Shell,
+    /// `#!` naming `python`/`python3` (Monty).
+    Python,
+    /// Any other `#!` program, by its last path component.
+    Other(String),
+}
+
+/// The interpreter `text`'s `#!` line names, directly or through `env`.
+fn interpreter_of(text: &[u8]) -> Interpreter {
     let Some(line) = text.strip_prefix(b"#!") else {
-        return true;
+        return Interpreter::Shell;
     };
     let line = line.split(|&b| b == b'\n').next().unwrap_or(&[]);
     let line = core::str::from_utf8(line).unwrap_or("");
@@ -3796,7 +3923,16 @@ fn shell_shebang(text: &[u8]) -> bool {
     if program.rsplit('/').next() == Some("env") {
         program = words.next().unwrap_or("");
     }
-    matches!(program.rsplit('/').next(), Some("sh" | "cellbox"))
+    match program.rsplit('/').next().unwrap_or("") {
+        "sh" | "cellbox" => Interpreter::Shell,
+        "python" | "python3" => Interpreter::Python,
+        other => Interpreter::Other(String::from(other)),
+    }
+}
+
+/// True when `text` has no `#!` line or one that names the shell.
+fn shell_shebang(text: &[u8]) -> bool {
+    interpreter_of(text) == Interpreter::Shell
 }
 
 /// Run script `text` as `name` in a script context ([`state::enter_script`]): its own
@@ -4867,6 +5003,71 @@ mod tests {
         assert!(shell_shebang(b"#! /usr/bin/env sh\n"));
         assert!(!shell_shebang(b"#!/bin/python\nprint(1)"));
         assert!(!shell_shebang(b"#!/usr/bin/env lua\n"));
+    }
+
+    #[test]
+    fn shebangs_name_their_interpreter() {
+        use super::{interpreter_of, Interpreter};
+        assert_eq!(
+            interpreter_of(b"#!/bin/python\nprint(1)"),
+            Interpreter::Python
+        );
+        assert_eq!(
+            interpreter_of(b"#!/usr/bin/env python3\n"),
+            Interpreter::Python
+        );
+        assert_eq!(interpreter_of(b"#! /bin/python3 -u\n"), Interpreter::Python);
+        assert_eq!(
+            interpreter_of(b"#!/usr/bin/env lua\n"),
+            Interpreter::Other("lua".into())
+        );
+        assert_eq!(interpreter_of(b"#!\n"), Interpreter::Other("".into()));
+        assert_eq!(interpreter_of(b"echo\n"), Interpreter::Shell);
+    }
+
+    #[test]
+    fn python_scripts_become_python_stages() {
+        use super::{interpreter_stage, Interpreter};
+        use crate::typed::{Redir, RedirKind, StageIn};
+        let owned = |words: &[&str]| {
+            words
+                .iter()
+                .map(|w| alloc::string::String::from(*w))
+                .collect()
+        };
+        let out = Redir {
+            kind: RedirKind::Out,
+            path: "log".into(),
+        };
+        let stage = StageIn {
+            argv: owned(&["./t.py", "a b", "-c"]),
+            redirects: alloc::vec![out.clone()],
+        };
+        let text = alloc::string::String::from("#!/bin/python\nprint(1)\n");
+        let run = interpreter_stage(stage.clone(), Interpreter::Python, text.clone()).unwrap();
+        let expected: alloc::vec::Vec<alloc::string::String> =
+            owned(&["python", "--name", "./t.py", "-", "a b", "-c"]);
+        assert_eq!(run.argv, expected);
+        assert_eq!(run.redirects[0].kind, RedirKind::Here);
+        assert_eq!(run.redirects[0].path, text);
+        assert_eq!(run.redirects[1], out);
+        let lua = interpreter_stage(
+            stage.clone(),
+            Interpreter::Other("lua".into()),
+            text.clone(),
+        );
+        assert_eq!(lua.unwrap_err().1, 126);
+        let mut fed = stage;
+        fed.redirects.push(Redir {
+            kind: RedirKind::In,
+            path: "x".into(),
+        });
+        assert_eq!(
+            interpreter_stage(fed, Interpreter::Python, text)
+                .unwrap_err()
+                .1,
+            2
+        );
     }
 
     #[test]
