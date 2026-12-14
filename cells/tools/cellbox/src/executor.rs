@@ -132,6 +132,62 @@ pub fn close_session() -> Result<(), Status> {
     Ok(())
 }
 
+/// An SSH `exec` without a pty (`CELLBOX_STDIN=stream`): the session's input is the
+/// command line's stdin, byte exact. Switch it to raw for the rest of the shell's life
+/// (the lease is never released: the input owner drops it with the session) and let the
+/// first command without a stdin of its own read it ([`state::set_session_stdin`]).
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub fn enable_session_stdin() -> Result<(), Status> {
+    // Input still queued for the canonical route (the tail of an `sh -s` paste) makes the
+    // switch wait; it is consumed promptly, so a short bounded retry suffices.
+    let mut tries = 0;
+    loop {
+        let switched = {
+            let mut slot = SERIAL_SESSION.lock();
+            let session = slot.as_mut().ok_or(Status::WrongSession)?;
+            // Raw, no echo: stdin data is never drawn.
+            session.set_mode(3, 1).map(core::mem::forget)
+        };
+        match switched {
+            Ok(()) => break,
+            Err(Status::WouldBlock) if tries < 200 => {
+                tries += 1;
+                let _ = syscall::sys_set_timer(1);
+            }
+            Err(status) => return Err(status),
+        }
+    }
+    state::set_session_stdin(read_session_stdin);
+    Ok(())
+}
+
+/// The session's raw input to its end, for a built-in (bounded by
+/// [`typed::MAX_SINK_BYTES`]; the rest is dropped with one diagnostic).
+#[cfg(all(not(test), not(feature = "shell_test")))]
+fn read_session_stdin() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut chunk = ostd::session::Scrub::<512>::new();
+    loop {
+        let read = match SERIAL_SESSION.lock().as_mut() {
+            Some(session) => session.read_input(&mut chunk[..], 0),
+            None => Err(Status::WrongSession),
+        };
+        match read {
+            Ok(count) if bytes.len() + count > typed::MAX_SINK_BYTES => {
+                shell_stderrln("shell: stdin exceeds the 4 MiB built-in bound");
+                break;
+            }
+            Ok(count) => bytes.extend_from_slice(&chunk[..count]),
+            Err(Status::WouldBlock | Status::TimedOut) => {
+                let _ = syscall::sys_set_timer(1);
+            }
+            // End of input, or the session is gone.
+            Err(_) => break,
+        }
+    }
+    bytes
+}
+
 /// `Lost` reasons of a frontend session that are notices, not input loss: the holder
 /// detached (the session waits Detached, no EOF) or a frontend re-attached.
 fn frontend_notice(reason: u32) -> bool {
@@ -1949,7 +2005,8 @@ fn exec_background(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
     // Signal spawn_external to skip sys_wait so a long-running external
     // cell (httpd) does not park the shell forever. Built-ins ignore it.
     state::set_bg_spawn(true);
-    exec_cmd(cmd, &[], jobs);
+    // An async command never reads the shell's input (sh: `/dev/null`).
+    exec_cmd(cmd, Some(&[]), jobs);
     state::set_bg_spawn(false);
     jobs.set_state(jid, JobState::Done);
     0
@@ -2182,7 +2239,10 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
         // Inside `$(…)` (a capture besides the REPL's own) an external's output is
         // collected through the byte pipeline instead of reaching the terminal.
         let captured = state::capture_depth() > 1 && serial_active();
-        let redirected_external = (!cmd.redirects.is_empty() || captured)
+        // An SSH `exec` without a pty: a leading external streams the client's stdin
+        // through the byte pipeline (a foreground launch reads keystrokes instead).
+        let session_stdin = state::session_stdin_pending();
+        let redirected_external = (!cmd.redirects.is_empty() || captured || session_stdin)
             && (matches!(
                 typed::classify_command(core::slice::from_ref(&first.text)),
                 typed::CmdClass::External
@@ -2202,7 +2262,7 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
                 Err(code) => return code,
             };
             trace(&stage.argv);
-            let admission = if captured && cmd.redirects.is_empty() {
+            let admission = if (captured || session_stdin) && cmd.redirects.is_empty() {
                 typed::admit_captured_external(&stage)
             } else {
                 typed::admit(core::slice::from_ref(&stage), externals_available())
@@ -2229,7 +2289,7 @@ fn exec_simple(cmd: &Cmd, jobs: &mut Jobs) -> i32 {
             }
         }
     }
-    exec_cmd(cmd, &[], jobs)
+    exec_cmd(cmd, None, jobs)
 }
 
 /// Execute a multi-stage pipeline.
@@ -2257,7 +2317,7 @@ fn exec_pipeline(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
         Admission::Reject(reason) => reject_line(&reason),
         Admission::Legacy => {
             let mut statuses = Vec::new();
-            run_byte_chain(cmds, Vec::new(), jobs, &mut statuses)
+            run_byte_chain(cmds, None, jobs, &mut statuses)
         }
         Admission::Typed(plan) => exec_typed(&plan, cmds, &stages, jobs),
         Admission::Bytes(plan) => exec_bytes(&plan, cmds, &stages, jobs),
@@ -2265,13 +2325,14 @@ fn exec_pipeline(cmds: &[Cmd], jobs: &mut Jobs) -> i32 {
 }
 
 /// Run byte stages in order, piping each stage's output into the next stage's
-/// stdin. Intermediate stages are captured into `Vec<u8>` buffers; the final
+/// stdin. `stdin_data: None`: the first stage has no stdin of its own (it may read the
+/// session's, see [`state::session_stdin_pending`]). Intermediate stages are captured into `Vec<u8>` buffers; the final
 /// stage runs directly through the current sink so its exit code is preserved
 /// and any outer capture (nested pipeline or `$(...)`) captures it correctly.
 /// `statuses` receives one status per stage run. `cmds` must be non-empty.
 fn run_byte_chain(
     cmds: &[Cmd],
-    mut stdin_data: Vec<u8>,
+    mut stdin_data: Option<Vec<u8>>,
     jobs: &mut Jobs,
     statuses: &mut Vec<i32>,
 ) -> i32 {
@@ -2280,15 +2341,18 @@ fn run_byte_chain(
         if i == last_idx {
             // Last stage: run directly (no intermediate capture).
             // Wire pipe stdin so built-ins without a file path read from it.
-            state::set_stdin(&stdin_data);
-            let code = exec_cmd(cmd, &stdin_data, jobs);
+            match &stdin_data {
+                Some(bytes) => state::set_stdin(bytes),
+                None => state::clear_stdin(),
+            }
+            let code = exec_cmd(cmd, stdin_data.as_deref(), jobs);
             state::clear_stdin();
             statuses.push(code);
             return code;
         }
-        let (captured, code) = capture_cmd(cmd, &stdin_data, jobs);
+        let (captured, code) = capture_cmd(cmd, stdin_data.as_deref(), jobs);
         statuses.push(code);
-        stdin_data = captured;
+        stdin_data = Some(captured);
     }
     0
 }
@@ -2298,7 +2362,7 @@ fn run_byte_chain(
 /// Pushes a capture so that any built-in calling `shell_print` writes into it
 /// instead of the serial console. The guard pops it on every exit path, which is
 /// what makes an outer capture (a nested pipeline, or `$(...)`) resume correctly.
-fn capture_cmd(cmd: &Cmd, stdin: &[u8], jobs: &mut Jobs) -> (Vec<u8>, i32) {
+fn capture_cmd(cmd: &Cmd, stdin: Option<&[u8]>, jobs: &mut Jobs) -> (Vec<u8>, i32) {
     let guard = CaptureGuard::new();
     let code = exec_cmd(cmd, stdin, jobs);
     (guard.finish(), code)
@@ -2534,14 +2598,20 @@ fn run_bytes(
         },
         None => None,
     };
+    // Nothing else feeds stage 0: the session's stdin does (an SSH `exec` without a pty).
+    let session_feed =
+        first == 0 && input.is_none() && plan.head == ByteHead::None && state::take_session_stdin();
     let mut run = match ExtRun::start(
         &stages[first..plan.externals_end],
-        first > 0 || input.is_some(),
+        first > 0 || input.is_some() || session_feed,
         &job_latch(),
     ) {
         Ok(run) => run,
         Err(failed) => return fail_member(members, first + failed.stage, failed.status),
     };
+    if session_feed {
+        run.feed_from_session();
+    }
     let mut feed = match &plan.head {
         ByteHead::None => input.unwrap_or_default(),
         ByteHead::Cat(path) => match crate::native_rows::read_file_bytes_exact(path) {
@@ -2552,7 +2622,7 @@ fn run_bytes(
             }
             Err(code) => return fail_member(members, 0, code),
         },
-        ByteHead::Capture => match capture_chain(&cmds[..first], Vec::new(), 0, jobs, members) {
+        ByteHead::Capture => match capture_chain(&cmds[..first], None, 0, jobs, members) {
             Ok(bytes) => bytes,
             Err(code) => return code,
         },
@@ -2588,7 +2658,7 @@ fn run_bytes(
         }
         let Some(&(next, end)) = runs.next() else {
             let mut statuses = Vec::new();
-            let code = run_byte_chain(&cmds[pos..], bytes, jobs, &mut statuses);
+            let code = run_byte_chain(&cmds[pos..], Some(bytes), jobs, &mut statuses);
             for (offset, stage_status) in statuses.iter().enumerate() {
                 if let Some(member) = members.get_mut(pos + offset) {
                     member.1 = *stage_status;
@@ -2599,7 +2669,7 @@ fn run_bytes(
         // P2.7: the built-ins between two external runs, then the next run fed their
         // output. A later run starts only here, after the stages before it ran.
         if pos < next {
-            bytes = match capture_chain(&cmds[pos..next], bytes, pos, jobs, members) {
+            bytes = match capture_chain(&cmds[pos..next], Some(bytes), pos, jobs, members) {
                 Ok(bytes) => bytes,
                 Err(code) => return code,
             };
@@ -2627,7 +2697,7 @@ fn run_bytes(
 /// reported on stderr). `Err(1)` when the output exceeds [`typed::MAX_SINK_BYTES`].
 fn capture_chain(
     cmds: &[Cmd],
-    stdin: Vec<u8>,
+    stdin: Option<Vec<u8>>,
     offset: usize,
     jobs: &mut Jobs,
     members: &mut [(String, i32)],
@@ -2668,7 +2738,7 @@ fn byte_head(plan: &TypedPlan, cmds: &[Cmd], jobs: &mut Jobs) -> Result<(Vec<u8>
             crate::native_rows::read_file_bytes_exact(path).map(|bytes| (bytes, 0))
         }
         Head::Capture => {
-            let (bytes, code) = capture_cmd(&cmds[0], &[], jobs);
+            let (bytes, code) = capture_cmd(&cmds[0], None, jobs);
             if code != 0 {
                 shell_stderrln(&alloc::format!(
                     "shell: stage 0 exited with status {}",
@@ -2960,7 +3030,7 @@ fn run_typed(
     // captured bytes.
     if plan.typed_cmds < cmds.len() {
         let mut statuses = Vec::new();
-        let code = run_byte_chain(&cmds[plan.typed_cmds..], bytes, jobs, &mut statuses);
+        let code = run_byte_chain(&cmds[plan.typed_cmds..], Some(bytes), jobs, &mut statuses);
         for (offset, status) in statuses.iter().enumerate() {
             let index = plan.typed_cmds + offset;
             if let Some(member) = members.get_mut(index) {
@@ -3026,7 +3096,7 @@ impl SearchMember {
 /// Execute one simple command.
 ///
 /// Handles redirection, built-in dispatch, and external binary spawn.
-fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
+fn exec_cmd(cmd: &Cmd, stdin: Option<&[u8]>, jobs: &mut Jobs) -> i32 {
     if cmd.is_empty() {
         return 0;
     }
@@ -3113,18 +3183,22 @@ fn exec_cmd(cmd: &Cmd, _stdin: &[u8], jobs: &mut Jobs) -> i32 {
     // `< FILE`: preload the file into a buffer and expose it via shell_stdin() so
     // built-ins (grep, wc, …) can read from it.
     let stdin_file_buf: Vec<u8>;
-    let effective_stdin: &[u8] = if let Some(source) = &streams.input {
+    let effective_stdin: Option<&[u8]> = if let Some(source) = &streams.input {
         stdin_file_buf = match read_redirect_input(source) {
             Ok(bytes) => bytes,
             Err(code) => return code,
         };
-        &stdin_file_buf
+        Some(&stdin_file_buf)
     } else {
-        _stdin
+        stdin
     };
 
-    // Wire the pipe-fed stdin so pipe-aware built-ins can read it.
-    state::set_stdin(effective_stdin);
+    // Wire the pipe-fed stdin so pipe-aware built-ins can read it; without one the
+    // command may read the session's (an SSH `exec` without a pty).
+    match effective_stdin {
+        Some(bytes) => state::set_stdin(bytes),
+        None => state::clear_stdin(),
+    }
 
     let code = if streams.out == typed::Target::Stdout && streams.err == typed::Target::Stderr {
         dispatch_builtin(prog, &args, jobs)
@@ -3500,7 +3574,7 @@ fn cmd_xargs(args: &[String], jobs: &mut Jobs) -> i32 {
             ));
             return 126;
         }
-        state::clear_stdin();
+        state::set_stdin(&[]);
         let status = dispatch_builtin(&argv[0], &argv[1..], jobs);
         statuses.push(status);
         if xargs::stops(status) {
@@ -3524,7 +3598,7 @@ fn cmd_find_exec(args: &[String], jobs: &mut Jobs) -> i32 {
             ));
             return 126;
         }
-        state::clear_stdin();
+        state::set_stdin(&[]);
         dispatch_builtin(&argv[0], &argv[1..], jobs)
     };
     crate::cmd_find::run_with(args, Some(&mut run))
@@ -6275,6 +6349,8 @@ struct ExtRun {
     rows: Option<typed::RowFeed>,
     /// The row stage that failed while streaming `rows`, for attribution.
     row_failure: Option<typed::RunFailure>,
+    /// Stage 0 reads the session's raw input until it ends (an SSH `exec` without a pty).
+    session_input: bool,
     output: Option<Endpoint>,
     errors: Option<Endpoint>,
     /// Shell copy of the shared stderr writer; closed once every stage has its own,
@@ -6356,6 +6432,7 @@ impl ExtRun {
             feed_off: 0,
             rows: None,
             row_failure: None,
+            session_input: false,
             output: None,
             errors: None,
             error_writer: None,
@@ -6564,8 +6641,37 @@ impl ExtRun {
         }
         self.feed = bytes;
         self.feed_off = 0;
-        if self.feed.is_empty() && self.rows.is_none() {
+        if self.feed.is_empty() && self.rows.is_none() && !self.session_input {
             self.close_input();
+        }
+    }
+
+    /// Feed stage 0 from the session's raw input (read as it arrives) until it ends.
+    fn feed_from_session(&mut self) {
+        self.session_input = true;
+    }
+
+    /// Next session input chunk into the (fully written) feed buffer. `Ok(true)` when it
+    /// holds new bytes; `Ok(false)` when none arrived yet or the input ended
+    /// (`session_input` is then cleared and stage 0 gets end of file).
+    fn refill_from_session(&mut self) -> Result<bool, StreamStop> {
+        ostd::session::zeroize_vec(&mut self.feed);
+        self.feed_off = 0;
+        let mut chunk = ostd::session::Scrub::<512>::new();
+        let read = match SERIAL_SESSION.lock().as_mut() {
+            Some(session) => session.read_input(&mut chunk[..], 0),
+            None => Err(Status::WrongSession),
+        };
+        match read {
+            Ok(count) => {
+                self.feed.extend_from_slice(&chunk[..count]);
+                Ok(count > 0)
+            }
+            Err(Status::WouldBlock | Status::TimedOut) => Ok(false),
+            Err(_) => {
+                self.session_input = false;
+                Ok(false)
+            }
         }
     }
 
@@ -6589,6 +6695,9 @@ impl ExtRun {
     /// the buffer holds new bytes; `Ok(false)` when the rows are exhausted. Checks
     /// for Ctrl-C first: producing rows can take a while (`top` waits a frame).
     fn refill(&mut self) -> Result<bool, StreamStop> {
+        if self.session_input {
+            return self.refill_from_session();
+        }
         if self.rows.is_none() {
             return Ok(false);
         }
@@ -6710,6 +6819,7 @@ impl ExtRun {
                 Err(Status::WouldBlock | Status::TimedOut) => break,
                 Err(Status::BrokenPipe | Status::Cancelled | Status::Revoked | Status::Stale) => {
                     self.close_rows();
+                    self.session_input = false;
                     ostd::session::zeroize_vec(&mut self.feed);
                     self.feed_off = 0;
                     progress = true;
@@ -6723,7 +6833,7 @@ impl ExtRun {
                 }
             }
         }
-        if self.feed_off >= self.feed.len() && self.rows.is_none() {
+        if self.feed_off >= self.feed.len() && self.rows.is_none() && !self.session_input {
             self.close_input();
             progress = true;
         }

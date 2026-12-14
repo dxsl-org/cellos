@@ -450,7 +450,13 @@ pub fn cmd_rm(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
         return Ok(());
     }
 
-    let pipe = crate::executor::shell_stdin();
+    // Answers for `-i` only: a plain `rm` never reads stdin (an SSH `exec` would wait
+    // for the client's input to end).
+    let pipe = if interactive {
+        crate::executor::shell_stdin()
+    } else {
+        Vec::new()
+    };
     let mut pipe_lines = if !pipe.is_empty() {
         let text = alloc::string::String::from_utf8_lossy(&pipe);
         let lines: Vec<String> = text.lines().map(String::from).collect();

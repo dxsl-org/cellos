@@ -90,7 +90,8 @@ impl Client {
                     command,
                     rows,
                     cols,
-                } => match Remote::start(command.as_deref(), rows, cols) {
+                    pty,
+                } => match Remote::start(command.as_deref(), rows, cols, pty) {
                     Ok(remote) => {
                         log(if command.is_some() {
                             "[sshd] exec: cellbox sh -c started"

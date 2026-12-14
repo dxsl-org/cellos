@@ -73,6 +73,23 @@ pub fn open(context: &ChildContext) -> Result<FrontendLaunch, Status> {
     })
 }
 
+/// Launch-context environment entry sshd sets for an `exec` without a pty: the session's
+/// input is the command line's stdin (raw bytes), not keystrokes.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub const STDIN_KEY: &str = "CELLBOX_STDIN";
+
+/// The only value of [`STDIN_KEY`] that streams the session input as stdin.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub const STDIN_STREAM: &str = "stream";
+
+/// True when the launch context's environment carries the exact stdin-stream entry.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn stdin_stream<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    environment
+        .into_iter()
+        .any(|(key, value)| key == STDIN_KEY && value == STDIN_STREAM)
+}
+
 /// Launch-context environment key a holder sets to ask for one merged output stream.
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const STREAMS_KEY: &str = "CELLBOX_STREAMS";
@@ -217,6 +234,16 @@ mod tests {
             ("CELLBOX_STREAMS", "merged"),
             ("HOME", "/root"),
         ]));
+    }
+
+    #[test]
+    fn only_the_exact_stdin_entry_streams_the_session_input() {
+        assert!(stdin_stream([("CELLBOX_STDIN", "stream")]));
+        assert!(stdin_stream([("A", "1"), ("CELLBOX_STDIN", "stream")]));
+        assert!(!stdin_stream([]));
+        assert!(!stdin_stream([("CELLBOX_STDIN", "Stream")]));
+        assert!(!stdin_stream([("CELLBOX_STDIN", "")]));
+        assert!(!stdin_stream([("CELLBOX_STREAMS", "stream")]));
     }
 
     #[test]

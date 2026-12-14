@@ -83,6 +83,13 @@ terminal can `tail -f` a log or run `scp` while another works (a canonical sshd 
 An `exec` line longer than 480 bytes (up to 32 KiB) starts `cellbox sh -s` and reaches the
 shell as the first paste of its input, ahead of anything the client sends on stdin.
 
+An `exec` without a pty (`ssh host CMD < FILE`, `tar c . | ssh host tar x -f -`) passes the
+client's bytes unchanged to the command line's stdin: sshd submits them raw and launches the
+shell with `CELLBOX_STDIN=stream`, which switches the session to raw input. The first command
+without a stdin of its own (no pipe, no `<`) reads it: a leading `/bin` program streams it, a
+built-in (`cat`, `wc`, `sort`, `tar -f -`…) reads it to EOF (at most 4 MiB). With `ssh -t` the
+input stays keystrokes, as in an interactive shell.
+
 Such an image is built by `scripts/build-dev-sshd-image.sh --pubkey ~/.ssh/id_ed25519.pub`
 (default `disk_dev_sshd.img`; it refuses `disk_v3.img`). It builds sshd with `dev-sshd-sftp`
 into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packaging feature

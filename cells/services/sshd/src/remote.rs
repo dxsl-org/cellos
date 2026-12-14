@@ -3,6 +3,9 @@
 //! bracketed paste when LINE is longer than the launch argv holds). The SSH client's
 //! terminal bytes are decoded into the same logical keys and text the GUI Terminal
 //! submits; the shell's two output rings are drained back into the channel by the reactor.
+//! An `exec` without a pty carries data, not keystrokes: the client's bytes go unchanged
+//! to the shell's raw stdin (`SubmitRaw`), and the shell, launched with
+//! `CELLBOX_STDIN=stream`, hands them to the command line as its stdin.
 //!
 //! Needs a kernel built with `dev-sshd-shell` (the `sshd -> /bin/cellbox` edge); without
 //! it [`Remote::start`] fails and the channel reports exit status 127.
@@ -21,11 +24,18 @@ const TEXT_BATCH: usize = 512;
 /// Decoded input held while the shell's input queue is full; the reactor stops reading
 /// the socket above it.
 pub const INPUT_BACKLOG: usize = 256;
+/// Raw stdin bytes (an `exec` without a pty) held while the shell's stdin stream is full.
+pub const RAW_BACKLOG: usize = 8 * 1024;
+/// Launch environment entry telling the shell its session input is the command's stdin.
+const STDIN_STREAM: (&str, &str) = ("CELLBOX_STDIN", "stream");
 
 pub struct Remote {
     host: FrontendHost,
     decoder: Decoder,
     pending: VecDeque<KeyAction>,
+    /// `Some` for an `exec` without a pty: the client's stdin bytes, sent raw after
+    /// `pending` (the `sh -s` command line) was delivered.
+    raw: Option<VecDeque<u8>>,
     /// The client sent EOF; `end_input` follows the pending input.
     eof: bool,
     eof_sent: bool,
@@ -36,19 +46,22 @@ fn now_ns() -> u64 {
 }
 
 impl Remote {
-    /// Launch the shell and wait until it attached this frontend.
-    pub fn start(command: Option<&str>, rows: u16, cols: u16) -> Result<Self, Status> {
+    /// Launch the shell and wait until it attached this frontend. `pty`: the client asked
+    /// for a terminal; without one an `exec`'s input is its command's stdin, byte exact.
+    pub fn start(command: Option<&str>, rows: u16, cols: u16, pty: bool) -> Result<Self, Status> {
         let mut host = FrontendHost::open_ssh(rows, cols)?;
         let mut pending = VecDeque::new();
+        let stdin_stream = command.is_some() && !pty;
+        let environment: &[(&str, &str)] = if stdin_stream { &[STDIN_STREAM] } else { &[] };
         let launched = match command {
             Some(line) if line.len() <= crate::connection::ARGV_COMMAND => {
-                host.launch(SHELL, &["sh", "-c", line], &[])
+                host.launch(SHELL, &["sh", "-c", line], environment)
             }
             // Too long for argv: the line is the first input the shell reads, ahead of
             // anything the client sends on stdin.
             Some(line) => {
                 pending.push_back(KeyAction::Paste(alloc::string::String::from(line)));
-                host.launch(SHELL, &["sh", "-s"], &[])
+                host.launch(SHELL, &["sh", "-s"], environment)
             }
             None => host.launch(SHELL, &["sh"], &[]),
         };
@@ -64,6 +77,7 @@ impl Remote {
             host,
             decoder: Decoder::new(),
             pending,
+            raw: stdin_stream.then(VecDeque::new),
             eof: false,
             eof_sent: false,
         })
@@ -71,18 +85,28 @@ impl Remote {
 
     /// Whether the reactor may read more client input.
     pub fn accepts_input(&self) -> bool {
-        self.pending.len() < INPUT_BACKLOG && !self.eof
+        let raw = self.raw.as_ref().map_or(0, VecDeque::len);
+        self.pending.len() < INPUT_BACKLOG && raw < RAW_BACKLOG && !self.eof
     }
 
-    /// Terminal bytes from the client. An undecodable sequence is dropped (the decoder
-    /// resets), as a terminal would ignore it.
+    /// Bytes from the client: stdin data for an `exec` without a pty, else terminal
+    /// bytes. An undecodable terminal sequence is dropped (the decoder resets), as a
+    /// terminal would ignore it.
     pub fn input(&mut self, bytes: &[u8]) {
+        if let Some(raw) = self.raw.as_mut() {
+            raw.extend(bytes);
+            return;
+        }
         let mut actions = Vec::new();
         let _ = self.decoder.feed(bytes, now_ns(), &mut actions);
         self.pending.extend(actions);
     }
 
     pub fn end_input(&mut self) {
+        if self.raw.is_some() {
+            self.eof = true;
+            return;
+        }
         let mut actions = Vec::new();
         let _ = self.decoder.flush(&mut actions);
         self.pending.extend(actions);
@@ -136,13 +160,48 @@ impl Remote {
             action.scrub();
             moved = true;
         }
+        if self.pending.is_empty() {
+            moved |= self.pump_raw();
+        }
+        let raw_left = self.raw.as_ref().is_some_and(|raw| !raw.is_empty());
         if self.eof
             && !self.eof_sent
             && self.pending.is_empty()
+            && !raw_left
             && self.host.end_input() != Err(Status::WouldBlock)
         {
             self.eof_sent = true;
             moved = true;
+        }
+        moved
+    }
+
+    /// Send held stdin bytes while the shell's stdin stream takes them. Before the shell
+    /// switched its input to raw (`WrongDirection`) or while the stream is full the bytes
+    /// wait; any other refusal (the shell is gone) drops them.
+    fn pump_raw(&mut self) -> bool {
+        let Some(raw) = self.raw.as_mut() else {
+            return false;
+        };
+        let mut moved = false;
+        while !raw.is_empty() {
+            let chunk = raw.make_contiguous();
+            let count = chunk.len().min(TEXT_BATCH);
+            match self.host.submit_raw(&chunk[..count]) {
+                Ok(accepted) => {
+                    let accepted = accepted.min(count);
+                    chunk[..accepted].fill(0);
+                    raw.drain(..accepted);
+                    moved = true;
+                }
+                Err(Status::WouldBlock | Status::WrongDirection) => break,
+                Err(_) => {
+                    raw.make_contiguous().fill(0);
+                    raw.clear();
+                    moved = true;
+                    break;
+                }
+            }
         }
         moved
     }
@@ -172,6 +231,9 @@ impl Remote {
         let _ = self.host.close();
         for action in self.pending.iter_mut() {
             action.scrub();
+        }
+        if let Some(raw) = self.raw.as_mut() {
+            raw.make_contiguous().fill(0);
         }
     }
 }

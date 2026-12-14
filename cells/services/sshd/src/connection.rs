@@ -70,6 +70,9 @@ pub enum ShellAction {
         command: Option<String>,
         rows: u16,
         cols: u16,
+        /// The client sent `pty-req`: input is keystrokes. Without it an `exec`'s input
+        /// is its command's stdin.
+        pty: bool,
     },
     /// Start the `sftp` subsystem, then answer with [`SshSession::start_result`]. The
     /// channel carries raw protocol bytes both ways, never translated.
@@ -372,6 +375,7 @@ impl SshSession {
             command,
             rows,
             cols,
+            pty: self.channel.pty.is_some(),
         });
     }
 

@@ -317,15 +317,66 @@ impl Drop for CaptureGuard {
 
 // ── Pipe stdin ───────────────────────────────────────────────────────────────
 
+/// True while [`STDIN`] is the command's stdin (a pipe, `< FILE`, or the empty input
+/// `xargs`/`find -exec` give their commands); false: the command has no stdin of its own
+/// and may read the session's ([`SESSION_STDIN`]).
+static PIPED: AtomicBool = AtomicBool::new(false);
+
 /// Publish `data` as the stdin of the command about to be dispatched.
 pub fn set_stdin(data: &[u8]) {
     let mut stdin = STDIN.lock();
     stdin.clear();
     stdin.extend_from_slice(data);
+    PIPED.store(true, Ordering::SeqCst);
 }
 
+/// The command about to be dispatched has no stdin of its own.
 pub fn clear_stdin() {
     STDIN.lock().clear();
+    PIPED.store(false, Ordering::SeqCst);
+}
+
+/// The client's stdin of an SSH `exec` without a pty: read once, by the first command
+/// that has no stdin of its own (built-ins through this loader, a leading external stage
+/// by streaming it, [`take_session_stdin`]).
+static SESSION_STDIN: Mutex<Option<StdinLoader>> = Mutex::new(None);
+
+/// Install the session stdin loader (`executor::enable_session_stdin`).
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub fn set_session_stdin(loader: StdinLoader) {
+    *SESSION_STDIN.lock() = Some(loader);
+}
+
+/// True when the next command without a stdin of its own reads the session stdin.
+pub fn session_stdin_pending() -> bool {
+    !PIPED.load(Ordering::SeqCst) && SESSION_STDIN.lock().is_some()
+}
+
+/// Claim the session stdin for a streaming consumer (a leading external stage). True
+/// once; afterwards the session stdin reads as consumed (empty).
+pub fn take_session_stdin() -> bool {
+    !PIPED.load(Ordering::SeqCst) && SESSION_STDIN.lock().take().is_some()
+}
+
+/// Which stdin a command demanding one gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StdinPick {
+    /// The one-shot's deferred Stdin grant.
+    OneShot,
+    /// The SSH `exec` client's stdin.
+    Session,
+    /// [`STDIN`]: the pipe/redirect bytes, or empty.
+    Pipe,
+}
+
+fn pick_stdin(oneshot: bool, piped: bool, session: bool) -> StdinPick {
+    if oneshot {
+        StdinPick::OneShot
+    } else if !piped && session {
+        StdinPick::Session
+    } else {
+        StdinPick::Pipe
+    }
 }
 
 /// Producer of a one-shot's stdin bytes.
@@ -349,7 +400,13 @@ pub fn defer_stdin(loader: fn() -> Vec<u8>) {
 /// outlive the guard, and the pointer-laundering that made the old `&'static [u8]`
 /// possible is exactly what F1 forbids. Pipe payloads are shell-sized.
 pub fn stdin_bytes() -> Vec<u8> {
-    let loader = STDIN_LOADER.lock().take();
+    let oneshot = STDIN_LOADER.lock().is_some();
+    let session = SESSION_STDIN.lock().is_some();
+    let loader = match pick_stdin(oneshot, PIPED.load(Ordering::SeqCst), session) {
+        StdinPick::OneShot => STDIN_LOADER.lock().take(),
+        StdinPick::Session => SESSION_STDIN.lock().take(),
+        StdinPick::Pipe => None,
+    };
     if let Some(load) = loader {
         return load();
     }
@@ -722,4 +779,22 @@ pub fn bg_spawn() -> bool {
 
 pub fn set_bg_spawn(value: bool) {
     BG_SPAWN.store(value, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pick_stdin, StdinPick};
+
+    #[test]
+    fn session_stdin_goes_only_to_a_command_without_its_own() {
+        // A one-shot's Stdin grant wins: a one-shot has no session.
+        assert_eq!(pick_stdin(true, false, true), StdinPick::OneShot);
+        assert_eq!(pick_stdin(true, true, false), StdinPick::OneShot);
+        // No pipe, no redirect: the SSH exec client's bytes.
+        assert_eq!(pick_stdin(false, false, true), StdinPick::Session);
+        // A pipe or `< FILE` (even an empty one) is the command's stdin.
+        assert_eq!(pick_stdin(false, true, true), StdinPick::Pipe);
+        // No session stdin (an interactive shell, or already read): the pipe bytes or empty.
+        assert_eq!(pick_stdin(false, false, false), StdinPick::Pipe);
+    }
 }

@@ -207,8 +207,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `exec` > 480 B (≤32 KiB, chỉ bản dev) chạy `cellbox sh -s`, dòng lệnh vào như paste đầu tiên.
   Ghi security-model KL5, cli-dev-workflow. Smoke QEMU 15/15 (`.agents/.tmp-p5-smoke.py`): 2 shell ssh song song +
   exec thứ 3 + scp, `tail -f` ở phiên A thấy dòng phiên B ghi, exec 762 B qua `sh -s` (status đúng).
-  Nợ (P8): `ssh host cat < FILE` không đưa stdin vào lệnh (`cat` builtin ra rỗng, `/bin/cat` treo),
-  có từ trước P5: stdin của exec không pty đi qua decoder phím, chưa thành stdin thô của lệnh.
+  Xong nợ stdin của `exec` không pty: sshd gửi byte thô (`SubmitRaw`, `ShellAction::Start{pty}`) và launch
+  với `CELLBOX_STDIN=stream`; shell bật raw, lệnh đầu tiên không có stdin riêng đọc nó (lệnh `/bin` đứng
+  đầu stream qua `ExtRun`, builtin đọc tới EOF ≤4 MiB); `rm` chỉ đọc stdin khi `-i`.
 - [ ] P6 git local (D2) · P7 shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap

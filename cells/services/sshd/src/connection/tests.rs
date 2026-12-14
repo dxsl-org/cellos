@@ -116,6 +116,7 @@ fn exec_starts_a_shell_and_reports_its_real_exit_status() {
             command: Some(String::from("ls /bin")),
             rows: DEFAULT_ROWS,
             cols: DEFAULT_COLS,
+            pty: false,
         }]
     );
     let started = payloads(&s.start_result(true));
@@ -184,6 +185,7 @@ fn pty_sizes_are_clamped_and_follow_window_change_and_output_gets_crlf() {
             command: None,
             rows: DEFAULT_ROWS,
             cols: 512,
+            pty: true,
         }]
     );
     assert!(s.start_result(true).is_empty(), "no reply was wanted");
@@ -290,6 +292,27 @@ fn refused_requests_and_bounds() {
     assert_eq!(replies[0][0], crate::ssh_packet::SSH_MSG_DISCONNECT);
 }
 
+/// An `exec` without `pty-req` carries data: the reactor sends its input to the command's
+/// stdin unchanged. After `pty-req` the input is keystrokes, as for `shell`.
+#[test]
+fn exec_input_is_stdin_data_unless_a_pty_was_requested() {
+    let mut s = active();
+    open(&mut s, 1 << 20, 32768);
+    s.dispatch(&exec("cat"));
+    assert!(matches!(
+        s.take_actions()[..],
+        [ShellAction::Start { pty: false, .. }]
+    ));
+    let mut s = active();
+    open(&mut s, 1 << 20, 32768);
+    s.dispatch(&pty_req(80, 24));
+    s.dispatch(&exec("cat"));
+    assert!(matches!(
+        s.take_actions()[..],
+        [ShellAction::Start { pty: true, .. }]
+    ));
+}
+
 /// P5: the dev flavour takes an `exec` line longer than the launch argv (it reaches the
 /// shell through `sh -s`); the default one refuses it.
 #[test]
@@ -306,6 +329,7 @@ fn an_exec_line_longer_than_argv_needs_the_dev_flavour() {
                 command: Some(long),
                 rows: DEFAULT_ROWS,
                 cols: DEFAULT_COLS,
+                pty: false,
             }]
         );
     } else {

@@ -228,16 +228,24 @@ fn run_frontend_shell(context: &ostd::child_context::ChildContext, run: Frontend
                     status
                 ));
             }
+            // An SSH `exec` without a pty: the input after the command line is its stdin.
+            let stdin_stream = context_session::stdin_stream(context.environment());
             let result = match run {
                 FrontendRun::Line(line) => {
                     // One command line (an SSH `exec`): nobody reads a pager screen.
                     pager::set_passthrough();
-                    run_command_line(line)
+                    match stdin_stream.then(executor::enable_session_stdin) {
+                        Some(Err(status)) => Err(status),
+                        _ => run_command_line(line),
+                    }
                 }
                 FrontendRun::Paste => {
                     pager::set_passthrough();
                     match executor::terminal_read_paste(wire::session::PASTE_MAX) {
-                        Ok(Some(line)) => run_command_line(line),
+                        Ok(Some(line)) => match stdin_stream.then(executor::enable_session_stdin) {
+                            Some(Err(status)) => Err(status),
+                            _ => run_command_line(line),
+                        },
                         Ok(None) => {
                             let _ = executor::close_session();
                             ostd::syscall::sys_exit(130)
