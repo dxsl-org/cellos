@@ -71,8 +71,7 @@ impl<D: BlockDevice> CellosFs<D> {
             dir.flags == INODE_FLAG_DIR_BLOCKS | INODE_FLAG_LONG_NAMES
                 && (2..=DirEntryRecord::SLOTS_MAX).contains(&count)
         };
-        if !shape_ok
-            || dir.size != (count.div_ceil(DirEntryRecord::PER_BLOCK) * BLOCK_SIZE) as u64
+        if !shape_ok || dir.size != (count.div_ceil(DirEntryRecord::PER_BLOCK) * BLOCK_SIZE) as u64
         {
             return Err(FsError::Corrupted);
         }
@@ -134,8 +133,7 @@ impl<D: BlockDevice> CellosFs<D> {
                     at += used;
                 }
                 // The flag marks exactly the directories that need it.
-                if entries.len() > DirEntryRecord::DIR_MAX || entries.iter().all(|e| e.is_short())
-                {
+                if entries.len() > DirEntryRecord::DIR_MAX || entries.iter().all(|e| e.is_short()) {
                     return Err(FsError::Corrupted);
                 }
             }

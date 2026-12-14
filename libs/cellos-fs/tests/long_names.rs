@@ -40,7 +40,10 @@ fn a_git_pack_name_and_a_255_byte_name_round_trip() {
         .map(|(n, _, _)| n)
         .collect();
     names.sort();
-    assert_eq!(names, [longest.clone(), PACK.to_string(), "short".to_string()]);
+    assert_eq!(
+        names,
+        [longest.clone(), PACK.to_string(), "short".to_string()]
+    );
     let mut buf = [0u8; 3];
     assert_eq!(
         fs.read_file(&format!("/pack/{PACK}"), 0, &mut buf).unwrap(),
