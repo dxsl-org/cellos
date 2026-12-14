@@ -165,6 +165,43 @@ pub(super) fn close_dir<T: VfsReadOps>(ops: &mut T, dir: ViDirHandle) -> ViResul
     expect_ok(ops, &VfsRequest::CloseDir { dir })
 }
 
+/// Fill `out` from `offset` of the file `name` in the directory `dir_path`,
+/// stopping early only at the end of the file; returns the count.
+///
+/// The directory handle stays open until every chunk is read: closing it
+/// revokes the file handles opened through it, so a read after an early
+/// `CloseDir` fails as a stale handle.
+pub(super) fn read_range<T: VfsReadOps>(
+    ops: &mut T,
+    dir_path: &str,
+    name: &str,
+    offset: u64,
+    out: &mut [u8],
+) -> ViResult<usize> {
+    let dir = open_root_dir(ops, dir_path)?;
+    let file = match open_file_at(ops, dir, name) {
+        Ok(file) => file,
+        Err(e) => {
+            let _ = close_dir(ops, dir);
+            return Err(e);
+        }
+    };
+    let mut filled = 0;
+    let result = loop {
+        if filled == out.len() {
+            break Ok(filled);
+        }
+        match read_chunk(ops, file, offset + filled as u64, &mut out[filled..]) {
+            Ok(0) => break Ok(filled),
+            Ok(n) => filled += n,
+            Err(e) => break Err(e),
+        }
+    };
+    let _ = close_file(ops, file);
+    let _ = close_dir(ops, dir);
+    result
+}
+
 fn expect_ok<T: VfsReadOps>(ops: &mut T, req: &VfsRequest<'_>) -> ViResult<()> {
     let mut resp_buf = [0u8; IPC_BUF_SIZE];
     match ops.call(req, &mut resp_buf)? {

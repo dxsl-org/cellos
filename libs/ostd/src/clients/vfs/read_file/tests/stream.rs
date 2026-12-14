@@ -1,6 +1,6 @@
 use super::super::super::stream::{
     close_dir, close_file, file_state, list_page, open_file_at, open_root_dir, read_chunk,
-    VfsFileState, VFS_DIR_PAGE_MAX, VFS_READ_CHUNK_MAX,
+    read_range, VfsFileState, VFS_DIR_PAGE_MAX, VFS_READ_CHUNK_MAX,
 };
 use super::support::{MockOps, MockReply};
 use crate::ViError;
@@ -215,4 +215,76 @@ fn file_state_and_handle_lifecycle_map_replies_and_errors() {
     assert_eq!(ops.calls[2], "FileHandleState { file: ViVfsFileHandle(9) }");
     assert_eq!(ops.calls[6], "CloseFile { file: ViVfsFileHandle(9) }");
     assert_eq!(ops.calls[8], "CloseDir { dir: ViDirHandle(2) }");
+}
+
+#[test]
+fn read_range_keeps_the_directory_open_until_the_reads_are_done() {
+    // The service revokes a file handle when the directory it was opened
+    // through closes, so CloseDir must come after every ReadFileHandle.
+    let mut ops = MockOps::new(vec![
+        MockReply::Dir(4),
+        MockReply::File(8),
+        MockReply::DataLen(VFS_READ_CHUNK_MAX, b'p'),
+        MockReply::Data(b"ack".to_vec()),
+        MockReply::Data(Vec::new()),
+        MockReply::Ok,
+        MockReply::Ok,
+    ]);
+    let mut out = vec![0u8; VFS_READ_CHUNK_MAX + 10];
+    let name = "pack-334dc54fa8675e587c96d6e272caa9bcc1765206.pack";
+    assert_eq!(
+        read_range(&mut ops, "/data/g/.git/objects/pack", name, 12, &mut out),
+        Ok(VFS_READ_CHUNK_MAX + 3)
+    );
+    assert_eq!(&out[VFS_READ_CHUNK_MAX..VFS_READ_CHUNK_MAX + 3], b"ack");
+    let kinds: Vec<&str> = ops
+        .calls
+        .iter()
+        .map(|c| c.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "OpenRootDir",
+            "OpenFileAt",
+            "ReadFileHandle",
+            "ReadFileHandle",
+            "ReadFileHandle",
+            "CloseFile",
+            "CloseDir"
+        ]
+    );
+    assert_eq!(
+        ops.calls[3],
+        alloc::format!(
+            "ReadFileHandle {{ file: ViVfsFileHandle(8), offset: {}, max: 10 }}",
+            12 + VFS_READ_CHUNK_MAX
+        )
+    );
+}
+
+#[test]
+fn read_range_closes_the_directory_when_the_file_is_refused_or_a_read_fails() {
+    let mut ops = MockOps::new(vec![
+        MockReply::Dir(4),
+        MockReply::Err(VfsError::Io as u8),
+        MockReply::Ok,
+        MockReply::Dir(5),
+        MockReply::File(9),
+        MockReply::Err(VfsError::Denied as u8),
+        MockReply::Ok,
+        MockReply::Ok,
+    ]);
+    let mut out = [0u8; 4];
+    assert_eq!(
+        read_range(&mut ops, "/d", "x", 0, &mut out),
+        Err(ViError::IO)
+    );
+    assert_eq!(ops.calls[2], "CloseDir { dir: ViDirHandle(4) }");
+    assert_eq!(
+        read_range(&mut ops, "/d", "x", 0, &mut out),
+        Err(ViError::PermissionDenied)
+    );
+    assert_eq!(ops.calls[6], "CloseFile { file: ViVfsFileHandle(9) }");
+    assert_eq!(ops.calls[7], "CloseDir { dir: ViDirHandle(5) }");
 }

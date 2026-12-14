@@ -82,6 +82,18 @@ impl VfsClient {
         stream::open_file_at(&mut self.svc, dir, name)
     }
 
+    /// Fill `out` from `offset` of `name` in the absolute directory `dir`,
+    /// short only at the end of the file. Opens and closes its own handles.
+    pub fn read_range(
+        &mut self,
+        dir: &str,
+        name: &str,
+        offset: u64,
+        out: &mut [u8],
+    ) -> ViResult<usize> {
+        stream::read_range(&mut self.svc, dir, name, offset, out)
+    }
+
     /// Read at most `min(buf.len(), VFS_READ_CHUNK_MAX)` bytes at `offset`
     /// into `buf`; returns the count, 0 at end of file.
     pub fn read_chunk(

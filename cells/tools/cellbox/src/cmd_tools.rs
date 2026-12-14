@@ -932,29 +932,10 @@ pub fn describe_content(head: &[u8], size: usize) -> String {
 fn read_head(path: &str) -> Result<Vec<u8>, &'static str> {
     let (dir, name) = (parent_of(path), path.rsplit('/').next().unwrap_or(""));
     let mut vfs = ostd::clients::VfsClient::new();
-    if let Ok(handle) = vfs.open_root_dir(dir) {
-        let opened = vfs.open_file_at(handle, name);
-        let _ = vfs.close_dir(handle);
-        if let Ok(file) = opened {
-            let mut head = alloc::vec![0u8; FILE_HEAD];
-            let mut filled = 0;
-            let mut failed = false;
-            while filled < FILE_HEAD {
-                match vfs.read_chunk(file, filled as u64, &mut head[filled..]) {
-                    Ok(0) => break,
-                    Ok(n) => filled += n,
-                    Err(_) => {
-                        failed = true;
-                        break;
-                    }
-                }
-            }
-            let _ = vfs.close_file(file);
-            if !failed {
-                head.truncate(filled);
-                return Ok(head);
-            }
-        }
+    let mut head = alloc::vec![0u8; FILE_HEAD];
+    if let Ok(filled) = vfs.read_range(dir, name, 0, &mut head) {
+        head.truncate(filled);
+        return Ok(head);
     }
     // A boot-image file (`/bin`): its first bytes from BootFS, at any size.
     if crate::cmd_fs::bootfs_fallback_allowed(path) {

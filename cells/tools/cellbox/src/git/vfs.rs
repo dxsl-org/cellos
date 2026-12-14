@@ -59,27 +59,11 @@ impl Host for VfsHost {
         let fail = |e: ostd::ViError| format!("fatal: {path}: {}", why(e));
         let (dir, name) = path.rsplit_once('/').unwrap_or(("/", path));
         let dir = if dir.is_empty() { "/" } else { dir };
-        let handle = self.client.open_root_dir(dir).map_err(fail)?;
-        let opened = self.client.open_file_at(handle, name);
-        let _ = self.client.close_dir(handle);
-        let file = opened.map_err(fail)?;
         let mut out = vec![0u8; len];
-        let mut filled = 0;
-        let result = loop {
-            if filled == len {
-                break Ok(());
-            }
-            match self
-                .client
-                .read_chunk(file, offset + filled as u64, &mut out[filled..])
-            {
-                Ok(0) => break Ok(()),
-                Ok(n) => filled += n,
-                Err(e) => break Err(fail(e)),
-            }
-        };
-        let _ = self.client.close_file(file);
-        result?;
+        let filled = self
+            .client
+            .read_range(dir, name, offset, &mut out)
+            .map_err(fail)?;
         out.truncate(filled);
         Ok(out)
     }
