@@ -69,6 +69,16 @@ pub fn read_text_file(path: &str) -> Result<String, ReadError> {
         .map_err(|_| ReadError::InvalidUtf8)
 }
 
+/// `bytes` as text when a `-r` walk searches it: binary files (a NUL byte or invalid
+/// UTF-8, such as `.git/objects` or `.git/index`) are skipped, as GNU grep's
+/// `--binary-files=without-match` does, so they never end the walk.
+fn walk_text(bytes: Vec<u8>) -> Option<String> {
+    if bytes.contains(&0) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// Whether a file found by a `-r` walk is searched: its base name matches one
 /// `--include` (when any) and no `--exclude`.
 pub(crate) fn walk_keeps_file(cfg: &Config, name: &str) -> bool {
@@ -110,9 +120,11 @@ fn walk_path(
                         walk_path(cfg, &child, &child_label, depth + 1, total_bytes, inputs)?;
                     }
                 } else if walk_keeps_file(cfg, &entry.name) {
-                    let text = read_text_file(&child)
+                    let bytes = read::read_path_bytes(&child)
                         .map_err(|err| format!("{} '{child_label}'", err.message()))?;
-                    push_input(inputs, total_bytes, Some(child_label), text)?;
+                    if let Some(text) = walk_text(bytes) {
+                        push_input(inputs, total_bytes, Some(child_label), text)?;
+                    }
                 }
             }
             Ok(())
@@ -124,5 +136,26 @@ fn walk_path(
             Ok(())
         }
         None => Err(format!("cannot stat '{label}'")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::walk_text;
+
+    #[test]
+    fn a_walk_searches_text_and_skips_binary_files() {
+        assert_eq!(
+            walk_text(b"fn x() {}\n".to_vec()).as_deref(),
+            Some("fn x() {}\n")
+        );
+        assert_eq!(
+            walk_text("été\n".as_bytes().to_vec()).as_deref(),
+            Some("été\n")
+        );
+        assert_eq!(walk_text(alloc::vec::Vec::new()).as_deref(), Some(""));
+        // A zlib loose object (invalid UTF-8) and a DIRC index (NUL bytes).
+        assert_eq!(walk_text(alloc::vec![0x78, 0x01, 0x2b, 0xc9]), None);
+        assert_eq!(walk_text(b"DIRC\0\0\0\x02".to_vec()), None);
     }
 }
