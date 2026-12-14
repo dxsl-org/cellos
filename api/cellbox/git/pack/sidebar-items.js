@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["IDX_MAGIC","IDX_MAX"],"enum":["Head"],"fn":["apply_delta","be32","varint"],"struct":["Pack"]};

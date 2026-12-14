@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["GLOBAL_CONFIG","WALK_DEPTH","WALK_MAX"],"enum":["FileKind","Head"],"fn":["absolute","build_ignore","config_get","config_key","config_list","config_set","join","mkdirs","norm_key","parent","under"],"mod":["cmd","diff","index","object","pack","vfs"],"struct":["Ignore","Repo","Stat"],"trait":["Host"],"type":["WorkFile"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["ATTACH_MS","INPUT_BACKLOG","SHELL","TEXT_BATCH"],"fn":["now_ns"],"struct":["Remote"]};
+window.SIDEBAR_ITEMS = {"constant":["ATTACH_MS","INPUT_BACKLOG","RAW_BACKLOG","SHELL","STDIN_STREAM","TEXT_BATCH"],"fn":["now_ns"],"struct":["Remote"]};
