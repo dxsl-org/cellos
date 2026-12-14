@@ -1056,7 +1056,7 @@ fn shell_echo_e() {
 
     // The shell double-quote handler passes \n as literal backslash-n;
     // echo -e then expands it to a real newline so two separate lines appear.
-    qemu.send_line("echo -e ECHO_E_LINE1\\nECHO_E_LINE2");
+    qemu.send_line("echo -e 'ECHO_E_LINE1\\nECHO_E_LINE2'");
     qemu.wait_for("ECHO_E_LINE1", CMD_TIMEOUT)
         .unwrap_or_else(|e| panic!("line1 not seen: {e}\n{}", qemu.dump()));
     qemu.wait_for("ECHO_E_LINE2", CMD_TIMEOUT)

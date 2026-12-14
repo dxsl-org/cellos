@@ -298,7 +298,7 @@ fn test_pipe_grep(jobs: &mut Jobs) {
     assert_contains(
         jobs,
         "pipe grep matches lines",
-        "echo -e ax\\nby\\ncx | grep x",
+        "echo -e 'ax\\nby\\ncx' | grep x",
         "ax",
     );
 }
@@ -307,19 +307,19 @@ fn test_grep_extended_flags(jobs: &mut Jobs) {
     assert_contains(
         jobs,
         "grep -E -n matches uppercase records",
-        "echo -e Alpha\\nbeta\\nGamma | grep -E -n \"^[A-Z][a-z]+$\"",
+        "echo -e 'Alpha\\nbeta\\nGamma' | grep -E -n \"^[A-Z][a-z]+$\"",
         "1:Alpha",
     );
     assert_contains(
         jobs,
         "grep -F -x -i matches full line",
-        "echo -e ALPHA\\nALPHABET | grep -Fix alpha",
+        "echo -e 'ALPHA\\nALPHABET' | grep -Fix alpha",
         "ALPHA",
     );
     assert_equals(
         jobs,
         "grep -q keeps output empty and sets success status",
-        "echo -e foo\\nbar | grep -q foo ; echo $?",
+        "echo -e 'foo\\nbar' | grep -q foo ; echo $?",
         "0\n",
     );
     assert_contains(
@@ -331,7 +331,7 @@ fn test_grep_extended_flags(jobs: &mut Jobs) {
     assert_equals(
         jobs,
         "grep empty pattern selects every line",
-        "echo -e a\\nb | grep ''",
+        "echo -e 'a\\nb' | grep ''",
         "a\nb\n",
     );
     assert_contains(
@@ -350,21 +350,21 @@ fn test_grep_extended_flags(jobs: &mut Jobs) {
 
 fn test_wc_l(jobs: &mut Jobs) {
     // wc -l on 3-line input via pipeline.
-    assert_contains(jobs, "wc -l counts 3 lines", "echo -e a\\nb\\nc | wc", "3");
+    assert_contains(jobs, "wc -l counts 3 lines", "echo -e 'a\\nb\\nc' | wc", "3");
 }
 
 fn test_sort(jobs: &mut Jobs) {
     assert_contains(
         jobs,
         "sort produces first line 'a'",
-        "echo -e c\\na\\nb | sort",
+        "echo -e 'c\\na\\nb' | sort",
         "a",
     );
 }
 
 fn test_tee(jobs: &mut Jobs) {
     // Phase 2: tee writes to both sink and file.
-    let bytes = crate::executor::capture_line("echo -e x\\ny | tee /tmp/st_tee.txt", jobs);
+    let bytes = crate::executor::capture_line("echo -e 'x\\ny' | tee /tmp/st_tee.txt", jobs);
     let got = core::str::from_utf8(&bytes).unwrap_or("");
     if got.contains('x') {
         pass("tee passes data to sink");
@@ -398,7 +398,7 @@ fn test_sed(jobs: &mut Jobs) {
     assert_contains(
         jobs,
         "sed regex print with -n",
-        "echo -e OK\\nERR1\\nERR2 | sed -n '/^ERR[0-9]+/p'",
+        "echo -e 'OK\\nERR1\\nERR2' | sed -n '/^ERR[0-9]+/p'",
         "ERR1",
     );
     assert_contains(
@@ -425,13 +425,13 @@ fn test_awk(jobs: &mut Jobs) {
     assert_equals(
         jobs,
         "awk numeric filter and NR",
-        "echo -e alice,12\\nbob,9 | awk -F, '$2 >= 10 { print NR, $1 }'",
+        "echo -e 'alice,12\\nbob,9' | awk -F, '$2 >= 10 { print NR, $1 }'",
         "1 alice\n",
     );
     assert_contains(
         jobs,
         "awk regex filter",
-        "echo -e OK\\nERR1\\nERR2 | awk '/^ERR[0-9]+/ { print $1 }'",
+        "echo -e 'OK\\nERR1\\nERR2' | awk '/^ERR[0-9]+/ { print $1 }'",
         "ERR1",
     );
     assert_equals(

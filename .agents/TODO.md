@@ -200,7 +200,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `stat_ex`/`set_times`; ghi ABI §38. Xong cellbox: `ls -l` có ngày giờ UTC, `ls -t`, `stat` có
   `Modify:`, `touch -c -d -t -r` (SetTimes), `find -mtime/-mmin/-newer`, `cp -p/-a` và `mv` qua
   copy giữ mtime. Xong SFTP: ATTRS trả `ACMODTIME`, `SETSTAT`/`FSETSTAT` lưu mtime qua `SetTimes`
-  (backend không giữ time thì bỏ qua, vẫn OK), `ls -l` của sftp có ngày. Còn: smoke + push.
+  (backend không giữ time thì bỏ qua, vẫn OK), `ls -l` của sftp có ngày. Xong parser hiểu `\X` giữa
+  dòng (`expr 6 \* 7`, `-exec … \;`, `\$`, trong `"…"` chỉ `\$ \` \" \\`). Còn: smoke + push.
 - [ ] P5 sshd nhiều phiên (D3) · P6 git local (D2) · P7
   shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 

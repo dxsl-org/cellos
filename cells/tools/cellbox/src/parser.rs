@@ -13,7 +13,11 @@
 //!     `else`, `while`, `until`, `for`, `case` (glob patterns), `name() { … }` (P2.5)
 //!   - `\` at the end of a line continues it; a quoted string may span lines
 //!
-//! No subshells `( … )`, no backslash escapes inside a line, no field splitting.
+//!   - Backslash escapes: unquoted `\X` is the literal `X` (`expr 6 \* 7`,
+//!     `find … -exec rm {} \;`); inside double quotes `\$ \` \" \\` are literal
+//!     and any other `\` stays; single quotes keep everything
+//!
+//! No subshells `( … )`, no field splitting.
 
 extern crate alloc;
 
@@ -259,6 +263,36 @@ fn tokenize(line: &str) -> (Vec<Tok>, bool) {
         }
     }
 
+    /// The rest of a double-quoted string, into `current`: `\$`, `` \` ``, `\"` and
+    /// `\\` are the literal character (as a single-quoted segment, so it is never
+    /// expanded); any other backslash stays. `false` when the line ends first.
+    fn read_double(
+        chars: &mut core::iter::Peekable<core::str::Chars<'_>>,
+        current: &mut Vec<WordSegment>,
+    ) -> bool {
+        let mut text = String::new();
+        let mut any = false;
+        loop {
+            match chars.next() {
+                Some('"') => break,
+                Some('\\') if matches!(chars.peek(), Some('$' | '`' | '"' | '\\')) => {
+                    if !text.is_empty() || !any {
+                        append_segment(current, core::mem::take(&mut text), QuoteStyle::Double);
+                    }
+                    let literal = chars.next().unwrap_or('\\');
+                    append_segment(current, String::from(literal), QuoteStyle::Single);
+                    any = true;
+                }
+                Some(ch) => text.push(ch),
+                None => return false,
+            }
+        }
+        if !text.is_empty() || !any {
+            append_segment(current, text, QuoteStyle::Double);
+        }
+        true
+    }
+
     /// True when the next character ends a word (`}` then stands alone).
     fn word_ends(next: Option<&char>) -> bool {
         matches!(
@@ -283,20 +317,27 @@ fn tokenize(line: &str) -> (Vec<Tok>, bool) {
                 flush!();
             }
             '#' if current.is_empty() => break,
-            '"' | '\'' => {
-                let quote = if c == '"' {
-                    QuoteStyle::Double
-                } else {
-                    QuoteStyle::Single
-                };
-                match read_quoted(&mut chars, c) {
-                    Some(quoted) => append_segment(&mut current, quoted, quote),
-                    None => {
-                        unclosed = true;
-                        break;
-                    }
+            // `\X` outside quotes: `X` itself, quoted (no expansion, glob or operator).
+            // A lone `\` at the end stays (line continuation is handled before).
+            '\\' => match chars.next() {
+                Some(escaped) => {
+                    append_segment(&mut current, String::from(escaped), QuoteStyle::Single)
+                }
+                None => append_segment(&mut current, String::from('\\'), QuoteStyle::None),
+            },
+            '"' => {
+                if !read_double(&mut chars, &mut current) {
+                    unclosed = true;
+                    break;
                 }
             }
+            '\'' => match read_quoted(&mut chars, c) {
+                Some(quoted) => append_segment(&mut current, quoted, QuoteStyle::Single),
+                None => {
+                    unclosed = true;
+                    break;
+                }
+            },
             '|' => {
                 flush!();
                 if chars.peek() == Some(&'|') {
@@ -1412,6 +1453,64 @@ mod tests {
         } else {
             panic!("expected Simple");
         }
+    }
+
+    #[test]
+    fn backslash_escapes_quote_one_character() {
+        let Ast::Simple(cmd) = parse("expr 6 \\* 7") else {
+            panic!("expected Simple");
+        };
+        assert_eq!(cmd.argv[2].text, "*");
+        assert_eq!(cmd.argv[2].quote, QuoteStyle::Single);
+        // An escaped operator is a word, not an operator.
+        let Ast::Simple(cmd) = parse("find . -exec rm {} \\; a\\|b \\> c\\ d") else {
+            panic!("expected Simple");
+        };
+        let texts: Vec<&str> = cmd.argv.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["find", ".", "-exec", "rm", "{}", ";", "a|b", ">", "c d"]
+        );
+        assert!(cmd.redirects.is_empty());
+        // `\$` is never expanded; `\\` is one backslash; a trailing lone `\` stays.
+        let Ast::Simple(cmd) = parse("echo \\$HOME a\\\\b") else {
+            panic!("expected Simple");
+        };
+        assert_eq!(
+            cmd.argv[1].segments,
+            alloc::vec![
+                WordSegment {
+                    text: "$".to_string(),
+                    quote: QuoteStyle::Single,
+                },
+                WordSegment {
+                    text: "HOME".to_string(),
+                    quote: QuoteStyle::None,
+                },
+            ]
+        );
+        assert_eq!(cmd.argv[2].text, "a\\b");
+    }
+
+    #[test]
+    fn double_quotes_keep_unknown_backslashes() {
+        let Ast::Simple(cmd) = parse(r#"printf "a\n\$x \"q\" \\ $y""#) else {
+            panic!("expected Simple");
+        };
+        assert_eq!(cmd.argv[1].text, r#"a\n$x "q" \ $y"#);
+        // The escaped `$` is a literal segment; `$y` stays expandable.
+        let segments = &cmd.argv[1].segments;
+        assert_eq!(segments[0].text, "a\\n");
+        assert_eq!(segments[0].quote, QuoteStyle::Double);
+        assert_eq!(segments[1].text, "$");
+        assert_eq!(segments[1].quote, QuoteStyle::Single);
+        assert_eq!(segments.last().unwrap().text, " $y");
+        assert_eq!(segments.last().unwrap().quote, QuoteStyle::Double);
+        // Single quotes keep backslashes as they are.
+        let Ast::Simple(cmd) = parse(r"sed 's/a\/b/\n/'") else {
+            panic!("expected Simple");
+        };
+        assert_eq!(cmd.argv[1].text, r"s/a\/b/\n/");
     }
 
     #[test]
