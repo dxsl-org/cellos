@@ -101,6 +101,7 @@ mod context_session;
 mod deflate;
 mod edit;
 mod executor;
+mod git;
 mod glob;
 mod jobs;
 mod man;

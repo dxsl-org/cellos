@@ -6,7 +6,7 @@ use ostd::syscall;
 pub fn cmd_help() -> ViResult<()> {
     crate::executor::shell_println("Cellos Shell v0.2.1 — built-in commands:");
     crate::executor::shell_println(
-        "  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  ln  readlink  chmod  tar  gzip  gunzip  zcat  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit",
+        "  Files:   cd  ls  cat  cp  mv  rm  mkdir  rmdir  touch  ln  readlink  chmod  tar  gzip  gunzip  zcat  wc  head  tail  grep  rg  sed  awk  find  uniq  sort  edit  git",
     );
     crate::executor::shell_println(
         "  Text:    cut  tr  diff  hexdump  printf  seq  basename  dirname  stat  which  xargs  true  false  less  more  sha256sum  md5sum  cmp  nl  rev  tac  paste  fold  column  comm  join  od  strings  yes  split  realpath  mktemp  expr  patch  file  tree  type  command  time  timeout  watch",

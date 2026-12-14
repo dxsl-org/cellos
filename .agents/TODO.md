@@ -210,7 +210,13 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong nợ stdin của `exec` không pty: sshd gửi byte thô (`SubmitRaw`, `ShellAction::Start{pty}`) và launch
   với `CELLBOX_STDIN=stream`; shell bật raw, lệnh đầu tiên không có stdin riêng đọc nó (lệnh `/bin` đứng
   đầu stream qua `ExtRun`, builtin đọc tới EOF ≤4 MiB); `rm` chỉ đọc stdin khi `-i`.
-- [ ] P6 git local (D2) · P7 shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
+- [ ] **P6 git local (D2):** builtin `git` (`cells/tools/cellbox/src/git/`): zlib (`deflate::zlib/unzlib`),
+  SHA-1, loose object, đọc pack/idx v2 + delta + `packed-refs`, index DIRC v2/v3, `.gitignore`. Lệnh: init config
+  add rm mv restore status diff log show commit branch switch checkout reset tag stash rev-parse cat-file
+  ls-files hash-object. Không mạng, không merge/rebase, không mở editor (`-m`/`-F`). Host test chéo với git 2.43:
+  `git fsck --strict` pass trên repo Cellos ghi; Cellos đọc repo host sau `git gc --aggressive`; output
+  status/diff/log/show/ls-files giống hệt từng byte. Còn: smoke QEMU + push.
+- [ ] P7 shebang · P8 nợ nhỏ · P9 smoke một ngày dev.
 
 ## Desktop Ecosystem & GUI Roadmap
 

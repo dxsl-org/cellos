@@ -1,4 +1,5 @@
-//! DEFLATE (RFC 1951) and gzip (RFC 1952) for `gzip`, `gunzip`, `zcat` and `tar z`.
+//! DEFLATE (RFC 1951), gzip (RFC 1952) for `gzip`, `gunzip`, `zcat` and `tar z`, and
+//! zlib (RFC 1950) for the objects of `git`.
 //!
 //! No dependency: the compressor is LZ77 (32 KiB window, hash chains) coded with the
 //! fixed Huffman tables, falling back to stored blocks when that would not shrink the
@@ -583,6 +584,60 @@ pub fn gunzip(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
         at = pos + 8;
     }
     Ok(out)
+}
+
+// ── zlib streams (git objects) ───────────────────────────────────────────────
+
+/// Adler-32 of `data`, as zlib stores it.
+pub fn adler32(data: &[u8]) -> u32 {
+    const MOD: u32 = 65_521;
+    let (mut a, mut b) = (1u32, 0u32);
+    // 5552 bytes keep `b` below 2^32 before the reduction (zlib's NMAX).
+    for chunk in data.chunks(5552) {
+        for &byte in chunk {
+            a += u32::from(byte);
+            b += a;
+        }
+        a %= MOD;
+        b %= MOD;
+    }
+    b << 16 | a
+}
+
+/// One zlib stream of `data` (no preset dictionary).
+pub fn zlib(data: &[u8]) -> Vec<u8> {
+    let body = deflate(data);
+    let mut out = Vec::with_capacity(body.len() + 6);
+    // CMF 0x78: deflate, 32 KiB window; FLG 0x01 makes the header a multiple of 31.
+    out.extend_from_slice(&[0x78, 0x01]);
+    out.extend_from_slice(&body);
+    out.extend_from_slice(&adler32(data).to_be_bytes());
+    out
+}
+
+/// Decode the zlib stream at the start of `data`, checking its Adler-32. Returns the
+/// bytes and how many bytes of `data` the stream used (git packs place streams back
+/// to back).
+///
+/// # Errors
+/// Not a zlib stream, a preset dictionary, a malformed or truncated stream, a checksum
+/// mismatch, or more than `max_out` decompressed bytes.
+pub fn unzlib(data: &[u8], max_out: usize) -> Result<(Vec<u8>, usize), String> {
+    let header = data.get(..2).ok_or(TRUNCATED)?;
+    let check = u16::from(header[0]) << 8 | u16::from(header[1]);
+    if header[0] & 0x0F != 8 || header[0] >> 4 > 7 || check % 31 != 0 {
+        return Err(String::from("not a zlib stream"));
+    }
+    if header[1] & 0x20 != 0 {
+        return Err(String::from("zlib preset dictionary not supported"));
+    }
+    let mut out = Vec::new();
+    let used = 2 + inflate_into(&data[2..], &mut out, max_out)?;
+    let trailer = data.get(used..used + 4).ok_or(TRUNCATED)?;
+    if u32::from_be_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]) != adler32(&out) {
+        return Err(String::from("zlib checksum failed"));
+    }
+    Ok((out, used + 4))
 }
 
 #[cfg(test)]

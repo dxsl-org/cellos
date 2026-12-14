@@ -121,6 +121,31 @@ terminal session. A built-in still cannot consume an external stage's output (`m
 refused with status 2, as everywhere). There an unknown program in a pipeline or redirect reports
 `cannot start …: Denied`, status 126, not 127.
 
+## Version control: local `git`
+
+`git` is a shell builtin that reads and writes git's own repository format, so one repository
+works on both sides. It runs `init config add rm mv restore status diff log show commit branch
+switch checkout reset tag stash rev-parse cat-file ls-files hash-object` (`man git`). There is no
+network: copy a repository instead of cloning it.
+
+```sh
+# on the host: copy the repository to Cellos
+scp -P 2222 -r myproj dev@CELLOS:/data/
+# on Cellos
+cd /data/myproj
+git config --global user.name "Me"; git config --global user.email me@example.com
+git switch -c fix; edit src/main.rs; git commit -am "fix the parser"
+# on the host: fetch the branch back, then merge or push from there
+scp -P 2222 -r dev@CELLOS:/data/myproj/.git /tmp/cellos-myproj.git
+git -C myproj fetch /tmp/cellos-myproj.git fix
+```
+
+Packs, deltas and `packed-refs` a host wrote are read; Cellos writes loose objects only, which the
+host's `git gc` packs later. No editor starts, so `commit` and `tag -a` need `-m` (or `commit -F
+FILE`). Merge, rebase, cherry-pick, hooks, submodules and `blame` stay on the host. Cellos keeps no
+execute bit: a file committed as `100755` keeps that mode, new files are `100644`. A blob is at
+most 2 MiB and a work tree walk stops at 20,000 entries.
+
 ## Not covered yet
 
 A compiler on Cellos itself, packages with rights (network, file writes: needs path

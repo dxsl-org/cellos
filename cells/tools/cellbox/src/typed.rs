@@ -207,6 +207,7 @@ const BUILTINS: &[&str] = &[
     "head",
     "tail",
     "find",
+    "git",
     "uniq",
     "sort",
     "tee",

@@ -180,6 +180,7 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `fg` | InSuite |
 | builtin | `find` | InSuite |
 | builtin | `free` | InSuite |
+| builtin | `git` | InSuite |
 | builtin | `grep` | InSuite |
 | builtin | `head` | InSuite |
 | builtin | `help` | InSuite |
@@ -333,6 +334,7 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `env` | Run |
 | `find` | Run |
 | `free` | Run |
+| `git` | Run |
 | `grep` | Run (reads stdin) |
 | `head` | Run (reads stdin) |
 | `help` | Run |
@@ -559,3 +561,5 @@ The cross product is explicit: e.g. `wget` requires N+D+W for each caller above;
 2026-12-09 — B4: twelve text/path tools added to the ledger and one-shot blocks (all Run; `cut`, `tr`, `hexdump`, `diff` read stdin): `basename cut diff dirname false hexdump printf seq stat tr true which` (`cells/tools/cellbox/src/cmd_text.rs`). None launches a Cell or mutates state. No other row changed.
 
 2026-12-10 — B4 (second part): `df`, `du` (Run; `cells/tools/cellbox/src/cmd_disk.rs`, `df` reads the new VFS `StatFs` request) and `xargs` (in the shell it runs each built command through the normal dispatch, so it may launch a `/bin` Cell; as a one-shot it is refused like `exec`/`hv`) added to the ledger and one-shot blocks. No other row changed.
+
+2026-12-13 — P6 (plan `../261213-1200-cli-dev-parity/plan.md`, D2): `git` added to the ledger and one-shot blocks (Run; `cells/tools/cellbox/src/git/`). Local only: it reads and writes git's own repository format under the caller's directories and launches nothing. No other row changed.

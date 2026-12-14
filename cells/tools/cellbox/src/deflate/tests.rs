@@ -130,3 +130,53 @@ fn every_corrupted_byte_fails_cleanly() {
         }
     }
 }
+
+#[test]
+fn adler32_matches_the_reference_values() {
+    assert_eq!(adler32(b""), 1);
+    assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+    // Long input crosses the reduction blocks.
+    let long = vec![0xFFu8; 100_000];
+    let (mut a, mut b) = (1u64, 0u64);
+    for &x in &long {
+        a = (a + u64::from(x)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    assert_eq!(adler32(&long), (b << 16 | a) as u32);
+}
+
+/// `zlib.compress(b"blob 6\0hello\n")` from CPython 3 (level 6), as git writes it.
+const HOST_ZLIB: &str = "789c4bcac94f523063c848cdc9c9e702001dc50414";
+
+#[test]
+fn zlib_round_trips_and_reads_a_host_stream() {
+    for data in [Vec::new(), sample(), vec![7u8; 70_000]] {
+        let packed = zlib(&data);
+        let (out, used) = unzlib(&packed, usize::MAX).unwrap();
+        assert_eq!(out, data);
+        assert_eq!(used, packed.len());
+    }
+    let host = unhex(HOST_ZLIB);
+    let mut trailing = host.clone();
+    trailing.extend_from_slice(b"next stream");
+    let (out, used) = unzlib(&trailing, 1 << 20).unwrap();
+    assert_eq!(out, b"blob 6\0hello\n");
+    assert_eq!(used, host.len());
+}
+
+#[test]
+fn zlib_refuses_bad_headers_checksums_and_bombs() {
+    assert_eq!(unzlib(b"\x1f\x8b", 100).unwrap_err(), "not a zlib stream");
+    assert!(unzlib(&[0x78, 0xBB, 0, 0], 100)
+        .unwrap_err()
+        .contains("dictionary"));
+    let mut bad = zlib(b"some text");
+    let last = bad.len() - 1;
+    bad[last] ^= 1;
+    assert_eq!(unzlib(&bad, 100).unwrap_err(), "zlib checksum failed");
+    let packed = zlib(&sample());
+    assert!(unzlib(&packed[..packed.len() - 3], 1 << 20).is_err());
+    assert!(unzlib(&zlib(&vec![0u8; 50_000]), 1000)
+        .unwrap_err()
+        .contains("larger than 1000"));
+}

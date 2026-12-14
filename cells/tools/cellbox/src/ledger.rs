@@ -84,6 +84,7 @@ pub const LEDGER: &[Entry] = &[
     e(Builtin, "fg", InSuite),
     e(Builtin, "find", InSuite),
     e(Builtin, "free", InSuite),
+    e(Builtin, "git", InSuite),
     e(Builtin, "grep", InSuite),
     e(Builtin, "head", InSuite),
     e(Builtin, "help", InSuite),
@@ -291,8 +292,8 @@ mod tests {
         // (ADR-0029 §3, the init machine-pin client) and `pkg` (B2, the /data/bin sandbox
         // installer), plus the twelve B4 text/path tools (`cmd_text`), `df`/`du`/`xargs` and the
         // `cmd_files` tools `ln`/`readlink`/`chmod`/`tar`/`gzip`/`gunzip`/`zcat`, the pager
-        // `less`/`more` and `man`.
-        assert_eq!(names_of(Builtin).len(), 122);
+        // `less`/`more` and `man`, and `git` (P6).
+        assert_eq!(names_of(Builtin).len(), 123);
         assert_eq!(names_of(SysTool).len(), 11);
         assert_eq!(names_of(NetTool).len(), 6);
     }
