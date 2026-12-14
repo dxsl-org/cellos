@@ -350,7 +350,12 @@ fn test_grep_extended_flags(jobs: &mut Jobs) {
 
 fn test_wc_l(jobs: &mut Jobs) {
     // wc -l on 3-line input via pipeline.
-    assert_contains(jobs, "wc -l counts 3 lines", "echo -e 'a\\nb\\nc' | wc", "3");
+    assert_contains(
+        jobs,
+        "wc -l counts 3 lines",
+        "echo -e 'a\\nb\\nc' | wc",
+        "3",
+    );
 }
 
 fn test_sort(jobs: &mut Jobs) {
