@@ -177,12 +177,12 @@ fn wc_args<'a>(words: impl IntoIterator<Item = &'a str>) -> Result<(WcCols, &'a 
 }
 
 /// The `wc` output line for `data`: the selected counts, then the label (a file
-/// name, empty for stdin), space separated.
+/// name, absent for stdin), space separated with nothing trailing.
 fn wc_line(data: &[u8], cols: WcCols, label: &str) -> String {
-    let mut out = String::new();
+    let mut fields: Vec<String> = Vec::new();
     if cols.lines {
-        out.push_str(&alloc::format!(
-            "{} ",
+        fields.push(alloc::format!(
+            "{}",
             data.iter().filter(|&&b| b == b'\n').count()
         ));
     }
@@ -191,12 +191,15 @@ fn wc_line(data: &[u8], cols: WcCols, label: &str) -> String {
             .split(|b| b == &b' ' || b == &b'\n' || b == &b'\t')
             .filter(|w| !w.is_empty())
             .count();
-        out.push_str(&alloc::format!("{} ", words));
+        fields.push(alloc::format!("{}", words));
     }
     if cols.bytes {
-        out.push_str(&alloc::format!("{} ", data.len()));
+        fields.push(alloc::format!("{}", data.len()));
     }
-    out.push_str(label);
+    if !label.is_empty() {
+        fields.push(String::from(label));
+    }
+    let mut out = fields.join(" ");
     out.push('\n');
     out
 }
@@ -1465,9 +1468,9 @@ mod filter_flag_tests {
         };
         assert_eq!(wc_args(["-cl"]), Ok((lc, "")));
         assert_eq!(wc_args(["-x"]), Err('x'));
-        assert_eq!(wc_line(b"a b\nc\n", l, ""), "2 \n");
+        assert_eq!(wc_line(b"a b\nc\n", l, ""), "2\n");
         assert_eq!(wc_line(b"a b\nc\n", all, "f"), "2 3 6 f\n");
-        assert_eq!(wc_line(b"a b\nc\n", lc, ""), "2 6 \n");
+        assert_eq!(wc_line(b"a b\nc\n", lc, ""), "2 6\n");
     }
 
     #[test]
