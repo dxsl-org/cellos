@@ -680,7 +680,9 @@ Bước 4: Kernel unsafe blocks
    (cut, or grow with zeros; the VFS checks path policy, mutation authority and quota
    as for a write), and the modification time, through one VFS `SetTimes` request (same
    policy and authority; a backend that keeps no times is skipped without failing the
-   request); modes and owner are accepted and not stored. `SYMLINK` stores a
+   request), and the permission bits, through one VFS `SetMode` request (same policy and
+   authority; skipped where the backend keeps none; a link is left alone); the owner is
+   accepted and not stored. `SYMLINK` stores a
    link on CellosFS through the VFS `Symlink` request, under the same write policy, mutation
    authority and quota as a write, and never replaces an existing name. `READLINK` reads the
    link's text. Nothing resolves a link: neither the VFS nor sshd follows one, so a link
@@ -689,6 +691,12 @@ Bước 4: Kernel unsafe blocks
    policy and mutation authority as a write (no quota: no bytes change), so a Cell that may
    write a file may also back-date it; nothing in Cellos treats a time as evidence, and the
    times come from the RTC, which a guest cannot set.
+   Permission bits (`chmod`, SFTP `SETSTAT`) are labels, not access control: the VFS
+   stores `mode & 0o777` through `SetMode` (ABI record 40) under the same write policy and
+   mutation authority, and no code in the VFS, CellosFS or the loader consults them. A
+   `000` file stays readable by every Cell whose path rule allows it, and a `755` file
+   cannot be launched unless it is a signed, catalogued Cell. They exist so `ls -l`,
+   `stat`, `scp -p` and `tar` round-trip what a host set.
    Extensions are refused. Without the
    feature a `subsystem` request is answered `CHANNEL_FAILURE`
    (`connection::tests::the_sftp_subsystem_is_a_dev_feature_with_raw_bytes`).

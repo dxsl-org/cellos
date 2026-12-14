@@ -91,6 +91,14 @@ impl VfsFs {
     }
 }
 
+impl VfsFs {
+    /// The bits `chmod` stored for `path`; `None` (the kind's default) when none
+    /// were or the backend keeps none.
+    fn perm(&mut self, path: &str) -> Option<u16> {
+        self.vfs.get_mode(path).ok().flatten()
+    }
+}
+
 impl Fs for VfsFs {
     fn stat(&mut self, path: &str) -> Result<Stat, FsError> {
         use wire::ipc::vfs_stat_kind::{DIR, SYMLINK};
@@ -100,6 +108,7 @@ impl Fs for VfsFs {
                 dir: kind == DIR,
                 link: kind == SYMLINK,
                 mtime: seconds(mtime_ns),
+                perm: self.perm(path),
             }),
             // The VFS answers a missing path with `IO`.
             Err(ViError::IO) => Err(FsError::NotFound),
@@ -157,6 +166,13 @@ impl Fs for VfsFs {
             })
     }
 
+    fn set_perm(&mut self, path: &str, perm: u16) -> Result<(), FsError> {
+        self.vfs.set_mode(path, perm).map_err(|e| match e {
+            ViError::IO => FsError::NotFound,
+            e => error(e),
+        })
+    }
+
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError> {
         let dir = self.vfs.open_root_dir(path).map_err(error)?;
         let mut names: Vec<(String, EntryKind)> = Vec::new();
@@ -185,10 +201,13 @@ impl Fs for VfsFs {
             .map(|(name, kind)| {
                 let child = alloc::format!("{base}/{name}");
                 let stat = match kind {
-                    EntryKind::Dir | EntryKind::Mount => Stat::dir().at(self
-                        .vfs
-                        .stat_ex(&child)
-                        .map_or(0, |(_, _, mtime)| seconds(mtime))),
+                    EntryKind::Dir | EntryKind::Mount => Stat {
+                        perm: self.perm(&child),
+                        ..Stat::dir().at(self
+                            .vfs
+                            .stat_ex(&child)
+                            .map_or(0, |(_, _, mtime)| seconds(mtime)))
+                    },
                     // CellosFS lists a link as `Other`; its size is the target's length.
                     EntryKind::Other => match self.vfs.read_link(&child) {
                         Ok(target) => Stat {
@@ -199,15 +218,18 @@ impl Fs for VfsFs {
                                 .vfs
                                 .stat_ex(&child)
                                 .map_or(0, |(_, _, mtime)| seconds(mtime)),
+                            perm: None,
                         },
                         Err(_) => Stat::file(0),
                     },
-                    EntryKind::File => self
-                        .vfs
-                        .stat_ex(&child)
-                        .map_or(Stat::file(0), |(size, _, mtime)| {
-                            Stat::file(size).at(seconds(mtime))
-                        }),
+                    EntryKind::File => {
+                        self.vfs
+                            .stat_ex(&child)
+                            .map_or(Stat::file(0), |(size, _, mtime)| Stat {
+                                perm: self.perm(&child),
+                                ..Stat::file(size).at(seconds(mtime))
+                            })
+                    }
                 };
                 (name, stat)
             })

@@ -61,9 +61,10 @@ pub const PAGES: &[Page] = &[
         "Prints each FILE (or stdin, or `-`) exactly, at most 1 MiB per file.",
     ]),
     p("cd", "change the working directory", "cd DIR", &[]),
-    p("chmod", "check a file mode (Cellos keeps no mode bits)", "chmod [-R] MODE FILE...", &[
-        "Validates MODE (octal or symbolic) and that each FILE exists, then changes",
-        "nothing: authority comes from capabilities and VFS path policy.",
+    p("chmod", "set permission bits (advisory labels)", "chmod [-Rvf] MODE FILE...", &[
+        "MODE is octal (755) or symbolic (u+x, go-w, a=rX). Bits are stored on CellosFS",
+        "(/srv, /data) and /tmp, shown by ls -l and stat; elsewhere: not supported.",
+        "Nothing checks them: authority comes from capabilities and VFS path policy.",
     ]),
     p("clear", "clear the terminal screen", "clear", &[]),
     p("cmp", "compare two files byte by byte", "cmp [-s] FILE1 [FILE2]", &[

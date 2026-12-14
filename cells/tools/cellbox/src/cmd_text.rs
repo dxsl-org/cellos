@@ -896,16 +896,22 @@ pub fn cmd_which(args: &[String]) -> i32 {
     status
 }
 
-/// The `stat` report of one entry.
-pub fn stat_text(path: &str, size: u64, kind: u8, mtime_ns: u64) -> String {
+/// The `stat` report of one entry; `perm` is the stored `chmod` bits (`None`:
+/// the kind's default). A link shows `0777`, as it has no bits of its own.
+pub fn stat_text(path: &str, size: u64, kind: u8, mtime_ns: u64, perm: Option<u16>) -> String {
     use wire::ipc::vfs_stat_kind::{DIR, SYMLINK};
-    let kind = match kind {
-        DIR => "directory",
-        SYMLINK => "symbolic link",
-        _ => "regular file",
+    let is_dir = kind == DIR;
+    let (name, access) = match kind {
+        DIR => ("directory", None),
+        SYMLINK => ("symbolic link", Some(String::from("0777/lrwxrwxrwx"))),
+        _ => ("regular file", None),
     };
+    let access = access.unwrap_or_else(|| {
+        let bits = perm.unwrap_or(crate::cmd_files::default_perm(is_dir));
+        format!("{bits:04o}/{}", crate::cmd_files::mode_string(is_dir, bits))
+    });
     format!(
-        "  File: {path}\n  Size: {size:<12}Type: {kind}\nModify: {}\n",
+        "  File: {path}\n  Size: {size:<12}Type: {name}\nAccess: ({access})\nModify: {}\n",
         crate::mtime::stat_time(mtime_ns)
     )
 }
@@ -918,7 +924,10 @@ pub fn cmd_stat(args: &[String]) -> i32 {
     for path in args {
         let resolved = crate::cmd_fs::resolve_shell_path(path);
         match crate::cmd_fs::stat_ex_vfs(&resolved) {
-            Some((size, kind, mtime)) => out(stat_text(&resolved, size, kind, mtime).as_bytes()),
+            Some((size, kind, mtime)) => {
+                let perm = crate::commands::vfs_perm(&resolved);
+                out(stat_text(&resolved, size, kind, mtime, perm).as_bytes());
+            }
             None => {
                 status = fail(
                     &format!("stat: cannot stat '{path}': No such file or directory"),

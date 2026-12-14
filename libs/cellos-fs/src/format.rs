@@ -38,6 +38,10 @@ pub const INODE_MODE_DIR: u16 = 2;
 /// `inline_size` bytes, 1..=`INODE_PAYLOAD_SIZE`, no extents). Never followed
 /// by the engine. Engines before this mode refuse such a volume as `Corrupted`.
 pub const INODE_MODE_LINK: u16 = 3;
+/// [`InodeRecord::perm`] flag: the low 9 bits were stored by `chmod`.
+pub const PERM_SET: u16 = 1 << 15;
+/// The permission bits [`InodeRecord::perm`] keeps.
+pub const PERM_BITS: u16 = 0o777;
 // A directory entry's `file_type` equals its inode's mode (1, 2 or 3).
 
 /// Inode Flags.
@@ -304,6 +308,11 @@ pub struct InodeRecord {
     /// count), so `(inode_num, generation)` identifies one exact file state
     /// (no ABA). Volumes written before this field read as 0.
     pub generation: u64,
+    /// Permission bits, bytes 500..502: [`PERM_SET`] plus the `0o777` bits
+    /// `chmod` stored; 0 (every volume and inode before this field) means
+    /// none stored, and readers show the kind's default. Advisory only: the
+    /// engine and the VFS never check them (access is capability-based).
+    pub perm: u16,
     pub payload: [u8; INODE_PAYLOAD_SIZE],
     pub checksum: u32,
 }
@@ -324,6 +333,7 @@ impl InodeRecord {
             extent_count: 0,
             inline_size: 0,
             generation: 0,
+            perm: 0,
             payload: [0u8; INODE_PAYLOAD_SIZE],
             checksum: 0,
         };
@@ -347,6 +357,7 @@ impl InodeRecord {
         buf[60..64].copy_from_slice(&self.inline_size.to_le_bytes());
         buf[64..64 + INODE_PAYLOAD_SIZE].copy_from_slice(&self.payload);
         buf[492..500].copy_from_slice(&self.generation.to_le_bytes());
+        buf[500..502].copy_from_slice(&self.perm.to_le_bytes());
         buf[508..512].copy_from_slice(&self.checksum.to_le_bytes());
         buf
     }
@@ -375,6 +386,7 @@ impl InodeRecord {
             extent_count: u32::from_le_bytes(buf[56..60].try_into().ok()?),
             inline_size: u32::from_le_bytes(buf[60..64].try_into().ok()?),
             generation: u64::from_le_bytes(buf[492..500].try_into().ok()?),
+            perm: u16::from_le_bytes(buf[500..502].try_into().ok()?),
             payload,
             checksum: stored_checksum,
         })

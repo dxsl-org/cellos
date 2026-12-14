@@ -25,6 +25,8 @@ struct RamFile {
     /// Last content (file) or entry-set (directory) change, ns since the
     /// epoch; 0 until the first change on a machine with a clock.
     mtime: u64,
+    /// Bits `chmod` stored (`0o777`), `None` until then.
+    mode: Option<u16>,
 }
 
 impl RamFile {
@@ -34,6 +36,7 @@ impl RamFile {
             is_dir: false,
             children: BTreeMap::new(),
             mtime: crate::clock::now_ns(),
+            mode: None,
         }
     }
     fn new_dir() -> Self {
@@ -42,6 +45,7 @@ impl RamFile {
             is_dir: true,
             children: BTreeMap::new(),
             mtime: crate::clock::now_ns(),
+            mode: None,
         }
     }
 
@@ -363,6 +367,22 @@ impl FsBackend for RamFsBackend {
         Ok(())
     }
 
+    /// Only the writable scratch space, as `set_times`.
+    fn set_mode(&mut self, path: &str, mode: u16) -> Result<(), FsError> {
+        if !path.starts_with("/tmp/") {
+            return Err(FsError::Unsupported);
+        }
+        let node = self.find_node_mut(path).ok_or(FsError::NotFound)?;
+        node.mode = Some(mode & 0o777);
+        Ok(())
+    }
+
+    fn get_mode(&self, path: &str) -> Result<Option<u16>, FsError> {
+        self.find_node(path)
+            .map(|n| n.mode)
+            .ok_or(FsError::NotFound)
+    }
+
     /// Byte-granular: the bound is [`MAX_BYTES`] of names and content.
     fn statfs(&self, _path: &str) -> Result<(u32, u64, u64), FsError> {
         let total = MAX_BYTES as u64;
@@ -589,5 +609,20 @@ mod tests {
         assert_eq!(ram.set_times("/tmp/none", 1), Err(FsError::NotFound));
         assert_eq!(ram.set_times("/readme.txt", 1), Err(FsError::Unsupported));
         assert_eq!(ram.stat_ex("/tmp/none"), Ok(None));
+    }
+
+    #[test]
+    fn set_mode_keeps_the_low_nine_bits_under_tmp_only() {
+        let mut ram = RamFsBackend::new();
+        assert_eq!(ram.write("/tmp/f", b"x"), Ok(()));
+        assert_eq!(ram.get_mode("/tmp/f"), Ok(None));
+        assert_eq!(ram.set_mode("/tmp/f", 0o4755), Ok(()));
+        assert_eq!(ram.get_mode("/tmp/f"), Ok(Some(0o755)));
+        assert_eq!(ram.set_mode("/tmp/none", 0o600), Err(FsError::NotFound));
+        assert_eq!(ram.get_mode("/tmp/none"), Err(FsError::NotFound));
+        assert_eq!(
+            ram.set_mode("/readme.txt", 0o600),
+            Err(FsError::Unsupported)
+        );
     }
 }

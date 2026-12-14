@@ -19,8 +19,10 @@
 //!   of the prefix, see [`shrink`]), keep, or grow with zeros
 //!   up to [`GAP_MAX`]. The modification time is kept (VFS `SetTimes`, seconds;
 //!   where the backend keeps none it is ignored as before) and reported back;
-//!   permissions and owner are accepted and not kept: the store has no modes, and
-//!   `stat` always reports `0644`/`0755`. Extended attributes are `OP_UNSUPPORTED`.
+//!   the permission bits are kept too (VFS `SetMode`, advisory: the VFS never checks
+//!   them; ignored where the backend keeps none) and `stat` reports them, else
+//!   `0644`/`0755`; the owner is accepted and not kept. Extended attributes are
+//!   `OP_UNSUPPORTED`.
 //! - `SYMLINK` stores a link (OpenSSH order: target, then link path) and `READLINK`
 //!   returns its text; neither the VFS nor this server ever follows one, so `STAT`
 //!   and `LSTAT` both describe the link itself (`0777` link mode) and opening one is
@@ -119,6 +121,8 @@ pub struct Stat {
     pub link: bool,
     /// Seconds since the epoch; 0 when the backend keeps none.
     pub mtime: u32,
+    /// The `0o777` bits `chmod` stored; `None` reports the kind's default.
+    pub perm: Option<u16>,
 }
 
 impl Stat {
@@ -128,6 +132,7 @@ impl Stat {
             dir: false,
             link: false,
             mtime: 0,
+            perm: None,
         }
     }
     pub const fn dir() -> Self {
@@ -136,6 +141,15 @@ impl Stat {
             dir: true,
             link: false,
             mtime: 0,
+            perm: None,
+        }
+    }
+    /// The `st_mode` SFTP reports: type bits and the stored or default permissions.
+    pub fn mode(self) -> u32 {
+        match (self.link, self.dir) {
+            (true, _) => 0o120_777,
+            (false, true) => 0o040_000 | u32::from(self.perm.unwrap_or(0o755)),
+            (false, false) => 0o100_000 | u32::from(self.perm.unwrap_or(0o644)),
         }
     }
     pub const fn at(self, mtime: u32) -> Self {
@@ -160,6 +174,9 @@ pub trait Fs {
     /// Set the modification time (seconds) of the existing entry `path`;
     /// `Unsupported` where the backend keeps none.
     fn set_mtime(&mut self, path: &str, mtime: u32) -> Result<(), FsError>;
+    /// Store the permission bits (`0o777`) of the existing entry `path`;
+    /// `Unsupported` where the backend keeps none.
+    fn set_perm(&mut self, path: &str, perm: u16) -> Result<(), FsError>;
     /// Entry names of a directory with their stat.
     fn list(&mut self, path: &str) -> Result<Vec<(String, Stat)>, FsError>;
     fn mkdir(&mut self, path: &str) -> Result<(), FsError>;
@@ -271,8 +288,9 @@ impl<'a> Cursor<'a> {
         let n = self.u32()? as usize;
         self.take(n)
     }
-    /// An ATTRS block. The size, the modification time and whether extended pairs
-    /// were sent are kept; owner, permissions and the access time have nowhere to go.
+    /// An ATTRS block. The size, the permission bits, the modification time and
+    /// whether extended pairs were sent are kept; owner and access time have nowhere
+    /// to go.
     fn attrs(&mut self) -> Option<Attrs> {
         let flags = self.u32()?;
         let mut attrs = Attrs::default();
@@ -283,7 +301,7 @@ impl<'a> Cursor<'a> {
             self.take(8)?;
         }
         if flags & ATTR_PERMISSIONS != 0 {
-            self.u32()?;
+            attrs.perm = Some((self.u32()? & 0o777) as u16);
         }
         if flags & ATTR_ACMODTIME != 0 {
             self.u32()?; // atime
@@ -305,6 +323,7 @@ impl<'a> Cursor<'a> {
 #[derive(Default)]
 struct Attrs {
     size: Option<u64>,
+    perm: Option<u16>,
     mtime: Option<u32>,
     extended: bool,
 }
@@ -331,11 +350,7 @@ impl Out {
                 let times = if stat.mtime != 0 { ATTR_ACMODTIME } else { 0 };
                 self.u32(ATTR_SIZE | ATTR_PERMISSIONS | times);
                 self.u64(stat.size);
-                self.u32(match (stat.link, stat.dir) {
-                    (true, _) => 0o120_777,
-                    (false, true) => 0o040_755,
-                    (false, false) => 0o100_644,
-                });
+                self.u32(stat.mode());
                 if stat.mtime != 0 {
                     // No access time is kept: report the modification time for both.
                     self.u32(stat.mtime);
@@ -349,16 +364,29 @@ impl Out {
 
 /// `ls -l` style line OpenSSH `sftp` prints for `ls -l`.
 fn long_name(name: &str, stat: Stat) -> String {
-    let mode = match (stat.link, stat.dir) {
-        (true, _) => "lrwxrwxrwx",
-        (false, true) => "drwxr-xr-x",
-        (false, false) => "-rw-r--r--",
-    };
+    let mode = mode_string(stat.mode());
     format!(
         "{mode}    1 cellos   cellos   {:>10} {} {name}",
         stat.size,
         long_date(stat.mtime)
     )
+}
+
+/// `-rwxr-xr-x` of an `st_mode`.
+fn mode_string(mode: u32) -> String {
+    let mut out = String::with_capacity(10);
+    out.push(match mode & 0o170_000 {
+        0o120_000 => 'l',
+        0o040_000 => 'd',
+        _ => '-',
+    });
+    for shift in [6, 3, 0] {
+        let bits = (mode >> shift) & 7;
+        out.push(if bits & 4 != 0 { 'r' } else { '-' });
+        out.push(if bits & 2 != 0 { 'w' } else { '-' });
+        out.push(if bits & 1 != 0 { 'x' } else { '-' });
+    }
+    out
 }
 
 /// `Mon DD  YYYY` (UTC) of `secs` since the epoch.
@@ -640,6 +668,7 @@ impl Server {
                 let stat = fs.stat(&path).map_err(fs_status)?;
                 let size = set_size(fs, &path, stat, &attrs)?;
                 set_time(fs, &path, &attrs)?;
+                set_perm(fs, &path, &attrs)?;
                 // A write handle on the same file continues from the new end.
                 for handle in self.handles.iter_mut().flatten() {
                     if let Handle::Writer {
@@ -663,6 +692,7 @@ impl Server {
                         let stat = Stat::file(*size);
                         *size = set_size(fs, path, stat, &attrs)?;
                         set_time(fs, path, &attrs)?;
+                        set_perm(fs, path, &attrs)?;
                         Ok(OK)
                     }
                     // No size through a read or directory handle; a time is set
@@ -673,7 +703,8 @@ impl Server {
                     _ if attrs.extended => Err((FX_OP_UNSUPPORTED, "no extended attributes")),
                     Some(Handle::Reader { path }) => {
                         let path = path.clone();
-                        set_time(fs, &path, &attrs).map(|()| OK)
+                        set_time(fs, &path, &attrs)?;
+                        set_perm(fs, &path, &attrs).map(|()| OK)
                     }
                     _ => Ok(OK),
                 }
@@ -787,6 +818,22 @@ fn set_time<F: Fs>(fs: &mut F, path: &str, attrs: &Attrs) -> Result<(), Status> 
         return Ok(());
     };
     match fs.set_mtime(path, mtime) {
+        Ok(()) | Err(FsError::Unsupported) => Ok(()),
+        Err(error) => Err(fs_status(error)),
+    }
+}
+
+/// Apply the permission bits of `attrs`, if any, as [`set_time`] does the time:
+/// a backend that keeps none (`Unsupported`) leaves them unset, and a link (the
+/// VFS refuses it) too, since SFTP v3 clients send the mode of every file they copy.
+fn set_perm<F: Fs>(fs: &mut F, path: &str, attrs: &Attrs) -> Result<(), Status> {
+    let Some(perm) = attrs.perm else {
+        return Ok(());
+    };
+    if fs.stat(path).is_ok_and(|stat| stat.link) {
+        return Ok(());
+    }
+    match fs.set_perm(path, perm) {
         Ok(()) | Err(FsError::Unsupported) => Ok(()),
         Err(error) => Err(fs_status(error)),
     }

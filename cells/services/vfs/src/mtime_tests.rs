@@ -1,4 +1,5 @@
-//! `StatEx` and `SetTimes` end to end through `dispatch::handle_request`.
+//! `StatEx`/`SetTimes` and `SetMode`/`GetMode` end to end through
+//! `dispatch::handle_request`.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -137,4 +138,56 @@ fn set_times_overrides_and_needs_mutation_authority() {
     assert!(vfs.write("/tmp/t", b"y").is_ok());
     assert_eq!(set_times(&mut vfs, WRITER, "/tmp/t", 55), Ok(()));
     assert_eq!(stat_ex(&mut vfs, READER, "/tmp/t"), Ok((1, FILE, 55)));
+}
+
+fn set_mode(vfs: &mut VfsManager, caller: Caller, path: &str, mode: u16) -> Result<(), u8> {
+    let mut request = [0u8; IPC_BUF_SIZE];
+    wire::ipc::encode(&VfsRequest::SetMode { path, mode }, &mut request).expect("request fits");
+    let mut resp_buf = [0u8; IPC_BUF_SIZE];
+    match crate::dispatch::handle_request(vfs, &request, Some(caller), &mut resp_buf) {
+        VfsResponse::Ok => Ok(()),
+        VfsResponse::Err(code) => Err(code),
+        other => panic!("unexpected reply {other:?}"),
+    }
+}
+
+fn get_mode(vfs: &mut VfsManager, caller: Caller, path: &str) -> Result<Option<u16>, u8> {
+    let mut request = [0u8; IPC_BUF_SIZE];
+    wire::ipc::encode(&VfsRequest::GetMode(path), &mut request).expect("request fits");
+    let mut resp_buf = [0u8; IPC_BUF_SIZE];
+    match crate::dispatch::handle_request(vfs, &request, Some(caller), &mut resp_buf) {
+        VfsResponse::Mode(mode) => Ok(mode),
+        VfsResponse::Err(code) => Err(code),
+        other => panic!("unexpected reply {other:?}"),
+    }
+}
+
+#[test]
+fn set_mode_stores_advisory_bits_and_needs_mutation_authority() {
+    let mut vfs = manager();
+    assert!(vfs.write("/srv/f", b"x").is_ok());
+    assert!(vfs.symlink("/srv/l", "f").is_ok());
+    assert_eq!(get_mode(&mut vfs, READER, "/srv/f"), Ok(None));
+    assert_eq!(
+        set_mode(&mut vfs, READER, "/srv/f", 0o755),
+        Err(VfsError::Denied as u8)
+    );
+    assert_eq!(get_mode(&mut vfs, READER, "/srv/f"), Ok(None));
+    assert_eq!(set_mode(&mut vfs, WRITER, "/srv/f", 0o755), Ok(()));
+    assert_eq!(get_mode(&mut vfs, READER, "/srv/f"), Ok(Some(0o755)));
+    // Advisory: a 000 file is still readable and writable by the capability holder.
+    assert_eq!(set_mode(&mut vfs, WRITER, "/srv/f", 0), Ok(()));
+    assert_eq!(get_mode(&mut vfs, READER, "/srv/f"), Ok(Some(0)));
+    assert!(vfs.append("/srv/f", b"y").is_ok());
+    assert_eq!(stat_ex(&mut vfs, READER, "/srv/f").map(|s| s.0), Ok(2));
+    // A link keeps none; never creates.
+    assert!(set_mode(&mut vfs, WRITER, "/srv/l", 0o600).is_err());
+    assert!(set_mode(&mut vfs, WRITER, "/srv/none", 0o600).is_err());
+    assert!(vfs.stat("/srv/none").unwrap().is_none());
+    assert!(get_mode(&mut vfs, READER, "/srv/none").is_err());
+    // RamFS `/tmp`; mount-table directories have none.
+    assert!(vfs.write("/tmp/m", b"z").is_ok());
+    assert_eq!(set_mode(&mut vfs, WRITER, "/tmp/m", 0o640), Ok(()));
+    assert_eq!(get_mode(&mut vfs, READER, "/tmp/m"), Ok(Some(0o640)));
+    assert_eq!(get_mode(&mut vfs, READER, "/"), Ok(None));
 }

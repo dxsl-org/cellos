@@ -15,6 +15,8 @@ struct MemFs {
     released: Vec<String>,
     /// Modification times (seconds) the server set.
     times: BTreeMap<String, u32>,
+    /// Permission bits the server set.
+    perms: BTreeMap<String, u16>,
 }
 
 impl MemFs {
@@ -56,7 +58,10 @@ impl MemFs {
 impl Fs for MemFs {
     fn stat(&mut self, path: &str) -> Result<Stat, FsError> {
         if self.dirs.iter().any(|d| d == path) {
-            return Ok(Stat::dir());
+            return Ok(Stat {
+                perm: self.perms.get(path).copied(),
+                ..Stat::dir()
+            });
         }
         if let Some(target) = self.links.get(path) {
             return Ok(Stat {
@@ -64,12 +69,17 @@ impl Fs for MemFs {
                 dir: false,
                 link: true,
                 mtime: 0,
+                perm: None,
             });
         }
         let mtime = self.times.get(path).copied().unwrap_or(0);
+        let perm = self.perms.get(path).copied();
         self.files
             .get(path)
-            .map(|f| Stat::file(f.len() as u64).at(mtime))
+            .map(|f| Stat {
+                perm,
+                ..Stat::file(f.len() as u64).at(mtime)
+            })
             .ok_or(FsError::NotFound)
     }
     fn read(&mut self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
@@ -112,6 +122,20 @@ impl Fs for MemFs {
             return Err(FsError::NotFound);
         }
         self.times.insert(path.into(), mtime);
+        Ok(())
+    }
+    fn set_perm(&mut self, path: &str, perm: u16) -> Result<(), FsError> {
+        self.check(path)?;
+        if !path.starts_with("/data") {
+            return Err(FsError::Unsupported);
+        }
+        if self.links.contains_key(path) {
+            return Err(FsError::Failure);
+        }
+        if !self.files.contains_key(path) && !self.dirs.iter().any(|d| d == path) {
+            return Err(FsError::NotFound);
+        }
+        self.perms.insert(path.into(), perm);
         Ok(())
     }
     fn write_at(&mut self, path: &str, offset: u64, bytes: &[u8]) -> Result<(), FsError> {
@@ -1112,4 +1136,73 @@ fn long_names_carry_the_date() {
     assert!(long_name("f", Stat::file(3).at(1_700_000_000)).contains(" Nov 14  2023 f"));
     assert!(long_name("f", Stat::file(3)).contains(" Jan  1  1970 f"));
     assert!(long_name("f", Stat::file(3).at(951_827_696)).contains(" Feb 29  2000 f"));
+}
+
+#[test]
+fn setstat_keeps_the_permission_bits_and_stat_reports_them() {
+    let mut fs = MemFs::new();
+    let mut s = started(&mut fs);
+    let chmod = |id, path: &str, mode: u32| {
+        frame(FXP_SETSTAT, id, |w| {
+            w.string(path.as_bytes());
+            w.u32(ATTR_PERMISSIONS);
+            w.u32(mode);
+        })
+    };
+    // Only the low nine bits are stored (setuid and type bits dropped).
+    assert_eq!(
+        call(&mut s, &mut fs, chmod(1, "/data/hello.txt", 0o104_755)),
+        R::Status(FX_OK)
+    );
+    assert_eq!(fs.perms["/data/hello.txt"], 0o755);
+    s.feed(&path_req(FXP_STAT, 2, "/data/hello.txt"));
+    let reply = s.step(&mut fs, usize::MAX).unwrap();
+    let mut c = Cursor { rest: &reply[9..] };
+    assert_eq!(c.u32(), Some(ATTR_SIZE | ATTR_PERMISSIONS));
+    c.u64();
+    assert_eq!(c.u32(), Some(0o100_755));
+    // The `scp -p` attributes (0600 and times) set it too.
+    let fset = frame(FXP_SETSTAT, 3, |w| {
+        w.string(b"/data/hello.txt");
+        set_attrs(w, None, false);
+    });
+    assert_eq!(call(&mut s, &mut fs, fset), R::Status(FX_OK));
+    assert_eq!(fs.perms["/data/hello.txt"], 0o600);
+    // A directory; a backend that keeps none is still OK; a link is left alone.
+    assert_eq!(
+        call(&mut s, &mut fs, chmod(4, "/data", 0o700)),
+        R::Status(FX_OK)
+    );
+    assert_eq!(Stat::dir().mode(), 0o040_755);
+    fs.files.insert("/srv/f".into(), b"x".to_vec());
+    assert_eq!(
+        call(&mut s, &mut fs, chmod(5, "/srv/f", 0o600)),
+        R::Status(FX_OK)
+    );
+    assert!(!fs.perms.contains_key("/srv/f"));
+    fs.links.insert("/data/l".into(), "hello.txt".into());
+    assert_eq!(
+        call(&mut s, &mut fs, chmod(6, "/data/l", 0o600)),
+        R::Status(FX_OK)
+    );
+    // A refusal and a missing path are reported.
+    assert_eq!(
+        call(&mut s, &mut fs, chmod(7, "/data/none", 0o600)),
+        R::Status(FX_NO_SUCH_FILE)
+    );
+    fs.denied.push("/data/hello.txt");
+    assert_eq!(
+        call(&mut s, &mut fs, chmod(8, "/data/hello.txt", 0o600)),
+        R::Status(FX_PERMISSION_DENIED)
+    );
+}
+
+#[test]
+fn long_names_show_the_stored_mode() {
+    let stat = Stat {
+        perm: Some(0o750),
+        ..Stat::file(3)
+    };
+    assert!(long_name("f", stat).starts_with("-rwxr-x---    1 "));
+    assert!(long_name("d", Stat::dir()).starts_with("drwxr-xr-x"));
 }

@@ -243,6 +243,33 @@ impl VfsManager {
             .map_or(Err(FsError::Unavailable), |b| b.set_times(path, mtime_ns))
     }
 
+    /// Store the permission bits of an existing entry (see
+    /// [`FsBackend::set_mode`]). Advisory metadata: no handle is marked.
+    pub fn set_mode(&mut self, path: &str, mode: u16) -> Result<(), FsError> {
+        self.mounts
+            .backend_mut(path)
+            .map_or(Err(FsError::Unavailable), |b| b.set_mode(path, mode))
+    }
+
+    /// The stored permission bits of `path` (see [`FsBackend::get_mode`]);
+    /// `None` for an entry without them, mount-table directories included.
+    pub fn get_mode(&self, path: &str) -> Result<Option<u16>, FsError> {
+        if !self.healthy(path) {
+            return Err(FsError::Unavailable);
+        }
+        if let Some((backend, source)) = self.config_source(path) {
+            return backend.get_mode(source);
+        }
+        match self.mounts.backend(path).map(|b| b.get_mode(path)) {
+            Some(Ok(mode)) => Ok(mode),
+            _ if self.mounts.is_mount_ancestor(path) || matches!(path, "/etc" | "/etc/cellos") => {
+                Ok(None)
+            }
+            Some(Err(error)) => Err(error),
+            None => Err(FsError::NotFound),
+        }
+    }
+
     pub fn is_mount_ancestor(&self, path: &str) -> bool {
         self.mounts.is_mount_ancestor(path)
     }

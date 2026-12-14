@@ -173,11 +173,14 @@ fn stat_reports_kind_and_time() {
         3,
         wire::ipc::vfs_stat_kind::FILE,
         1_700_000_000_000_000_000,
+        None,
     );
     assert_eq!(
         text,
-        "  File: /data/f\n  Size: 3           Type: regular file\nModify: 2023-11-14 22:13:20.000000000 +0000\n"
+        "  File: /data/f\n  Size: 3           Type: regular file\nAccess: (0644/-rw-r--r--)\nModify: 2023-11-14 22:13:20.000000000 +0000\n"
     );
-    assert!(stat_text("/d", 0, wire::ipc::vfs_stat_kind::DIR, 0)
-        .ends_with("Type: directory\nModify: -\n"));
+    assert!(
+        stat_text("/d", 0, wire::ipc::vfs_stat_kind::DIR, 0, Some(0o700))
+            .ends_with("Type: directory\nAccess: (0700/drwx------)\nModify: -\n")
+    );
 }

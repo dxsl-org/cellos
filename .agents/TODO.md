@@ -144,7 +144,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   `write_at`, ghi theo offset có sẵn qua handle (`WriteHandleGrant`, ≤64 KiB/lần, có quota).
   Xong (2026-12-09): `cmd_fs::vfs_write_chunked` (cp, redirect `>`/`>>`, tee, pkg) dùng chunk ≤3 KiB vừa khung
   4 KiB thay vì 400 byte (ít IPC hơn ~8 lần), có test encode. `ostd::fs::File` cũng ≤3 KiB (P8);
-  chmod cần thêm request vào wire (ABI, owner duyệt; anh chọn để sau); symlink xong (a1). setstat size đã có (`Truncate`).
+  chmod xong (2026-12-15, ABI §40); symlink xong (a1). setstat size đã có (`Truncate`).
   Xong B7-A (2026-12-09): SFTP ghi theo offset bất kỳ (ghi đè, nối, lỗ ≤1 MiB điền 0) và handle read-write, qua
   `VfsClient::write_handle` (`WriteHandleGrant`). Grant syscalls chỉ khai báo trong build `dev-sshd-sftp`,
   có test pin `sshd/src/syscall_pin.rs` cho cả hai build; ghi ở security-model.md. Smoke QEMU: `sftp reput`
@@ -236,7 +236,9 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 
 **Nợ CLI còn lại (ngoài plan, chốt 2026-12-15; làm khi anh chọn)**
 - `bg`, Ctrl-Z (không có stop/continue cho Cell); lệnh ngoài trần tự đọc console thì shell không relay job nền.
-- `chmod` thật / mode bit (cần request wire mới, ABI); `netstat`/`ss` (cần request liệt kê socket của net).
+- `netstat`/`ss` (cần request liệt kê socket của net).
+  Xong (2026-12-15, c): `chmod` thật: VFS `SetMode`/`GetMode` (ABI §40), CellosFS `perm` byte 500..502, RamFS `/tmp`;
+  `ls -l` in `-rwxr-xr-x`, `stat` thêm `Access:`, SFTP SETSTAT lưu mode và STAT báo lại. Mode chỉ là nhãn.
 - `git` qua mạng, merge/rebase; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).
 - Image: `cell_store.img` 36 MB > cửa sổ 32 MB P6 khi có cell PDF/QuickJS (lane RV64 integration disk đỏ);
   `gen_disk.ps1` lỗi khi có zig trong PATH; assembler x86 cấm `/bin/sshd`.

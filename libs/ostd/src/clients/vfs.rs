@@ -256,6 +256,36 @@ impl VfsClient {
         }
     }
 
+    /// Store the permission bits `mode & 0o777` of the existing entry `path`
+    /// (`chmod`). Advisory: nothing checks them.
+    pub fn set_mode(&mut self, path: &str, mode: u16) -> ViResult<()> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(&VfsRequest::SetMode { path, mode }, &mut resp_buf)
+            .into_result()?
+        {
+            VfsResponse::Ok => Ok(()),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
+    /// The permission bits stored for `path`; `None` when `chmod` never set
+    /// any (show the kind's default).
+    pub fn get_mode(&mut self, path: &str) -> ViResult<Option<u16>> {
+        let mut resp_buf = [0u8; IPC_BUF_SIZE];
+        match self
+            .svc
+            .call::<VfsRequest, VfsResponse>(&VfsRequest::GetMode(path), &mut resp_buf)
+            .into_result()?
+        {
+            VfsResponse::Mode(mode) => Ok(mode),
+            VfsResponse::Err(code) => Err(vfs_err_from_code(code)),
+            _ => Err(ViError::IO),
+        }
+    }
+
     /// Capacity of the volume serving `path`: `(block_size, total_blocks,
     /// free_blocks)`. `NotSupported` for a mount without a fixed capacity.
     pub fn statfs(&mut self, path: &str) -> ViResult<(u32, u64, u64)> {

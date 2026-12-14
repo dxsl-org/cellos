@@ -68,6 +68,25 @@ impl<D: BlockDevice> CellosFs<D> {
         Ok(())
     }
 
+    /// Store the permission bits `perm & 0o777` of the entry at `path`
+    /// (`chmod`, sftp SETSTAT). Advisory: nothing in the engine checks them.
+    /// A symbolic link keeps none (`InvalidName`, as POSIX `chmod` follows or
+    /// refuses links).
+    pub fn set_perm(&mut self, path: &str, perm: u16) -> Result<(), FsError> {
+        self.ensure_mutable()?;
+        let mut inode = self.lookup(path)?;
+        if inode.is_link() {
+            return Err(FsError::InvalidName);
+        }
+        inode.perm = crate::format::PERM_SET | (perm & crate::format::PERM_BITS);
+        inode.generation = inode.generation.saturating_add(1);
+        if self.now_ns != 0 {
+            inode.ctime = self.now_ns;
+        }
+        self.dirty_inodes.insert(inode.inode_num, inode);
+        Ok(())
+    }
+
     /// Format a device with CellosFS.
     pub fn format(mut disk: D, total_blocks: u64) -> Result<Self, FsError> {
         if total_blocks != disk.total_blocks() {
@@ -1161,6 +1180,11 @@ impl<D: BlockDevice> CellosFs<D> {
     pub fn set_now(&mut self, _now_ns: u64) {}
     /// The experiment keeps no times: refused before any change.
     pub fn set_mtime(&mut self, path: &str, _mtime_ns: u64) -> Result<(), FsError> {
+        self.inner.lookup(path)?;
+        Err(FsError::InvalidName)
+    }
+    /// The experiment keeps no permission bits: refused before any change.
+    pub fn set_perm(&mut self, path: &str, _perm: u16) -> Result<(), FsError> {
         self.inner.lookup(path)?;
         Err(FsError::InvalidName)
     }

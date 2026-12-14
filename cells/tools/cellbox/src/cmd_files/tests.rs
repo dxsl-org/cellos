@@ -189,6 +189,25 @@ fn chmod_modes() {
 }
 
 #[test]
+fn chmod_applies_octal_and_symbolic_modes() {
+    assert_eq!(apply_mode("755", 0o600, false), Some(0o755));
+    assert_eq!(apply_mode("4755", 0o600, false), Some(0o755));
+    assert_eq!(apply_mode("0", 0o644, false), Some(0));
+    assert_eq!(apply_mode("+x", 0o644, false), Some(0o755));
+    assert_eq!(apply_mode("u+x", 0o644, false), Some(0o744));
+    assert_eq!(apply_mode("go-w", 0o666, false), Some(0o644));
+    assert_eq!(apply_mode("u=rw,go=", 0o755, false), Some(0o600));
+    assert_eq!(apply_mode("u+x-w", 0o644, false), Some(0o544));
+    assert_eq!(apply_mode("a=rX", 0o600, false), Some(0o444));
+    assert_eq!(apply_mode("a=rX", 0o700, false), Some(0o555));
+    assert_eq!(apply_mode("a+X", 0o600, true), Some(0o711));
+    assert_eq!(apply_mode("u+s,o+t", 0o644, false), Some(0o644));
+    assert_eq!(apply_mode("u+q", 0o644, false), None);
+    assert_eq!(mode_string(false, 0o750), "-rwxr-x---");
+    assert_eq!(mode_string(true, default_perm(true)), "drwxr-xr-x");
+}
+
+#[test]
 fn ln_arguments() {
     let plan = parse_ln(&s(&["-sf", "a.txt", "/data/l"])).unwrap();
     assert!(plan.force);

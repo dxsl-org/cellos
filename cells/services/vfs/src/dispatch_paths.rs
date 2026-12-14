@@ -5,7 +5,9 @@ use wire::proto::vfs::VfsError;
 
 use crate::caller::Caller;
 use crate::manager::VfsManager;
-use crate::paths::{set_times_file, symlink_file, truncate_file, unlink_file, write_file};
+use crate::paths::{
+    set_mode_file, set_times_file, symlink_file, truncate_file, unlink_file, write_file,
+};
 
 pub(crate) fn handle_path_request(
     vfs: &mut VfsManager,
@@ -45,6 +47,18 @@ pub(crate) fn handle_path_request(
         }
 
         VfsRequest::SetTimes { path, mtime_ns } => set_times_file(vfs, caller, path, mtime_ns),
+
+        VfsRequest::SetMode { path, mode } => set_mode_file(vfs, caller, path, mode),
+
+        VfsRequest::GetMode(p) => {
+            if !vfs.access.can_read(caller, p) {
+                return Some(VfsResponse::Err(VfsError::Denied as u8));
+            }
+            match vfs.get_mode(p) {
+                Ok(mode) => VfsResponse::Mode(mode),
+                Err(error) => VfsResponse::Err(error.wire()),
+            }
+        }
 
         // Reveals only volume totals, but still names a path the caller must
         // be able to read: no probing of mounts it cannot see.

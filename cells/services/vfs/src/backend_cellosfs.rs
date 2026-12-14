@@ -370,6 +370,20 @@ impl<D: cellos_fs::disk::BlockDevice + Send> FsBackend for CellosFsBackend<D> {
         let rel = self.rel_path(path)?;
         self.mutate(Operation::Write, path, |fs| fs.set_mtime(rel, mtime_ns))
     }
+    fn set_mode(&mut self, path: &str, mode: u16) -> Result<(), VfsFsError> {
+        let rel = self.rel_path(path)?;
+        self.mutate(Operation::Write, path, |fs| fs.set_perm(rel, mode))
+    }
+    fn get_mode(&self, path: &str) -> Result<Option<u16>, VfsFsError> {
+        let rel = self.rel_path(path)?;
+        self.read(Operation::Stat, path, |fs| {
+            let inode = fs.lookup(rel)?;
+            Ok(
+                (inode.perm & cellos_fs::PERM_SET != 0)
+                    .then_some(inode.perm & cellos_fs::PERM_BITS),
+            )
+        })
+    }
     fn statfs(&self, path: &str) -> Result<(u32, u64, u64), VfsFsError> {
         self.read(Operation::Stat, path, |fs| {
             let sb = fs.superblock();

@@ -320,6 +320,15 @@ pub enum VfsRequest<'a> {
     /// `mtime_ns` (nanoseconds since the Unix epoch). `Ok`, or `Err`;
     /// `Unsupported` on a backend that keeps no times.
     SetTimes { path: &'a str, mtime_ns: u64 },
+
+    // ── Permission bits (`chmod`, `ls -l`, sftp attrs). Appended; never reorder. ──
+    /// Store the permission bits `mode & 0o777` of the existing file or
+    /// directory `path`. Advisory: the VFS never checks them, access stays
+    /// capability-based. `Ok`, or `Err`; `Unsupported` on a backend that
+    /// keeps none.
+    SetMode { path: &'a str, mode: u16 },
+    /// The stored permission bits of `path`: `Mode`, or `Err`.
+    GetMode(&'a str),
 }
 
 /// [`VfsResponse::StatEx`] `kind` values.
@@ -465,7 +474,9 @@ impl VfsRequest<'_> {
             | Self::Symlink { .. }
             | Self::ReadLink(_)
             | Self::StatEx(_)
-            | Self::SetTimes { .. } => true,
+            | Self::SetTimes { .. }
+            | Self::SetMode { .. }
+            | Self::GetMode(_) => true,
             // `Poll`, `ReadGrant` and `WriteGrant` carry a handle the service
             // issued, not a path. They stay reachable so a sealed cell can drain
             // work it started before sealing; the path recorded against the
@@ -536,11 +547,13 @@ impl VfsRequest<'_> {
             | Self::RenameAt { .. }
             | Self::Truncate { .. }
             | Self::Symlink { .. }
-            | Self::SetTimes { .. } => true,
+            | Self::SetTimes { .. }
+            | Self::SetMode { .. } => true,
 
             Self::ListDir(_)
             | Self::Stat(_)
             | Self::StatEx(_)
+            | Self::GetMode(_)
             | Self::StatFs(_)
             | Self::ReadLink(_)
             | Self::ReadAsync { .. }
@@ -629,6 +642,9 @@ pub enum VfsResponse<'a> {
     /// `StatEx` reply: `kind` is a [`vfs_stat_kind`] value; `mtime_ns` is
     /// nanoseconds since the Unix epoch, 0 when the backend keeps no time.
     StatEx { size: u64, kind: u8, mtime_ns: u64 },
+    /// `GetMode` reply: the `0o777` bits `chmod` stored, `None` when none were
+    /// (the client shows the kind's default, `0o644` / `0o755`).
+    Mode(Option<u16>),
 }
 
 /// Packed entry format and flag bits of [`VfsResponse::DirPage`].
@@ -1418,6 +1434,28 @@ mod session_wire_tests {
             mtime_ns: 300,
         };
         assert_eq!(encode(&reply, &mut out).unwrap(), b"\x11\x05\x01\xac\x02");
+    }
+
+    #[test]
+    fn set_mode_and_get_mode_append_after_set_times() {
+        let mut out = [0; 32];
+        let set = VfsRequest::SetMode {
+            path: "/data/f",
+            mode: 0o755,
+        };
+        assert_eq!(encode(&set, &mut out).unwrap(), b"\x34\x07/data/f\xed\x03");
+        assert!(set.is_path_addressed() && set.requires_mutation_authority());
+        let get = VfsRequest::GetMode("/data/f");
+        assert_eq!(encode(&get, &mut out).unwrap(), b"\x35\x07/data/f");
+        assert!(get.is_path_addressed() && !get.requires_mutation_authority());
+        assert_eq!(
+            encode(&VfsResponse::Mode(Some(0o644)), &mut out).unwrap(),
+            b"\x12\x01\xa4\x03"
+        );
+        assert_eq!(
+            encode(&VfsResponse::Mode(None), &mut out).unwrap(),
+            b"\x12\x00"
+        );
     }
 
     #[test]

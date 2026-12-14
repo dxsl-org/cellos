@@ -209,6 +209,39 @@ pub(crate) fn set_times_file<'a>(
     }
 }
 
+/// Authorize and store the permission bits of an existing entry (`chmod`).
+/// Advisory metadata the VFS never consults, so the bar is the one for
+/// `SetTimes`: a caller that may write the path may label it. No bytes change,
+/// nothing is charged.
+pub(crate) fn set_mode_file<'a>(
+    vfs: &mut VfsManager,
+    caller: Caller,
+    path: &str,
+    mode: u16,
+) -> wire::ipc::VfsResponse<'a> {
+    if crate::access::is_guest_disk_path(path) || !vfs.access.can_write(caller, path) {
+        return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+    }
+    let _lease = if path == "/srv" || path.starts_with("/srv/") {
+        let Ok(k) = crate::namespace::NamespaceKey::parse(path) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        let Ok(l) = vfs.ledger.acquire_transient(&k) else {
+            return wire::ipc::VfsResponse::Err(VfsError::Denied as u8);
+        };
+        Some(l)
+    } else {
+        None
+    };
+    if !vfs.healthy(path) {
+        return wire::ipc::VfsResponse::Err(VfsError::Io as u8);
+    }
+    match vfs.set_mode(path, mode) {
+        Ok(()) => wire::ipc::VfsResponse::Ok,
+        Err(error) => wire::ipc::VfsResponse::Err(error.wire()),
+    }
+}
+
 /// Authorize and perform a delete of an absolute path, refunding its bytes.
 ///
 /// Authorizes BEFORE `file_size`: an unauthorized caller must learn nothing, not

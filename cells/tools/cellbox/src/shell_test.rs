@@ -838,13 +838,13 @@ fn test_shell_vfs_ops(jobs: &mut Jobs) {
     // ls -l prints type and size
     let lsl = crate::executor::capture_line("ls -l /", jobs);
     let lsl_str = core::str::from_utf8(&lsl).unwrap_or("");
-    if lsl_str.contains("d ") && lsl_str.contains("tmp") {
+    if lsl_str.contains("drwxr-xr-x ") && lsl_str.contains("tmp") {
         pass("shell ls -l prints type and size");
     } else {
         fail(
             "shell ls -l prints type and size",
             lsl_str,
-            "contains 'd ' and 'tmp'",
+            "contains 'drwxr-xr-x ' and 'tmp'",
         );
     }
 

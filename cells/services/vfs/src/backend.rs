@@ -120,6 +120,22 @@ pub trait FsBackend: Send {
         Err(FsError::Unsupported)
     }
 
+    /// Store the permission bits (`mode & 0o777`) of the existing entry
+    /// `path` (`chmod`). Advisory, never checked. Default `Unsupported`.
+    fn set_mode(&mut self, path: &str, mode: u16) -> Result<(), FsError> {
+        let _ = (path, mode);
+        Err(FsError::Unsupported)
+    }
+
+    /// The bits [`Self::set_mode`] stored: `Ok(None)` when none were (or the
+    /// backend keeps none) and the entry exists, `NotFound` when it does not.
+    fn get_mode(&self, path: &str) -> Result<Option<u16>, FsError> {
+        match self.stat(path)? {
+            Some(_) => Ok(None),
+            None => Err(FsError::NotFound),
+        }
+    }
+
     /// File size for quota accounting. `NotFound` when absent (callers charge
     /// net delta and treat that as 0).
     fn file_size(&self, path: &str) -> Result<u64, FsError>;

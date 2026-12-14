@@ -4,9 +4,12 @@
 //! text, `readlink` prints it, and nothing here follows one. Only CellosFS mounts (`/srv`,
 //! `/data`) keep links; elsewhere `ln -s` reports "not supported". Hard links do not exist.
 //!
-//! `chmod` checks its mode and operands and changes nothing: Cellos keeps no POSIX mode
-//! bits (authority is capabilities and VFS path policy), the same rule SFTP `SETSTAT`
-//! follows. Files list as `0644`, directories as `0755`.
+//! `chmod` stores the permission bits (`0o777`) through the VFS `SetMode` request (ABI
+//! record 40) where the backend keeps them (CellosFS mounts, RamFS `/tmp`); elsewhere it
+//! reports "not supported". The bits are advisory labels for tools that read them (`ls -l`,
+//! `stat`, SFTP): authority stays capabilities and VFS path policy, nothing checks them.
+//! An entry never `chmod`ed shows as `0644` (file) / `0755` (directory). setuid, setgid
+//! and sticky are accepted and dropped. Links are never followed: one is refused.
 //!
 //! `tar` reads and writes POSIX ustar archives (`c`, `x`, `t`, `v`, `f`, `-C`, `z`).
 //! Members are files, directories and symbolic links; the whole archive is held in
@@ -484,6 +487,81 @@ pub fn valid_mode(mode: &str) -> bool {
         })
 }
 
+/// The permission bits `chmod MODE` gives an entry whose bits are `current`.
+/// Octal modes are absolute; symbolic clauses (`[ugoa]*([-+=][rwxXst]*)+`, no
+/// `ugo` meaning `a`, no umask) apply in order. `X` adds execute for a directory
+/// or an entry already executable by someone. `None` for an invalid mode.
+pub fn apply_mode(mode: &str, current: u16, is_dir: bool) -> Option<u16> {
+    if !valid_mode(mode) {
+        return None;
+    }
+    if mode.bytes().all(|b| b.is_ascii_digit()) {
+        return u16::from_str_radix(mode, 8).ok().map(|bits| bits & 0o777);
+    }
+    let mut bits = current & 0o777;
+    for clause in mode.split(',') {
+        let ops = clause.trim_start_matches(['u', 'g', 'o', 'a']);
+        let mut who = 0u16;
+        for c in clause[..clause.len() - ops.len()].chars() {
+            who |= match c {
+                'u' => 0o700,
+                'g' => 0o070,
+                'o' => 0o007,
+                _ => 0o777,
+            };
+        }
+        if who == 0 {
+            who = 0o777;
+        }
+        let mut chars = ops.chars().peekable();
+        while let Some(op) = chars.next() {
+            let mut perm = 0u16;
+            while let Some(&c) = chars.peek() {
+                if !matches!(c, 'r' | 'w' | 'x' | 'X' | 's' | 't') {
+                    break;
+                }
+                perm |= match c {
+                    'r' => 0o444,
+                    'w' => 0o222,
+                    'x' => 0o111,
+                    'X' if is_dir || bits & 0o111 != 0 => 0o111,
+                    _ => 0,
+                };
+                chars.next();
+            }
+            let perm = perm & who;
+            match op {
+                '+' => bits |= perm,
+                '-' => bits &= !perm,
+                _ => bits = (bits & !who) | perm,
+            }
+        }
+    }
+    Some(bits)
+}
+
+/// `-rwxr-xr-x` for an entry of the given kind and permission bits.
+pub fn mode_string(is_dir: bool, perm: u16) -> String {
+    let mut out = String::with_capacity(10);
+    out.push(if is_dir { 'd' } else { '-' });
+    for shift in [6, 3, 0] {
+        let bits = (perm >> shift) & 7;
+        out.push(if bits & 4 != 0 { 'r' } else { '-' });
+        out.push(if bits & 2 != 0 { 'w' } else { '-' });
+        out.push(if bits & 1 != 0 { 'x' } else { '-' });
+    }
+    out
+}
+
+/// The bits shown for an entry with no stored mode.
+pub const fn default_perm(is_dir: bool) -> u16 {
+    if is_dir {
+        0o755
+    } else {
+        0o644
+    }
+}
+
 // ── ln ───────────────────────────────────────────────────────────────────────
 
 /// A parsed `ln` command line.
@@ -629,30 +707,144 @@ mod io {
         status
     }
 
+    /// Entries `chmod -R` descends through at most, so a huge tree cannot pin the shell.
+    const CHMOD_TREE_MAX: usize = 4096;
+
     pub fn cmd_chmod(args: &[String]) -> i32 {
-        let mut words = args
-            .iter()
-            .filter(|a| !matches!(a.as_str(), "-R" | "-v" | "-f"));
-        let Some(mode) = words.next() else {
-            return fail("Usage: chmod [-R] MODE FILE...", USAGE);
+        let mut recursive = false;
+        let mut verbose = false;
+        let mut quiet = false;
+        let mut words = Vec::new();
+        let mut options_done = false;
+        for arg in args {
+            match arg.as_str() {
+                "--" if !options_done => options_done = true,
+                "-R" if !options_done => recursive = true,
+                "-v" if !options_done => verbose = true,
+                "-f" if !options_done => quiet = true,
+                _ => words.push(arg),
+            }
+        }
+        let Some((mode, files)) = words.split_first() else {
+            return fail("Usage: chmod [-Rvf] MODE FILE...", USAGE);
         };
         if !valid_mode(mode) {
             return fail(&format!("chmod: invalid mode: '{mode}'"), 1);
         }
-        let files: Vec<&String> = words.collect();
         if files.is_empty() {
-            return fail("Usage: chmod [-R] MODE FILE...", USAGE);
+            return fail("Usage: chmod [-Rvf] MODE FILE...", USAGE);
         }
+        let mut vfs = ostd::clients::VfsClient::new();
         let mut status = 0;
+        let mut budget = CHMOD_TREE_MAX;
         for file in files {
-            if stat_file_vfs(&resolve_shell_path(file)).is_none() {
+            let path = resolve_shell_path(file);
+            let Some((_, kind, _)) = crate::cmd_fs::stat_ex_vfs(&path) else {
                 status = fail(
                     &format!("chmod: cannot access '{file}': No such file or directory"),
                     1,
                 );
+                continue;
+            };
+            if kind == wire::ipc::vfs_stat_kind::SYMLINK {
+                status = fail(
+                    &format!("chmod: '{file}': links are not followed; nothing changed"),
+                    1,
+                );
+                continue;
+            }
+            let is_dir = kind == wire::ipc::vfs_stat_kind::DIR;
+            if !chmod_one(&mut vfs, mode, &path, file, is_dir, verbose, quiet) {
+                status = 1;
+            }
+            if recursive
+                && is_dir
+                && !chmod_tree(&mut vfs, mode, &path, verbose, quiet, &mut budget)
+            {
+                status = 1;
             }
         }
         status
+    }
+
+    /// Apply `mode` to `path` (shown as `shown`); false after reporting a failure.
+    fn chmod_one(
+        vfs: &mut ostd::clients::VfsClient,
+        mode: &str,
+        path: &str,
+        shown: &str,
+        is_dir: bool,
+        verbose: bool,
+        quiet: bool,
+    ) -> bool {
+        // A backend that keeps no modes answers `None` here and refuses `SetMode`.
+        let current = vfs
+            .get_mode(path)
+            .ok()
+            .flatten()
+            .unwrap_or(default_perm(is_dir));
+        let Some(bits) = apply_mode(mode, current, is_dir) else {
+            return false;
+        };
+        match vfs.set_mode(path, bits) {
+            Ok(()) => {
+                if verbose {
+                    crate::executor::shell_println(&format!(
+                        "mode of '{shown}' changed to {bits:04o} ({})",
+                        &mode_string(is_dir, bits)[1..]
+                    ));
+                }
+                true
+            }
+            Err(error) => {
+                if !quiet {
+                    fail(
+                        &format!("chmod: changing permissions of '{shown}': {}", why(error)),
+                        1,
+                    );
+                }
+                false
+            }
+        }
+    }
+
+    /// `chmod -R` below the directory `dir`; links are skipped, as GNU does.
+    fn chmod_tree(
+        vfs: &mut ostd::clients::VfsClient,
+        mode: &str,
+        dir: &str,
+        verbose: bool,
+        quiet: bool,
+        budget: &mut usize,
+    ) -> bool {
+        let Some(children) = crate::cmd_fs::vfs_list_dir_details(dir) else {
+            if !quiet {
+                fail(&format!("chmod: cannot read directory '{dir}'"), 1);
+            }
+            return false;
+        };
+        let mut ok = true;
+        for (name, is_dir) in children {
+            if *budget == 0 {
+                if !quiet {
+                    fail(&format!("chmod: stopped after {CHMOD_TREE_MAX} entries"), 1);
+                }
+                return false;
+            }
+            *budget -= 1;
+            let child = join(dir, &name);
+            if !is_dir
+                && crate::cmd_fs::stat_ex_vfs(&child)
+                    .is_some_and(|(_, kind, _)| kind == wire::ipc::vfs_stat_kind::SYMLINK)
+            {
+                continue;
+            }
+            ok &= chmod_one(vfs, mode, &child, &child, is_dir, verbose, quiet);
+            if is_dir {
+                ok &= chmod_tree(vfs, mode, &child, verbose, quiet, budget);
+            }
+        }
+        ok
     }
 
     /// Collect `path` (resolved) as members named under `name`.

@@ -148,6 +148,8 @@ pub(crate) struct LsEntry {
     pub(crate) size: Option<u64>,
     /// Modification time in ns; 0 when not requested or unknown.
     pub(crate) mtime: u64,
+    /// Stored permission bits (`chmod`); `None` shows the kind's default.
+    pub(crate) perm: Option<u16>,
 }
 
 /// Append an entry unless the directory already lists that name.
@@ -160,8 +162,7 @@ fn push_unique(
     entries: &mut alloc::vec::Vec<LsEntry>,
     name: alloc::string::String,
     is_dir: bool,
-    size: Option<u64>,
-    mtime: u64,
+    (size, mtime, perm): (Option<u64>, u64, Option<u16>),
 ) {
     if entries.iter().any(|e| e.name.eq_ignore_ascii_case(&name)) {
         return;
@@ -171,12 +172,24 @@ fn push_unique(
         is_dir,
         size,
         mtime,
+        perm,
     });
 }
 
-/// `(size, mtime)` of a VFS entry for `ls -l`/`-S`/`-t`; `(None, 0)` when unknown.
-fn vfs_meta(path: &str) -> (Option<u64>, u64) {
-    crate::cmd_fs::stat_ex_vfs(path).map_or((None, 0), |(size, _, mtime)| (Some(size), mtime))
+/// `(size, mtime, perm)` of a VFS entry for `ls -l`/`-S`/`-t`; `(None, 0, None)`
+/// when unknown.
+fn vfs_meta(path: &str) -> (Option<u64>, u64, Option<u16>) {
+    crate::cmd_fs::stat_ex_vfs(path).map_or((None, 0, None), |(size, _, mtime)| {
+        (Some(size), mtime, vfs_perm(path))
+    })
+}
+
+/// The permission bits `chmod` stored for `path`, if any.
+pub(crate) fn vfs_perm(path: &str) -> Option<u16> {
+    ostd::clients::VfsClient::new()
+        .get_mode(path)
+        .ok()
+        .flatten()
 }
 
 /// Collect, de-duplicate, filter and sort the entries `ls` would show for `raw_path`.
@@ -198,12 +211,12 @@ pub(crate) fn ls_collect(
         if let Some(vfs_list) = crate::cmd_fs::vfs_list_dir_details("/") {
             for (name, is_dir) in vfs_list {
                 let full_path = alloc::format!("/{name}");
-                let (size, mtime) = if long {
+                let meta = if long {
                     vfs_meta(&full_path)
                 } else {
-                    (None, 0)
+                    (None, 0, None)
                 };
-                push_unique(&mut entries, name, is_dir, size, mtime);
+                push_unique(&mut entries, name, is_dir, meta);
             }
         }
 
@@ -221,8 +234,7 @@ pub(crate) fn ls_collect(
                     &mut entries,
                     alloc::string::String::from(name),
                     is_dir,
-                    Some(entry.size),
-                    0,
+                    (Some(entry.size), 0, None),
                 );
             }
         }
@@ -232,12 +244,12 @@ pub(crate) fn ls_collect(
             dir_found = true;
             for (name, is_dir) in vfs_list {
                 let full_path = alloc::format!("{}/{}", resolved.trim_end_matches('/'), name);
-                let (size, mtime) = if long {
+                let meta = if long {
                     vfs_meta(&full_path)
                 } else {
-                    (None, 0)
+                    (None, 0, None)
                 };
-                push_unique(&mut entries, name, is_dir, size, mtime);
+                push_unique(&mut entries, name, is_dir, meta);
             }
         } else if crate::cmd_fs::bootfs_fallback_allowed(&resolved) {
             // Fallback to Kernel BootFS with resolved path
@@ -257,6 +269,7 @@ pub(crate) fn ls_collect(
                         is_dir,
                         size: Some(entry.size),
                         mtime: 0,
+                        perm: None,
                     });
                     found = true;
                 }
@@ -277,6 +290,7 @@ pub(crate) fn ls_collect(
                             is_dir,
                             size: Some(entry.size),
                             mtime: 0,
+                            perm: None,
                         });
                     }
                 }
@@ -300,6 +314,7 @@ pub(crate) fn ls_collect(
                     is_dir: false,
                     size: Some(size),
                     mtime,
+                    perm: if long { vfs_perm(&resolved) } else { None },
                 });
             }
         }
@@ -315,12 +330,14 @@ pub(crate) fn ls_collect(
             is_dir: true,
             size: Some(0),
             mtime: 0,
+            perm: None,
         });
         with_dots.push(LsEntry {
             name: alloc::string::String::from(".."),
             is_dir: true,
             size: Some(0),
             mtime: 0,
+            perm: None,
         });
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         with_dots.extend(entries);
@@ -402,7 +419,7 @@ pub(crate) fn ls_order(entries: &mut [LsEntry], flags: &LsFlags) {
     }
 }
 
-/// One output line of `ls`; `-l` shows type, size, modification time (blank when
+/// One output line of `ls`; `-l` shows type and permission bits, size, modification time (blank when
 /// unknown) and name. `now_ns` picks the clock or the year for the time.
 pub(crate) fn ls_line(entry: &LsEntry, flags: &LsFlags, now_ns: u64) -> alloc::string::String {
     let mut name = entry.name.clone();
@@ -412,16 +429,18 @@ pub(crate) fn ls_line(entry: &LsEntry, flags: &LsFlags, now_ns: u64) -> alloc::s
     if !flags.long {
         return name;
     }
-    let type_char = if entry.is_dir { 'd' } else { '-' };
+    let mode = crate::cmd_files::mode_string(
+        entry.is_dir,
+        entry
+            .perm
+            .unwrap_or(crate::cmd_files::default_perm(entry.is_dir)),
+    );
     let size = entry.size.unwrap_or(0);
     let time = crate::mtime::ls_time(entry.mtime, now_ns);
     if flags.human {
-        alloc::format!(
-            "{type_char} {:>8} {time} {name}",
-            crate::cmd_disk::human(size)
-        )
+        alloc::format!("{mode} {:>8} {time} {name}", crate::cmd_disk::human(size))
     } else {
-        alloc::format!("{type_char} {size:>8} {time} {name}")
+        alloc::format!("{mode} {size:>8} {time} {name}")
     }
 }
 
@@ -447,6 +466,11 @@ pub fn cmd_ls(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
         let collected = if flags.directory {
             let resolved = crate::cmd_fs::resolve_shell_path(raw_path);
             crate::cmd_fs::stat_ex_vfs(&resolved).map(|(size, kind, mtime)| {
+                let perm = if flags.long {
+                    vfs_perm(&resolved)
+                } else {
+                    None
+                };
                 alloc::vec![LsEntry {
                     name: alloc::string::String::from(if raw_path.is_empty() {
                         "."
@@ -456,6 +480,7 @@ pub fn cmd_ls(args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult<()> {
                     is_dir: kind == wire::ipc::vfs_stat_kind::DIR,
                     size: Some(size),
                     mtime,
+                    perm,
                 }]
             })
         } else {
@@ -497,6 +522,7 @@ mod ls_flag_tests {
             is_dir,
             size: Some(size),
             mtime: 0,
+            perm: None,
         }
     }
 
@@ -541,11 +567,11 @@ mod ls_flag_tests {
         let blank = "            ";
         assert_eq!(
             ls_line(&entry("d", 0, true), &long, 0),
-            alloc::format!("d        0 {blank} d/")
+            alloc::format!("drwxr-xr-x        0 {blank} d/")
         );
         assert_eq!(
             ls_line(&entry("f", 4096, false), &long, 0),
-            alloc::format!("-     4.0K {blank} f")
+            alloc::format!("-rw-r--r--     4.0K {blank} f")
         );
         assert_eq!(ls_line(&entry("f", 7, false), &LsFlags::default(), 0), "f");
         let dated = LsEntry {
@@ -558,7 +584,7 @@ mod ls_flag_tests {
         };
         assert_eq!(
             ls_line(&dated, &plain_long, dated.mtime),
-            "-        5 Nov 14 22:13 g"
+            "-rw-r--r--        5 Nov 14 22:13 g"
         );
     }
 
@@ -1013,29 +1039,25 @@ mod ls_tests {
             &mut entries,
             alloc::string::String::from("config"),
             false,
-            Some(0),
-            0,
+            (Some(0), 0, None),
         );
         push_unique(
             &mut entries,
             alloc::string::String::from("input"),
             false,
-            Some(0),
-            0,
+            (Some(0), 0, None),
         );
         push_unique(
             &mut entries,
             alloc::string::String::from("config"),
             false,
-            Some(0),
-            0,
+            (Some(0), 0, None),
         );
         push_unique(
             &mut entries,
             alloc::string::String::from("CONFIG"),
             false,
-            Some(0),
-            0,
+            (Some(0), 0, None),
         );
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].name, "config");
