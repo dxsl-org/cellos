@@ -10,13 +10,17 @@
 //! leaves allocator and staged inodes as they were. A directory that shrinks
 //! back to `INLINE_MAX` entries returns to inline, so `extent_count != 0` still
 //! means "not empty" for every directory.
+//!
+//! Names longer than one slot ([`MAX_NAME_LEN`]) live only in block
+//! directories flagged `INODE_FLAG_LONG_NAMES`, where `inline_size` counts
+//! slots (see the flag). The flag is set exactly while such a name is present.
 
 use super::extents::index_block_list;
 use super::CellosFs;
 use crate::disk::{BlockDevice, FsError};
 use crate::format::{
     DirEntryRecord, Extent, InodeRecord, BLOCK_SIZE, INODES_PER_BLOCK, INODE_FLAG_DIR_BLOCKS,
-    INODE_FLAG_INLINE,
+    INODE_FLAG_INLINE, INODE_FLAG_LONG_NAMES,
 };
 use crate::inode::read_inode;
 use alloc::vec::Vec;
@@ -48,7 +52,8 @@ pub(super) fn cow_block_list(record: &InodeRecord) -> Vec<u64> {
 }
 
 impl<D: BlockDevice> CellosFs<D> {
-    /// Number of entries in directory `dir`.
+    /// Entries of directory `dir` (slots for a long-name directory); nonzero
+    /// exactly when it is not empty.
     pub(super) fn dir_len(dir: &InodeRecord) -> usize {
         if dir.flags & INODE_FLAG_DIR_BLOCKS != 0 {
             dir.inline_size as usize
@@ -60,9 +65,13 @@ impl<D: BlockDevice> CellosFs<D> {
     /// Header checks for a block directory, without disk I/O.
     pub(super) fn validate_dir_blocks_header(&self, dir: &InodeRecord) -> Result<(), FsError> {
         let count = dir.inline_size as usize;
-        if dir.flags != INODE_FLAG_DIR_BLOCKS
-            || count <= DirEntryRecord::INLINE_MAX
-            || count > DirEntryRecord::DIR_MAX
+        let shape_ok = if dir.flags == INODE_FLAG_DIR_BLOCKS {
+            count > DirEntryRecord::INLINE_MAX && count <= DirEntryRecord::DIR_MAX
+        } else {
+            dir.flags == INODE_FLAG_DIR_BLOCKS | INODE_FLAG_LONG_NAMES
+                && (2..=DirEntryRecord::SLOTS_MAX).contains(&count)
+        };
+        if !shape_ok
             || dir.size != (count.div_ceil(DirEntryRecord::PER_BLOCK) * BLOCK_SIZE) as u64
         {
             return Err(FsError::Corrupted);
@@ -96,20 +105,39 @@ impl<D: BlockDevice> CellosFs<D> {
         } else {
             self.validate_dir_blocks_header(dir)?;
             let count = dir.inline_size as usize;
+            let mut slots: Vec<[u8; DirEntryRecord::SIZE]> = Vec::with_capacity(count);
             'blocks: for ext in self.read_extents(dir)? {
                 for b in 0..ext.block_count as u64 {
                     let mut block = [0u8; BLOCK_SIZE];
                     self.disk.read_block(ext.physical_block + b, &mut block)?;
                     for raw in block.as_chunks::<{ DirEntryRecord::SIZE }>().0 {
-                        if entries.len() == count {
+                        if slots.len() == count {
                             break 'blocks;
                         }
-                        entries.push(DirEntryRecord::from_bytes(raw).ok_or(FsError::Corrupted)?);
+                        slots.push(*raw);
                     }
                 }
             }
-            if entries.len() != count {
+            if slots.len() != count {
                 return Err(FsError::Corrupted);
+            }
+            if dir.flags & INODE_FLAG_LONG_NAMES == 0 {
+                for raw in &slots {
+                    entries.push(DirEntryRecord::from_bytes(raw).ok_or(FsError::Corrupted)?);
+                }
+            } else {
+                let mut at = 0;
+                while at < slots.len() {
+                    let (entry, used) =
+                        DirEntryRecord::from_slots(&slots[at..]).ok_or(FsError::Corrupted)?;
+                    entries.push(entry);
+                    at += used;
+                }
+                // The flag marks exactly the directories that need it.
+                if entries.len() > DirEntryRecord::DIR_MAX || entries.iter().all(|e| e.is_short())
+                {
+                    return Err(FsError::Corrupted);
+                }
             }
         }
         self.check_entries(&entries)?;
@@ -200,7 +228,8 @@ impl<D: BlockDevice> CellosFs<D> {
         };
         let committed = self.committed_cow_blocks(dir.inode_num)?;
         dir.payload.fill(0);
-        if entries.len() <= DirEntryRecord::INLINE_MAX {
+        let has_long = entries.iter().any(|e| !e.is_short());
+        if entries.len() <= DirEntryRecord::INLINE_MAX && !has_long {
             for (slot, entry) in dir
                 .payload
                 .as_chunks_mut::<{ DirEntryRecord::SIZE }>()
@@ -215,9 +244,13 @@ impl<D: BlockDevice> CellosFs<D> {
             dir.inline_size = 0;
             dir.size = 0;
         } else {
-            let blocks = entries.len().div_ceil(DirEntryRecord::PER_BLOCK);
+            let mut slots: Vec<[u8; DirEntryRecord::SIZE]> = Vec::with_capacity(entries.len());
+            for entry in entries {
+                entry.push_slots(&mut slots);
+            }
+            let blocks = slots.len().div_ceil(DirEntryRecord::PER_BLOCK);
             let mut extents: Vec<Extent> = Vec::new();
-            if let Err(error) = self.write_dir_blocks(entries, &mut extents) {
+            if let Err(error) = self.write_dir_blocks(&slots, &mut extents) {
                 for ext in &extents {
                     for b in 0..ext.block_count as u64 {
                         self.allocator.free_block(ext.physical_block + b)?;
@@ -234,9 +267,13 @@ impl<D: BlockDevice> CellosFs<D> {
             {
                 *slot = ext.to_bytes();
             }
-            dir.flags = INODE_FLAG_DIR_BLOCKS;
+            dir.flags = if has_long {
+                INODE_FLAG_DIR_BLOCKS | INODE_FLAG_LONG_NAMES
+            } else {
+                INODE_FLAG_DIR_BLOCKS
+            };
             dir.extent_count = extents.len() as u32;
-            dir.inline_size = entries.len() as u32;
+            dir.inline_size = slots.len() as u32;
             dir.size = (blocks * BLOCK_SIZE) as u64;
         }
         for block in old_blocks {
@@ -286,14 +323,14 @@ impl<D: BlockDevice> CellosFs<D> {
         Ok(released)
     }
 
-    /// Write `entries` into fresh blocks; `extents` holds every block taken so
-    /// far, also on error (the caller frees them).
+    /// Write directory `slots` into fresh blocks; `extents` holds every block
+    /// taken so far, also on error (the caller frees them).
     fn write_dir_blocks(
         &mut self,
-        entries: &[DirEntryRecord],
+        slots: &[[u8; DirEntryRecord::SIZE]],
         extents: &mut Vec<Extent>,
     ) -> Result<(), FsError> {
-        for (logical, chunk) in entries.chunks(DirEntryRecord::PER_BLOCK).enumerate() {
+        for (logical, chunk) in slots.chunks(DirEntryRecord::PER_BLOCK).enumerate() {
             let physical = match extents.last() {
                 Some(last) => self
                     .allocator
@@ -307,7 +344,7 @@ impl<D: BlockDevice> CellosFs<D> {
                 .iter_mut()
                 .zip(chunk)
             {
-                *slot = entry.to_bytes();
+                *slot = *entry;
             }
             let extends = extents
                 .last()

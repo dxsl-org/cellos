@@ -877,7 +877,7 @@ mod tests {
         assert!(backend.write("/srv/keep", b"kept").is_ok());
         assert!(backend.write("/srv/nodir/x", b"x").is_err());
         assert!(backend
-            .write(&format!("/srv/{}", "n".repeat(47)), b"x")
+            .write(&format!("/srv/{}", "n".repeat(256)), b"x")
             .is_err());
         assert!(backend.append("/srv", b"x").is_err());
         assert!(backend.mkdir("/srv/d").is_ok());

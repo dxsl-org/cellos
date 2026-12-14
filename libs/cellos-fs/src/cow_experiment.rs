@@ -510,6 +510,10 @@ impl<D: BlockDevice> Cow<D> {
         Ok((parent, leaf))
     }
     fn insert(parent: &mut InodeRecord, entry: DirEntryRecord) -> Result<(), FsError> {
+        // Inline-only directories: one slot per name.
+        if !entry.is_short() {
+            return Err(FsError::InvalidName);
+        }
         if Self::find(parent, entry.name_as_str())?.is_some() {
             return Err(FsError::AlreadyExists);
         }

@@ -84,6 +84,9 @@ impl DirPayload {
     ) -> Result<(), FsError> {
         let entry_size = DirEntryRecord::SIZE;
         let max_entries = INODE_PAYLOAD_SIZE / entry_size;
+        if !entry.is_short() {
+            return Err(FsError::InvalidName); // A long name needs a block directory.
+        }
         if *count >= max_entries {
             return Err(FsError::NoSpace); // Need indirect block if exceeded
         }

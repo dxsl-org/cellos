@@ -52,9 +52,21 @@ pub const INODE_FLAG_DIR_BLOCKS: u16 = 1 << 1;
 /// (tail zero). Used only past `Extent::PER_INODE` extents. Engines without
 /// this flag refuse such a file as `Corrupted` (`extent_count` exceeds 26).
 pub const INODE_FLAG_EXTENT_BLOCKS: u16 = 1 << 2;
+/// Block directory (always with `INODE_FLAG_DIR_BLOCKS`) that holds at least
+/// one name longer than [`MAX_NAME_LEN`]: `inline_size` counts 56-byte slots,
+/// not entries. A long entry is its head slot (`name_len` > 46, first 46 name
+/// bytes) followed by `ceil((name_len - 46) / 56)` continuation slots of raw
+/// name bytes, zero-padded; slots run on across blocks (each block holds
+/// [`DirEntryRecord::PER_BLOCK`], tail zero). Set only while a long name is
+/// present, so a volume without one keeps the older layout. Engines without
+/// this flag refuse such a directory as `Corrupted`.
+pub const INODE_FLAG_LONG_NAMES: u16 = 1 << 3;
 
-/// Maximum length of a filename in a compact DirEntry (56 bytes total).
+/// Name bytes in one 56-byte directory slot; longer names need
+/// `INODE_FLAG_LONG_NAMES`.
 pub const MAX_NAME_LEN: usize = 46;
+/// Longest file name (POSIX `NAME_MAX`, the wire's `MAX_DIR_NAME_LEN`).
+pub const NAME_MAX: usize = 255;
 
 /// Inode-table block slots in the superblock (8 inodes each, 2048 inodes).
 /// Slots 0..32 sit at bytes 88..344 (the original layout); slots 32..256 at
@@ -397,7 +409,7 @@ pub struct DirEntryRecord {
     pub inode_num: u64,
     pub file_type: u8,
     pub name_len: u8,
-    pub name: [u8; MAX_NAME_LEN],
+    pub name: [u8; NAME_MAX],
 }
 
 impl DirEntryRecord {
@@ -408,13 +420,18 @@ impl DirEntryRecord {
     pub const PER_BLOCK: usize = BLOCK_SIZE / Self::SIZE;
     /// Entries in one directory: every inode number except the root's.
     pub const DIR_MAX: usize = INODE_TABLE_SLOTS * INODES_PER_BLOCK - 1;
+    /// Slots of the longest name: head plus continuations.
+    pub const MAX_SLOTS_PER_ENTRY: usize = 1 + (NAME_MAX - MAX_NAME_LEN).div_ceil(Self::SIZE);
+    /// Slots in one `INODE_FLAG_LONG_NAMES` directory.
+    pub const SLOTS_MAX: usize = Self::DIR_MAX * Self::MAX_SLOTS_PER_ENTRY;
 
+    /// A record for `name_str` (1..=[`NAME_MAX`] bytes).
     pub fn new(inode_num: u64, file_type: u8, name_str: &str) -> Option<Self> {
         let bytes = name_str.as_bytes();
-        if bytes.is_empty() || bytes.len() > MAX_NAME_LEN {
+        if bytes.is_empty() || bytes.len() > NAME_MAX {
             return None;
         }
-        let mut name = [0u8; MAX_NAME_LEN];
+        let mut name = [0u8; NAME_MAX];
         name[..bytes.len()].copy_from_slice(bytes);
         Some(Self {
             inode_num,
@@ -428,26 +445,80 @@ impl DirEntryRecord {
         core::str::from_utf8(&self.name[..self.name_len as usize]).unwrap_or("")
     }
 
+    /// The name fits one slot (inline payloads and older layouts).
+    pub fn is_short(&self) -> bool {
+        self.name_len as usize <= MAX_NAME_LEN
+    }
+
+    /// Slots this entry occupies in an `INODE_FLAG_LONG_NAMES` directory.
+    pub fn slot_count(&self) -> usize {
+        1 + (self.name_len as usize)
+            .saturating_sub(MAX_NAME_LEN)
+            .div_ceil(Self::SIZE)
+    }
+
+    /// The head slot: header and the first [`MAX_NAME_LEN`] name bytes (the
+    /// whole record for a short name).
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let mut b = [0u8; Self::SIZE];
         b[0..8].copy_from_slice(&self.inode_num.to_le_bytes());
         b[8] = self.file_type;
         b[9] = self.name_len;
-        b[10..10 + MAX_NAME_LEN].copy_from_slice(&self.name);
+        b[10..10 + MAX_NAME_LEN].copy_from_slice(&self.name[..MAX_NAME_LEN]);
         b
     }
 
+    /// Append the head slot and, for a long name, its continuation slots.
+    pub fn push_slots(&self, out: &mut alloc::vec::Vec<[u8; Self::SIZE]>) {
+        out.push(self.to_bytes());
+        let len = self.name_len as usize;
+        let mut at = MAX_NAME_LEN;
+        while at < len {
+            let mut slot = [0u8; Self::SIZE];
+            let end = (at + Self::SIZE).min(len);
+            slot[..end - at].copy_from_slice(&self.name[at..end]);
+            out.push(slot);
+            at = end;
+        }
+    }
+
+    /// A one-slot record; `None` for a head slot that announces a long name.
     pub fn from_bytes(b: &[u8; Self::SIZE]) -> Option<Self> {
         let name_len = b[9] as usize;
         if name_len > MAX_NAME_LEN {
             return None;
         }
-        let mut name = [0u8; MAX_NAME_LEN];
-        name.copy_from_slice(&b[10..10 + MAX_NAME_LEN]);
+        Self::head(b)
+    }
+
+    /// The entry starting at `slots[0]` and the slots it used. Names longer
+    /// than one slot continue in the following slots; padding must be zero.
+    pub fn from_slots(slots: &[[u8; Self::SIZE]]) -> Option<(Self, usize)> {
+        let mut entry = Self::head(slots.first()?)?;
+        let len = entry.name_len as usize;
+        if len <= MAX_NAME_LEN {
+            return Some((entry, 1));
+        }
+        let used = entry.slot_count();
+        let mut at = MAX_NAME_LEN;
+        for slot in slots.get(1..used)? {
+            let end = (at + Self::SIZE).min(len);
+            entry.name[at..end].copy_from_slice(&slot[..end - at]);
+            if slot[end - at..].iter().any(|&b| b != 0) {
+                return None;
+            }
+            at = end;
+        }
+        Some((entry, used))
+    }
+
+    fn head(b: &[u8; Self::SIZE]) -> Option<Self> {
+        let mut name = [0u8; NAME_MAX];
+        name[..MAX_NAME_LEN].copy_from_slice(&b[10..10 + MAX_NAME_LEN]);
         Some(Self {
             inode_num: u64::from_le_bytes(b[0..8].try_into().ok()?),
             file_type: b[8],
-            name_len: name_len as u8,
+            name_len: b[9],
             name,
         })
     }

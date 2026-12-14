@@ -297,7 +297,7 @@ fn creation_and_mapping_limits_refuse_without_counter_or_disk_changes() {
         let writes = observer.write_count();
         match scenario {
             0 => assert_eq!(
-                fs.create_file(&format!("/{}", "x".repeat(47))).err(),
+                fs.create_file(&format!("/{}", "x".repeat(256))).err(),
                 Some(FsError::InvalidName)
             ),
             1 => assert_eq!(fs.create_file("/full").err(), Some(FsError::NoSpace)),

@@ -8,6 +8,9 @@
 //! - Directories inline up to 7 entries, then in extent-mapped blocks
 //!   (`INODE_FLAG_DIR_BLOCKS`, 73 entries per block) up to the inode table.
 //!   Engines before that flag refuse such a volume as corrupted.
+//! - Names up to 255 bytes. One 56-byte slot holds 46; a longer name moves its
+//!   directory to blocks with continuation slots (`INODE_FLAG_LONG_NAMES`),
+//!   which engines before that flag refuse as corrupted.
 //! - 2048 inodes per volume (256 table slots, `INODE_TABLE_SLOTS`); slots past
 //!   32 use formerly reserved superblock bytes, so an older engine refuses a
 //!   volume that has grown past inode 256.
@@ -45,6 +48,7 @@ pub use disk::{BlockDevice, BoundedDisk, FsError, MemDisk};
 pub use engine::{CellosFs, DurabilityUnavailable, Expect};
 pub use format::{
     DirEntryRecord, Extent, InodeRecord, Superblock, BLOCK_SIZE, FORMAT_VERSION,
-    INODE_FLAG_DIR_BLOCKS, INODE_FLAG_EXTENT_BLOCKS, INODE_FLAG_INLINE, INODE_MODE_DIR,
-    INODE_MODE_FILE, INODE_MODE_LINK, INODE_SIZE, INODE_TABLE_SLOTS, MAGIC,
+    INODE_FLAG_DIR_BLOCKS, INODE_FLAG_EXTENT_BLOCKS, INODE_FLAG_INLINE, INODE_FLAG_LONG_NAMES,
+    INODE_MODE_DIR, INODE_MODE_FILE, INODE_MODE_LINK, INODE_SIZE, INODE_TABLE_SLOTS, MAGIC,
+    NAME_MAX,
 };

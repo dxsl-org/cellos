@@ -141,14 +141,8 @@ git -C myproj fetch /tmp/cellos-myproj.git fix
 ```
 
 Cellos writes loose objects only, which the host's `git gc` packs later. It reads packs, deltas and
-`packed-refs` a host wrote, but a CellosFS name is at most 46 bytes and `pack-<sha>.idx` is 49, so
-`/data` cannot hold a pack: unpack before copying a packed repository there:
-
-```sh
-cd myproj && mkdir /tmp/packs && mv .git/objects/pack/* /tmp/packs/ &&
-  for p in /tmp/packs/*.pack; do git unpack-objects -q < "$p"; done
-```
- No editor starts, so `commit` and `tag -a` need `-m` (or `commit -F
+`packed-refs` a host wrote, so a packed repository copies over as it is (CellosFS names go up to
+255 bytes, `pack-<sha>.idx` included). No editor starts, so `commit` and `tag -a` need `-m` (or `commit -F
 FILE`). Merge, rebase, cherry-pick, hooks, submodules and `blame` stay on the host. Cellos keeps no
 execute bit: a file committed as `100755` keeps that mode, new files are `100644`. A blob is at
 most 2 MiB and a work tree walk stops at 20,000 entries.
