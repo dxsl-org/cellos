@@ -3,7 +3,7 @@
     caller: <a class="struct" href="../caller/struct.Caller.html" title="struct service_vfs::caller::Caller">Caller</a>,
     path: &amp;str,
     target: &amp;str,
-) -&gt; VfsResponse&lt;'a&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Authorize, charge and create a symbolic link. Charged like a new file of
+) -&gt; <a class="enum" href="../../wire/ipc/enum.VfsResponse.html" title="enum wire::ipc::VfsResponse">VfsResponse</a>&lt;'a&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Authorize, charge and create a symbolic link. Charged like a new file of
 <code>target.len()</code> bytes; <code>unlink_file</code> refunds it through the link’s stat size.
 Never replaces: an existing name is <code>Io</code>.</p>
 </div></details></section></div></main></body></html>

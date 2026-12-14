@@ -14,5 +14,13 @@
 <a href=#14 id=14 data-nosnippet>14</a>    <span class="doccomment">/// The design's theme for `palette`. A design without a paper variant
 <a href=#15 id=15 data-nosnippet>15</a>    /// returns its light theme for [`SystemPalette::Paper`].
 <a href=#16 id=16 data-nosnippet>16</a>    </span><span class="kw">fn </span>theme(<span class="kw-2">&amp;</span><span class="self">self</span>, palette: SystemPalette) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span><span class="kw">dyn </span>Theme;
-<a href=#17 id=17 data-nosnippet>17</a>}
+<a href=#17 id=17 data-nosnippet>17</a>
+<a href=#18 id=18 data-nosnippet>18</a>    <span class="doccomment">/// Whether the system's accent colour replaces the design's (default
+<a href=#19 id=19 data-nosnippet>19</a>    /// yes). A design whose colours all derive from one seed (Material) says
+<a href=#20 id=20 data-nosnippet>20</a>    /// no: its accent alone in the user's colour would clash with the rest.
+<a href=#21 id=21 data-nosnippet>21</a>    /// High contrast still applies either way.
+<a href=#22 id=22 data-nosnippet>22</a>    </span><span class="kw">fn </span>follows_system_accent(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#23 id=23 data-nosnippet>23</a>        <span class="bool-val">true
+<a href=#24 id=24 data-nosnippet>24</a>    </span>}
+<a href=#25 id=25 data-nosnippet>25</a>}
 </code></pre></div></section></main></body></html>
