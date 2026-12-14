@@ -215,8 +215,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   add rm mv restore status diff log show commit branch switch checkout reset tag stash rev-parse cat-file
   ls-files hash-object. Không mạng, không merge/rebase, không mở editor (`-m`/`-F`). Host test chéo với git 2.43:
   `git fsck --strict` pass trên repo Cellos ghi; Cellos đọc repo host sau `git gc --aggressive`; output
-  status/diff/log/show/ls-files giống hệt từng byte. Smoke: phát hiện tên CellosFS ≤46 B (`MAX_NAME_LEN`)
-  nên `pack-<sha>.idx` (49 B) không lưu được trên `/data`. Nợ P8: `wc -l` trên stdin rỗng in "Usage" thay vì `0`.
+  status/diff/log/show/ls-files giống hệt từng byte. Smoke 34/34: repo host đã pack chép thẳng vào `/data`
+  (tên dài, bên dưới); đọc pack cần giữ dir handle tới khi đọc xong (`VfsClient::read_range`, 2026-12-15).
 - [x] **Tên CellosFS dài tới 255 B** (`INODE_FLAG_LONG_NAMES`, slot tiếp nối; anh duyệt đổi format 2026-12-15):
   repo host đã pack chép thẳng vào `/data`. `docs/abi-boundary-records.md` §39; test `libs/cellos-fs/tests/long_names.rs`.
 - [x] **P7 shebang:** `#!/bin/python[3]`/`env python[3]` chạy `python --name F - ARG…`, script qua stdin (Here),
@@ -224,7 +224,11 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Tập con Monty ghi ở `docs/guides/tier2-python.md`. Lua không có trong image dev (build lỗi newlib).
 - [x] **P8 nợ nhỏ:** `wc` stdin rỗng in 0; `ostd::fs::File::write_all` chunk ≤3 KiB (đóng B7 phần ostd);
   `fg [%N]` chờ job, relay output, Ctrl-C huỷ (130), không trao phím; `bg` vẫn 2; gỡ ghi chú cũ ở cli-dev-workflow.
-- [ ] P9 smoke một ngày dev.
+- [x] **P9 smoke một ngày dev:** `scripts/qemu-cli-dev-day.sh` + `scripts/cli_dev_day.py`, 24 bước qua 2 phiên
+  `ssh -tt` + exec + sftp (git, heredoc, sed, grep -rn, find -newer, patch, `sh` + `set -e`, `#!` python,
+  job nền + `tail -f`, Tab, Ctrl-R, `sftp get -r` + host `git fsck --strict`). Lỗi bắt được: `grep -r` dừng
+  ở object git (giờ bỏ qua file nhị phân), `wc` thừa dấu cách cuối. CI: chưa thêm (job `cli-only` không có
+  toolchain riscv + QEMU); chạy tay trước push.
 
 ## Desktop Ecosystem & GUI Roadmap
 

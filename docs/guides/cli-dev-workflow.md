@@ -148,6 +148,20 @@ FILE`). Merge, rebase, cherry-pick, hooks, submodules and `blame` stay on the ho
 execute bit: a file committed as `100755` keeps that mode, new files are `100644`. A blob is at
 most 2 MiB and a work tree walk stops at 20,000 entries.
 
+## Acceptance: one developer day
+
+`scripts/qemu-cli-dev-day.sh` checks this page end to end on QEMU (riscv64). It builds a dev sshd
+image with a throw-away key, then works in it over two interactive `ssh -tt` sessions plus exec
+and sftp connections:
+- `git init`, code written with a heredoc, `sed -i`, `grep -rn`, `find -newer`, `git diff` replayed
+  with `patch -p1`, commits and `git log`;
+- a `sh` script with arguments and `set -e`, and a `#!` python script;
+- a background job's log followed with `tail -f` from the other session, Tab completion, Ctrl-R;
+- `sftp get -r` of the repository, then `git fsck --strict` on the host.
+
+It exits 0 only when all 24 steps pass. On an image that is already built, run
+`--no-build --disk IMG --key KEY`; the drive takes about 90 s.
+
 ## Not covered yet
 
 A compiler on Cellos itself, packages with rights (network, file writes: needs path
