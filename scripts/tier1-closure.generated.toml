@@ -1695,6 +1695,13 @@ unsafe = 0
 attrs = 0
 
 [[thirdparty]]
+name = "unicode-bidi"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 1
+attrs = 0
+
+[[thirdparty]]
 name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
