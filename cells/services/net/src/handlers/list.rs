@@ -4,7 +4,9 @@
 //! sockets and every TCP listener, whose port is visible from the network
 //! anyway. Another Cell's connections and UDP sockets are shown only by a
 //! service built with `dev-netstat-all`, which only the dev sshd image enables.
-//! Management sockets (DHCP, DNS) hold no cap and are never listed.
+//! Management sockets (DHCP, DNS) hold no cap and are never listed. A listed
+//! socket carries its owner's Cell id (owner request 2026-12-15, `netstat`
+//! Cell column), so a listener names the Cell serving the port.
 
 extern crate alloc;
 
@@ -115,6 +117,8 @@ pub(crate) fn page(
         }
         records.push(Record {
             flags: if own { net_list::FLAG_OWN } else { 0 },
+            // Only for a socket this caller may see; 0 for an ownerless one.
+            owner_cell: owner.map_or(0, |o| o.cell_id),
             ..record
         });
         next = cap32;

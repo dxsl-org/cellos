@@ -263,6 +263,10 @@ mod tests {
         list.iter().map(|s| String::from(*s)).collect()
     }
 
+    fn names() -> [(u64, String); 1] {
+        [(7, String::from("sshd"))]
+    }
+
     fn sockets() -> [wire::net_list::Record; 3] {
         use wire::net_list::{Record, FLAG_OWN, PROTO_TCP, PROTO_UDP, STATE_UDP};
         [
@@ -270,6 +274,7 @@ mod tests {
                 proto: PROTO_TCP,
                 state: 0x0A,
                 local_port: 22,
+                owner_cell: 7,
                 ..Record::default()
             },
             Record {
@@ -281,6 +286,7 @@ mod tests {
                 remote_addr: [10, 0, 2, 2],
                 remote_port: 80,
                 recv_queue: 12,
+                owner_cell: 9,
                 ..Record::default()
             },
             Record {
@@ -295,27 +301,34 @@ mod tests {
 
     #[test]
     fn netstat_lists_listeners_and_connections_with_the_owner() {
-        let rows = netstat_rows(&sockets(), netstat_filter(&[]).expect("no flags"));
+        let rows = netstat_rows(&sockets(), netstat_filter(&[]).expect("no flags"), &names());
         assert_eq!(rows.len(), 4);
-        assert!(rows[0].starts_with("Proto Recv-Q Send-Q Local Address"));
+        assert!(
+            rows[0].starts_with("Proto Recv-Q Send-Q Local Address") && rows[0].ends_with("Cell")
+        );
         assert!(rows[1].starts_with("tcp ") && rows[1].contains("0.0.0.0:22 "));
         assert!(rows[1].contains("0.0.0.0:* ") && rows[1].contains("LISTEN"));
         assert!(
-            rows[1].ends_with(" -"),
-            "another Cell's listener: {}",
+            rows[1].ends_with(" 7/sshd"),
+            "a named Cell's listener: {}",
             rows[1]
         );
         assert!(rows[2].contains("10.0.2.15:49152") && rows[2].contains("10.0.2.2:80 "));
-        assert!(rows[2].contains("ESTABLISHED") && rows[2].ends_with(" self"));
+        assert!(
+            rows[2].contains("ESTABLISHED") && rows[2].ends_with(" 9"),
+            "unnamed: {}",
+            rows[2]
+        );
         assert!(rows[2].contains("    12 "), "Recv-Q: {}", rows[2]);
         assert!(rows[3].starts_with("udp ") && rows[3].contains("0.0.0.0:5353"));
+        assert!(rows[3].ends_with(" -"), "no owner: {}", rows[3]);
     }
 
     #[test]
     fn netstat_flags_filter_like_linux() {
         let pick = |flags: &[&str]| {
             let filter = netstat_filter(&args(flags)).expect("flags");
-            netstat_rows(&sockets(), filter).len() - 1
+            netstat_rows(&sockets(), filter, &[]).len() - 1
         };
         assert_eq!(pick(&["-tlnp"]), 1, "tcp listeners only");
         assert_eq!(pick(&["-t"]), 2);
@@ -503,13 +516,15 @@ fn netstat_endpoint(addr: [u8; 4], port: u16) -> alloc::string::String {
     }
 }
 
-/// The rows `filter` keeps, header first. `Owner` is `self` for the calling
-/// Cell's own sockets and `-` for another Cell's.
+/// The rows `filter` keeps, header first. `Cell` is `id/name` of the owning
+/// Cell (`names` from telemetry), `id` alone when the Cell is gone or unnamed,
+/// `-` for a socket with no recorded owner.
 pub(crate) fn netstat_rows(
     records: &[wire::net_list::Record],
     filter: NetstatFilter,
+    names: &[(u64, alloc::string::String)],
 ) -> Vec<alloc::string::String> {
-    use wire::net_list::{FLAG_OWN, PROTO_TCP, PROTO_UDP};
+    use wire::net_list::{PROTO_TCP, PROTO_UDP};
     let mut rows = alloc::vec![alloc::format!(
         "{:<5} {:>6} {:>6} {:<21} {:<21} {:<11} {}",
         "Proto",
@@ -518,7 +533,7 @@ pub(crate) fn netstat_rows(
         "Local Address",
         "Foreign Address",
         "State",
-        "Owner"
+        "Cell"
     )];
     for r in records {
         let (proto, state, listening) = match r.proto {
@@ -548,10 +563,36 @@ pub(crate) fn netstat_rows(
             netstat_endpoint(r.local_addr, r.local_port),
             netstat_endpoint(r.remote_addr, r.remote_port),
             state,
-            if r.flags & FLAG_OWN != 0 { "self" } else { "-" }
+            netstat_cell(r.owner_cell, names)
         ));
     }
     rows
+}
+
+/// The `Cell` column: `id/name`, `id` without a name, `-` without an owner.
+fn netstat_cell(cell_id: u64, names: &[(u64, alloc::string::String)]) -> alloc::string::String {
+    if cell_id == 0 {
+        return alloc::string::String::from("-");
+    }
+    match names.iter().find(|(id, _)| *id == cell_id) {
+        Some((_, name)) if !name.is_empty() => alloc::format!("{cell_id}/{name}"),
+        _ => alloc::format!("{cell_id}"),
+    }
+}
+
+/// Live Cell names by id from one telemetry capture (the `ps`/`top` source);
+/// empty when telemetry is unavailable, which leaves bare ids in the column.
+fn netstat_cell_names() -> Vec<(u64, alloc::string::String)> {
+    use text_engine::top::sample::{Rows, Sampler};
+    use text_engine::top::View;
+    let view = View::Cells;
+    match crate::top::TelemetryReader::new(view).capture(&mut Sampler::new(), view) {
+        Ok(frame) => match frame.rows {
+            Rows::Cells(cells) => cells.into_iter().map(|c| (c.cell_id, c.name)).collect(),
+            Rows::Tasks(_) => Vec::new(),
+        },
+        Err(_) => Vec::new(),
+    }
 }
 
 /// Pages a listing may take: the service holds at most 290 capped sockets.
@@ -600,7 +641,7 @@ pub fn cmd_netstat(args: &[alloc::string::String]) -> i32 {
         }
         after = next;
     }
-    for row in netstat_rows(&records, filter) {
+    for row in netstat_rows(&records, filter, &netstat_cell_names()) {
         crate::executor::shell_println(&row);
     }
     0

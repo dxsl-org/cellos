@@ -24,8 +24,8 @@ pub const REQUEST_LEN: usize = 5;
 /// Bytes of a page header.
 pub const HEADER_LEN: usize = 5;
 /// Bytes of one record.
-pub const RECORD_LEN: usize = 20;
-/// Records in one page (2565 bytes: well inside one IPC message).
+pub const RECORD_LEN: usize = 28;
+/// Records in one page (3589 bytes: inside one IPC message).
 pub const PAGE_RECORDS: usize = 128;
 
 /// [`Record::proto`]: a TCP socket.
@@ -39,7 +39,7 @@ pub const FLAG_OWN: u8 = 1 << 0;
 
 /// One socket. `state` is the net service's TCP state byte (`0x00` Closed …
 /// `0x0A` Listen) or [`STATE_UDP`]. An unknown address is `0.0.0.0`, an
-/// unknown port 0.
+/// unknown port 0. `owner_cell` is the owning Cell's id, 0 when unknown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Record {
     pub proto: u8,
@@ -51,6 +51,7 @@ pub struct Record {
     pub remote_port: u16,
     pub recv_queue: u16,
     pub send_queue: u16,
+    pub owner_cell: u64,
 }
 
 impl Record {
@@ -66,6 +67,7 @@ impl Record {
         out[14..16].copy_from_slice(&self.remote_port.to_le_bytes());
         out[16..18].copy_from_slice(&self.recv_queue.to_le_bytes());
         out[18..20].copy_from_slice(&self.send_queue.to_le_bytes());
+        out[20..28].copy_from_slice(&self.owner_cell.to_le_bytes());
         out
     }
 
@@ -83,6 +85,9 @@ impl Record {
             remote_port: u16_at(14),
             recv_queue: u16_at(16),
             send_queue: u16_at(18),
+            owner_cell: u64::from_le_bytes([
+                b[20], b[21], b[22], b[23], b[24], b[25], b[26], b[27],
+            ]),
         })
     }
 }
@@ -158,6 +163,7 @@ mod tests {
             remote_port: 51000,
             recv_queue: 7,
             send_queue: 4096,
+            owner_cell: 0x0102_0304_0506_0708,
         };
         assert_eq!(Record::decode(&record.encode()), Some(record));
         let mut page = page_header(9, 2).to_vec();

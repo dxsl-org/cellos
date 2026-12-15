@@ -225,7 +225,7 @@ pub const PAGES: &[Page] = &[
         "-n never replaces, -i asks (no answer without a terminal), -f replaces; -v names each move.",
     ]),
     p("netstat", "list network sockets", "netstat [-tulanp]", &[
-        "Shows this Cell's sockets and every TCP listener: Proto, Recv-Q, Send-Q, local and foreign address, state, Owner (self or -).",
+        "Shows this Cell's sockets and every TCP listener: Proto, Recv-Q, Send-Q, local and foreign address, state, Cell (id/name of the owner; - when none).",
         "-t TCP, -u UDP (both by default); -l listeners only; -a, -n, -p accepted (addresses are always numeric).",
         "Other Cells' connections are listed only on a dev image (service-net built with dev-netstat-all).",
         "Same as ss.",

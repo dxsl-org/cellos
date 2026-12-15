@@ -101,17 +101,18 @@ fn a_caller_sees_its_own_sockets_and_every_listener() {
     let (table, _) = table(&mut sockets);
     let (next, records) = listed(&page(0, A, &sockets, &table, false));
     assert_eq!(next, 0, "one short page ends the listing");
-    let shown: Vec<(u8, u16, u8)> = records
+    let shown: Vec<(u8, u16, u8, u64)> = records
         .iter()
-        .map(|r| (r.state, r.local_port, r.flags))
+        .map(|r| (r.state, r.local_port, r.flags, r.owner_cell))
         .collect();
     // Own listener and connection (flagged), B's listener; not B's connection or UDP.
+    // Every row names its owning Cell, B's listener included.
     assert_eq!(
         shown,
         [
-            (0x0A, 22, net_list::FLAG_OWN),
-            (0x01, 49152, net_list::FLAG_OWN),
-            (0x0A, 8080, 0)
+            (0x0A, 22, net_list::FLAG_OWN, A.cell_id),
+            (0x01, 49152, net_list::FLAG_OWN, A.cell_id),
+            (0x0A, 8080, 0, B.cell_id)
         ]
     );
     assert_eq!(records[1].remote_addr, [10, 0, 2, 2]);
@@ -127,8 +128,14 @@ fn dev_builds_list_every_cells_sockets() {
     assert_eq!(records.len(), 5);
     let udp = records.last().expect("udp");
     assert_eq!(
-        (udp.proto, udp.state, udp.local_port, udp.flags),
-        (net_list::PROTO_UDP, net_list::STATE_UDP, 5353, 0)
+        (
+            udp.proto,
+            udp.state,
+            udp.local_port,
+            udp.flags,
+            udp.owner_cell
+        ),
+        (net_list::PROTO_UDP, net_list::STATE_UDP, 5353, 0, B.cell_id)
     );
     let (_, b_view) = listed(&page(0, B, &sockets, &table, false));
     assert_eq!(b_view.len(), 4, "B: A's listener and its own three");
