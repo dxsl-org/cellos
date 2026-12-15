@@ -346,8 +346,28 @@
 <a href=#346 id=346 data-nosnippet>346</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>next_cap_for_test(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
 <a href=#347 id=347 data-nosnippet>347</a>        <span class="self">self</span>.next_cap
 <a href=#348 id=348 data-nosnippet>348</a>    }
-<a href=#349 id=349 data-nosnippet>349</a>}
-<a href=#350 id=350 data-nosnippet>350</a>
-<a href=#351 id=351 data-nosnippet>351</a><span class="attr">#[cfg(test)]
-<a href=#352 id=352 data-nosnippet>352</a></span><span class="kw">mod </span>tests;
+<a href=#349 id=349 data-nosnippet>349</a>
+<a href=#350 id=350 data-nosnippet>350</a>    <span class="doccomment">/// Caps above `after`, in cap order, with what a socket listing shows:
+<a href=#351 id=351 data-nosnippet>351</a>    /// `(cap, handle, owner, listen port, is UDP)`.
+<a href=#352 id=352 data-nosnippet>352</a>    </span><span class="kw">pub fn </span>entries_after(
+<a href=#353 id=353 data-nosnippet>353</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#354 id=354 data-nosnippet>354</a>        after: u64,
+<a href=#355 id=355 data-nosnippet>355</a>    ) -&gt; <span class="kw">impl </span>Iterator&lt;Item = (u64, SocketHandle, <span class="prelude-ty">Option</span>&lt;SocketOwner&gt;, <span class="prelude-ty">Option</span>&lt;u16&gt;, bool)&gt; + <span class="lifetime">'_
+<a href=#356 id=356 data-nosnippet>356</a>    </span>{
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="self">self</span>.entries
+<a href=#358 id=358 data-nosnippet>358</a>            .range((Bound::Excluded(after), Bound::Unbounded))
+<a href=#359 id=359 data-nosnippet>359</a>            .map(|(<span class="kw-2">&amp;</span>cap, <span class="kw-2">&amp;</span>handle)| {
+<a href=#360 id=360 data-nosnippet>360</a>                (
+<a href=#361 id=361 data-nosnippet>361</a>                    cap,
+<a href=#362 id=362 data-nosnippet>362</a>                    handle,
+<a href=#363 id=363 data-nosnippet>363</a>                    <span class="self">self</span>.owners.get(<span class="kw-2">&amp;</span>cap).copied(),
+<a href=#364 id=364 data-nosnippet>364</a>                    <span class="self">self</span>.listen_ports.get(<span class="kw-2">&amp;</span>cap).copied(),
+<a href=#365 id=365 data-nosnippet>365</a>                    <span class="self">self</span>.udp_caps.contains(<span class="kw-2">&amp;</span>cap),
+<a href=#366 id=366 data-nosnippet>366</a>                )
+<a href=#367 id=367 data-nosnippet>367</a>            })
+<a href=#368 id=368 data-nosnippet>368</a>    }
+<a href=#369 id=369 data-nosnippet>369</a>}
+<a href=#370 id=370 data-nosnippet>370</a>
+<a href=#371 id=371 data-nosnippet>371</a><span class="attr">#[cfg(test)]
+<a href=#372 id=372 data-nosnippet>372</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>
