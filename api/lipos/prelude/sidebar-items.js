@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["widget"],"struct":["Value"]};
+window.SIDEBAR_ITEMS = {"enum":["TextDirection"],"mod":["widget"],"struct":["Value"]};

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `libs/lipos/src/widgets/text/paragraph_select.rs`."><title>paragraph_select.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="lipos" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">lipos/widgets/text/</div>paragraph_select.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MIT OR Apache-2.0
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `libs/lipos/src/widgets/text/paragraph_select.rs`."><title>paragraph_select.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="lipos" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (c7d5ba59d 2026-11-20)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">lipos/widgets/text/</div>paragraph_select.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// SPDX-License-Identifier: MIT OR Apache-2.0
 <a href=#2 id=2 data-nosnippet>2</a></span><span class="doccomment">//! Mapping between points and text positions of a [`Paragraph`]: hits,
 <a href=#3 id=3 data-nosnippet>3</a>//! selection boxes and selected text. Positions are byte offsets into the
 <a href=#4 id=4 data-nosnippet>4</a>//! spans' text taken end to end; points are paragraph-relative.
@@ -24,63 +24,91 @@
 <a href=#24 id=24 data-nosnippet>24</a>    }
 <a href=#25 id=25 data-nosnippet>25</a>
 <a href=#26 id=26 data-nosnippet>26</a>    <span class="doccomment">/// The position nearest `p`: the line at its height (clamped to the
-<a href=#27 id=27 data-nosnippet>27</a>    /// first and last), then the cluster boundary nearest its x. A line
-<a href=#28 id=28 data-nosnippet>28</a>    /// without runs (an empty line) maps to the end of the text before it.
-<a href=#29 id=29 data-nosnippet>29</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hit(<span class="kw-2">&amp;</span><span class="self">self</span>, p: Point) -&gt; usize {
-<a href=#30 id=30 data-nosnippet>30</a>        <span class="kw">let </span>line = <span class="self">self</span>.lines.iter().rposition(|l| l.y &lt;= p.y).unwrap_or(<span class="number">0</span>) <span class="kw">as </span>u32;
-<a href=#31 id=31 data-nosnippet>31</a>        <span class="kw">let </span>(<span class="kw-2">mut </span>best, <span class="kw-2">mut </span>best_d) = (<span class="prelude-val">None</span>, f32::INFINITY);
-<a href=#32 id=32 data-nosnippet>32</a>        <span class="kw">let </span><span class="kw-2">mut </span>bounds = Vec::new();
-<a href=#33 id=33 data-nosnippet>33</a>        <span class="kw">for </span>r <span class="kw">in </span><span class="self">self</span>.runs.iter().filter(|r| r.line == line) {
-<a href=#34 id=34 data-nosnippet>34</a>            <span class="kw">let </span>range = <span class="self">self</span>.run_range(r);
-<a href=#35 id=35 data-nosnippet>35</a>            r.run.boundaries(range.len(), <span class="kw-2">&amp;mut </span>bounds);
-<a href=#36 id=36 data-nosnippet>36</a>            <span class="kw">for </span><span class="kw-2">&amp;</span>(at, x) <span class="kw">in </span><span class="kw-2">&amp;</span>bounds {
-<a href=#37 id=37 data-nosnippet>37</a>                <span class="kw">let </span>d = (r.x + x - p.x).abs();
-<a href=#38 id=38 data-nosnippet>38</a>                <span class="kw">if </span>d &lt; best_d {
-<a href=#39 id=39 data-nosnippet>39</a>                    (best, best_d) = (<span class="prelude-val">Some</span>(range.start + at), d);
-<a href=#40 id=40 data-nosnippet>40</a>                }
-<a href=#41 id=41 data-nosnippet>41</a>            }
-<a href=#42 id=42 data-nosnippet>42</a>        }
-<a href=#43 id=43 data-nosnippet>43</a>        best.unwrap_or_else(|| {
-<a href=#44 id=44 data-nosnippet>44</a>            <span class="kw">let </span>before = <span class="self">self</span>.runs.iter().take_while(|r| r.line &lt; line).last();
-<a href=#45 id=45 data-nosnippet>45</a>            before.map_or(<span class="number">0</span>, |r| <span class="self">self</span>.run_range(r).end)
-<a href=#46 id=46 data-nosnippet>46</a>        })
-<a href=#47 id=47 data-nosnippet>47</a>    }
-<a href=#48 id=48 data-nosnippet>48</a>
-<a href=#49 id=49 data-nosnippet>49</a>    <span class="doccomment">/// Boxes covering `range`, paragraph-relative, one per run it touches.
-<a href=#50 id=50 data-nosnippet>50</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>selection_rects(<span class="kw-2">&amp;</span><span class="self">self</span>, range: Range&lt;usize&gt;, out: <span class="kw-2">&amp;mut </span>Vec&lt;Rect&gt;) {
-<a href=#51 id=51 data-nosnippet>51</a>        <span class="kw">let </span><span class="kw-2">mut </span>bounds = Vec::new();
-<a href=#52 id=52 data-nosnippet>52</a>        <span class="kw">for </span>r <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.runs {
-<a href=#53 id=53 data-nosnippet>53</a>            <span class="kw">let </span>run = <span class="self">self</span>.run_range(r);
-<a href=#54 id=54 data-nosnippet>54</a>            <span class="kw">let </span>(from, to) = (range.start.max(run.start), range.end.min(run.end));
-<a href=#55 id=55 data-nosnippet>55</a>            <span class="kw">if </span>from &gt;= to {
-<a href=#56 id=56 data-nosnippet>56</a>                <span class="kw">continue</span>;
+<a href=#27 id=27 data-nosnippet>27</a>    /// first and last), then the cluster boundary nearest its x. Where two
+<a href=#28 id=28 data-nosnippet>28</a>    /// runs meet at a change of direction the shared edge is the position of
+<a href=#29 id=29 data-nosnippet>29</a>    /// the run in the line's direction, as a caret puts it (see
+<a href=#30 id=30 data-nosnippet>30</a>    /// `TextRun::boundaries`). At or past the line's end side (the right of
+<a href=#31 id=31 data-nosnippet>31</a>    /// a left-to-right line) the line's logical end, at or past its start
+<a href=#32 id=32 data-nosnippet>32</a>    /// side its logical start, as `TextRun::hit` does. A line without runs
+<a href=#33 id=33 data-nosnippet>33</a>    /// (an empty line) maps to the end of the text before it.
+<a href=#34 id=34 data-nosnippet>34</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hit(<span class="kw-2">&amp;</span><span class="self">self</span>, p: Point) -&gt; usize {
+<a href=#35 id=35 data-nosnippet>35</a>        <span class="kw">let </span>index = <span class="self">self</span>.lines.iter().rposition(|l| l.y &lt;= p.y).unwrap_or(<span class="number">0</span>);
+<a href=#36 id=36 data-nosnippet>36</a>        <span class="kw">let </span>rtl = <span class="self">self</span>.lines.get(index).is_some_and(|l| l.level &amp; <span class="number">1 </span>== <span class="number">1</span>);
+<a href=#37 id=37 data-nosnippet>37</a>        <span class="kw">let </span>line = index <span class="kw">as </span>u32;
+<a href=#38 id=38 data-nosnippet>38</a>        <span class="kw">let </span>on_line = || <span class="self">self</span>.runs.iter().filter(<span class="kw">move </span>|r| r.line == line);
+<a href=#39 id=39 data-nosnippet>39</a>        <span class="kw">let </span>left = on_line().map(|r| r.x).fold(f32::INFINITY, f32::min);
+<a href=#40 id=40 data-nosnippet>40</a>        <span class="kw">let </span>right = on_line()
+<a href=#41 id=41 data-nosnippet>41</a>            .map(|r| r.x + r.run.width)
+<a href=#42 id=42 data-nosnippet>42</a>            .fold(f32::NEG_INFINITY, f32::max);
+<a href=#43 id=43 data-nosnippet>43</a>        <span class="kw">if </span>left &lt;= right {
+<a href=#44 id=44 data-nosnippet>44</a>            <span class="kw">let </span>(start_side, end_side) = <span class="kw">if </span>rtl {
+<a href=#45 id=45 data-nosnippet>45</a>                (p.x &gt;= right, p.x &lt;= left)
+<a href=#46 id=46 data-nosnippet>46</a>            } <span class="kw">else </span>{
+<a href=#47 id=47 data-nosnippet>47</a>                (p.x &lt;= left, p.x &gt;= right)
+<a href=#48 id=48 data-nosnippet>48</a>            };
+<a href=#49 id=49 data-nosnippet>49</a>            <span class="kw">if </span>end_side {
+<a href=#50 id=50 data-nosnippet>50</a>                <span class="kw">return </span>on_line().map(|r| <span class="self">self</span>.run_range(r).end).max().unwrap_or(<span class="number">0</span>);
+<a href=#51 id=51 data-nosnippet>51</a>            }
+<a href=#52 id=52 data-nosnippet>52</a>            <span class="kw">if </span>start_side {
+<a href=#53 id=53 data-nosnippet>53</a>                <span class="kw">return </span>on_line()
+<a href=#54 id=54 data-nosnippet>54</a>                    .map(|r| <span class="self">self</span>.run_range(r).start)
+<a href=#55 id=55 data-nosnippet>55</a>                    .min()
+<a href=#56 id=56 data-nosnippet>56</a>                    .unwrap_or(<span class="number">0</span>);
 <a href=#57 id=57 data-nosnippet>57</a>            }
-<a href=#58 id=58 data-nosnippet>58</a>            r.run.boundaries(run.len(), <span class="kw-2">&amp;mut </span>bounds);
-<a href=#59 id=59 data-nosnippet>59</a>            <span class="kw">let </span>x_at = |pos: usize| {
-<a href=#60 id=60 data-nosnippet>60</a>                bounds
-<a href=#61 id=61 data-nosnippet>61</a>                    .iter()
-<a href=#62 id=62 data-nosnippet>62</a>                    .find(|&amp;&amp;(at, <span class="kw">_</span>)| run.start + at &gt;= pos)
-<a href=#63 id=63 data-nosnippet>63</a>                    .map_or(r.run.width, |<span class="kw-2">&amp;</span>(<span class="kw">_</span>, x)| x)
-<a href=#64 id=64 data-nosnippet>64</a>            };
-<a href=#65 id=65 data-nosnippet>65</a>            <span class="kw">let </span>(x0, x1) = (x_at(from), x_at(to));
-<a href=#66 id=66 data-nosnippet>66</a>            <span class="kw">let </span>line = <span class="kw-2">&amp;</span><span class="self">self</span>.lines[r.line <span class="kw">as </span>usize];
-<a href=#67 id=67 data-nosnippet>67</a>            out.push(Rect::new(r.x + x0, line.y, (x1 - x0).max(<span class="number">1.0</span>), line.height));
-<a href=#68 id=68 data-nosnippet>68</a>        }
-<a href=#69 id=69 data-nosnippet>69</a>    }
-<a href=#70 id=70 data-nosnippet>70</a>
-<a href=#71 id=71 data-nosnippet>71</a>    <span class="doccomment">/// The text of `range`.
-<a href=#72 id=72 data-nosnippet>72</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>text_in(<span class="kw-2">&amp;</span><span class="self">self</span>, spans: <span class="kw-2">&amp;</span>[TextSpan], range: Range&lt;usize&gt;) -&gt; String {
-<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = String::new();
-<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">for </span>(span, <span class="kw-2">&amp;</span>start) <span class="kw">in </span>spans.iter().zip(<span class="kw-2">&amp;</span><span class="self">self</span>.span_starts) {
-<a href=#75 id=75 data-nosnippet>75</a>            <span class="kw">let </span>end = start + span.text.len();
-<a href=#76 id=76 data-nosnippet>76</a>            <span class="kw">let </span>(from, to) = (range.start.max(start), range.end.min(end));
-<a href=#77 id=77 data-nosnippet>77</a>            <span class="kw">if </span>from &lt; to {
-<a href=#78 id=78 data-nosnippet>78</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(text) = span.text.get(from - start..to - start) {
-<a href=#79 id=79 data-nosnippet>79</a>                    out.push_str(text);
-<a href=#80 id=80 data-nosnippet>80</a>                }
-<a href=#81 id=81 data-nosnippet>81</a>            }
-<a href=#82 id=82 data-nosnippet>82</a>        }
-<a href=#83 id=83 data-nosnippet>83</a>        out
-<a href=#84 id=84 data-nosnippet>84</a>    }
-<a href=#85 id=85 data-nosnippet>85</a>}
+<a href=#58 id=58 data-nosnippet>58</a>        }
+<a href=#59 id=59 data-nosnippet>59</a>        <span class="kw">let </span>(<span class="kw-2">mut </span>best, <span class="kw-2">mut </span>best_d, <span class="kw-2">mut </span>best_along) = (<span class="prelude-val">None</span>, f32::INFINITY, <span class="bool-val">false</span>);
+<a href=#60 id=60 data-nosnippet>60</a>        <span class="kw">let </span><span class="kw-2">mut </span>bounds = Vec::new();
+<a href=#61 id=61 data-nosnippet>61</a>        <span class="kw">for </span>r <span class="kw">in </span>on_line() {
+<a href=#62 id=62 data-nosnippet>62</a>            <span class="kw">let </span>range = <span class="self">self</span>.run_range(r);
+<a href=#63 id=63 data-nosnippet>63</a>            <span class="kw">let </span>along = r.run.is_rtl() == rtl;
+<a href=#64 id=64 data-nosnippet>64</a>            r.run.boundaries(range.len(), <span class="kw-2">&amp;mut </span>bounds);
+<a href=#65 id=65 data-nosnippet>65</a>            <span class="kw">for </span><span class="kw-2">&amp;</span>(at, x) <span class="kw">in </span><span class="kw-2">&amp;</span>bounds {
+<a href=#66 id=66 data-nosnippet>66</a>                <span class="kw">let </span>d = (r.x + x - p.x).abs();
+<a href=#67 id=67 data-nosnippet>67</a>                <span class="kw">let </span>tie = (d - best_d).abs() &lt; <span class="number">1e-3</span>;
+<a href=#68 id=68 data-nosnippet>68</a>                <span class="kw">if </span>(d &lt; best_d &amp;&amp; !tie) || (tie &amp;&amp; along &amp;&amp; !best_along) {
+<a href=#69 id=69 data-nosnippet>69</a>                    (best, best_d, best_along) = (<span class="prelude-val">Some</span>(range.start + at), d, along);
+<a href=#70 id=70 data-nosnippet>70</a>                }
+<a href=#71 id=71 data-nosnippet>71</a>            }
+<a href=#72 id=72 data-nosnippet>72</a>        }
+<a href=#73 id=73 data-nosnippet>73</a>        best.unwrap_or_else(|| {
+<a href=#74 id=74 data-nosnippet>74</a>            <span class="kw">let </span>before = <span class="self">self</span>.runs.iter().take_while(|r| r.line &lt; line).last();
+<a href=#75 id=75 data-nosnippet>75</a>            before.map_or(<span class="number">0</span>, |r| <span class="self">self</span>.run_range(r).end)
+<a href=#76 id=76 data-nosnippet>76</a>        })
+<a href=#77 id=77 data-nosnippet>77</a>    }
+<a href=#78 id=78 data-nosnippet>78</a>
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="doccomment">/// Boxes covering `range`, paragraph-relative, one per run it touches
+<a href=#80 id=80 data-nosnippet>80</a>    /// (a run is one direction, so a line with mixed directions may need
+<a href=#81 id=81 data-nosnippet>81</a>    /// several).
+<a href=#82 id=82 data-nosnippet>82</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>selection_rects(<span class="kw-2">&amp;</span><span class="self">self</span>, range: Range&lt;usize&gt;, out: <span class="kw-2">&amp;mut </span>Vec&lt;Rect&gt;) {
+<a href=#83 id=83 data-nosnippet>83</a>        <span class="kw">let </span><span class="kw-2">mut </span>spans = Vec::new();
+<a href=#84 id=84 data-nosnippet>84</a>        <span class="kw">for </span>r <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.runs {
+<a href=#85 id=85 data-nosnippet>85</a>            <span class="kw">let </span>run = <span class="self">self</span>.run_range(r);
+<a href=#86 id=86 data-nosnippet>86</a>            <span class="kw">let </span>(from, to) = (range.start.max(run.start), range.end.min(run.end));
+<a href=#87 id=87 data-nosnippet>87</a>            <span class="kw">if </span>from &gt;= to {
+<a href=#88 id=88 data-nosnippet>88</a>                <span class="kw">continue</span>;
+<a href=#89 id=89 data-nosnippet>89</a>            }
+<a href=#90 id=90 data-nosnippet>90</a>            r.run
+<a href=#91 id=91 data-nosnippet>91</a>                .selection(from - run.start..to - run.start, run.len(), <span class="kw-2">&amp;mut </span>spans);
+<a href=#92 id=92 data-nosnippet>92</a>            <span class="kw">let </span>line = <span class="kw-2">&amp;</span><span class="self">self</span>.lines[r.line <span class="kw">as </span>usize];
+<a href=#93 id=93 data-nosnippet>93</a>            <span class="kw">for </span><span class="kw-2">&amp;</span>(x0, x1) <span class="kw">in </span><span class="kw-2">&amp;</span>spans {
+<a href=#94 id=94 data-nosnippet>94</a>                out.push(Rect::new(r.x + x0, line.y, (x1 - x0).max(<span class="number">1.0</span>), line.height));
+<a href=#95 id=95 data-nosnippet>95</a>            }
+<a href=#96 id=96 data-nosnippet>96</a>        }
+<a href=#97 id=97 data-nosnippet>97</a>    }
+<a href=#98 id=98 data-nosnippet>98</a>
+<a href=#99 id=99 data-nosnippet>99</a>    <span class="doccomment">/// The text of `range`.
+<a href=#100 id=100 data-nosnippet>100</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>text_in(<span class="kw-2">&amp;</span><span class="self">self</span>, spans: <span class="kw-2">&amp;</span>[TextSpan], range: Range&lt;usize&gt;) -&gt; String {
+<a href=#101 id=101 data-nosnippet>101</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = String::new();
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="kw">for </span>(span, <span class="kw-2">&amp;</span>start) <span class="kw">in </span>spans.iter().zip(<span class="kw-2">&amp;</span><span class="self">self</span>.span_starts) {
+<a href=#103 id=103 data-nosnippet>103</a>            <span class="kw">let </span>end = start + span.text.len();
+<a href=#104 id=104 data-nosnippet>104</a>            <span class="kw">let </span>(from, to) = (range.start.max(start), range.end.min(end));
+<a href=#105 id=105 data-nosnippet>105</a>            <span class="kw">if </span>from &lt; to {
+<a href=#106 id=106 data-nosnippet>106</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(text) = span.text.get(from - start..to - start) {
+<a href=#107 id=107 data-nosnippet>107</a>                    out.push_str(text);
+<a href=#108 id=108 data-nosnippet>108</a>                }
+<a href=#109 id=109 data-nosnippet>109</a>            }
+<a href=#110 id=110 data-nosnippet>110</a>        }
+<a href=#111 id=111 data-nosnippet>111</a>        out
+<a href=#112 id=112 data-nosnippet>112</a>    }
+<a href=#113 id=113 data-nosnippet>113</a>}
 </code></pre></div></section></main></body></html>

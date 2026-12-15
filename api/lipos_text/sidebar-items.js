@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["fallback","font_atlas","fonts","layout","run","typography"]};
+window.SIDEBAR_ITEMS = {"mod":["bidi","fallback","font_atlas","fonts","layout","run","typography"]};

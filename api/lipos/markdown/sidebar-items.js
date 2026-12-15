@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_NESTING","MAX_TABLE_COLUMNS"],"enum":["BlockKind","ColumnAlign"],"fn":["parse"],"struct":["Block","IncrementalDoc"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_FOOTNOTES","MAX_NESTING","MAX_TABLE_COLUMNS"],"enum":["BlockKind","ColumnAlign"],"fn":["parse"],"struct":["Block","IncrementalDoc"]};
