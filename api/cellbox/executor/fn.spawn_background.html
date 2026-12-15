@@ -3,7 +3,7 @@
     name: &amp;str,
     jid: usize,
     sink: Option&lt;(String, bool)&gt;,
-) -&gt; <a class="type" href="../../ostd/type.Result.html" title="type ostd::Result">Result</a>&lt;usize, i32&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Start the expanded external <code>stages</code> as background job <code>jid</code> of the session shell
+) -&gt; Result&lt;usize, i32&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Start the expanded external <code>stages</code> as background job <code>jid</code> of the session shell
 (<code>bgjobs::start</code>), the last stage’s stdout going to <code>sink</code> when set. <code>Ok(tid)</code> of the
 last stage’s root task, or the shell status after one diagnostic.</p>
 </div></details></section></div></main></body></html>

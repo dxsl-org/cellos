@@ -132,7 +132,7 @@
 <a href=#132 id=132 data-nosnippet>132</a>        node.clickable = <span class="bool-val">true</span>;
 <a href=#133 id=133 data-nosnippet>133</a>    }
 <a href=#134 id=134 data-nosnippet>134</a>
-<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">fn </span>activate(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; bool {
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">fn </span>activate(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _cx: <span class="kw-2">&amp;</span>EventCx&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
 <a href=#136 id=136 data-nosnippet>136</a>        <span class="kw">let </span>new_val = !<span class="kw-2">*</span><span class="self">self</span>.checked.get();
 <a href=#137 id=137 data-nosnippet>137</a>        <span class="self">self</span>.checked.set(new_val);
 <a href=#138 id=138 data-nosnippet>138</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(cb) = <span class="kw-2">&amp;</span><span class="self">self</span>.on_toggle {

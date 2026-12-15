@@ -191,7 +191,7 @@
 <a href=#191 id=191 data-nosnippet>191</a>                key: KeyCode::Enter,
 <a href=#192 id=192 data-nosnippet>192</a>                ..
 <a href=#193 id=193 data-nosnippet>193</a>            } =&gt; {
-<a href=#194 id=194 data-nosnippet>194</a>                <span class="kw">let </span>activated = <span class="self">self</span>.with_focused(|node, <span class="kw">_</span>| node.activate());
+<a href=#194 id=194 data-nosnippet>194</a>                <span class="kw">let </span>activated = <span class="self">self</span>.with_focused(|node, cx| node.activate(cx));
 <a href=#195 id=195 data-nosnippet>195</a>                <span class="kw">let </span>drawn = <span class="self">self
 <a href=#196 id=196 data-nosnippet>196</a>                    </span>.focused_path()
 <a href=#197 id=197 data-nosnippet>197</a>                    .and_then(|(layer, path)| tree::bounds_in_root(layer, path));
