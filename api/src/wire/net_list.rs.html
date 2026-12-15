@@ -24,8 +24,8 @@
 <a href=#24 id=24 data-nosnippet>24</a><span class="doccomment">/// Bytes of a page header.
 <a href=#25 id=25 data-nosnippet>25</a></span><span class="kw">pub const </span>HEADER_LEN: usize = <span class="number">5</span>;
 <a href=#26 id=26 data-nosnippet>26</a><span class="doccomment">/// Bytes of one record.
-<a href=#27 id=27 data-nosnippet>27</a></span><span class="kw">pub const </span>RECORD_LEN: usize = <span class="number">20</span>;
-<a href=#28 id=28 data-nosnippet>28</a><span class="doccomment">/// Records in one page (2565 bytes: well inside one IPC message).
+<a href=#27 id=27 data-nosnippet>27</a></span><span class="kw">pub const </span>RECORD_LEN: usize = <span class="number">28</span>;
+<a href=#28 id=28 data-nosnippet>28</a><span class="doccomment">/// Records in one page (3589 bytes: inside one IPC message).
 <a href=#29 id=29 data-nosnippet>29</a></span><span class="kw">pub const </span>PAGE_RECORDS: usize = <span class="number">128</span>;
 <a href=#30 id=30 data-nosnippet>30</a>
 <a href=#31 id=31 data-nosnippet>31</a><span class="doccomment">/// [`Record::proto`]: a TCP socket.
@@ -39,7 +39,7 @@
 <a href=#39 id=39 data-nosnippet>39</a>
 <a href=#40 id=40 data-nosnippet>40</a><span class="doccomment">/// One socket. `state` is the net service's TCP state byte (`0x00` Closed …
 <a href=#41 id=41 data-nosnippet>41</a>/// `0x0A` Listen) or [`STATE_UDP`]. An unknown address is `0.0.0.0`, an
-<a href=#42 id=42 data-nosnippet>42</a>/// unknown port 0.
+<a href=#42 id=42 data-nosnippet>42</a>/// unknown port 0. `owner_cell` is the owning Cell's id, 0 when unknown.
 <a href=#43 id=43 data-nosnippet>43</a></span><span class="attr">#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 <a href=#44 id=44 data-nosnippet>44</a></span><span class="kw">pub struct </span>Record {
 <a href=#45 id=45 data-nosnippet>45</a>    <span class="kw">pub </span>proto: u8,
@@ -51,156 +51,162 @@
 <a href=#51 id=51 data-nosnippet>51</a>    <span class="kw">pub </span>remote_port: u16,
 <a href=#52 id=52 data-nosnippet>52</a>    <span class="kw">pub </span>recv_queue: u16,
 <a href=#53 id=53 data-nosnippet>53</a>    <span class="kw">pub </span>send_queue: u16,
-<a href=#54 id=54 data-nosnippet>54</a>}
-<a href=#55 id=55 data-nosnippet>55</a>
-<a href=#56 id=56 data-nosnippet>56</a><span class="kw">impl </span>Record {
-<a href=#57 id=57 data-nosnippet>57</a>    <span class="doccomment">/// The record's wire bytes.
-<a href=#58 id=58 data-nosnippet>58</a>    </span><span class="kw">pub fn </span>encode(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; [u8; RECORD_LEN] {
-<a href=#59 id=59 data-nosnippet>59</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; RECORD_LEN];
-<a href=#60 id=60 data-nosnippet>60</a>        out[<span class="number">0</span>] = <span class="self">self</span>.proto;
-<a href=#61 id=61 data-nosnippet>61</a>        out[<span class="number">1</span>] = <span class="self">self</span>.state;
-<a href=#62 id=62 data-nosnippet>62</a>        out[<span class="number">2</span>] = <span class="self">self</span>.flags;
-<a href=#63 id=63 data-nosnippet>63</a>        out[<span class="number">4</span>..<span class="number">8</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.local_addr);
-<a href=#64 id=64 data-nosnippet>64</a>        out[<span class="number">8</span>..<span class="number">10</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.local_port.to_le_bytes());
-<a href=#65 id=65 data-nosnippet>65</a>        out[<span class="number">10</span>..<span class="number">14</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.remote_addr);
-<a href=#66 id=66 data-nosnippet>66</a>        out[<span class="number">14</span>..<span class="number">16</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.remote_port.to_le_bytes());
-<a href=#67 id=67 data-nosnippet>67</a>        out[<span class="number">16</span>..<span class="number">18</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.recv_queue.to_le_bytes());
-<a href=#68 id=68 data-nosnippet>68</a>        out[<span class="number">18</span>..<span class="number">20</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.send_queue.to_le_bytes());
-<a href=#69 id=69 data-nosnippet>69</a>        out
-<a href=#70 id=70 data-nosnippet>70</a>    }
-<a href=#71 id=71 data-nosnippet>71</a>
-<a href=#72 id=72 data-nosnippet>72</a>    <span class="doccomment">/// `None` for a short buffer.
-<a href=#73 id=73 data-nosnippet>73</a>    </span><span class="kw">pub fn </span>decode(bytes: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
-<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">let </span>b = bytes.get(..RECORD_LEN)<span class="question-mark">?</span>;
-<a href=#75 id=75 data-nosnippet>75</a>        <span class="kw">let </span>u16_at = |at: usize| u16::from_le_bytes([b[at], b[at + <span class="number">1</span>]]);
-<a href=#76 id=76 data-nosnippet>76</a>        <span class="prelude-val">Some</span>(<span class="self">Self </span>{
-<a href=#77 id=77 data-nosnippet>77</a>            proto: b[<span class="number">0</span>],
-<a href=#78 id=78 data-nosnippet>78</a>            state: b[<span class="number">1</span>],
-<a href=#79 id=79 data-nosnippet>79</a>            flags: b[<span class="number">2</span>],
-<a href=#80 id=80 data-nosnippet>80</a>            local_addr: [b[<span class="number">4</span>], b[<span class="number">5</span>], b[<span class="number">6</span>], b[<span class="number">7</span>]],
-<a href=#81 id=81 data-nosnippet>81</a>            local_port: u16_at(<span class="number">8</span>),
-<a href=#82 id=82 data-nosnippet>82</a>            remote_addr: [b[<span class="number">10</span>], b[<span class="number">11</span>], b[<span class="number">12</span>], b[<span class="number">13</span>]],
-<a href=#83 id=83 data-nosnippet>83</a>            remote_port: u16_at(<span class="number">14</span>),
-<a href=#84 id=84 data-nosnippet>84</a>            recv_queue: u16_at(<span class="number">16</span>),
-<a href=#85 id=85 data-nosnippet>85</a>            send_queue: u16_at(<span class="number">18</span>),
-<a href=#86 id=86 data-nosnippet>86</a>        })
-<a href=#87 id=87 data-nosnippet>87</a>    }
-<a href=#88 id=88 data-nosnippet>88</a>}
-<a href=#89 id=89 data-nosnippet>89</a>
-<a href=#90 id=90 data-nosnippet>90</a><span class="doccomment">/// The request for the page after socket id `after`.
-<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">pub fn </span>encode_request(after: u32) -&gt; [u8; REQUEST_LEN] {
-<a href=#92 id=92 data-nosnippet>92</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; REQUEST_LEN];
-<a href=#93 id=93 data-nosnippet>93</a>    out[<span class="number">0</span>] = OP_LIST;
-<a href=#94 id=94 data-nosnippet>94</a>    out[<span class="number">1</span>..].copy_from_slice(<span class="kw-2">&amp;</span>after.to_le_bytes());
-<a href=#95 id=95 data-nosnippet>95</a>    out
-<a href=#96 id=96 data-nosnippet>96</a>}
-<a href=#97 id=97 data-nosnippet>97</a>
-<a href=#98 id=98 data-nosnippet>98</a><span class="doccomment">/// Whether `request` is a listing request (whatever its length).
-<a href=#99 id=99 data-nosnippet>99</a></span><span class="kw">pub fn </span>is_list(request: <span class="kw-2">&amp;</span>[u8]) -&gt; bool {
-<a href=#100 id=100 data-nosnippet>100</a>    request.first() == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>OP_LIST)
+<a href=#54 id=54 data-nosnippet>54</a>    <span class="kw">pub </span>owner_cell: u64,
+<a href=#55 id=55 data-nosnippet>55</a>}
+<a href=#56 id=56 data-nosnippet>56</a>
+<a href=#57 id=57 data-nosnippet>57</a><span class="kw">impl </span>Record {
+<a href=#58 id=58 data-nosnippet>58</a>    <span class="doccomment">/// The record's wire bytes.
+<a href=#59 id=59 data-nosnippet>59</a>    </span><span class="kw">pub fn </span>encode(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; [u8; RECORD_LEN] {
+<a href=#60 id=60 data-nosnippet>60</a>        <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; RECORD_LEN];
+<a href=#61 id=61 data-nosnippet>61</a>        out[<span class="number">0</span>] = <span class="self">self</span>.proto;
+<a href=#62 id=62 data-nosnippet>62</a>        out[<span class="number">1</span>] = <span class="self">self</span>.state;
+<a href=#63 id=63 data-nosnippet>63</a>        out[<span class="number">2</span>] = <span class="self">self</span>.flags;
+<a href=#64 id=64 data-nosnippet>64</a>        out[<span class="number">4</span>..<span class="number">8</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.local_addr);
+<a href=#65 id=65 data-nosnippet>65</a>        out[<span class="number">8</span>..<span class="number">10</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.local_port.to_le_bytes());
+<a href=#66 id=66 data-nosnippet>66</a>        out[<span class="number">10</span>..<span class="number">14</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.remote_addr);
+<a href=#67 id=67 data-nosnippet>67</a>        out[<span class="number">14</span>..<span class="number">16</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.remote_port.to_le_bytes());
+<a href=#68 id=68 data-nosnippet>68</a>        out[<span class="number">16</span>..<span class="number">18</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.recv_queue.to_le_bytes());
+<a href=#69 id=69 data-nosnippet>69</a>        out[<span class="number">18</span>..<span class="number">20</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.send_queue.to_le_bytes());
+<a href=#70 id=70 data-nosnippet>70</a>        out[<span class="number">20</span>..<span class="number">28</span>].copy_from_slice(<span class="kw-2">&amp;</span><span class="self">self</span>.owner_cell.to_le_bytes());
+<a href=#71 id=71 data-nosnippet>71</a>        out
+<a href=#72 id=72 data-nosnippet>72</a>    }
+<a href=#73 id=73 data-nosnippet>73</a>
+<a href=#74 id=74 data-nosnippet>74</a>    <span class="doccomment">/// `None` for a short buffer.
+<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">pub fn </span>decode(bytes: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
+<a href=#76 id=76 data-nosnippet>76</a>        <span class="kw">let </span>b = bytes.get(..RECORD_LEN)<span class="question-mark">?</span>;
+<a href=#77 id=77 data-nosnippet>77</a>        <span class="kw">let </span>u16_at = |at: usize| u16::from_le_bytes([b[at], b[at + <span class="number">1</span>]]);
+<a href=#78 id=78 data-nosnippet>78</a>        <span class="prelude-val">Some</span>(<span class="self">Self </span>{
+<a href=#79 id=79 data-nosnippet>79</a>            proto: b[<span class="number">0</span>],
+<a href=#80 id=80 data-nosnippet>80</a>            state: b[<span class="number">1</span>],
+<a href=#81 id=81 data-nosnippet>81</a>            flags: b[<span class="number">2</span>],
+<a href=#82 id=82 data-nosnippet>82</a>            local_addr: [b[<span class="number">4</span>], b[<span class="number">5</span>], b[<span class="number">6</span>], b[<span class="number">7</span>]],
+<a href=#83 id=83 data-nosnippet>83</a>            local_port: u16_at(<span class="number">8</span>),
+<a href=#84 id=84 data-nosnippet>84</a>            remote_addr: [b[<span class="number">10</span>], b[<span class="number">11</span>], b[<span class="number">12</span>], b[<span class="number">13</span>]],
+<a href=#85 id=85 data-nosnippet>85</a>            remote_port: u16_at(<span class="number">14</span>),
+<a href=#86 id=86 data-nosnippet>86</a>            recv_queue: u16_at(<span class="number">16</span>),
+<a href=#87 id=87 data-nosnippet>87</a>            send_queue: u16_at(<span class="number">18</span>),
+<a href=#88 id=88 data-nosnippet>88</a>            owner_cell: u64::from_le_bytes([
+<a href=#89 id=89 data-nosnippet>89</a>                b[<span class="number">20</span>], b[<span class="number">21</span>], b[<span class="number">22</span>], b[<span class="number">23</span>], b[<span class="number">24</span>], b[<span class="number">25</span>], b[<span class="number">26</span>], b[<span class="number">27</span>],
+<a href=#90 id=90 data-nosnippet>90</a>            ]),
+<a href=#91 id=91 data-nosnippet>91</a>        })
+<a href=#92 id=92 data-nosnippet>92</a>    }
+<a href=#93 id=93 data-nosnippet>93</a>}
+<a href=#94 id=94 data-nosnippet>94</a>
+<a href=#95 id=95 data-nosnippet>95</a><span class="doccomment">/// The request for the page after socket id `after`.
+<a href=#96 id=96 data-nosnippet>96</a></span><span class="kw">pub fn </span>encode_request(after: u32) -&gt; [u8; REQUEST_LEN] {
+<a href=#97 id=97 data-nosnippet>97</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; REQUEST_LEN];
+<a href=#98 id=98 data-nosnippet>98</a>    out[<span class="number">0</span>] = OP_LIST;
+<a href=#99 id=99 data-nosnippet>99</a>    out[<span class="number">1</span>..].copy_from_slice(<span class="kw-2">&amp;</span>after.to_le_bytes());
+<a href=#100 id=100 data-nosnippet>100</a>    out
 <a href=#101 id=101 data-nosnippet>101</a>}
 <a href=#102 id=102 data-nosnippet>102</a>
-<a href=#103 id=103 data-nosnippet>103</a><span class="doccomment">/// The `after` of a listing request; `None` for another opcode, a request
-<a href=#104 id=104 data-nosnippet>104</a>/// shorter than [`REQUEST_LEN`] or one with a nonzero byte past it. Raw IPC
-<a href=#105 id=105 data-nosnippet>105</a>/// carries no byte count, so a service sees the zero-padded receive window.
-<a href=#106 id=106 data-nosnippet>106</a></span><span class="kw">pub fn </span>decode_request(request: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
-<a href=#107 id=107 data-nosnippet>107</a>    <span class="kw">if </span>request.len() &lt; REQUEST_LEN
-<a href=#108 id=108 data-nosnippet>108</a>        || !is_list(request)
-<a href=#109 id=109 data-nosnippet>109</a>        || request[REQUEST_LEN..].iter().any(|<span class="kw-2">&amp;</span>b| b != <span class="number">0</span>)
-<a href=#110 id=110 data-nosnippet>110</a>    {
-<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#112 id=112 data-nosnippet>112</a>    }
-<a href=#113 id=113 data-nosnippet>113</a>    <span class="prelude-val">Some</span>(u32::from_le_bytes([
-<a href=#114 id=114 data-nosnippet>114</a>        request[<span class="number">1</span>], request[<span class="number">2</span>], request[<span class="number">3</span>], request[<span class="number">4</span>],
-<a href=#115 id=115 data-nosnippet>115</a>    ]))
-<a href=#116 id=116 data-nosnippet>116</a>}
-<a href=#117 id=117 data-nosnippet>117</a>
-<a href=#118 id=118 data-nosnippet>118</a><span class="doccomment">/// Append the page header; records follow with [`Record::encode`].
-<a href=#119 id=119 data-nosnippet>119</a></span><span class="kw">pub fn </span>page_header(next: u32, count: u8) -&gt; [u8; HEADER_LEN] {
-<a href=#120 id=120 data-nosnippet>120</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; HEADER_LEN];
-<a href=#121 id=121 data-nosnippet>121</a>    out[..<span class="number">4</span>].copy_from_slice(<span class="kw-2">&amp;</span>next.to_le_bytes());
-<a href=#122 id=122 data-nosnippet>122</a>    out[<span class="number">4</span>] = count;
-<a href=#123 id=123 data-nosnippet>123</a>    out
-<a href=#124 id=124 data-nosnippet>124</a>}
-<a href=#125 id=125 data-nosnippet>125</a>
-<a href=#126 id=126 data-nosnippet>126</a><span class="doccomment">/// `(next, records)` of a page; `None` when the header is short, `count`
-<a href=#127 id=127 data-nosnippet>127</a>/// exceeds [`PAGE_RECORDS`] or the records do not fill exactly `count` slots.
-<a href=#128 id=128 data-nosnippet>128</a></span><span class="kw">pub fn </span>decode_page(page: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, <span class="kw">impl </span>Iterator&lt;Item = Record&gt; + <span class="lifetime">'_</span>)&gt; {
-<a href=#129 id=129 data-nosnippet>129</a>    <span class="kw">let </span>header = page.get(..HEADER_LEN)<span class="question-mark">?</span>;
-<a href=#130 id=130 data-nosnippet>130</a>    <span class="kw">let </span>next = u32::from_le_bytes([header[<span class="number">0</span>], header[<span class="number">1</span>], header[<span class="number">2</span>], header[<span class="number">3</span>]]);
-<a href=#131 id=131 data-nosnippet>131</a>    <span class="kw">let </span>count = header[<span class="number">4</span>] <span class="kw">as </span>usize;
-<a href=#132 id=132 data-nosnippet>132</a>    <span class="kw">let </span>body = <span class="kw-2">&amp;</span>page[HEADER_LEN..];
-<a href=#133 id=133 data-nosnippet>133</a>    <span class="kw">if </span>count &gt; PAGE_RECORDS || body.len() != count * RECORD_LEN {
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#135 id=135 data-nosnippet>135</a>    }
-<a href=#136 id=136 data-nosnippet>136</a>    <span class="prelude-val">Some</span>((
-<a href=#137 id=137 data-nosnippet>137</a>        next,
-<a href=#138 id=138 data-nosnippet>138</a>        body.as_chunks::&lt;RECORD_LEN&gt;()
-<a href=#139 id=139 data-nosnippet>139</a>            .<span class="number">0
-<a href=#140 id=140 data-nosnippet>140</a>            </span>.iter()
-<a href=#141 id=141 data-nosnippet>141</a>            .filter_map(|chunk| Record::decode(chunk)),
-<a href=#142 id=142 data-nosnippet>142</a>    ))
-<a href=#143 id=143 data-nosnippet>143</a>}
-<a href=#144 id=144 data-nosnippet>144</a>
-<a href=#145 id=145 data-nosnippet>145</a><span class="attr">#[cfg(test)]
-<a href=#146 id=146 data-nosnippet>146</a></span><span class="kw">mod </span>tests {
-<a href=#147 id=147 data-nosnippet>147</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#148 id=148 data-nosnippet>148</a>
-<a href=#149 id=149 data-nosnippet>149</a>    <span class="attr">#[test]
-<a href=#150 id=150 data-nosnippet>150</a>    </span><span class="kw">fn </span>records_and_pages_round_trip() {
-<a href=#151 id=151 data-nosnippet>151</a>        <span class="kw">let </span>record = Record {
-<a href=#152 id=152 data-nosnippet>152</a>            proto: PROTO_TCP,
-<a href=#153 id=153 data-nosnippet>153</a>            state: <span class="number">0x03</span>,
-<a href=#154 id=154 data-nosnippet>154</a>            flags: FLAG_OWN,
-<a href=#155 id=155 data-nosnippet>155</a>            local_addr: [<span class="number">10</span>, <span class="number">0</span>, <span class="number">2</span>, <span class="number">15</span>],
-<a href=#156 id=156 data-nosnippet>156</a>            local_port: <span class="number">22</span>,
-<a href=#157 id=157 data-nosnippet>157</a>            remote_addr: [<span class="number">10</span>, <span class="number">0</span>, <span class="number">2</span>, <span class="number">2</span>],
-<a href=#158 id=158 data-nosnippet>158</a>            remote_port: <span class="number">51000</span>,
-<a href=#159 id=159 data-nosnippet>159</a>            recv_queue: <span class="number">7</span>,
-<a href=#160 id=160 data-nosnippet>160</a>            send_queue: <span class="number">4096</span>,
-<a href=#161 id=161 data-nosnippet>161</a>        };
-<a href=#162 id=162 data-nosnippet>162</a>        <span class="macro">assert_eq!</span>(Record::decode(<span class="kw-2">&amp;</span>record.encode()), <span class="prelude-val">Some</span>(record));
-<a href=#163 id=163 data-nosnippet>163</a>        <span class="kw">let </span><span class="kw-2">mut </span>page = page_header(<span class="number">9</span>, <span class="number">2</span>).to_vec();
-<a href=#164 id=164 data-nosnippet>164</a>        page.extend_from_slice(<span class="kw-2">&amp;</span>record.encode());
-<a href=#165 id=165 data-nosnippet>165</a>        page.extend_from_slice(<span class="kw-2">&amp;</span>Record::default().encode());
-<a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let </span>(next, records) = decode_page(<span class="kw-2">&amp;</span>page).expect(<span class="string">"page"</span>);
-<a href=#167 id=167 data-nosnippet>167</a>        <span class="macro">assert_eq!</span>(next, <span class="number">9</span>);
-<a href=#168 id=168 data-nosnippet>168</a>        <span class="macro">assert_eq!</span>(
-<a href=#169 id=169 data-nosnippet>169</a>            records.collect::&lt;alloc::vec::Vec&lt;<span class="kw">_</span>&gt;&gt;(),
-<a href=#170 id=170 data-nosnippet>170</a>            [record, Record::default()]
-<a href=#171 id=171 data-nosnippet>171</a>        );
-<a href=#172 id=172 data-nosnippet>172</a>    }
-<a href=#173 id=173 data-nosnippet>173</a>
-<a href=#174 id=174 data-nosnippet>174</a>    <span class="attr">#[test]
-<a href=#175 id=175 data-nosnippet>175</a>    </span><span class="kw">fn </span>malformed_requests_and_pages_are_refused() {
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="macro">assert_eq!</span>(decode_request(<span class="kw-2">&amp;</span>encode_request(<span class="number">77</span>)), <span class="prelude-val">Some</span>(<span class="number">77</span>));
-<a href=#177 id=177 data-nosnippet>177</a>        <span class="macro">assert_eq!</span>(decode_request(<span class="kw-2">&amp;</span>[OP_LIST, <span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>]), <span class="prelude-val">None</span>, <span class="string">"short"</span>);
-<a href=#178 id=178 data-nosnippet>178</a>        <span class="macro">assert_eq!</span>(
-<a href=#179 id=179 data-nosnippet>179</a>            decode_request(<span class="kw-2">&amp;</span>[OP_LIST, <span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>]),
-<a href=#180 id=180 data-nosnippet>180</a>            <span class="prelude-val">Some</span>(<span class="number">1</span>),
-<a href=#181 id=181 data-nosnippet>181</a>            <span class="string">"zero-padded window"
-<a href=#182 id=182 data-nosnippet>182</a>        </span>);
-<a href=#183 id=183 data-nosnippet>183</a>        <span class="macro">assert_eq!</span>(
-<a href=#184 id=184 data-nosnippet>184</a>            decode_request(<span class="kw-2">&amp;</span>[OP_LIST, <span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">9</span>]),
-<a href=#185 id=185 data-nosnippet>185</a>            <span class="prelude-val">None</span>,
-<a href=#186 id=186 data-nosnippet>186</a>            <span class="string">"trailing bytes"
-<a href=#187 id=187 data-nosnippet>187</a>        </span>);
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="macro">assert_eq!</span>(decode_request(<span class="kw-2">&amp;</span>[<span class="number">0x41</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>]), <span class="prelude-val">None</span>);
-<a href=#189 id=189 data-nosnippet>189</a>        <span class="macro">assert!</span>(decode_page(<span class="kw-2">&amp;</span>[<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>]).is_none(), <span class="string">"short header"</span>);
-<a href=#190 id=190 data-nosnippet>190</a>        <span class="kw">let </span><span class="kw-2">mut </span>page = page_header(<span class="number">0</span>, <span class="number">1</span>).to_vec();
-<a href=#191 id=191 data-nosnippet>191</a>        page.extend_from_slice(<span class="kw-2">&amp;</span>[<span class="number">0</span>; RECORD_LEN - <span class="number">1</span>]);
-<a href=#192 id=192 data-nosnippet>192</a>        <span class="macro">assert!</span>(decode_page(<span class="kw-2">&amp;</span>page).is_none(), <span class="string">"short record"</span>);
-<a href=#193 id=193 data-nosnippet>193</a>        <span class="macro">assert!</span>(decode_page(<span class="kw-2">&amp;</span>page_header(<span class="number">0</span>, PAGE_RECORDS <span class="kw">as </span>u8 + <span class="number">1</span>)).is_none());
-<a href=#194 id=194 data-nosnippet>194</a>        <span class="macro">assert!</span>(PAGE_RECORDS * RECORD_LEN + HEADER_LEN + <span class="number">16 </span>&lt; <span class="kw">crate</span>::ipc::IPC_BUF_SIZE);
-<a href=#195 id=195 data-nosnippet>195</a>    }
-<a href=#196 id=196 data-nosnippet>196</a>
-<a href=#197 id=197 data-nosnippet>197</a>    <span class="attr">#[test]
-<a href=#198 id=198 data-nosnippet>198</a>    </span><span class="kw">fn </span>the_opcode_stays_off_every_other_net_request_byte() {
-<a href=#199 id=199 data-nosnippet>199</a>        <span class="comment">// Typed requests end at 0x14; raw TLS uses 0x15 and 0x30-0x32; L2 batches 0x40-0x41.
-<a href=#200 id=200 data-nosnippet>200</a>        </span><span class="kw">for </span>byte <span class="kw">in </span>(<span class="number">0</span>..=<span class="number">0x15</span>).chain(<span class="number">0x30</span>..=<span class="number">0x32</span>).chain(<span class="number">0x40</span>..=<span class="number">0x41</span>) {
-<a href=#201 id=201 data-nosnippet>201</a>            <span class="macro">assert!</span>(!is_list(<span class="kw-2">&amp;</span>[byte]), <span class="string">"{byte:#x}"</span>);
-<a href=#202 id=202 data-nosnippet>202</a>        }
-<a href=#203 id=203 data-nosnippet>203</a>        <span class="macro">assert!</span>(!<span class="kw">crate</span>::l2_batch::is_batch(<span class="kw-2">&amp;</span>[OP_LIST]));
-<a href=#204 id=204 data-nosnippet>204</a>    }
-<a href=#205 id=205 data-nosnippet>205</a>}
+<a href=#103 id=103 data-nosnippet>103</a><span class="doccomment">/// Whether `request` is a listing request (whatever its length).
+<a href=#104 id=104 data-nosnippet>104</a></span><span class="kw">pub fn </span>is_list(request: <span class="kw-2">&amp;</span>[u8]) -&gt; bool {
+<a href=#105 id=105 data-nosnippet>105</a>    request.first() == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>OP_LIST)
+<a href=#106 id=106 data-nosnippet>106</a>}
+<a href=#107 id=107 data-nosnippet>107</a>
+<a href=#108 id=108 data-nosnippet>108</a><span class="doccomment">/// The `after` of a listing request; `None` for another opcode, a request
+<a href=#109 id=109 data-nosnippet>109</a>/// shorter than [`REQUEST_LEN`] or one with a nonzero byte past it. Raw IPC
+<a href=#110 id=110 data-nosnippet>110</a>/// carries no byte count, so a service sees the zero-padded receive window.
+<a href=#111 id=111 data-nosnippet>111</a></span><span class="kw">pub fn </span>decode_request(request: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
+<a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">if </span>request.len() &lt; REQUEST_LEN
+<a href=#113 id=113 data-nosnippet>113</a>        || !is_list(request)
+<a href=#114 id=114 data-nosnippet>114</a>        || request[REQUEST_LEN..].iter().any(|<span class="kw-2">&amp;</span>b| b != <span class="number">0</span>)
+<a href=#115 id=115 data-nosnippet>115</a>    {
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#117 id=117 data-nosnippet>117</a>    }
+<a href=#118 id=118 data-nosnippet>118</a>    <span class="prelude-val">Some</span>(u32::from_le_bytes([
+<a href=#119 id=119 data-nosnippet>119</a>        request[<span class="number">1</span>], request[<span class="number">2</span>], request[<span class="number">3</span>], request[<span class="number">4</span>],
+<a href=#120 id=120 data-nosnippet>120</a>    ]))
+<a href=#121 id=121 data-nosnippet>121</a>}
+<a href=#122 id=122 data-nosnippet>122</a>
+<a href=#123 id=123 data-nosnippet>123</a><span class="doccomment">/// Append the page header; records follow with [`Record::encode`].
+<a href=#124 id=124 data-nosnippet>124</a></span><span class="kw">pub fn </span>page_header(next: u32, count: u8) -&gt; [u8; HEADER_LEN] {
+<a href=#125 id=125 data-nosnippet>125</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = [<span class="number">0u8</span>; HEADER_LEN];
+<a href=#126 id=126 data-nosnippet>126</a>    out[..<span class="number">4</span>].copy_from_slice(<span class="kw-2">&amp;</span>next.to_le_bytes());
+<a href=#127 id=127 data-nosnippet>127</a>    out[<span class="number">4</span>] = count;
+<a href=#128 id=128 data-nosnippet>128</a>    out
+<a href=#129 id=129 data-nosnippet>129</a>}
+<a href=#130 id=130 data-nosnippet>130</a>
+<a href=#131 id=131 data-nosnippet>131</a><span class="doccomment">/// `(next, records)` of a page; `None` when the header is short, `count`
+<a href=#132 id=132 data-nosnippet>132</a>/// exceeds [`PAGE_RECORDS`] or the records do not fill exactly `count` slots.
+<a href=#133 id=133 data-nosnippet>133</a></span><span class="kw">pub fn </span>decode_page(page: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, <span class="kw">impl </span>Iterator&lt;Item = Record&gt; + <span class="lifetime">'_</span>)&gt; {
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">let </span>header = page.get(..HEADER_LEN)<span class="question-mark">?</span>;
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">let </span>next = u32::from_le_bytes([header[<span class="number">0</span>], header[<span class="number">1</span>], header[<span class="number">2</span>], header[<span class="number">3</span>]]);
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="kw">let </span>count = header[<span class="number">4</span>] <span class="kw">as </span>usize;
+<a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">let </span>body = <span class="kw-2">&amp;</span>page[HEADER_LEN..];
+<a href=#138 id=138 data-nosnippet>138</a>    <span class="kw">if </span>count &gt; PAGE_RECORDS || body.len() != count * RECORD_LEN {
+<a href=#139 id=139 data-nosnippet>139</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#140 id=140 data-nosnippet>140</a>    }
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="prelude-val">Some</span>((
+<a href=#142 id=142 data-nosnippet>142</a>        next,
+<a href=#143 id=143 data-nosnippet>143</a>        body.as_chunks::&lt;RECORD_LEN&gt;()
+<a href=#144 id=144 data-nosnippet>144</a>            .<span class="number">0
+<a href=#145 id=145 data-nosnippet>145</a>            </span>.iter()
+<a href=#146 id=146 data-nosnippet>146</a>            .filter_map(|chunk| Record::decode(chunk)),
+<a href=#147 id=147 data-nosnippet>147</a>    ))
+<a href=#148 id=148 data-nosnippet>148</a>}
+<a href=#149 id=149 data-nosnippet>149</a>
+<a href=#150 id=150 data-nosnippet>150</a><span class="attr">#[cfg(test)]
+<a href=#151 id=151 data-nosnippet>151</a></span><span class="kw">mod </span>tests {
+<a href=#152 id=152 data-nosnippet>152</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="attr">#[test]
+<a href=#155 id=155 data-nosnippet>155</a>    </span><span class="kw">fn </span>records_and_pages_round_trip() {
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">let </span>record = Record {
+<a href=#157 id=157 data-nosnippet>157</a>            proto: PROTO_TCP,
+<a href=#158 id=158 data-nosnippet>158</a>            state: <span class="number">0x03</span>,
+<a href=#159 id=159 data-nosnippet>159</a>            flags: FLAG_OWN,
+<a href=#160 id=160 data-nosnippet>160</a>            local_addr: [<span class="number">10</span>, <span class="number">0</span>, <span class="number">2</span>, <span class="number">15</span>],
+<a href=#161 id=161 data-nosnippet>161</a>            local_port: <span class="number">22</span>,
+<a href=#162 id=162 data-nosnippet>162</a>            remote_addr: [<span class="number">10</span>, <span class="number">0</span>, <span class="number">2</span>, <span class="number">2</span>],
+<a href=#163 id=163 data-nosnippet>163</a>            remote_port: <span class="number">51000</span>,
+<a href=#164 id=164 data-nosnippet>164</a>            recv_queue: <span class="number">7</span>,
+<a href=#165 id=165 data-nosnippet>165</a>            send_queue: <span class="number">4096</span>,
+<a href=#166 id=166 data-nosnippet>166</a>            owner_cell: <span class="number">0x0102_0304_0506_0708</span>,
+<a href=#167 id=167 data-nosnippet>167</a>        };
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="macro">assert_eq!</span>(Record::decode(<span class="kw-2">&amp;</span>record.encode()), <span class="prelude-val">Some</span>(record));
+<a href=#169 id=169 data-nosnippet>169</a>        <span class="kw">let </span><span class="kw-2">mut </span>page = page_header(<span class="number">9</span>, <span class="number">2</span>).to_vec();
+<a href=#170 id=170 data-nosnippet>170</a>        page.extend_from_slice(<span class="kw-2">&amp;</span>record.encode());
+<a href=#171 id=171 data-nosnippet>171</a>        page.extend_from_slice(<span class="kw-2">&amp;</span>Record::default().encode());
+<a href=#172 id=172 data-nosnippet>172</a>        <span class="kw">let </span>(next, records) = decode_page(<span class="kw-2">&amp;</span>page).expect(<span class="string">"page"</span>);
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="macro">assert_eq!</span>(next, <span class="number">9</span>);
+<a href=#174 id=174 data-nosnippet>174</a>        <span class="macro">assert_eq!</span>(
+<a href=#175 id=175 data-nosnippet>175</a>            records.collect::&lt;alloc::vec::Vec&lt;<span class="kw">_</span>&gt;&gt;(),
+<a href=#176 id=176 data-nosnippet>176</a>            [record, Record::default()]
+<a href=#177 id=177 data-nosnippet>177</a>        );
+<a href=#178 id=178 data-nosnippet>178</a>    }
+<a href=#179 id=179 data-nosnippet>179</a>
+<a href=#180 id=180 data-nosnippet>180</a>    <span class="attr">#[test]
+<a href=#181 id=181 data-nosnippet>181</a>    </span><span class="kw">fn </span>malformed_requests_and_pages_are_refused() {
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="macro">assert_eq!</span>(decode_request(<span class="kw-2">&amp;</span>encode_request(<span class="number">77</span>)), <span class="prelude-val">Some</span>(<span class="number">77</span>));
+<a href=#183 id=183 data-nosnippet>183</a>        <span class="macro">assert_eq!</span>(decode_request(<span class="kw-2">&amp;</span>[OP_LIST, <span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>]), <span class="prelude-val">None</span>, <span class="string">"short"</span>);
+<a href=#184 id=184 data-nosnippet>184</a>        <span class="macro">assert_eq!</span>(
+<a href=#185 id=185 data-nosnippet>185</a>            decode_request(<span class="kw-2">&amp;</span>[OP_LIST, <span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>]),
+<a href=#186 id=186 data-nosnippet>186</a>            <span class="prelude-val">Some</span>(<span class="number">1</span>),
+<a href=#187 id=187 data-nosnippet>187</a>            <span class="string">"zero-padded window"
+<a href=#188 id=188 data-nosnippet>188</a>        </span>);
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="macro">assert_eq!</span>(
+<a href=#190 id=190 data-nosnippet>190</a>            decode_request(<span class="kw-2">&amp;</span>[OP_LIST, <span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">9</span>]),
+<a href=#191 id=191 data-nosnippet>191</a>            <span class="prelude-val">None</span>,
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="string">"trailing bytes"
+<a href=#193 id=193 data-nosnippet>193</a>        </span>);
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="macro">assert_eq!</span>(decode_request(<span class="kw-2">&amp;</span>[<span class="number">0x41</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>]), <span class="prelude-val">None</span>);
+<a href=#195 id=195 data-nosnippet>195</a>        <span class="macro">assert!</span>(decode_page(<span class="kw-2">&amp;</span>[<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>]).is_none(), <span class="string">"short header"</span>);
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">let </span><span class="kw-2">mut </span>page = page_header(<span class="number">0</span>, <span class="number">1</span>).to_vec();
+<a href=#197 id=197 data-nosnippet>197</a>        page.extend_from_slice(<span class="kw-2">&amp;</span>[<span class="number">0</span>; RECORD_LEN - <span class="number">1</span>]);
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="macro">assert!</span>(decode_page(<span class="kw-2">&amp;</span>page).is_none(), <span class="string">"short record"</span>);
+<a href=#199 id=199 data-nosnippet>199</a>        <span class="macro">assert!</span>(decode_page(<span class="kw-2">&amp;</span>page_header(<span class="number">0</span>, PAGE_RECORDS <span class="kw">as </span>u8 + <span class="number">1</span>)).is_none());
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="macro">assert!</span>(PAGE_RECORDS * RECORD_LEN + HEADER_LEN + <span class="number">16 </span>&lt; <span class="kw">crate</span>::ipc::IPC_BUF_SIZE);
+<a href=#201 id=201 data-nosnippet>201</a>    }
+<a href=#202 id=202 data-nosnippet>202</a>
+<a href=#203 id=203 data-nosnippet>203</a>    <span class="attr">#[test]
+<a href=#204 id=204 data-nosnippet>204</a>    </span><span class="kw">fn </span>the_opcode_stays_off_every_other_net_request_byte() {
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="comment">// Typed requests end at 0x14; raw TLS uses 0x15 and 0x30-0x32; L2 batches 0x40-0x41.
+<a href=#206 id=206 data-nosnippet>206</a>        </span><span class="kw">for </span>byte <span class="kw">in </span>(<span class="number">0</span>..=<span class="number">0x15</span>).chain(<span class="number">0x30</span>..=<span class="number">0x32</span>).chain(<span class="number">0x40</span>..=<span class="number">0x41</span>) {
+<a href=#207 id=207 data-nosnippet>207</a>            <span class="macro">assert!</span>(!is_list(<span class="kw-2">&amp;</span>[byte]), <span class="string">"{byte:#x}"</span>);
+<a href=#208 id=208 data-nosnippet>208</a>        }
+<a href=#209 id=209 data-nosnippet>209</a>        <span class="macro">assert!</span>(!<span class="kw">crate</span>::l2_batch::is_batch(<span class="kw-2">&amp;</span>[OP_LIST]));
+<a href=#210 id=210 data-nosnippet>210</a>    }
+<a href=#211 id=211 data-nosnippet>211</a>}
 </code></pre></div></section></main></body></html>
