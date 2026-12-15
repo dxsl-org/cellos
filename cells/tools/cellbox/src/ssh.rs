@@ -10,6 +10,11 @@
 //! session and captures the answer; this client only begins the confirmation and polls
 //! KMS for the stored result, never reading the answer. Nothing beyond KEX is sent before
 //! the key is trusted.
+
+// reason: the shell_test image never runs the ssh child entry (`main` gates it), so
+// the client half has no caller there; only the shell-side argv checks are used.
+#![cfg_attr(feature = "shell_test", allow(dead_code))]
+
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

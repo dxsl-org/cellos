@@ -11,7 +11,6 @@
 
 use crate::jobs::Jobs;
 use core::sync::atomic::{AtomicU32, Ordering};
-use ostd::service::provider_tid;
 
 const VFS_SVC: u16 = abi::syscall::service::VFS;
 
@@ -1387,13 +1386,14 @@ impl text_engine::pipeline::RowSource for EndlessRows {
     }
 }
 
-fn endless(
-    fail_at: Option<u64>,
-) -> (
+/// An endless row source plus its pull and close counters.
+type EndlessSource = (
     alloc::boxed::Box<dyn text_engine::pipeline::RowSource>,
     alloc::rc::Rc<core::cell::Cell<u64>>,
     alloc::rc::Rc<core::cell::Cell<u32>>,
-) {
+);
+
+fn endless(fail_at: Option<u64>) -> EndlessSource {
     let pulled = alloc::rc::Rc::new(core::cell::Cell::new(0));
     let closed = alloc::rc::Rc::new(core::cell::Cell::new(0));
     let source = EndlessRows {

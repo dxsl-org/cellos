@@ -690,6 +690,7 @@ pub fn cmd_kill(args: &[String]) -> i32 {
 
 /// Stop and reap every background job (the session is ending). Bounded: each child's
 /// terminal record is awaited at most once after its Operation was cancelled.
+#[cfg(not(feature = "shell_test"))] // reason: only `executor::close_session` ends a session
 pub fn shutdown() {
     let mut jobs = core::mem::take(&mut *JOBS.lock());
     for job in jobs.iter_mut() {

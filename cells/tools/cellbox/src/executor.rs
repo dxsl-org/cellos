@@ -105,6 +105,7 @@ fn write_sink(session: &mut TerminalSession, sink: Sink, bytes: &[u8]) -> Result
     }
 }
 
+#[cfg(not(feature = "shell_test"))]
 pub fn start_serial_session() -> Result<(), Status> {
     let session = TerminalSession::create_serial(24, 80)?;
     *SERIAL_SESSION.lock() = Some(session);
@@ -122,6 +123,7 @@ pub fn start_frontend_session(session: TerminalSession, output: FrontendOutput, 
 }
 
 /// End the terminal session this shell controls (serial or frontend).
+#[cfg(not(feature = "shell_test"))]
 pub fn close_session() -> Result<(), Status> {
     // Background jobs live under the session Operation: stop and reap them first.
     crate::bgjobs::shutdown();
@@ -952,6 +954,7 @@ pub fn terminal_read_line(prompt: &str, history: &[String]) -> Result<Option<Str
 /// line is the first bracketed paste of the session's input, at most `max` bytes. Text
 /// and keys before it are ignored; `Ok(None)` on end of input or Ctrl-C before the paste
 /// completed, `Err(Status::QuotaExceeded)` for a longer paste.
+#[cfg(not(feature = "shell_test"))]
 pub fn terminal_read_paste(max: usize) -> Result<Option<String>, Status> {
     let mut line = String::new();
     let mut inside = false;

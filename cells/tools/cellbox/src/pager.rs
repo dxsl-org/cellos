@@ -42,6 +42,7 @@ pub const SESSION_LOST: i32 = 125;
 static PASSTHROUGH: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// Make every later pager call copy its input through.
+#[cfg(not(feature = "shell_test"))] // reason: only the `sh -c`/`sh -s` entry in `main` sets it
 pub fn set_passthrough() {
     PASSTHROUGH.store(true, core::sync::atomic::Ordering::Relaxed);
 }
