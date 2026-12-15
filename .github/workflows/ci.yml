@@ -21,10 +21,14 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch/PR supersedes the running pipeline.
+# A newer push to a PR supersedes its running pipeline. On main a run is never
+# cancelled: with one self-hosted runner a full pipeline takes over an hour, and
+# frequent submodule bumps (gui) cancelled every run before the QEMU lanes
+# finished. Runs queue instead; GitHub keeps one pending run per group, so a
+# burst of pushes still collapses into the newest one.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Runner selection (repository variable CI_SELF_HOSTED, Settings -> Variables):
 #   "true"  every job runs on the self-hosted `cellos-ci` runner (no hosted
