@@ -26,13 +26,14 @@ const MENU_MAXIMIZE: (u32, u32) = (140, 97);
 const MENU_CLOSE: (u32, u32) = (140, 162);
 const MAXIMIZED_MENU_ICON: (u32, u32) = (14, 13);
 const MAXIMIZED_MENU_RESTORE: (u32, u32) = (60, 45);
-// Inside the button's padding, just in from its bottom-left focus border (the label
-// text starts a few pixels to the right). Maximized moves the button by (-79, -52).
-const MAXIMIZED_BUTTON_SAMPLE: (usize, usize) = (21, 97);
-const RESTORED_BUTTON_SAMPLE: (usize, usize) = (100, 149);
-// The default light theme's button fill, plain and hovered.
-const BUTTON_NORMAL: [u8; 3] = [230, 232, 238];
-const BUTTON_HOVER: [u8; 3] = [218, 222, 230];
+// Inside the button's left padding, clear of its 6px rounded corners and the label
+// text. Maximized moves the button by (-79, -52).
+const MAXIMIZED_BUTTON_SAMPLE: (usize, usize) = (21, 90);
+const RESTORED_BUTTON_SAMPLE: (usize, usize) = (100, 142);
+// Cellos apps draw in the Lipos design (lipos-cellos::design): its light button
+// fill, plain and hovered. The window background (#FBFBFC) matches neither.
+const BUTTON_NORMAL: [u8; 3] = [0xFF, 0xFF, 0xFF];
+const BUTTON_HOVER: [u8; 3] = [0xF4, 0xF4, 0xF6];
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
