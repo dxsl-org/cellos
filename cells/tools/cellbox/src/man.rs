@@ -224,6 +224,12 @@ pub const PAGES: &[Page] = &[
     p("mv", "move or rename files", "mv [-f|-i|-n] [-v] SOURCE... TARGET", &[
         "-n never replaces, -i asks (no answer without a terminal), -f replaces; -v names each move.",
     ]),
+    p("netstat", "list network sockets", "netstat [-tulanp]", &[
+        "Shows this Cell's sockets and every TCP listener: Proto, Recv-Q, Send-Q, local and foreign address, state, Owner (self or -).",
+        "-t TCP, -u UDP (both by default); -l listeners only; -a, -n, -p accepted (addresses are always numeric).",
+        "Other Cells' connections are listed only on a dev image (service-net built with dev-netstat-all).",
+        "Same as ss.",
+    ]),
     p("nl", "number lines", "nl [-b a|t|n] [-w N] [-s SEP] [-v N] [-i N] [FILE...]", &[
         "Default -b t: number non-empty lines, width 6, a tab after the number.",
     ]),
@@ -300,6 +306,9 @@ pub const PAGES: &[Page] = &[
     p("split", "split a file into pieces", "split [-l LINES | -b SIZE] [-d] [-a LEN] [FILE [PREFIX]]", &[
         "Writes PREFIXaa, PREFIXab... (default prefix x, 1000 lines each; -d numeric",
         "suffixes, -a suffix length, SIZE may end in K or M).",
+    ]),
+    p("ss", "list network sockets", "ss [-tulanp]", &[
+        "Same as netstat.",
     ]),
     p("ssh", "outbound SSH client", "ssh --user USER --auth password|publickey [--identity KEY_ID] [-p PORT] HOST [--command COMMAND]", &[]),
     p("stat", "show file status", "stat PATH...", &["Size, type and modification time (UTC; - when unknown)."]),

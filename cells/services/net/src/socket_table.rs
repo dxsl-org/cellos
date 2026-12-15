@@ -346,6 +346,26 @@ impl SocketTable {
     pub(crate) fn next_cap_for_test(&self) -> u64 {
         self.next_cap
     }
+
+    /// Caps above `after`, in cap order, with what a socket listing shows:
+    /// `(cap, handle, owner, listen port, is UDP)`.
+    pub fn entries_after(
+        &self,
+        after: u64,
+    ) -> impl Iterator<Item = (u64, SocketHandle, Option<SocketOwner>, Option<u16>, bool)> + '_
+    {
+        self.entries
+            .range((Bound::Excluded(after), Bound::Unbounded))
+            .map(|(&cap, &handle)| {
+                (
+                    cap,
+                    handle,
+                    self.owners.get(&cap).copied(),
+                    self.listen_ports.get(&cap).copied(),
+                    self.udp_caps.contains(&cap),
+                )
+            })
+    }
 }
 
 #[cfg(test)]

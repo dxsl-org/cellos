@@ -190,6 +190,8 @@ if [[ $BUILD_CELLS -eq 1 ]]; then
     rm -f "$REL/service-sshd"
     if [[ "${CELLOS_DEV_SSHD:-0}" == "1" ]]; then
         build_cells "sshd (dev, sftp)" -p service-sshd --features dev-sshd-sftp
+        # Dev image only: `netstat`/`ss` list every Cell's sockets (ABI record 41).
+        build_cells "net (dev, netstat-all)" -p service-net --features dev-netstat-all
     fi
     build_cells "app-bench" -p app-bench
     build_cells "app-net-tools" -p app-net-tools

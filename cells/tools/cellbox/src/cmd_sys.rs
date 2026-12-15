@@ -1,5 +1,5 @@
 //! System-information shell built-ins: pwd, uname, date, free, env, hostname, whoami,
-//! id, nproc.
+//! id, nproc, netstat.
 
 use ostd::prelude::*;
 use ostd::service::provider_tid;
@@ -254,8 +254,82 @@ pub fn cmd_blkio_test(_args: crate::text_engine::args::LegacyArgs<'_>) -> ViResu
 
 #[cfg(test)]
 mod tests {
-    use super::{id_line, sleep_delay_ns, sleep_status, validated_kib};
+    use super::{
+        id_line, netstat_filter, netstat_rows, sleep_delay_ns, sleep_status, validated_kib,
+    };
     use alloc::string::String;
+
+    fn args(list: &[&str]) -> alloc::vec::Vec<String> {
+        list.iter().map(|s| String::from(*s)).collect()
+    }
+
+    fn sockets() -> [wire::net_list::Record; 3] {
+        use wire::net_list::{Record, FLAG_OWN, PROTO_TCP, PROTO_UDP, STATE_UDP};
+        [
+            Record {
+                proto: PROTO_TCP,
+                state: 0x0A,
+                local_port: 22,
+                ..Record::default()
+            },
+            Record {
+                proto: PROTO_TCP,
+                state: 0x03,
+                flags: FLAG_OWN,
+                local_addr: [10, 0, 2, 15],
+                local_port: 49152,
+                remote_addr: [10, 0, 2, 2],
+                remote_port: 80,
+                recv_queue: 12,
+                ..Record::default()
+            },
+            Record {
+                proto: PROTO_UDP,
+                state: STATE_UDP,
+                flags: FLAG_OWN,
+                local_port: 5353,
+                ..Record::default()
+            },
+        ]
+    }
+
+    #[test]
+    fn netstat_lists_listeners_and_connections_with_the_owner() {
+        let rows = netstat_rows(&sockets(), netstat_filter(&[]).expect("no flags"));
+        assert_eq!(rows.len(), 4);
+        assert!(rows[0].starts_with("Proto Recv-Q Send-Q Local Address"));
+        assert!(rows[1].starts_with("tcp ") && rows[1].contains("0.0.0.0:22 "));
+        assert!(rows[1].contains("0.0.0.0:* ") && rows[1].contains("LISTEN"));
+        assert!(
+            rows[1].ends_with(" -"),
+            "another Cell's listener: {}",
+            rows[1]
+        );
+        assert!(rows[2].contains("10.0.2.15:49152") && rows[2].contains("10.0.2.2:80 "));
+        assert!(rows[2].contains("ESTABLISHED") && rows[2].ends_with(" self"));
+        assert!(rows[2].contains("    12 "), "Recv-Q: {}", rows[2]);
+        assert!(rows[3].starts_with("udp ") && rows[3].contains("0.0.0.0:5353"));
+    }
+
+    #[test]
+    fn netstat_flags_filter_like_linux() {
+        let pick = |flags: &[&str]| {
+            let filter = netstat_filter(&args(flags)).expect("flags");
+            netstat_rows(&sockets(), filter).len() - 1
+        };
+        assert_eq!(pick(&["-tlnp"]), 1, "tcp listeners only");
+        assert_eq!(pick(&["-t"]), 2);
+        assert_eq!(pick(&["-u", "-a"]), 1);
+        assert_eq!(
+            pick(&["-l"]),
+            2,
+            "tcp listener and the unconnected udp socket"
+        );
+        assert_eq!(pick(&["-tu", "-n"]), 3);
+        for bad in [&["-x"][..], &["--all"], &["-"], &["eth0"]] {
+            assert_eq!(netstat_filter(&args(bad)), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn id_prints_the_fixed_session_ids() {
@@ -355,6 +429,181 @@ pub fn cmd_ifconfig(_args: crate::text_engine::args::LegacyArgs<'_>) -> ViResult
         ));
     }
     Ok(())
+}
+
+// ─── netstat / ss ──────────────────────────────────────────────────────────────────────────
+
+/// What `netstat` prints: protocols and whether listeners, connections or both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NetstatFilter {
+    tcp: bool,
+    udp: bool,
+    listening: bool,
+    connected: bool,
+}
+
+const NETSTAT_USAGE: &str = "Usage: netstat [-tulanp]  (ss takes the same flags)";
+
+/// Linux flag letters: `-t`/`-u` pick protocols (both by default), `-l` only
+/// listeners, `-a` listeners and connections (the default here, since a dev
+/// shell mostly asks "what is listening"), `-n`/`-p` accepted: addresses are
+/// always numeric and the owner column is always shown.
+pub(crate) fn netstat_filter(args: &[alloc::string::String]) -> Option<NetstatFilter> {
+    let (mut tcp, mut udp, mut listen_only) = (false, false, false);
+    for arg in args {
+        let letters = arg
+            .strip_prefix('-')
+            .filter(|l| !l.is_empty() && !l.starts_with('-'))?;
+        for letter in letters.chars() {
+            match letter {
+                't' => tcp = true,
+                'u' => udp = true,
+                'l' => listen_only = true,
+                'a' | 'n' | 'p' => {}
+                _ => return None,
+            }
+        }
+    }
+    let any = !tcp && !udp;
+    Some(NetstatFilter {
+        tcp: tcp || any,
+        udp: udp || any,
+        listening: true,
+        connected: !listen_only,
+    })
+}
+
+fn tcp_state_name(state: u8) -> &'static str {
+    match state {
+        0x00 => "CLOSED",
+        0x01 => "SYN_SENT",
+        0x02 => "SYN_RECV",
+        0x03 => "ESTABLISHED",
+        0x04 => "FIN_WAIT1",
+        0x05 => "FIN_WAIT2",
+        0x06 => "CLOSE_WAIT",
+        0x07 => "CLOSING",
+        0x08 => "LAST_ACK",
+        0x09 => "TIME_WAIT",
+        0x0A => "LISTEN",
+        _ => "?",
+    }
+}
+
+fn netstat_endpoint(addr: [u8; 4], port: u16) -> alloc::string::String {
+    let host = if addr == [0; 4] {
+        alloc::string::String::from("0.0.0.0")
+    } else {
+        alloc::format!("{}.{}.{}.{}", addr[0], addr[1], addr[2], addr[3])
+    };
+    if port == 0 {
+        alloc::format!("{host}:*")
+    } else {
+        alloc::format!("{host}:{port}")
+    }
+}
+
+/// The rows `filter` keeps, header first. `Owner` is `self` for the calling
+/// Cell's own sockets and `-` for another Cell's.
+pub(crate) fn netstat_rows(
+    records: &[wire::net_list::Record],
+    filter: NetstatFilter,
+) -> Vec<alloc::string::String> {
+    use wire::net_list::{FLAG_OWN, PROTO_TCP, PROTO_UDP};
+    let mut rows = alloc::vec![alloc::format!(
+        "{:<5} {:>6} {:>6} {:<21} {:<21} {:<11} {}",
+        "Proto",
+        "Recv-Q",
+        "Send-Q",
+        "Local Address",
+        "Foreign Address",
+        "State",
+        "Owner"
+    )];
+    for r in records {
+        let (proto, state, listening) = match r.proto {
+            PROTO_TCP => ("tcp", tcp_state_name(r.state), r.state == 0x0A),
+            // An unconnected UDP socket is the closest thing to a listener.
+            PROTO_UDP => ("udp", "", true),
+            _ => continue,
+        };
+        let wanted_proto = if r.proto == PROTO_TCP {
+            filter.tcp
+        } else {
+            filter.udp
+        };
+        let wanted_kind = if listening {
+            filter.listening
+        } else {
+            filter.connected
+        };
+        if !wanted_proto || !wanted_kind {
+            continue;
+        }
+        rows.push(alloc::format!(
+            "{:<5} {:>6} {:>6} {:<21} {:<21} {:<11} {}",
+            proto,
+            r.recv_queue,
+            r.send_queue,
+            netstat_endpoint(r.local_addr, r.local_port),
+            netstat_endpoint(r.remote_addr, r.remote_port),
+            state,
+            if r.flags & FLAG_OWN != 0 { "self" } else { "-" }
+        ));
+    }
+    rows
+}
+
+/// Pages a listing may take: the service holds at most 290 capped sockets.
+const NETSTAT_MAX_PAGES: usize = 8;
+
+/// `netstat` / `ss` — list sockets from service-net (`wire::net_list`).
+/// The service decides what is visible: this Cell's sockets and every
+/// listener, every Cell's sockets on a dev image.
+pub fn cmd_netstat(args: &[alloc::string::String]) -> i32 {
+    let Some(filter) = netstat_filter(args) else {
+        crate::executor::shell_stderrln(NETSTAT_USAGE);
+        return 2;
+    };
+    let Some(net_tid) = provider_tid(abi::syscall::service::NET) else {
+        crate::executor::shell_stderrln("netstat: network service (/bin/net) is not running");
+        return 1;
+    };
+    let mut records = Vec::new();
+    let mut after = 0u32;
+    for _ in 0..NETSTAT_MAX_PAGES {
+        let mut reply = [0u8; wire::ipc::IPC_BUF_SIZE];
+        let request = wire::net_list::encode_request(after);
+        let page = match ostd::ipc::call_bytes(net_tid, &request, &mut reply, NET_CALL_TICKS)
+            .map(wire::ipc::decode::<wire::ipc::NetResponse<'_>>)
+        {
+            Ok(Ok(wire::ipc::NetResponse::Data(page))) => page,
+            other => {
+                crate::executor::shell_stderrln(&alloc::format!(
+                    "netstat: the network service does not list sockets ({})",
+                    match other {
+                        Err(error) => alloc::format!("{error:?}"),
+                        Ok(Err(_)) => alloc::string::String::from("undecodable reply"),
+                        Ok(Ok(response)) => alloc::format!("{response:?}"),
+                    }
+                ));
+                return 1;
+            }
+        };
+        let Some((next, page_records)) = wire::net_list::decode_page(page) else {
+            crate::executor::shell_stderrln("netstat: malformed reply from the network service");
+            return 1;
+        };
+        records.extend(page_records);
+        if next == 0 || next <= after {
+            break;
+        }
+        after = next;
+    }
+    for row in netstat_rows(&records, filter) {
+        crate::executor::shell_println(&row);
+    }
+    0
 }
 
 // ─── date ─────────────────────────────────────────────────────────────────────

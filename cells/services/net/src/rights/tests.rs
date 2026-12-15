@@ -230,6 +230,18 @@ fn bytes_no_handler_accepts_have_nothing_to_gate() {
     assert_eq!(admit(&[], 0), Ok(()));
 }
 
+/// A socket listing creates no reach: no right, at any length.
+#[test]
+fn a_socket_listing_needs_no_right() {
+    let request = wire::net_list::encode_request(0);
+    assert_eq!(admit(&request, 0), Ok(()));
+    assert_eq!(
+        admit(&request[..3], 0),
+        Ok(()),
+        "malformed: refused by the handler"
+    );
+}
+
 /// Raw L2 batches move guest frames like `L2Send`/`L2Recv`: the L2 right only.
 #[test]
 fn raw_l2_batches_need_the_l2_right() {

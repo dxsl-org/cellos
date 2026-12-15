@@ -266,6 +266,8 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `strings` | InSuite |
 | builtin | `yes` | InSuite |
 | builtin | `split` | InSuite |
+| builtin | `netstat` | InSuite |
+| builtin | `ss` | InSuite |
 | builtin | `realpath` | InSuite |
 | builtin | `mktemp` | InSuite |
 | builtin | `expr` | InSuite |
@@ -408,6 +410,8 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `strings` | Run (reads stdin) |
 | `yes` | Run |
 | `split` | Run (reads stdin) |
+| `netstat` | Run |
+| `ss` | Run |
 | `realpath` | Run |
 | `mktemp` | Run |
 | `expr` | Run |

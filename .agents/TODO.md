@@ -193,7 +193,7 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong head/tail (`-c`, nhiều file, `-n -N`/`+N`, `tail -f -s`) và sort (`-k -t -h -V -f -b -s -c -z -o`).
   Xong cp/mv (`-n -i -f -v -a`), ls (`-S -r -h -d -1`, nhiều path). Chờ P4 (mtime): `ls -t`, `cp -p`, `find -newer/-mtime`.
   Đã smoke QEMU + push (`df57656f2a`); `find -newer`, `ls -t`, `cp -p` chuyển sang P4.
-  `netstat`/`ss` hoãn: `NetRequest` chưa có request liệt kê socket (cần ABI net mới).
+  `netstat`/`ss`: xong 2026-12-15 (raw `0x42`, ABI §41, phạm vi A).
 - [x] **P4 mtime (D1):** xong server: VFS `StatEx` (0x32 → `StatEx{size,kind,mtime_ns}` 0x11) và
   `SetTimes` (0x33, cần quyền mutate); CellosFS đóng dấu `mtime/ctime` mỗi inode staged từ RTC
   (`set_now`, không đổi format), RamFS `/tmp`, FAT `WallClock` thay `NullTimeProvider`; ostd
@@ -236,7 +236,8 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
 
 **Nợ CLI còn lại (ngoài plan, chốt 2026-12-15; làm khi anh chọn)**
 - `bg`, Ctrl-Z (không có stop/continue cho Cell); lệnh ngoài trần tự đọc console thì shell không relay job nền.
-- `netstat`/`ss` (cần request liệt kê socket của net).
+  Xong (2026-12-15, c): `netstat`/`ss [-tulanp]` qua raw net `0x42` (ABI §41): thấy socket của mình + mọi listener;
+  socket Cell khác chỉ trong image dev-sshd (`dev-netstat-all`).
   Xong (2026-12-15, c): `chmod` thật: VFS `SetMode`/`GetMode` (ABI §40), CellosFS `perm` byte 500..502, RamFS `/tmp`;
   `ls -l` in `-rwxr-xr-x`, `stat` thêm `Access:`, SFTP SETSTAT lưu mode và STAT báo lại. Mode chỉ là nhãn.
 - `git` qua mạng, merge/rebase; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).

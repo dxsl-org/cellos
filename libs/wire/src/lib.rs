@@ -39,6 +39,7 @@ pub mod l2_batch;
 pub mod machine_pin;
 pub mod mime;
 pub mod net;
+pub mod net_list;
 #[path = "net-reply.rs"]
 pub mod net_reply;
 pub mod proto;

@@ -248,6 +248,7 @@ signing key (`scripts/cellos_sign/__init__.py:7-19`).
 | Kernel leaks pointers to user-mode | Kernel zeroes new frames before mapping; TrapFrame zeroes scratch regs on EL0 return | ✅ Mitigated |
 | Spectre / Meltdown side-channel | Known limitation; not mitigated in v1.0.  See `known_limitations` below | ⚠️ Known |
 | File content readable without capability | VFS returns data only to cells holding a valid `CapId` with READ permission | ✅ Mitigated |
+| Socket listing (`netstat`/`ss`, ABI record 41) reveals other Cells' connections | service-net lists a caller's own sockets (owner = cell id + generation) and TCP listeners only; every Cell's sockets only under `dev-netstat-all`, built into the dev sshd image alone. Listener ports are shown to every Cell: they are already observable from the network | ✅ Mitigated (listeners disclosed by design) |
 
 ### Denial of Service
 | Threat | Mitigation | Status |

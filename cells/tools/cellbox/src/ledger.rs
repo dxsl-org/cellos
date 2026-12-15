@@ -170,6 +170,8 @@ pub const LEDGER: &[Entry] = &[
     e(Builtin, "strings", InSuite),
     e(Builtin, "yes", InSuite),
     e(Builtin, "split", InSuite),
+    e(Builtin, "netstat", InSuite),
+    e(Builtin, "ss", InSuite),
     e(Builtin, "realpath", InSuite),
     e(Builtin, "mktemp", InSuite),
     e(Builtin, "expr", InSuite),
@@ -293,7 +295,7 @@ mod tests {
         // installer), plus the twelve B4 text/path tools (`cmd_text`), `df`/`du`/`xargs` and the
         // `cmd_files` tools `ln`/`readlink`/`chmod`/`tar`/`gzip`/`gunzip`/`zcat`, the pager
         // `less`/`more` and `man`, and `git` (P6).
-        assert_eq!(names_of(Builtin).len(), 123);
+        assert_eq!(names_of(Builtin).len(), 125);
         assert_eq!(names_of(SysTool).len(), 11);
         assert_eq!(names_of(NetTool).len(), 6);
     }

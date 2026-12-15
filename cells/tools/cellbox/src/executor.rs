@@ -1380,6 +1380,8 @@ pub const BUILTINS: &[&str] = &[
     "timeout",
     "watch",
     "command",
+    "netstat",
+    "ss",
 ];
 
 // ── Shell-global state ────────────────────────────────────────────────────────
@@ -3531,6 +3533,8 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "id" => Status(crate::cmd_sys::cmd_id),
         "nproc" => Status(crate::cmd_sys::cmd_nproc),
         "type" => Status(crate::cmd_wrap::cmd_type),
+        "netstat" => Status(crate::cmd_sys::cmd_netstat),
+        "ss" => Status(crate::cmd_sys::cmd_netstat),
         "help" => Status(|_| crate::commands::cmd_help().map(|_| 0).unwrap_or(1)),
         "test" => Status(|args| {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();

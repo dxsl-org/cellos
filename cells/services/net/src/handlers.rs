@@ -3,6 +3,7 @@
 extern crate alloc;
 
 mod l2;
+mod list;
 pub(crate) mod tcp;
 #[cfg(test)]
 mod tests;
@@ -115,6 +116,9 @@ pub fn handle_request(
     local_ip: &[u8; 4],
 ) {
     if l2::handle_batch(buf, sender, owner, device) {
+        return;
+    }
+    if list::handle_list(buf, sender, owner, sockets, table) {
         return;
     }
     // Prevent typed TCP access to a TLS-owned socket while its future holds

@@ -304,6 +304,8 @@ const BUILTINS: &[&str] = &[
     "timeout",
     "watch",
     "command",
+    "netstat",
+    "ss",
 ];
 
 fn is_assignment(argv: &[String]) -> bool {

@@ -23,6 +23,10 @@ ipc-wake-oracle = []
 # messages received, L2 request counts and driver commands/deadlines. Shows
 # whether the service is looping and where its time goes.
 loop-trace = []
+# Dev images only (scripts/build-dev-sshd-image.sh): the socket listing
+# (`netstat`/`ss`) shows every Cell's sockets, not just the caller's own and
+# the listeners. Never in a canonical or release image.
+dev-netstat-all = []
 # Flavors
 tls-roots-embedded = []
 tls-roots-full     = []   # deps wired in P04
