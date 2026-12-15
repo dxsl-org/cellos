@@ -253,7 +253,7 @@ if ($python_mode -ne "off") {
     }
 }
 
-# 1c. Build Zig cells (optional — requires zig 0.13+ in PATH).
+# 1c. Build Zig cells (opt-in: CELLOS_ZIG_CELLS=1 and zig 0.13+ in PATH).
 $zig_elfs = @{}
 $zig_output = & pwsh "$kernel_root/scripts/build-zig-cells.ps1" 2>&1
 foreach ($line in $zig_output) {
@@ -729,7 +729,7 @@ if (Test-Path $tier2_smoke_bin)   { $table_args += "/bin/tier2-smoke=$tier2_smok
 if (Test-Path $tier2_exploit_bin) { $table_args += "/bin/tier2-exploit=$tier2_exploit_bin" }
 if (Test-Path $backend_supervisor_bin) { $table_args += "/bin/backend-supervisor=$backend_supervisor_bin" }
 if (Test-Path $backend_worker_bin)     { $table_args += "/bin/backend-worker=$backend_worker_bin" }
-# Zig cells (Tier 1b) — added when zig is in PATH and build-zig-cells.ps1 succeeds
+# Zig cells (Tier 1b) — added when CELLOS_ZIG_CELLS=1 and build-zig-cells.ps1 succeeds
 foreach ($kv in $zig_elfs.GetEnumerator()) {
     $table_args += "/bin/$($kv.Key)=$($kv.Value)"
 }

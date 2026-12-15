@@ -242,8 +242,12 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   Xong (2026-12-15, c): `chmod` thật: VFS `SetMode`/`GetMode` (ABI §40), CellosFS `perm` byte 500..502, RamFS `/tmp`;
   `ls -l` in `-rwxr-xr-x`, `stat` thêm `Access:`, SFTP SETSTAT lưu mode và STAT báo lại. Mode chỉ là nhãn.
 - `git` qua mạng, merge/rebase; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).
-- Image: `cell_store.img` 36 MB > cửa sổ 32 MB P6 khi có cell PDF/QuickJS (lane RV64 integration disk đỏ);
-  `gen_disk.ps1` lỗi khi có zig trong PATH; assembler x86 cấm `/bin/sshd`.
+- Image: `cell_store.img` vừa cửa sổ 32 MB P6 (xong, `254ac163ef`); assembler x86 cấm `/bin/sshd` (có chủ đích: image
+  x86 canonical không có sshd; dev sshd chỉ có bản RV64).
+  Xong (2026-12-16): `gen_disk.ps1` không còn lỗi khi có zig trong PATH. Zig cell giờ opt-in (`CELLOS_ZIG_CELLS=1`):
+  `cellos-sign` từ chối zig-hello (Tier 1, không phải crate `cells/` nên không quy được), zig-mlibc-smoke link lỗi
+  với zig 0.13 (`libc not available`, thiếu `puts`/`printf` dù `third_party/mlibc/build/libc.a` có) hoặc bỏ qua khi
+  không có `libc.a`. Path dùng `Join-Path` (trước ghép `\` hỏng trên Linux).
 
 ## Desktop Ecosystem & GUI Roadmap
 
