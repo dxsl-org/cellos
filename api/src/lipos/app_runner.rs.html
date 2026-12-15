@@ -132,7 +132,7 @@
 <a href=#132 id=132 data-nosnippet>132</a>    </span>cull_margin: f32,
 <a href=#133 id=133 data-nosnippet>133</a>    <span class="doccomment">/// App-chosen design tokens; `None` follows the system theme.
 <a href=#134 id=134 data-nosnippet>134</a>    /// Widgets read colors/spacing from `cx.theme`.
-<a href=#135 id=135 data-nosnippet>135</a>    </span>theme: <span class="prelude-ty">Option</span>&lt;Box&lt;<span class="kw">dyn </span>Theme&gt;&gt;,
+<a href=#135 id=135 data-nosnippet>135</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) theme: <span class="prelude-ty">Option</span>&lt;Box&lt;<span class="kw">dyn </span>Theme&gt;&gt;,
 <a href=#136 id=136 data-nosnippet>136</a>    <span class="doccomment">/// System theme serial seen at the last layout; a change repaints.
 <a href=#137 id=137 data-nosnippet>137</a>    </span>theme_serial: u32,
 <a href=#138 id=138 data-nosnippet>138</a>    <span class="doccomment">/// The palette the app follows instead of the system's (`follow_palette`).
