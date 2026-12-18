@@ -36,7 +36,7 @@ types = { path = "../../../libs/types", version = "0.1.0" }
 kms-codec = { path = "../../../libs/kms-codec", version = "0.1.0" }
 blake2 = { version = "0.10.6", default-features = false }
 constant_time_eq = { version = "0.4.2", default-features = false }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 sha2 = { version = "0.10", default-features = false }
 ostd = { path = "../../../libs/ostd", version = "0.2.0" }
 bcrypt-pbkdf = { version = "0.11", default-features = false, features = ["zeroize"], optional = true }
