@@ -226,14 +226,14 @@ Ghi chú: `kernel/src/embedded/boot-config/*.toml` (còn dòng `fb-console`/`des
   bare metal (`271b943a70`).
 
 **Nợ CLI còn lại (ngoài plan, chốt 2026-12-15; làm khi anh chọn)**
-- `bg`, Ctrl-Z (không có stop/continue cho Cell); lệnh ngoài trần tự đọc console thì shell không relay job nền — đã có thiết kế chờ anh duyệt Law-1 CP1: [plan](261220-1520-cell-stop-continue-job-control/plan.md).
+- `git` qua mạng; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).
+  Xong (2026-12-21): stop/continue Cell (`CellSessionV1` ABI §42), `Ctrl-Z` (`148`), `bg`/`fg` (khôi phục bàn phím, DECSET, `RESIZE` và tự dừng `STOP_TTIN`), `jobs [-l|-p]`, `%+`/`%-`, `kill -STOP/-TSTP/-CONT`, và relay job nền khi chạy lệnh ngoài trần (`spawn_foreground_isolated`).
+  Xong (2026-12-20): `git merge` (`--ff/--no-ff/--ff-only/--squash/--continue/--abort`, 3-way merge + conflict stages `1..=3`, `checkout`/`restore --ours|--theirs`) và `git rebase` non-interactive (`[--onto BASE] UPSTREAM [BRANCH]`, `--continue/--skip/--abort`) trong `cells/tools/cellbox/src/git/`; host test đối chiếu byte-for-byte `status --porcelain`, `ls-files -s` và `git fsck --strict` với `git` của host.
   Xong (2026-12-15, c): `netstat`/`ss [-tulanp]` qua raw net `0x42` (ABI §41): thấy socket của mình + mọi listener;
   socket Cell khác chỉ trong image dev-sshd (`dev-netstat-all`). Cột `Cell` = `id/tên` Cell chủ (record 28 B, ABI §41 sửa).
   Xong (2026-12-15, b): clippy `--features shell_test` sạch (cfg-gate hàm chỉ REPL dùng, ssh.rs allow dead_code).
   Xong (2026-12-15, c): `chmod` thật: VFS `SetMode`/`GetMode` (ABI §40), CellosFS `perm` byte 500..502, RamFS `/tmp`;
   `ls -l` in `-rwxr-xr-x`, `stat` thêm `Access:`, SFTP SETSTAT lưu mode và STAT báo lại. Mode chỉ là nhãn.
-- `git` qua mạng; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).
-  Xong (2026-12-20): `git merge` (`--ff/--no-ff/--ff-only/--squash/--continue/--abort`, 3-way merge + conflict stages `1..=3`, `checkout`/`restore --ours|--theirs`) và `git rebase` non-interactive (`[--onto BASE] UPSTREAM [BRANCH]`, `--continue/--skip/--abort`) trong `cells/tools/cellbox/src/git/`; host test đối chiếu byte-for-byte `status --porcelain`, `ls-files -s` và `git fsck --strict` với `git` của host.
 - Image: `cell_store.img` vừa cửa sổ 32 MB P6 (xong, `254ac163ef`); assembler x86 cấm `/bin/sshd` (có chủ đích: image
   x86 canonical không có sshd; dev sshd chỉ có bản RV64).
   Xong (2026-12-16): `gen_disk.ps1` không còn lỗi khi có zig trong PATH. Zig cell giờ opt-in (`CELLOS_ZIG_CELLS=1`):

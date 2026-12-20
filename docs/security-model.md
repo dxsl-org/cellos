@@ -102,6 +102,20 @@ on physical hardware. The plan's evidence reports are in
   still cannot start an unreviewed binary; children get their edge ceiling, not the
   shell's SpawnCap. `/bin/cellbox-ssh` gets nothing from this. The own-child rule above
   stays for other Cells.
+- **Job-control stop/continue (ABI §42, 2026-12-21).** `CellSessionV1` selectors `31..=35`
+  (`StopOperation`, `ContinueOperation`, `SuspendSessionInput`, `ResumeSessionInput`,
+  `QueryOperationStop`) grant no cross-Cell signal table: only the `Operation` owner (or
+  live registered `service::INPUT` holding an active kind-1 foreground receipt in that
+  subtree) may stop an `Operation`, and only the `Operation` owner may continue it.
+  Before stopping any stage, the kernel enforces the Critical Service Guard across every
+  live stage in the subtree (`is_critical`, trusted `init`, registered services, driver
+  role holders, or cells carrying `block_io`, `network`, `supervisor`, `platform`,
+  `pcie_driver`, `usb_driver`, `serial_port`, or MMIO rights are refused with `Denied`).
+  Stopped threads park only at User-Mode return boundaries or `Scheduler::push_ready`
+  (never mid-syscall while holding kernel locks), freeze `heartbeat_deadline` into
+  `paused_heartbeat_remaining`, encode as `WAITING` (`2`) in `TelemetryTaskV1` V1, and
+  reap cleanly on `CancelOperation`/`ForceExit`/parent exit. In `cellbox`, `kill` on
+  non-job numeric TIDs remains refused with zero syscalls/IPC.
 - **PCI handout.** Holding `PcieDriverCap` is not enough to claim a function: 418/424 refuse an ID
   or class outside the caller program's row in `catalog::PCI_DRIVERS` (`catalog.rs:762`,
   `pci_class_allowed`/`pci_id_allowed` at `catalog.rs:812,820`).
@@ -656,7 +670,10 @@ Bước 4: Kernel unsafe blocks
    connection's session, a crossed session/attachment pair is refused, and releasing one
    frontend leaves the others attached
    (`session::frontend_tests::two_ssh_frontends_of_one_holder_keep_their_input_apart`);
-   the existing cap of 8 frontends per holder bounds it. Each connection costs at most
+   the existing cap of 8 frontends per holder bounds it. Each session also keeps its own
+   `suspended` foreground list (cap 8, ABI §42), so `Ctrl-Z`, `SuspendForeground`, and
+   `ResumeForeground` on one SSH session never affect any other SSH session or local
+   serial console, and an open trust prompt is cancelled on suspend. Each connection costs at most
    about 0.5 MiB of sshd's 6 MiB heap. An `exec` line over 480 bytes (up to 32 KiB, dev
    flavour only) starts `cellbox sh -s` and is submitted as the first bracketed paste: the
    512-byte launch-context argv bound is unchanged, and the line takes the same input path

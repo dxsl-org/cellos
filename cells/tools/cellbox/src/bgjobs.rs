@@ -1,17 +1,16 @@
-//! Background external commands (`cmd &`, `a | b > FILE &`, B5).
+//! Background & job-control external commands (`cmd &`, `Ctrl-Z`, `bg`, `fg`, `jobs`, `kill`).
 //!
-//! A background job is a [`Pipeline`] of external commands under the session Operation,
-//! the same launch the foreground external pipelines use: stage 0 gets an empty stdin,
-//! each stage feeds the next, and the last stage's stdout plus every stage's stderr are
-//! streams the shell reads. No stage gets input authorization, so a job can never own the
-//! terminal or read the keyboard. The shell relays what the job writes while it sits at
-//! the prompt ([`relay`]) and while a foreground command polls for Ctrl-C
-//! ([`relay_during_foreground`]): to the terminal, or appended to the job's `>`/`>>` file.
-//! While a full-screen program (`less`, `edit`, `top`) owns the screen the output is
-//! held, bounded, and printed at the next prompt ([`relay_while_screen`]).
-//! It records the job's exit (the last stage's status) once the kernel holds the terminal
-//! record of every stage. `kill %N` cancels the job's own Operation, which is authority
-//! the shell already holds; it never reaches another Cell.
+//! Unifies two job shapes under one table (`MAX_JOBS = 8`):
+//! - [`BgJobKind::Pipeline`]: started with `&` or suspended via `Ctrl-Z` from a top-level
+//!   external pipeline (`a | b`).
+//! - [`BgJobKind::Foreground`]: started as an interactive bare external command
+//!   (`TerminalSession::spawn_foreground_isolated`) and suspended via `Ctrl-Z`
+//!   (`InputOp::SuspendForeground`, ABI §42). `bg %N` continues it without keyboard focus
+//!   (auto-stopping with `STOP_TTIN` if it reads terminal input); `fg %N` restores keyboard
+//!   focus, DECSET screen modes, and `RESIZE`.
+//!
+//! Lock order: `SERIAL_SESSION` -> `HELD` -> `JOBS` (never hold `JOBS` or `HELD` while
+//! writing terminal output or locking `SERIAL_SESSION`).
 
 // reason: the REPL that drives these jobs is not compiled into host unit tests.
 #![cfg_attr(test, allow(dead_code))]
@@ -19,14 +18,17 @@
 extern crate alloc;
 
 use crate::executor::{terminal_stderr, terminal_stdout};
-use crate::jobs::Jobs;
-use abi::cell_session::Status;
+use crate::jobs::{JobState, Jobs, StopReason};
+use crate::screen_reset::RelayScreen;
+use abi::cell_session::{Status, STOP_REASON_TSTP, STOP_REASON_USER};
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use terminal_sdk::pipe_child::{PipeChild, PipeSpec, Pipeline};
-use terminal_sdk::stream::{Endpoint, OperationRef};
+use terminal_sdk::session::ForegroundChild;
+use terminal_sdk::stream::{Endpoint, OperationRef, OperationStopState};
 
-/// Most background jobs one shell keeps at a time.
+/// Most active/suspended jobs one shell keeps at a time (matches `MAX_SUSPENDED_FOREGROUNDS`).
 pub const MAX_JOBS: usize = 8;
 /// How long the prompt waits for a key before it relays background output again.
 const RELAY_PERIOD_NS: u64 = 50_000_000;
@@ -44,57 +46,265 @@ pub struct BgStage {
     pub err_to_out: bool,
 }
 
-/// One running (or just finished, not yet reported) background job.
+/// Parsed POSIX job specifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobSpec {
+    Id(usize),
+    Current,
+    Previous,
+}
+
+/// Signal action parsed by `kill [-s SIG | -SIG]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KillAction {
+    Cancel,
+    Stop(u32),
+    Continue,
+}
+
+/// Live OS handles owned by a background or suspended job.
+enum BgJobKind {
+    Pipeline {
+        pipeline: Option<Pipeline>,
+        children: Vec<Option<PipeChild>>,
+        sink: Option<String>,
+        sink_failed: bool,
+        output: Option<Endpoint>,
+        errors: Option<Endpoint>,
+    },
+    Foreground {
+        child: Option<Box<ForegroundChild>>,
+        screen: RelayScreen,
+        with_completion: bool,
+    },
+}
+
+/// One running, stopped, or just-finished (unreported) job.
 struct BgJob {
     jid: usize,
     name: String,
-    pipeline: Option<Pipeline>,
-    /// One slot per stage; `None` for a stage that never started (its consumer had
-    /// already exited when it was due).
-    children: Vec<Option<PipeChild>>,
-    /// `>`/`>>` target (resolved path, already truncated for `>`): output is appended here.
-    sink: Option<String>,
-    /// Writing the sink failed once; the job then ends with status 1 at the latest.
-    sink_failed: bool,
-    output: Option<Endpoint>,
-    errors: Option<Endpoint>,
-    /// Whole-job status once the child is reaped, the pipeline released and the
-    /// completion notice printed; [`report`] then moves it into the shell's job table.
+    state: JobState,
+    /// Whole-job status once reaped and announced; [`report`] moves it to `Jobs`.
     status: Option<i32>,
     killed: bool,
-    /// `fg` waits for it: no completion notice (the status is `fg`'s own).
+    /// `fg` waits for it: no background completion notice (the status is `fg`'s own).
     foreground: bool,
+    kind: BgJobKind,
 }
 
 impl BgJob {
-    /// Drop the child, then release the pipeline (in that order, see [`Pipeline::close`]).
-    fn release(&mut self) {
-        for reader in [self.output.take(), self.errors.take()]
-            .into_iter()
-            .flatten()
-        {
-            let _ = reader.close();
-        }
-        self.children.clear();
-        if let Some(pipeline) = self.pipeline.take() {
-            if let Err(status) = pipeline.close() {
-                let _ = ostd::syscall::sys_log(&alloc::format!(
-                    "shell: background job operation close failed: {:?}\n",
-                    status
-                ));
+    fn root_tid(&self) -> usize {
+        match &self.kind {
+            BgJobKind::Pipeline { children, .. } => children
+                .last()
+                .and_then(Option::as_ref)
+                .map_or(0, PipeChild::root_tid),
+            BgJobKind::Foreground { child, .. } => {
+                child.as_ref().map_or(0, |c| c.child().root_tid as usize)
             }
+        }
+    }
+
+    fn stop_op(&self, reason: u32) -> Result<(), Status> {
+        match &self.kind {
+            BgJobKind::Pipeline { pipeline, .. } => pipeline
+                .as_ref()
+                .ok_or(Status::Stale)?
+                .stop(reason)
+                .map(|_| ()),
+            BgJobKind::Foreground { child, .. } => child
+                .as_ref()
+                .ok_or(Status::Stale)?
+                .stop(reason)
+                .map(|_| ()),
+        }
+    }
+
+    fn resume_op(&self) -> Result<(), Status> {
+        match &self.kind {
+            BgJobKind::Pipeline { pipeline, .. } => {
+                pipeline.as_ref().ok_or(Status::Stale)?.resume().map(|_| ())
+            }
+            BgJobKind::Foreground { child, .. } => {
+                child.as_ref().ok_or(Status::Stale)?.resume().map(|_| ())
+            }
+        }
+    }
+
+    fn cancel_op(&self, reason: u32) -> Result<(), Status> {
+        match &self.kind {
+            BgJobKind::Pipeline { pipeline, .. } => {
+                pipeline.as_ref().ok_or(Status::Stale)?.cancel(reason)
+            }
+            BgJobKind::Foreground { child, .. } => {
+                let c = child.as_ref().ok_or(Status::Stale)?;
+                terminal_sdk::stream::Operation::from_ref(c.operation()).cancel(reason)
+            }
+        }
+    }
+
+    fn query_stop(&self) -> Result<OperationStopState, Status> {
+        match &self.kind {
+            BgJobKind::Pipeline { pipeline, .. } => {
+                pipeline.as_ref().ok_or(Status::Stale)?.query_stop()
+            }
+            BgJobKind::Foreground { child, .. } => {
+                child.as_ref().ok_or(Status::Stale)?.query_stop()
+            }
+        }
+    }
+
+    /// Release pipeline endpoints/handles directly; returns any `ForegroundChild` that
+    /// must be finalized outside `JOBS.lock()` via `SERIAL_SESSION`.
+    fn release(&mut self) -> Option<Box<ForegroundChild>> {
+        match &mut self.kind {
+            BgJobKind::Pipeline {
+                pipeline,
+                children,
+                output,
+                errors,
+                ..
+            } => {
+                for reader in [output.take(), errors.take()].into_iter().flatten() {
+                    let _ = reader.close();
+                }
+                children.clear();
+                if let Some(pipeline) = pipeline.take() {
+                    if let Err(status) = pipeline.close() {
+                        let _ = ostd::syscall::sys_log(&alloc::format!(
+                            "shell: background job operation close failed: {:?}\n",
+                            status
+                        ));
+                    }
+                }
+                None
+            }
+            BgJobKind::Foreground { child, .. } => child.take(),
         }
     }
 }
 
-static JOBS: ostd::sync::Mutex<Vec<BgJob>> = ostd::sync::Mutex::new(Vec::new());
+struct JobTableState {
+    jobs: Vec<BgJob>,
+    current: Option<usize>,
+    previous: Option<usize>,
+}
+
+impl JobTableState {
+    const fn new() -> Self {
+        Self {
+            jobs: Vec::new(),
+            current: None,
+            previous: None,
+        }
+    }
+
+    fn alloc_jid(&self, preferred: Option<usize>) -> usize {
+        if let Some(jid) = preferred {
+            if jid > 0 && !self.jobs.iter().any(|j| j.jid == jid) {
+                return jid;
+            }
+        }
+        let mut next = 1usize;
+        while self.jobs.iter().any(|j| j.jid == next) {
+            next += 1;
+        }
+        next
+    }
+
+    fn touch_current(&mut self, jid: usize) {
+        if self.current != Some(jid) {
+            self.previous = self.current;
+            self.current = Some(jid);
+        }
+        self.sync_markers();
+    }
+
+    /// Maintain POSIX `%+` (current) and `%-` (previous) invariants:
+    /// stopped jobs take priority over running jobs when choosing a fallback.
+    fn sync_markers(&mut self) {
+        let live =
+            |id: usize, jobs: &[BgJob]| jobs.iter().any(|j| j.jid == id && j.status.is_none());
+        if self.current.is_some_and(|id| !live(id, &self.jobs)) {
+            self.current = None;
+        }
+        if self.previous.is_some_and(|id| !live(id, &self.jobs)) || self.previous == self.current {
+            self.previous = None;
+        }
+        if self.current.is_none() {
+            if let Some(prev) = self.previous.take() {
+                self.current = Some(prev);
+            } else {
+                self.current = self
+                    .jobs
+                    .iter()
+                    .rev()
+                    .find(|j| j.status.is_none() && matches!(j.state, JobState::Stopped(_)))
+                    .or_else(|| self.jobs.iter().rev().find(|j| j.status.is_none()))
+                    .map(|j| j.jid);
+            }
+        }
+        if self.previous.is_none() {
+            self.previous = self
+                .jobs
+                .iter()
+                .rev()
+                .find(|j| {
+                    j.status.is_none()
+                        && Some(j.jid) != self.current
+                        && matches!(j.state, JobState::Stopped(_))
+                })
+                .or_else(|| {
+                    self.jobs
+                        .iter()
+                        .rev()
+                        .find(|j| j.status.is_none() && Some(j.jid) != self.current)
+                })
+                .map(|j| j.jid);
+        }
+    }
+
+    fn resolve(&self, spec: Option<JobSpec>) -> Option<usize> {
+        match spec.unwrap_or(JobSpec::Current) {
+            JobSpec::Id(id) => self
+                .jobs
+                .iter()
+                .any(|j| j.jid == id && j.status.is_none())
+                .then_some(id),
+            JobSpec::Current => self.current,
+            JobSpec::Previous => self.previous,
+        }
+    }
+
+    fn marker(&self, jid: usize) -> char {
+        if self.current == Some(jid) {
+            '+'
+        } else if self.previous == Some(jid) {
+            '-'
+        } else {
+            ' '
+        }
+    }
+}
+
+static JOBS: ostd::sync::Mutex<JobTableState> = ostd::sync::Mutex::new(JobTableState::new());
 
 /// Monotonic time of the last foreground relay turn ([`relay_during_foreground`]).
 static LAST_FOREGROUND_RELAY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
-/// True while at least one background job is running or unreported.
+/// True while at least one background or suspended job is tracked.
 pub fn active() -> bool {
-    !JOBS.lock().is_empty()
+    !JOBS.lock().jobs.is_empty()
+}
+
+/// True when there is room for another background or suspended job (`< MAX_JOBS`).
+pub fn has_free_slot() -> bool {
+    JOBS.lock()
+        .jobs
+        .iter()
+        .filter(|j| j.status.is_none())
+        .count()
+        < MAX_JOBS
 }
 
 /// Deadline for the prompt's next event wait: forever without jobs, otherwise one relay
@@ -106,12 +316,75 @@ pub fn prompt_deadline() -> u64 {
     ostd::session::monotonic_ns().map_or(u64::MAX, |now| now.saturating_add(RELAY_PERIOD_NS))
 }
 
+/// Park an interactive foreground child suspended via `Ctrl-Z` into the job table.
+/// Returns `Ok(jid)` or `Err(child)` if the table is full.
+pub fn park_suspended_foreground(
+    name: String,
+    child: Box<ForegroundChild>,
+    screen: RelayScreen,
+    with_completion: bool,
+) -> Result<usize, Box<ForegroundChild>> {
+    let mut table = JOBS.lock();
+    if table.jobs.iter().filter(|j| j.status.is_none()).count() >= MAX_JOBS {
+        return Err(child);
+    }
+    let jid = table.alloc_jid(None);
+    table.jobs.push(BgJob {
+        jid,
+        name,
+        state: JobState::Stopped(StopReason::Tstp),
+        status: None,
+        killed: false,
+        foreground: false,
+        kind: BgJobKind::Foreground {
+            child: Some(child),
+            screen,
+            with_completion,
+        },
+    });
+    table.touch_current(jid);
+    Ok(jid)
+}
+
+/// Park a top-level external pipeline suspended via `Ctrl-Z` into the job table.
+pub fn park_suspended_pipeline(
+    name: String,
+    pipeline: Pipeline,
+    children: Vec<Option<PipeChild>>,
+    output: Option<Endpoint>,
+    errors: Option<Endpoint>,
+    sink: Option<String>,
+) -> Result<usize, ()> {
+    let mut table = JOBS.lock();
+    if table.jobs.iter().filter(|j| j.status.is_none()).count() >= MAX_JOBS {
+        return Err(());
+    }
+    let jid = table.alloc_jid(None);
+    table.jobs.push(BgJob {
+        jid,
+        name,
+        state: JobState::Stopped(StopReason::Tstp),
+        status: None,
+        killed: false,
+        foreground: false,
+        kind: BgJobKind::Pipeline {
+            pipeline: Some(pipeline),
+            children,
+            sink,
+            sink_failed: false,
+            output,
+            errors,
+        },
+    });
+    table.touch_current(jid);
+    Ok(jid)
+}
+
 /// Start `stages` (external commands, already expanded and resolved) in the background
 /// as job `jid` named `name`, with `cwd` as their working directory, `environment` as
 /// every stage's environment (P2.6) and the last stage's
 /// stdout appended to `sink` (`(path, append)`; `>` truncates it first) or relayed to the
-/// terminal. Returns the root TID of the last stage. Failures print one diagnostic and
-/// return the shell status (127 not found, 126 or 1 otherwise); nothing is left running.
+/// terminal. Returns the root TID of the last stage.
 pub fn start(
     jid: usize,
     name: String,
@@ -121,7 +394,7 @@ pub fn start(
     session: OperationRef,
     sink: Option<(String, bool)>,
 ) -> Result<usize, i32> {
-    if JOBS.lock().len() >= MAX_JOBS {
+    if !has_free_slot() {
         crate::executor::shell_stderrln(&alloc::format!(
             "shell: at most {} background jobs; `{}` was not started",
             MAX_JOBS,
@@ -165,8 +438,6 @@ pub fn start(
         }
     };
     let mut children: Vec<Option<PipeChild>> = (0..count).map(|_| None).collect();
-    // Stages are committed last to first, as for the foreground pipelines: an unknown
-    // program is found before any upstream producer runs.
     let mut stdout_for_stage = out_writer;
     let mut failure = None;
     for index in (0..count).rev() {
@@ -205,8 +476,6 @@ pub fn start(
         };
         let stderr = if stage.err_to_out { stdout } else { err_writer };
         let spawned = pipeline.spawn(index, &spec, stdin_for_stage, stdout, stderr);
-        // The child holds its own delegated copies now (or nothing was published): end of
-        // a stream is the stage closing it.
         let _ = stdout_for_stage.close();
         if let Some(reader) = stdin_for_stage {
             let _ = reader.close();
@@ -258,19 +527,25 @@ pub fn start(
         .last()
         .and_then(Option::as_ref)
         .map_or(0, PipeChild::root_tid);
-    JOBS.lock().push(BgJob {
+    let mut table = JOBS.lock();
+    let jid = table.alloc_jid(Some(jid));
+    table.jobs.push(BgJob {
         jid,
         name,
-        pipeline: Some(pipeline),
-        children,
-        sink: sink.map(|(path, _)| path),
-        sink_failed: false,
-        output: Some(out_reader),
-        errors: Some(err_reader),
+        state: JobState::Running,
         status: None,
         killed: false,
         foreground: false,
+        kind: BgJobKind::Pipeline {
+            pipeline: Some(pipeline),
+            children,
+            sink: sink.map(|(path, _)| path),
+            sink_failed: false,
+            output: Some(out_reader),
+            errors: Some(err_reader),
+        },
     });
+    table.touch_current(jid);
     Ok(tid)
 }
 
@@ -299,11 +574,8 @@ fn foreground_turn_due(now: u64, last: u64) -> bool {
     now.saturating_sub(last) >= RELAY_PERIOD_NS
 }
 
-/// Relay background output while a foreground command runs, from the shell's Ctrl-C
-/// poll ([`crate::executor::job_latch`]), so a job never stays blocked on a full stream
-/// until the next prompt. Throttled to one turn per relay period; completion notices
-/// wait for the prompt, as in other shells. Delivery failures are dropped: the poll has
-/// no one to report them to, and the next prompt turn reports the job anyway.
+/// Relay background output while a foreground command runs (both builtins/pipelines
+/// and bare interactive foreground commands!). Throttled to one turn per relay period.
 pub fn relay_during_foreground() {
     use core::sync::atomic::Ordering;
     if !active() {
@@ -322,12 +594,8 @@ pub fn relay_during_foreground() {
 /// Where a relay turn's terminal output goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    /// At the prompt: clear the prompt line first, reap and announce finished jobs.
     Prompt,
-    /// Under a foreground command's Ctrl-C poll: print, never reap.
     Foreground,
-    /// A full-screen program (`less`, `edit`, `top`) owns the screen and the session
-    /// lock: keep the output in [`HELD`] until the screen is restored, never reap.
     Held,
 }
 
@@ -335,16 +603,13 @@ enum Mode {
 /// so the job waits on its full stream instead of losing output.
 const HELD_MAX: usize = 64 * 1024;
 
-/// Job output (and `cannot write` notices) kept while a full-screen program ran, in
-/// order: `(diagnostic, bytes)`.
+/// Job output (and notices) kept while a full-screen program ran, in order: `(diagnostic, bytes)`.
 static HELD: ostd::sync::Mutex<Vec<(bool, Vec<u8>)>> = ostd::sync::Mutex::new(Vec::new());
 
-/// Bytes kept in `held`.
 fn held_len(held: &[(bool, Vec<u8>)]) -> usize {
     held.iter().map(|(_, bytes)| bytes.len()).sum()
 }
 
-/// Append to `held`, merging with the previous segment of the same stream.
 fn hold(held: &mut Vec<(bool, Vec<u8>)>, diagnostic: bool, bytes: &[u8]) {
     match held.last_mut() {
         Some((last, kept)) if *last == diagnostic => kept.extend_from_slice(bytes),
@@ -352,23 +617,16 @@ fn hold(held: &mut Vec<(bool, Vec<u8>)>, diagnostic: bool, bytes: &[u8]) {
     }
 }
 
-/// The deadline a full-screen program waits for its next event with: `own` without
-/// background jobs, else at most one relay period from now, so [`relay_while_screen`]
-/// keeps the jobs' streams moving.
 pub fn screen_deadline(own: u64) -> u64 {
     own.min(prompt_deadline())
 }
 
-/// Relay turn for a full-screen program's event loop (called while it holds the
-/// terminal session): drains the jobs' streams into a bounded buffer and appends to their
-/// `>` files; the screen is never written. The buffer is printed at the next prompt.
 pub fn relay_while_screen() {
     if active() {
         let _ = relay_turn(Mode::Held, false);
     }
 }
 
-/// Write what was held while a full-screen program ran. `Ok(true)` when anything was.
 fn flush_held(at_prompt: bool, line: &mut LineState) -> Result<bool, Status> {
     let held = core::mem::take(&mut *HELD.lock());
     let mut printed = false;
@@ -389,11 +647,6 @@ fn flush_held(at_prompt: bool, line: &mut LineState) -> Result<bool, Status> {
     Ok(printed)
 }
 
-/// One relay turn over every job: drain what each wrote (bounded), and reap (and
-/// announce) the ones whose child has a terminal record and whose streams have ended.
-/// `at_prompt` clears the prompt line before the first relayed byte. Returns `Ok(true)`
-/// when anything was printed, so the caller redraws its prompt; the output then always
-/// ends a line.
 pub fn relay(at_prompt: bool) -> Result<bool, Status> {
     relay_turn(
         if at_prompt {
@@ -405,8 +658,20 @@ pub fn relay(at_prompt: bool) -> Result<bool, Status> {
     )
 }
 
-/// [`relay`], with reaping (and its notices) only when `reap`; [`Mode::Held`] never
-/// writes the terminal.
+/// Finalize a reaped `ForegroundChild` outside `JOBS.lock()` (restoring its input
+/// receipt without disturbing the controller's active session state and closing its
+/// child operation).
+fn finalize_reaped_foreground(mut child: Box<ForegroundChild>) {
+    crate::executor::finalize_suspended_foreground(&mut child);
+}
+
+enum OutItem {
+    Chunk(bool, Vec<u8>),
+    Notice(String),
+}
+
+/// One relay turn over every active job. Strict lock order: `JOBS` (and `HELD`)
+/// are dropped BEFORE any terminal I/O or `SERIAL_SESSION` lock is acquired!
 fn relay_turn(mode: Mode, reap: bool) -> Result<bool, Status> {
     let at_prompt = mode == Mode::Prompt;
     let held_mode = mode == Mode::Held;
@@ -415,173 +680,282 @@ fn relay_turn(mode: Mode, reap: bool) -> Result<bool, Status> {
     if !held_mode {
         flush_held(at_prompt, &mut line)?;
     }
-    // Locked only when held: printing takes the session lock, never with HELD.
-    let mut held = held_mode.then(|| HELD.lock());
-    let mut room = held
-        .as_deref()
-        .map_or(usize::MAX, |held| HELD_MAX.saturating_sub(held_len(held)));
-    let mut jobs = JOBS.lock();
-    for job in jobs.iter_mut().filter(|job| job.status.is_none()) {
-        // Output bound for the job's file this turn, written in one go below.
-        let mut pending: Vec<u8> = Vec::new();
-        for diagnostic in [false, true] {
-            let to_file = !diagnostic && job.sink.is_some();
-            let slot = if diagnostic {
-                &mut job.errors
-            } else {
-                &mut job.output
-            };
-            for _ in 0..CHUNKS_PER_TURN {
-                let Some(reader) = *slot else { break };
-                // Held output stops at the buffer's bound; the job waits on its stream.
-                if held.is_some() && !to_file && room < chunk.len() {
-                    break;
-                }
-                match reader.read(&mut chunk, 0) {
-                    Ok(0) => break,
-                    Ok(count) => {
-                        let bytes = &chunk[..count];
-                        if to_file {
-                            pending.extend_from_slice(bytes);
-                            continue;
-                        }
-                        if let Some(held) = held.as_deref_mut() {
-                            hold(held, diagnostic, bytes);
-                            room -= count;
-                            continue;
-                        }
-                        if at_prompt && !line.printed {
-                            terminal_stdout(b"\r\x1b[2K")?;
-                        }
-                        if diagnostic {
-                            terminal_stderr(bytes)?;
+
+    let mut out_items: Vec<OutItem> = Vec::new();
+    let mut reaped_fg: Vec<Box<ForegroundChild>> = Vec::new();
+
+    {
+        let mut held = held_mode.then(|| HELD.lock());
+        let mut room = held
+            .as_deref()
+            .map_or(usize::MAX, |h| HELD_MAX.saturating_sub(held_len(h)));
+        let mut table = JOBS.lock();
+        let mut stopped_jids: Vec<usize> = Vec::new();
+
+        for job in table.jobs.iter_mut().filter(|job| job.status.is_none()) {
+            match &mut job.kind {
+                BgJobKind::Pipeline {
+                    sink,
+                    sink_failed,
+                    output,
+                    errors,
+                    ..
+                } => {
+                    let mut pending: Vec<u8> = Vec::new();
+                    for diagnostic in [false, true] {
+                        let to_file = !diagnostic && sink.is_some();
+                        let slot = if diagnostic {
+                            &mut *errors
                         } else {
-                            terminal_stdout(bytes)?;
+                            &mut *output
+                        };
+                        for _ in 0..CHUNKS_PER_TURN {
+                            let Some(reader) = *slot else { break };
+                            if held.is_some() && !to_file && room < chunk.len() {
+                                break;
+                            }
+                            match reader.read(&mut chunk, 0) {
+                                Ok(0) => break,
+                                Ok(count) => {
+                                    let bytes = &chunk[..count];
+                                    if to_file {
+                                        pending.extend_from_slice(bytes);
+                                    } else if let Some(h) = held.as_deref_mut() {
+                                        hold(h, diagnostic, bytes);
+                                        room -= count;
+                                    } else {
+                                        out_items.push(OutItem::Chunk(diagnostic, bytes.to_vec()));
+                                    }
+                                }
+                                Err(Status::WouldBlock | Status::TimedOut) => break,
+                                Err(_) => {
+                                    let _ = reader.close();
+                                    *slot = None;
+                                }
+                            }
                         }
-                        line.feed(bytes);
                     }
-                    Err(Status::WouldBlock | Status::TimedOut) => break,
-                    // End of stream, or the job's Operation is gone (killed): retire it.
-                    Err(_) => {
-                        let _ = reader.close();
-                        *slot = None;
+                    if let Some(path) = sink.as_deref() {
+                        if !pending.is_empty()
+                            && !crate::cmd_fs::vfs_write_chunked(path, &pending, true)
+                        {
+                            if let Some(reader) = output.take() {
+                                let _ = reader.close();
+                            }
+                            *sink_failed = true;
+                            let notice =
+                                alloc::format!("shell: [{}] cannot write '{}'\n", job.jid, path);
+                            if let Some(h) = held.as_deref_mut() {
+                                hold(h, true, notice.as_bytes());
+                            } else {
+                                out_items.push(OutItem::Notice(notice));
+                            }
+                        }
+                        ostd::session::zeroize_vec(&mut pending);
+                    }
+                }
+                BgJobKind::Foreground { child, .. } => {
+                    if let Some(fg) = child.as_ref() {
+                        for diagnostic in [false, true] {
+                            for _ in 0..CHUNKS_PER_TURN {
+                                if held.is_some() && room < chunk.len() {
+                                    break;
+                                }
+                                let res = if diagnostic {
+                                    fg.drain_stderr(&mut chunk)
+                                } else {
+                                    fg.drain_stdout(&mut chunk)
+                                };
+                                match res {
+                                    Ok(0) => break,
+                                    Ok(count) => {
+                                        let bytes = &chunk[..count];
+                                        if let Some(h) = held.as_deref_mut() {
+                                            hold(h, diagnostic, bytes);
+                                            room -= count;
+                                        } else {
+                                            out_items
+                                                .push(OutItem::Chunk(diagnostic, bytes.to_vec()));
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Detect STOP_TTIN (or external StopOperation) on running background jobs.
+            if job.state == JobState::Running && !job.foreground {
+                if let Ok(st) = job.query_stop() {
+                    if st.stopped {
+                        let reason = StopReason::from_abi(st.reason);
+                        job.state = JobState::Stopped(reason);
+                        stopped_jids.push(job.jid);
+                        let notice =
+                            alloc::format!("[{}]+  {}  {}\n", job.jid, reason.label(), job.name);
+                        if let Some(h) = held.as_deref_mut() {
+                            hold(h, true, notice.as_bytes());
+                        } else {
+                            out_items.push(OutItem::Notice(notice));
+                        }
+                    }
+                }
+            }
+
+            if !reap {
+                continue;
+            }
+            match job_record(job) {
+                Ok(Some((exit_code, reason))) => {
+                    let streams_open = match &job.kind {
+                        BgJobKind::Pipeline { output, errors, .. } => {
+                            output.is_some() || errors.is_some()
+                        }
+                        BgJobKind::Foreground { .. } => false,
+                    };
+                    if !streams_open || reason != 0 {
+                        let sink_failed = matches!(
+                            &job.kind,
+                            BgJobKind::Pipeline {
+                                sink_failed: true,
+                                ..
+                            }
+                        );
+                        let mut status =
+                            crate::typed::reaped_status(Some(exit_code), reason, job.killed);
+                        if sink_failed && status == 0 {
+                            status = 1;
+                        }
+                        if let Some(fg) = job.release() {
+                            reaped_fg.push(fg);
+                        }
+                        job.status = Some(status);
+                        job.state = JobState::Done;
+                        if !job.foreground {
+                            let mut notice = done_line(job.jid, &job.name, status);
+                            notice.push('\n');
+                            out_items.push(OutItem::Notice(notice));
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(Some(status)) => {
+                    let _ = ostd::syscall::sys_log(&alloc::format!(
+                        "shell: background job {} status unavailable: {:?}\n",
+                        job.jid,
+                        status
+                    ));
+                    let status = crate::typed::reaped_status(None, 0, job.killed);
+                    if let Some(fg) = job.release() {
+                        reaped_fg.push(fg);
+                    }
+                    job.status = Some(status);
+                    job.state = JobState::Done;
+                    if !job.foreground {
+                        let mut notice = done_line(job.jid, &job.name, status);
+                        notice.push('\n');
+                        out_items.push(OutItem::Notice(notice));
+                    }
+                }
+                Err(None) => {
+                    if let Some(fg) = job.release() {
+                        reaped_fg.push(fg);
+                    }
+                    job.status = Some(125);
+                    job.state = JobState::Done;
+                    if !job.foreground {
+                        let mut notice = done_line(job.jid, &job.name, 125);
+                        notice.push('\n');
+                        out_items.push(OutItem::Notice(notice));
                     }
                 }
             }
         }
-        if let Some(path) = job.sink.as_deref() {
-            if !pending.is_empty() && !crate::cmd_fs::vfs_write_chunked(path, &pending, true) {
-                // Stop reading: the last stage then sees its consumer gone and ends.
-                if let Some(reader) = job.output.take() {
-                    let _ = reader.close();
+        for jid in stopped_jids {
+            table.touch_current(jid);
+        }
+        table.sync_markers();
+    }
+
+    // Locks are now dropped: finalize reaped ForegroundChild handles and flush terminal output.
+    for fg in reaped_fg {
+        finalize_reaped_foreground(fg);
+    }
+
+    for item in out_items {
+        match item {
+            OutItem::Chunk(diagnostic, mut bytes) => {
+                if at_prompt && !line.printed {
+                    terminal_stdout(b"\r\x1b[2K")?;
                 }
-                job.sink_failed = true;
-                let notice = alloc::format!("shell: [{}] cannot write '{}'\n", job.jid, path);
-                if let Some(held) = held.as_deref_mut() {
-                    hold(held, true, notice.as_bytes());
+                let res = if diagnostic {
+                    terminal_stderr(&bytes)
                 } else {
-                    if at_prompt && !line.printed {
-                        terminal_stdout(b"\r\x1b[2K")?;
-                    } else if line.printed && !line.at_line_start {
-                        terminal_stdout(b"\n")?;
-                    }
-                    terminal_stderr(notice.as_bytes())?;
-                    line.feed(notice.as_bytes());
+                    terminal_stdout(&bytes)
+                };
+                line.feed(&bytes);
+                ostd::session::zeroize_vec(&mut bytes);
+                res?;
+            }
+            OutItem::Notice(notice) => {
+                if at_prompt && !line.printed {
+                    terminal_stdout(b"\r\x1b[2K")?;
+                } else if line.printed && !line.at_line_start {
+                    terminal_stdout(b"\n")?;
                 }
+                terminal_stderr(notice.as_bytes())?;
+                line.feed(notice.as_bytes());
             }
-            ostd::session::zeroize_vec(&mut pending);
-        }
-        if !reap {
-            continue;
-        }
-        match job_record(job) {
-            Ok(Some((exit_code, reason))) => {
-                let streams_open = job.output.is_some() || job.errors.is_some();
-                // Kernel-stopped (killed) stages have no writer left either; a job that
-                // exited normally is reaped once its last bytes were relayed.
-                if !streams_open || reason != 0 {
-                    let mut status =
-                        crate::typed::reaped_status(Some(exit_code), reason, job.killed);
-                    if job.sink_failed && status == 0 {
-                        status = 1;
-                    }
-                    finish(job, status, at_prompt, &mut line)?;
-                }
-            }
-            Ok(None) => {}
-            Err(Some(status)) => {
-                let _ = ostd::syscall::sys_log(&alloc::format!(
-                    "shell: background job {} status unavailable: {:?}\n",
-                    job.jid,
-                    status
-                ));
-                let status = crate::typed::reaped_status(None, 0, job.killed);
-                finish(job, status, at_prompt, &mut line)?;
-            }
-            Err(None) => finish(job, 125, at_prompt, &mut line)?,
         }
     }
-    drop(jobs);
-    drop(held);
+
     if line.printed && !line.at_line_start {
         terminal_stdout(b"\n")?;
     }
     Ok(line.printed)
 }
 
-/// `Ok(Some((exit, reason)))` of the last stage once every started stage has a terminal
-/// record, `Ok(None)` while one still runs, `Err(Some(status))` when a record cannot be
-/// read and `Err(None)` when the job has no last stage to report.
 fn job_record(job: &BgJob) -> Result<Option<(i32, u32)>, Option<Status>> {
-    let last = job.children.last().and_then(Option::as_ref).ok_or(None)?;
-    for child in job.children.iter().flatten() {
-        match child.query() {
-            Ok(record) if record.is_terminal() => {}
-            Ok(_) | Err(Status::WouldBlock | Status::TimedOut) => return Ok(None),
-            Err(status) => return Err(Some(status)),
+    match &job.kind {
+        BgJobKind::Pipeline { children, .. } => {
+            let last = children.last().and_then(Option::as_ref).ok_or(None)?;
+            for child in children.iter().flatten() {
+                match child.query() {
+                    Ok(record) if record.is_terminal() => {}
+                    Ok(_) | Err(Status::WouldBlock | Status::TimedOut) => return Ok(None),
+                    Err(status) => return Err(Some(status)),
+                }
+            }
+            let record = last.query().map_err(Some)?;
+            Ok(Some((record.exit_code, record.reason)))
+        }
+        BgJobKind::Foreground { child, .. } => {
+            let fg = child.as_ref().ok_or(None)?;
+            match fg.query() {
+                Ok(record) if record.is_terminal() => Ok(Some((record.exit_code, record.reason))),
+                Ok(_) | Err(Status::WouldBlock | Status::TimedOut) => Ok(None),
+                Err(status) => Err(Some(status)),
+            }
         }
     }
-    let record = last.query().map_err(Some)?;
-    Ok(Some((record.exit_code, record.reason)))
-}
-
-/// Release a reaped job and print its completion notice on a line of its own.
-fn finish(
-    job: &mut BgJob,
-    status: i32,
-    at_prompt: bool,
-    line: &mut LineState,
-) -> Result<(), Status> {
-    job.release();
-    job.status = Some(status);
-    if job.foreground {
-        return Ok(());
-    }
-    if at_prompt && !line.printed {
-        terminal_stdout(b"\r\x1b[2K")?;
-    } else if line.printed && !line.at_line_start {
-        terminal_stdout(b"\n")?;
-    }
-    let mut notice = done_line(job.jid, &job.name, status);
-    notice.push('\n');
-    terminal_stderr(notice.as_bytes())?;
-    line.feed(notice.as_bytes());
-    Ok(())
 }
 
 /// Move every finished (already announced) job into the shell's job table, so `jobs`
 /// shows its status until the table drops completed entries after the line.
 pub fn report(table: &mut Jobs) {
     let finished: Vec<(usize, String, i32)> = {
-        let mut jobs = JOBS.lock();
+        let mut state = JOBS.lock();
         let mut finished: Vec<(usize, String, i32)> = Vec::new();
-        jobs.retain(|job| match job.status {
+        state.jobs.retain(|job| match job.status {
             Some(status) => {
                 finished.push((job.jid, job.name.clone(), status));
                 false
             }
             None => true,
         });
+        state.sync_markers();
         finished
     };
     for (jid, name, status) in finished {
@@ -598,140 +972,496 @@ pub fn done_line(jid: usize, name: &str, status: i32) -> String {
     }
 }
 
-/// `%N` → job id `N`. Anything else (a TID, `%name`, `%+`) is `None`.
-pub fn parse_job_spec(word: &str) -> Option<usize> {
-    let digits = word.strip_prefix('%')?;
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+/// Parse `%N`, `%+`, `%%`, or `%-`. Anything else (a TID, `%name`, `%0`) is `None`.
+pub fn parse_job_spec(word: &str) -> Option<JobSpec> {
+    let rest = word.strip_prefix('%')?;
+    match rest {
+        "+" | "%" => Some(JobSpec::Current),
+        "-" => Some(JobSpec::Previous),
+        digits if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) => {
+            digits.parse().ok().filter(|jid| *jid > 0).map(JobSpec::Id)
+        }
+        _ => None,
     }
-    digits.parse().ok().filter(|jid| *jid > 0)
 }
 
-/// The job `fg`'s operands name: `Ok(None)` for none (the newest running job),
-/// `Ok(Some(N))` for `%N` or `N`, `Err` for anything else. Pure so it can be tested.
-fn fg_operand(args: &[String]) -> Result<Option<usize>, String> {
+/// Operand parser shared by `fg` and `bg`: `Ok(None)` for default (`%+`),
+/// `Ok(Some(spec))` for `%N`/`%+`/`%%`/`%-`/bare `N`, `Err` otherwise.
+fn job_operand(cmd: &str, args: &[String]) -> Result<Option<JobSpec>, String> {
     match args {
         [] => Ok(None),
         [spec] => parse_job_spec(spec)
-            .or_else(|| parse_job_spec(&alloc::format!("%{spec}")))
+            .or_else(|| {
+                if !spec.is_empty() && spec.bytes().all(|b| b.is_ascii_digit()) {
+                    spec.parse().ok().filter(|n| *n > 0).map(JobSpec::Id)
+                } else {
+                    None
+                }
+            })
             .map(Some)
-            .ok_or_else(|| alloc::format!("fg: {spec}: no such job")),
-        _ => Err(String::from("fg: usage: fg [%N]")),
+            .ok_or_else(|| alloc::format!("{cmd}: {spec}: no such job")),
+        _ => Err(alloc::format!("{cmd}: usage: {cmd} [%JOB]")),
     }
 }
 
-/// `fg [%N]` (P8): wait in the foreground for background job N (default: the newest
-/// running one), relaying its output, and return its status. Ctrl-C cancels it (130).
-/// The job never gets the keyboard: its stages were started without input
-/// authorization, which cannot be granted afterwards. Status 1 when there is no such job.
-pub fn foreground(args: &[String]) -> i32 {
-    let wanted = match fg_operand(args) {
+/// `jobs [-l|-p]`: list live background/stopped jobs with `+`/`-` markers, plus
+/// completed entries retained in `table` (used by `shell_test`).
+pub fn list_jobs(args: &[String], table: &Jobs) -> i32 {
+    let mut long = false;
+    let mut pids_only = false;
+    for arg in args {
+        match arg.as_str() {
+            "-l" => long = true,
+            "-p" => pids_only = true,
+            "--" => break,
+            other if other.starts_with('-') => {
+                crate::executor::shell_stderrln(&alloc::format!(
+                    "jobs: invalid option: {other} (usage: jobs [-l|-p])"
+                ));
+                return 2;
+            }
+            _ => {
+                crate::executor::shell_stderrln("jobs: usage: jobs [-l|-p]");
+                return 2;
+            }
+        }
+    }
+    let live_rows: Vec<(usize, char, usize, JobState, String)> = {
+        let mut state = JOBS.lock();
+        state.sync_markers();
+        state
+            .jobs
+            .iter()
+            .filter(|j| j.status.is_none())
+            .map(|j| {
+                (
+                    j.jid,
+                    state.marker(j.jid),
+                    j.root_tid(),
+                    j.state,
+                    j.name.clone(),
+                )
+            })
+            .collect()
+    };
+    let live_ids: Vec<usize> = live_rows.iter().map(|(id, ..)| *id).collect();
+    for (jid, marker, tid, st, name) in live_rows {
+        if pids_only {
+            crate::executor::shell_print(&alloc::format!("{tid}\n"));
+            continue;
+        }
+        let state_label = match st {
+            JobState::Running => "Running",
+            JobState::Stopped(reason) => reason.label(),
+            JobState::Done => "Done   ",
+        };
+        let line = if long {
+            alloc::format!("[{jid}]{marker} {tid} {state_label}  {name}\n")
+        } else {
+            alloc::format!("[{jid}]{marker} {state_label}  {name}\n")
+        };
+        crate::executor::shell_print(&line);
+    }
+    if !pids_only {
+        for job in table.list() {
+            if live_ids.contains(&job.id) {
+                continue;
+            }
+            let mut line = alloc::format!(
+                "[{}] {}  {}",
+                job.id,
+                match job.state {
+                    JobState::Running => "Running",
+                    JobState::Stopped(reason) => reason.label(),
+                    JobState::Done => "Done   ",
+                },
+                job.name
+            );
+            if let Some(status) = job.status {
+                line.push_str(&alloc::format!("  status={}", status));
+            }
+            if job.members.len() > 1 {
+                line.push_str("  members:");
+                for (name, status) in job.members {
+                    line.push_str(&alloc::format!(" {}={}", name, status));
+                }
+            }
+            line.push('\n');
+            crate::executor::shell_print(&line);
+        }
+    }
+    0
+}
+
+/// `bg [%JOB]`: resume a stopped job in the background (`ContinueOperation`).
+/// Foreground-born jobs keep input suspended (`STOP_TTIN` stops them if they read tty).
+pub fn background(args: &[String]) -> i32 {
+    let wanted = match job_operand("bg", args) {
         Ok(wanted) => wanted,
         Err(message) => {
             crate::executor::shell_stderrln(&message);
             return if args.len() > 1 { 2 } else { 1 };
         }
     };
-    let found = {
-        let mut jobs = JOBS.lock();
-        let mut running = jobs.iter_mut().filter(|job| job.status.is_none());
-        let job = match wanted {
-            Some(jid) => running.find(|job| job.jid == jid),
-            None => running.max_by_key(|job| job.jid),
+    let outcome = {
+        let mut table = JOBS.lock();
+        table.sync_markers();
+        let Some(jid) = table.resolve(wanted) else {
+            return {
+                drop(table);
+                crate::executor::shell_stderrln(&format_missing("bg", wanted));
+                1
+            };
         };
-        job.map(|job| {
-            job.foreground = true;
-            (job.jid, job.name.clone())
-        })
-    };
-    let Some((jid, name)) = found else {
-        crate::executor::shell_stderrln(&match wanted {
-            Some(jid) => alloc::format!("fg: %{jid}: no such job"),
-            None => String::from("fg: no current job"),
-        });
-        return 1;
-    };
-    crate::executor::shell_stderrln(&name);
-    let latch = crate::executor::job_latch();
-    let mut cancelled = false;
-    loop {
-        if relay_turn(Mode::Foreground, true).is_err() {
-            // The terminal is gone: leave the job to the prompt (or session end).
-            if let Some(job) = JOBS.lock().iter_mut().find(|job| job.jid == jid) {
-                job.foreground = false;
-            }
+        let Some(job) = table
+            .jobs
+            .iter_mut()
+            .find(|j| j.jid == jid && j.status.is_none())
+        else {
+            drop(table);
+            crate::executor::shell_stderrln(&format_missing("bg", wanted));
+            return 1;
+        };
+        if !matches!(job.state, JobState::Stopped(_)) {
+            let name = job.name.clone();
+            drop(table);
+            crate::executor::shell_stderrln(&alloc::format!(
+                "bg: job {jid} ({name}) already in background"
+            ));
             return 1;
         }
-        let status = JOBS
-            .lock()
-            .iter()
-            .find(|job| job.jid == jid)
-            .and_then(|job| job.status);
-        if let Some(status) = status {
-            return status;
+        match job.resume_op() {
+            Ok(()) => {
+                job.state = JobState::Running;
+                let name = job.name.clone();
+                table.touch_current(jid);
+                let marker = table.marker(jid);
+                Ok((jid, marker, name))
+            }
+            Err(err) => Err(alloc::format!("bg: %{jid}: {err:?}")),
         }
-        if !cancelled && latch.poll_now() {
-            cancelled = true;
-            let _ = kill(&[alloc::format!("%{jid}")]);
+    };
+    match outcome {
+        Ok((jid, marker, name)) => {
+            crate::executor::shell_stderrln(&alloc::format!("[{jid}]{marker} {name} &"));
+            0
         }
-        let _ = ostd::syscall::sys_set_timer(1);
+        Err(msg) => {
+            crate::executor::shell_stderrln(&msg);
+            1
+        }
     }
 }
 
-/// The `kill` builtin: background job ids (`kill %1 %2`) are cancelled here; any other
-/// operand keeps the suite-shell refusal (no lifecycle authority over other Cells).
+fn format_missing(cmd: &str, spec: Option<JobSpec>) -> String {
+    match spec {
+        Some(JobSpec::Id(id)) => alloc::format!("{cmd}: %{id}: no such job"),
+        Some(JobSpec::Previous) => alloc::format!("{cmd}: %-: no previous job"),
+        Some(JobSpec::Current) | None => alloc::format!("{cmd}: no current job"),
+    }
+}
+
+/// `fg [%JOB]`: bring a background or stopped job to the foreground.
+/// - For [`BgJobKind::Foreground`]: restores keyboard focus, terminal modes, DECSET,
+///   and `RESIZE`, then re-enters the interactive foreground wait loop (`Ctrl-C` -> 130,
+///   `Ctrl-Z` -> 148).
+/// - For [`BgJobKind::Pipeline`]: continues if stopped and waits/relays (`Ctrl-C` -> 130,
+///   `Ctrl-Z` -> 148).
+pub fn foreground(args: &[String]) -> i32 {
+    let wanted = match job_operand("fg", args) {
+        Ok(wanted) => wanted,
+        Err(message) => {
+            crate::executor::shell_stderrln(&message);
+            return if args.len() > 1 { 2 } else { 1 };
+        }
+    };
+
+    enum Selected {
+        Foreground {
+            name: String,
+            child: Box<ForegroundChild>,
+            screen: RelayScreen,
+            with_completion: bool,
+        },
+        Pipeline {
+            jid: usize,
+            name: String,
+        },
+    }
+
+    let selected = {
+        let mut table = JOBS.lock();
+        table.sync_markers();
+        let Some(jid) = table.resolve(wanted) else {
+            drop(table);
+            crate::executor::shell_stderrln(&format_missing("fg", wanted));
+            return 1;
+        };
+        let Some(pos) = table
+            .jobs
+            .iter()
+            .position(|j| j.jid == jid && j.status.is_none())
+        else {
+            drop(table);
+            crate::executor::shell_stderrln(&format_missing("fg", wanted));
+            return 1;
+        };
+        match &table.jobs[pos].kind {
+            BgJobKind::Foreground { .. } => {
+                let job = table.jobs.remove(pos);
+                table.sync_markers();
+                let BgJobKind::Foreground {
+                    child,
+                    screen,
+                    with_completion,
+                } = job.kind
+                else {
+                    unreachable!();
+                };
+                let Some(child) = child else {
+                    drop(table);
+                    crate::executor::shell_stderrln(&format_missing("fg", wanted));
+                    return 1;
+                };
+                Selected::Foreground {
+                    name: job.name,
+                    child,
+                    screen,
+                    with_completion,
+                }
+            }
+            BgJobKind::Pipeline { .. } => {
+                let job = &mut table.jobs[pos];
+                if matches!(job.state, JobState::Stopped(_)) {
+                    if let Err(err) = job.resume_op() {
+                        drop(table);
+                        crate::executor::shell_stderrln(&alloc::format!("fg: %{jid}: {err:?}"));
+                        return 1;
+                    }
+                    job.state = JobState::Running;
+                }
+                job.foreground = true;
+                let name = job.name.clone();
+                table.touch_current(jid);
+                Selected::Pipeline { jid, name }
+            }
+        }
+    };
+
+    match selected {
+        Selected::Foreground {
+            name,
+            child,
+            screen,
+            with_completion,
+        } => {
+            crate::executor::shell_stderrln(&name);
+            crate::executor::resume_suspended_foreground(name, *child, screen, with_completion)
+        }
+        Selected::Pipeline { jid, name } => {
+            crate::executor::shell_stderrln(&name);
+            let mut cancelled = false;
+            let mut poll_enabled = true;
+            loop {
+                if relay_turn(Mode::Foreground, true).is_err() {
+                    if let Some(job) = JOBS.lock().jobs.iter_mut().find(|job| job.jid == jid) {
+                        job.foreground = false;
+                    }
+                    return 1;
+                }
+                let status = JOBS
+                    .lock()
+                    .jobs
+                    .iter()
+                    .find(|job| job.jid == jid)
+                    .and_then(|job| job.status);
+                if let Some(status) = status {
+                    return status;
+                }
+                match crate::executor::poll_session_signal(&mut poll_enabled, true) {
+                    crate::executor::SessionSignal::Interrupt if !cancelled => {
+                        cancelled = true;
+                        let _ = kill_with_action(KillAction::Cancel, &[alloc::format!("%{jid}")]);
+                    }
+                    crate::executor::SessionSignal::Suspend => {
+                        let parked = {
+                            let mut table = JOBS.lock();
+                            if let Some(job) = table
+                                .jobs
+                                .iter_mut()
+                                .find(|j| j.jid == jid && j.status.is_none())
+                            {
+                                let ok = job.stop_op(STOP_REASON_TSTP).is_ok();
+                                if ok {
+                                    job.state = JobState::Stopped(StopReason::Tstp);
+                                    job.foreground = false;
+                                    let jname = job.name.clone();
+                                    table.touch_current(jid);
+                                    let marker = table.marker(jid);
+                                    Some((marker, jname))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some((marker, jname)) = parked {
+                            crate::executor::shell_stderrln(&alloc::format!(
+                                "^Z\n[{jid}]{marker}  Stopped  {jname}"
+                            ));
+                            return 148;
+                        }
+                    }
+                    _ => {}
+                }
+                if !cancelled && crate::cmd_wrap::deadline_passed() {
+                    cancelled = true;
+                    let _ = kill_with_action(KillAction::Cancel, &[alloc::format!("%{jid}")]);
+                }
+                let _ = ostd::syscall::sys_set_timer(1);
+            }
+        }
+    }
+}
+
+fn parse_signal_name(sig: &str) -> Option<KillAction> {
+    let trimmed = sig.strip_prefix("SIG").unwrap_or(sig);
+    match trimmed {
+        "TERM" | "15" | "KILL" | "9" | "INT" | "2" => Some(KillAction::Cancel),
+        "STOP" | "19" => Some(KillAction::Stop(STOP_REASON_USER)),
+        "TSTP" | "20" => Some(KillAction::Stop(STOP_REASON_TSTP)),
+        "CONT" | "18" => Some(KillAction::Continue),
+        _ => None,
+    }
+}
+
+fn parse_kill_args(args: &[String]) -> Option<(KillAction, &[String])> {
+    match args {
+        [] => None,
+        [flag, sig, rest @ ..] if flag == "-s" && !rest.is_empty() => {
+            parse_signal_name(sig).map(|act| (act, rest))
+        }
+        [first, rest @ ..] if first.starts_with('-') && first.len() > 1 && !rest.is_empty() => {
+            parse_signal_name(&first[1..]).map(|act| (act, rest))
+        }
+        _ => Some((KillAction::Cancel, args)),
+    }
+}
+
+/// The `kill` builtin: supports `kill [-s SIG | -SIG] %JOB...` (and active job TIDs).
+/// Any non-job operand (such as `kill <init_tid>`) delegates to `crate::commands::cmd_kill()`
+/// with ZERO syscalls or IPC (`s2-kill-builtin-refused-no-ipc` security gate).
 pub fn cmd_kill(args: &[String]) -> i32 {
-    if !args.is_empty() && args.iter().all(|arg| parse_job_spec(arg).is_some()) {
-        kill(args)
+    let Some((action, targets)) = parse_kill_args(args) else {
+        return crate::commands::cmd_kill();
+    };
+    let all_job_specs = !targets.is_empty()
+        && targets.iter().all(|t| {
+            if parse_job_spec(t).is_some() {
+                return true;
+            }
+            // Match a numeric TID ONLY if it belongs to an active job in our own table.
+            if let Ok(tid) = t.parse::<usize>() {
+                if tid > 0 {
+                    let table = JOBS.lock();
+                    return table
+                        .jobs
+                        .iter()
+                        .any(|j| j.status.is_none() && j.root_tid() == tid);
+                }
+            }
+            false
+        });
+    if all_job_specs {
+        kill_with_action(action, targets)
     } else {
         crate::commands::cmd_kill()
     }
 }
 
-/// Stop and reap every background job (the session is ending). Bounded: each child's
-/// terminal record is awaited at most once after its Operation was cancelled.
+/// Stop and reap every background/suspended job (the session is ending).
 #[cfg(not(feature = "shell_test"))] // reason: only `executor::close_session` ends a session
 pub fn shutdown() {
-    let mut jobs = core::mem::take(&mut *JOBS.lock());
+    let mut jobs = {
+        let mut table = JOBS.lock();
+        table.current = None;
+        table.previous = None;
+        core::mem::take(&mut table.jobs)
+    };
     for job in jobs.iter_mut() {
-        if let Some(pipeline) = job.pipeline.as_ref() {
-            let _ = pipeline.cancel(KILL_REASON);
+        let _ = job.cancel_op(KILL_REASON);
+        match &job.kind {
+            BgJobKind::Pipeline { children, .. } => {
+                for child in children.iter().flatten() {
+                    let _ = child.wait_status();
+                }
+            }
+            BgJobKind::Foreground { child, .. } => {
+                if let Some(fg) = child.as_ref() {
+                    let _ = fg.wait_status();
+                }
+            }
         }
-        for child in job.children.iter().flatten() {
-            let _ = child.wait_status();
+        if let Some(fg) = job.release() {
+            finalize_reaped_foreground(fg);
         }
-        job.release();
     }
 }
 
-/// `kill %N…`: cancel the Operation of each named background job. Status 0 when every
-/// job was found and cancelled, 1 otherwise. The job is reported on its next relay.
-pub fn kill(specs: &[String]) -> i32 {
+fn kill_with_action(action: KillAction, specs: &[String]) -> i32 {
     let mut status = 0;
     for spec in specs {
-        let Some(jid) = parse_job_spec(spec) else {
-            crate::executor::shell_stderrln(&alloc::format!(
-                "kill: {}: only background job ids (%N) can be killed from the shell",
-                spec
-            ));
-            status = 1;
-            continue;
-        };
         let outcome = {
-            let mut jobs = JOBS.lock();
-            match jobs
-                .iter_mut()
-                .find(|job| job.jid == jid && job.status.is_none())
-            {
-                Some(job) => match job.pipeline.as_ref().map(|p| p.cancel(KILL_REASON)) {
-                    Some(Ok(())) => {
-                        job.killed = true;
-                        Ok(())
+            let mut table = JOBS.lock();
+            table.sync_markers();
+            let jid = if let Some(parsed) = parse_job_spec(spec) {
+                table.resolve(Some(parsed))
+            } else if let Ok(tid) = spec.parse::<usize>() {
+                table
+                    .jobs
+                    .iter()
+                    .find(|j| j.status.is_none() && j.root_tid() == tid)
+                    .map(|j| j.jid)
+            } else {
+                None
+            };
+            match jid.and_then(|id| {
+                table
+                    .jobs
+                    .iter()
+                    .position(|j| j.jid == id && j.status.is_none())
+            }) {
+                Some(pos) => {
+                    let id = table.jobs[pos].jid;
+                    match action {
+                        KillAction::Cancel => match table.jobs[pos].cancel_op(KILL_REASON) {
+                            Ok(()) => {
+                                table.jobs[pos].killed = true;
+                                Ok(())
+                            }
+                            Err(err) => Err(alloc::format!("kill: {spec}: {err:?}")),
+                        },
+                        KillAction::Stop(reason) => match table.jobs[pos].stop_op(reason) {
+                            Ok(()) => {
+                                table.jobs[pos].state =
+                                    JobState::Stopped(StopReason::from_abi(reason));
+                                table.touch_current(id);
+                                Ok(())
+                            }
+                            Err(err) => Err(alloc::format!("kill: {spec}: {err:?}")),
+                        },
+                        KillAction::Continue => match table.jobs[pos].resume_op() {
+                            Ok(()) => {
+                                table.jobs[pos].state = JobState::Running;
+                                table.touch_current(id);
+                                Ok(())
+                            }
+                            Err(err) => Err(alloc::format!("kill: {spec}: {err:?}")),
+                        },
                     }
-                    Some(Err(error)) => Err(alloc::format!("kill: %{}: {:?}", jid, error)),
-                    None => Err(alloc::format!("kill: %{}: no such job", jid)),
-                },
-                None => Err(alloc::format!("kill: %{}: no such job", jid)),
+                }
+                None => Err(alloc::format!("kill: {spec}: no such job")),
             }
         };
         if let Err(message) = outcome {
@@ -765,24 +1495,58 @@ mod tests {
     }
 
     #[test]
-    fn fg_names_one_job_or_the_newest() {
+    fn fg_and_bg_operands_accept_percent_current_previous_and_id() {
         let s = |w: &[&str]| w.iter().map(|w| String::from(*w)).collect::<Vec<_>>();
-        assert_eq!(fg_operand(&[]), Ok(None));
-        assert_eq!(fg_operand(&s(&["%2"])), Ok(Some(2)));
-        assert_eq!(fg_operand(&s(&["3"])), Ok(Some(3)));
-        for bad in ["%0", "x", "%+", "-1"] {
-            assert!(fg_operand(&s(&[bad])).is_err(), "{bad:?}");
+        for cmd in ["fg", "bg"] {
+            assert_eq!(job_operand(cmd, &[]), Ok(None));
+            assert_eq!(job_operand(cmd, &s(&["%2"])), Ok(Some(JobSpec::Id(2))));
+            assert_eq!(job_operand(cmd, &s(&["3"])), Ok(Some(JobSpec::Id(3))));
+            assert_eq!(job_operand(cmd, &s(&["%+"])), Ok(Some(JobSpec::Current)));
+            assert_eq!(job_operand(cmd, &s(&["%%"])), Ok(Some(JobSpec::Current)));
+            assert_eq!(job_operand(cmd, &s(&["%-"])), Ok(Some(JobSpec::Previous)));
+            for bad in ["%0", "x", "-1", "%"] {
+                assert!(job_operand(cmd, &s(&[bad])).is_err(), "{cmd} {bad:?}");
+            }
+            assert!(job_operand(cmd, &s(&["%1", "%2"])).is_err());
         }
-        assert!(fg_operand(&s(&["%1", "%2"])).is_err());
     }
 
     #[test]
-    fn job_specs_are_percent_and_a_positive_id() {
-        assert_eq!(parse_job_spec("%1"), Some(1));
-        assert_eq!(parse_job_spec("%12"), Some(12));
-        for bad in ["1", "%", "%0", "%+", "%httpd", "%-1", "%1x", ""] {
+    fn job_specs_parse_id_current_and_previous() {
+        assert_eq!(parse_job_spec("%1"), Some(JobSpec::Id(1)));
+        assert_eq!(parse_job_spec("%12"), Some(JobSpec::Id(12)));
+        assert_eq!(parse_job_spec("%+"), Some(JobSpec::Current));
+        assert_eq!(parse_job_spec("%%"), Some(JobSpec::Current));
+        assert_eq!(parse_job_spec("%-"), Some(JobSpec::Previous));
+        for bad in ["1", "%", "%0", "%httpd", "%-1", "%1x", ""] {
             assert_eq!(parse_job_spec(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn kill_signal_parser_recognizes_stop_tstp_cont_and_cancel() {
+        let s = |w: &[&str]| w.iter().map(|w| String::from(*w)).collect::<Vec<_>>();
+        assert_eq!(
+            parse_kill_args(&s(&["-STOP", "%1"])),
+            Some((KillAction::Stop(STOP_REASON_USER), &s(&["%1"])[..]))
+        );
+        assert_eq!(
+            parse_kill_args(&s(&["-s", "TSTP", "%+"])),
+            Some((KillAction::Stop(STOP_REASON_TSTP), &s(&["%+"])[..]))
+        );
+        assert_eq!(
+            parse_kill_args(&s(&["-CONT", "%-"])),
+            Some((KillAction::Continue, &s(&["%-"])[..]))
+        );
+        assert_eq!(
+            parse_kill_args(&s(&["-18", "%1"])),
+            Some((KillAction::Continue, &s(&["%1"])[..]))
+        );
+        assert_eq!(
+            parse_kill_args(&s(&["-9", "%1"])),
+            Some((KillAction::Cancel, &s(&["%1"])[..]))
+        );
+        assert_eq!(parse_kill_args(&s(&["-USR1", "%1"])), None);
     }
 
     #[test]
@@ -811,7 +1575,6 @@ mod tests {
             5 * RELAY_PERIOD_NS,
             2 * RELAY_PERIOD_NS
         ));
-        // A clock that went backwards never relays early.
         assert!(!foreground_turn_due(0, RELAY_PERIOD_NS));
     }
 
@@ -819,5 +1582,12 @@ mod tests {
     fn done_notices_carry_the_status_only_on_failure() {
         assert_eq!(done_line(1, "httpd", 0), "[1] Done  httpd");
         assert_eq!(done_line(2, "p03-filter", 130), "[2] Exit 130  p03-filter");
+    }
+
+    #[test]
+    fn stop_reason_labels_distinguish_ttin() {
+        assert_eq!(StopReason::from_abi(1).label(), "Stopped");
+        assert_eq!(StopReason::from_abi(2).label(), "Stopped");
+        assert_eq!(StopReason::from_abi(3).label(), "Stopped (tty input)");
     }
 }

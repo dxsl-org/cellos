@@ -1,12 +1,12 @@
 ---
 title: "Thiết kế stop/continue Cell cho Ctrl-Z, bg/fg và relay job nền khi chạy lệnh ngoài trần"
-status: proposed
+status: in_progress
 created: 2026-12-20
 ---
 
 # Thiết kế `stop`/`continue` Cell cho `Ctrl-Z`, `bg`/`fg` và relay job nền
 
-**Trạng thái:** Đề xuất thiết kế chờ chủ dự án duyệt cổng **Law 1 (xác nhận 2× / CP1)** trước khi chỉnh sửa `libs/abi/`, `libs/wire/` và `kernel/`.
+**Trạng thái:** Đã duyệt **CP1** và hoàn tất triển khai mã nguồn (Pha 1–4); đang chờ chủ dự án nghiệm thu **Law 1 CP2** trên diff `libs/abi/` và bằng chứng kiểm thử.
 
 ---
 
@@ -91,13 +91,13 @@ Bitmap 64-bit `__ViCell_syscalls` (`libs/abi/abi/syscalls.toml`) đã kín 64/64
 
 | Family | Class | Identity | Version | Length | Reserved / unknown | Validation before effect | CP |
 |---|---|---|---|---|---|---|---|
-| `CellSessionV1` `StopOperation` | Kernel lifecycle op | `KernelOp = 31` | v1 | req 16 B (`op: u64, reason: u32, rsv: u32`); rep 16 B (`stop_seq: u64, live: u32, rsv: u32`) | `rsv != 0` or `reason ∉ 1..=3` → `InvalidArg` | `actor == op.owner` OR (`actor == service::INPUT` holding live `kind=1` receipt for `op`); Critical Service Guard checked for **all** live stages in subtree before stopping any; if 0 live stages → `Stale` | CP1 |
-| `CellSessionV1` `ContinueOperation` | Kernel lifecycle op | `KernelOp = 32` | v1 | req 16 B (`op: u64, rsv: u64`); rep 8 B (`resumed: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `actor == op.owner`; `op` live and non-cancelled; if 0 live stages → `Stale` | CP1 |
-| `CellSessionV1` `SuspendSessionInput` | Kernel input-binding op | `KernelOp = 33` | v1 | req 24 B (`receipt: u64, session: u64, rsv: u64`); rep 0 B | `rsv != 0` → `InvalidArg` | `actor == receipt.issuer` (`INPUT`), `receipt.kind == 1`, `receipt.state == 1`, `!receipt.restored`, `!receipt.suspended`, target `op` already stopped; flushes baseline ring, sets `receipt.suspended = true`, keeps `rr.producers` **open** | CP1 |
-| `CellSessionV1` `ResumeSessionInput` | Kernel input-binding op | `KernelOp = 34` | v1 | req 24 B (`receipt: u64, session: u64, rsv: u64`); rep 0 B | `rsv != 0` → `InvalidArg` | `actor == receipt.issuer`, `receipt.kind == 1`, `receipt.suspended == true`, `!receipt.restored`, child still live (`p.state == 1`); clears `receipt.suspended = false` | CP1 |
-| `CellSessionV1` `QueryOperationStop` | Kernel lifecycle query | `KernelOp = 35` | v1 | req 16 B (`op: u64, rsv: u64`); rep 24 B (`stopped: u32, reason: u32, stop_seq: u64, live: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `actor == op.owner` OR live receipt issuer; read-only | CP1 |
-| `InputOp` `SuspendForeground` | Input service op | `InputOp = 32` | v1 | req 24 B (`session: u64, epoch: u64, child_op: u64`); rep 16 B (`next_epoch: u64, saved_mode: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `sender == session.controller`, `epoch == session.epoch`, `session.foreground` matches `child_op`, `session.suspended.len() < 8`; stops `child_op` (if not stopped), cancels open trust prompt, calls `SuspendSessionInput`, parks `Foreground` into `session.suspended`, increments `session.epoch` | CP1 |
-| `InputOp` `ResumeForeground` | Input service op | `InputOp = 33` | v1 | req 24 B (`session: u64, epoch: u64, child_op: u64`); rep 16 B (`next_epoch: u64, restored_mode: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `sender == session.controller`, `epoch == session.epoch`, `session.foreground.is_none()`, `child_op` present in `session.suspended`; calls `ResumeSessionInput`, restores `Foreground` + `saved_modes`, sets `s.reader_epoch = f.bound_epoch`, queues `RESIZE`, increments `session.epoch` | CP1 |
+| `CellSessionV1` `StopOperation` | Kernel lifecycle op | `KernelOp = 31` | v1 | req 24 B (`op: ObjectRefV1 (16 B), reason: u32, rsv: u32`); rep 16 B (`stop_seq: u64, live: u32, rsv: u32`) | `rsv != 0` or `reason ∉ 1..=3` → `InvalidArg` | `actor == op.owner` OR (`actor == service::INPUT` holding live `kind=1` receipt for `op`); Critical Service Guard checked for **all** live stages in subtree before stopping any; if 0 live stages → `Stale` | CP1 |
+| `CellSessionV1` `ContinueOperation` | Kernel lifecycle op | `KernelOp = 32` | v1 | req 24 B (`op: ObjectRefV1 (16 B), rsv: u64`); rep 8 B (`resumed: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `actor == op.owner`; `op` live and non-cancelled; if 0 live stages → `Stale` | CP1 |
+| `CellSessionV1` `SuspendSessionInput` | Kernel input-binding op | `KernelOp = 33` | v1 | req 40 B (`receipt: ObjectRefV1 (16 B), session: ObjectRefV1 (16 B), rsv: u64`); rep 0 B | `rsv != 0` → `InvalidArg` | `actor == receipt.issuer` (`INPUT`), `receipt.kind == 1`, `receipt.state == 1`, `!receipt.restored`, `!receipt.suspended`, target `op` already stopped; flushes baseline ring, sets `receipt.suspended = true`, keeps `rr.producers` **open** | CP1 |
+| `CellSessionV1` `ResumeSessionInput` | Kernel input-binding op | `KernelOp = 34` | v1 | req 40 B (`receipt: ObjectRefV1 (16 B), session: ObjectRefV1 (16 B), rsv: u64`); rep 0 B | `rsv != 0` → `InvalidArg` | `actor == receipt.issuer`, `receipt.kind == 1`, `receipt.suspended == true`, `!receipt.restored`, child still live (`p.state == 1`); clears `receipt.suspended = false` | CP1 |
+| `CellSessionV1` `QueryOperationStop` | Kernel lifecycle query | `KernelOp = 35` | v1 | req 24 B (`op: ObjectRefV1 (16 B), rsv: u64`); rep 24 B (`stopped: u32, reason: u32, stop_seq: u64, live: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `actor == op.owner` OR live receipt issuer; read-only | CP1 |
+| `InputOp` `SuspendForeground` | Input service op | `InputOp = 32` | v1 | req 48 B (`session: ObjectRefV1 (16 B), epoch: u64, rsv: u64, child_op: ObjectRefV1 (16 B)`); rep 16 B (`next_epoch: u64, saved_mode: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `sender == session.controller`, `epoch == session.epoch`, `session.foreground` matches `child_op`, `session.suspended.len() < 8`; stops `child_op` (if not stopped), cancels open trust prompt, calls `SuspendSessionInput`, parks `Foreground` into `session.suspended`, increments `session.epoch` | CP1 |
+| `InputOp` `ResumeForeground` | Input service op | `InputOp = 33` | v1 | req 48 B (`session: ObjectRefV1 (16 B), epoch: u64, rsv: u64, child_op: ObjectRefV1 (16 B)`); rep 16 B (`next_epoch: u64, restored_mode: u32, rsv: u32`) | `rsv != 0` → `InvalidArg` | `sender == session.controller`, `epoch == session.epoch`, `session.foreground.is_none()`, `child_op` present in `session.suspended`; calls `ResumeSessionInput`, restores `Foreground` + `saved_modes`, sets `s.reader_epoch = f.bound_epoch`, queues `RESIZE`, increments `session.epoch` | CP1 |
 | `wire::session::event_kind::SUSPEND` | Session control event | `kind = 11` | v1 | standard 24 B event envelope (`flags=0, payload_len=0`) | non-zero payload/flags refused by decoder | Emitted only by `input` when `!raw_mode`, `!in_paste`, `s.foreground.is_none()`, and `KEY('z'|'Z', CONTROL, pressed=1)` arrives | CP1 |
 
 ### 4.3. Tính nguyên tử trên Pipeline nhiều Stage & Tự động dừng `STOP_TTIN`
@@ -180,3 +180,13 @@ Bitmap 64-bit `__ViCell_syscalls` (`libs/abi/abi/syscalls.toml`) đã kín 64/64
    - Cập nhật `executor.rs`, `bgjobs.rs`, `jobs.rs`, `man.rs`, `docs/cellbox-cli.md`, `docs/security-model.md`, `.agents/TODO.md`.
    - Host tests (`app-cellbox`): máy trạng thái `Running`/`Stopped`/`Done`, `%+`/`%-`, `kill -STOP/-CONT`, `jobs`, `$? = 148`, relay job nền trong `run_foreground`.
    - QEMU smoke (serial console & `ssh -tt` 2 phiên song song): chạy lệnh ngoài lâu → `Ctrl-Z` → chạy lệnh khác → `jobs` → `bg %1` → kiểm tra output relay cả khi đang chạy lệnh ngoài trần → `fg %1` → `Ctrl-C` (130), và ca `bg` đọc tty tự dừng `Stopped (tty input)`.
+
+---
+
+## 8. Ghi nhận Triển khai (2026-12-21)
+
+- **Pha 1 (ABI §42 & Wire):** Đã ghi bản ghi `## 42` trong `docs/abi-boundary-records.md`; thêm `STOP_REASON_{USER,TSTP,TTIN}`, `KernelOp` `31..=35`, `InputOp` `32..=33` trong `libs/abi/src/cell_session.rs` (kích thước wire chuẩn `ObjectRefV1 = 16 B` khớp bảng §4.2); thêm `event_kind::SUSPEND = 11` trong `libs/wire/src/session.rs`; cập nhật pin SHA-256 `libs/abi/src/cell_session.rs` trong `scripts/qemu-phase04-terminal-test.sh`.
+- **Pha 2 (Kernel & HAL 3 kiến trúc):** Thêm `TaskState::Stopped`, `paused_heartbeat_remaining` (đơn vị `system_ticks`), `StopReason`, Critical Service Guard (`driver_cell::owns_any_role`), safe stop points tại `Scheduler::push_ready` và biên thoát user-mode của `riscv64`/`riscv32`/`x86_64`/`aarch64` qua `vi_park_if_stopped_from_user` (không chỉnh `kernel/src/task/syscall/{mod,misc,ipc}.rs` nên giữ nguyên 33/33 `tests/rust-std-promotion`), `KernelOp` `31..=35`, `STOP_TTIN` trên `stream_io`, và chấp nhận `child_stdout`/`child_stderr` tách biệt trong `register_receipt`.
+- **Pha 3 (`service-input`, `libs/terminal`, `libs/vitui`):** Thêm `Session::suspended` (trần 8), tách `reader_epoch` / `controller_event`, lưu/khôi phục `saved_modes` + `saved_cursor` + `RESIZE`, `SuspendForeground`/`ResumeForeground`, `Ctrl-Z` (`STOP_REASON_TSTP` / `event_kind::SUSPEND`), `STOP_TTIN` trên `PollEvents`, `Operation`/`Pipeline` stop/resume/query_stop, và `TerminalSession::spawn_foreground_isolated` (giữ nguyên `spawn_foreground` cho `phase02-session-parent`).
+- **Pha 4 (`app-cellbox` & Tài liệu):** Thêm `RelayScreen::resume_bytes`, `JobState::Stopped(StopReason)`, hợp nhất `BgJobKind::{Pipeline, Foreground}` với thứ tự khóa chặt `SERIAL_SESSION -> HELD -> JOBS`, `Ctrl-Z` (`$? = 148`), `bg`/`fg`/`jobs [-l|-p]`/`kill -STOP|-TSTP|-CONT|-TERM|-KILL|-INT` (giữ zero-IPC cho non-job TID), relay job nền khi chạy lệnh ngoài trần, `ExtRun` `Ctrl-Z`, cập nhật `man.rs`, `docs/cellbox-cli.md`, `docs/security-model.md`, `.agents/TODO.md`.
+- **Còn chờ chủ dự án duyệt:** Nghiệm thu **Law 1 CP2** trên diff `libs/abi/` (và chạy QEMU smoke tích hợp khi bật đầy đủ môi trường QEMU nếu cần xác nhận thực địa bổ sung).

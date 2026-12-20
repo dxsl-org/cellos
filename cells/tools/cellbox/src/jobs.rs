@@ -3,9 +3,35 @@
 extern crate alloc;
 use alloc::{string::String, vec::Vec};
 
+/// Job-control stop reason for a suspended job (ABI §42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    User,
+    Tstp,
+    Ttin,
+}
+
+impl StopReason {
+    pub fn from_abi(raw: u32) -> Self {
+        match raw {
+            abi::cell_session::STOP_REASON_TSTP => Self::Tstp,
+            abi::cell_session::STOP_REASON_TTIN => Self::Ttin,
+            _ => Self::User,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::User | Self::Tstp => "Stopped",
+            Self::Ttin => "Stopped (tty input)",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobState {
     Running,
+    Stopped(StopReason),
     Done,
 }
 

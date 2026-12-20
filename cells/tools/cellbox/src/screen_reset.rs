@@ -183,6 +183,27 @@ impl RelayScreen {
     pub fn needs_reset(&self) -> bool {
         self.streams.iter().any(ModeTracker::dirty)
     }
+
+    /// Re-emit the tracked DECSET sequences (`?1049h`, `?25l`, `?2004h`) when
+    /// resuming a suspended foreground child (`fg`), returning the slice written
+    /// into `out` (at most 22 bytes, zero allocation).
+    pub fn resume_bytes<'a>(&self, out: &'a mut [u8; 22]) -> &'a [u8] {
+        let mut len = 0;
+        let alt = self.streams.iter().any(|s| s.alternate);
+        let hidden = self.streams.iter().any(|s| s.cursor_hidden);
+        let paste = self.streams.iter().any(|s| s.paste);
+        for (active, seq) in [
+            (alt, b"\x1b[?1049h".as_slice()),
+            (hidden, b"\x1b[?25l".as_slice()),
+            (paste, b"\x1b[?2004h".as_slice()),
+        ] {
+            if active {
+                out[len..len + seq.len()].copy_from_slice(seq);
+                len += seq.len();
+            }
+        }
+        &out[..len]
+    }
 }
 
 #[cfg(test)]

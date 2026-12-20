@@ -50,8 +50,10 @@ pub const PAGES: &[Page] = &[
         "Runs a bounded awk program over one UTF-8 file or stdin. Status 0, 2 on error.",
     ]),
     p("basename", "strip directory and suffix from a path", "basename PATH [SUFFIX]", &[]),
-    p("bg", "resume a job in the background (not supported)", "bg [%JOB]", &[
-        "Cellos has no suspend/resume: a job started with & is never stopped. Status 2.",
+    p("bg", "resume a stopped job in the background", "bg [%JOB]", &[
+        "Resumes a stopped job (default: %+) without keyboard focus via ContinueOperation.",
+        "If a foreground-born job reads terminal input while in the background, the kernel",
+        "auto-stops it with Stopped (tty input) until resumed with fg. Status 1 if no job.",
     ]),
     p("blktest", "check that raw block access is denied", "blktest", &[
         "Attempts a raw sector read and reports `denied` (expected) or `ALLOWED (BUG)`.",
@@ -126,9 +128,10 @@ pub const PAGES: &[Page] = &[
         "Operators | & < <= = != >= > + - * / % and STRING : REGEX (basic regex anchored at the start: the first \\(group\\) or the matched length); length, substr, index, match. Status 1 when the value is null or 0, 2 on an error.",
     ]),
     p("false", "do nothing, unsuccessfully", "false", &[]),
-    p("fg", "wait for a background job in the foreground", "fg [%JOB]", &[
-        "Relays the job's output and waits for it (default: the newest running job); its",
-        "status becomes fg's. Ctrl-C cancels it (130). The job never reads the keyboard.",
+    p("fg", "bring a background or stopped job to the foreground", "fg [%JOB]", &[
+        "Resumes and waits for %JOB (default: %+; accepts %N, %+, %%, %-). For a job",
+        "suspended from the foreground via Ctrl-Z, restores keyboard focus, terminal modes,",
+        "DECSET screen state, and RESIZE. Ctrl-C cancels (130); Ctrl-Z suspends (148).",
         "Status 1 when there is no such job.",
     ]),
     p("file", "determine file type", "file [-b] FILE...", &[
@@ -185,13 +188,18 @@ pub const PAGES: &[Page] = &[
     ]),
     p("ifconfig", "show the network address", "ifconfig", &["Same as ip."]),
     p("ip", "show the network address", "ip", &[]),
-    p("jobs", "list background jobs", "jobs", &[]),
+    p("jobs", "list background and stopped jobs", "jobs [-l|-p]", &[
+        "Lists active jobs with + (current) and - (previous) markers and state",
+        "(Running, Stopped, Stopped (tty input)). -l adds root TIDs; -p prints TIDs only.",
+    ]),
     p("join", "join lines of two files on a common field", "join [-t CHAR] [-1 FIELD] [-2 FIELD] [-a 1|2] [-v 1|2] FILE1 FILE2", &[
         "Both files must be sorted on the join field. -a also prints unpaired lines",
         "of that file, -v only those.",
     ]),
-    p("kill", "stop background jobs", "kill %JOB...", &[
-        "Only the shell's own background jobs; other Cells need lifecycle authority.",
+    p("kill", "signal or stop background jobs", "kill [-s SIG | -SIG] %JOB...", &[
+        "Supports -STOP/-19, -TSTP/-20, -CONT/-18, -TERM/-15, -KILL/-9, -INT/-2 on the",
+        "shell's own jobs (%N, %+, %%, %-, or active job root TIDs). Other Cells require",
+        "lifecycle authority and are refused without IPC.",
     ]),
     p("less", "page through text", "less [FILE...]", &[
         "Shows FILE (or piped input) full screen: q quit, Space/b page, j/k line,",

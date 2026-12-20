@@ -2462,13 +2462,20 @@ enum LocalOutcome {
     Collected(Result<Vec<u8>, typed::RunFailure>),
 }
 
-/// Look at the session event queue without blocking: true when Ctrl-C was seen.
-/// Everything else typed meanwhile is discarded (scrubbed). An input service
-/// failure clears `enabled`, after which nothing is polled. Without a session
-/// (the legacy shell) the console is polled instead ([`poll_legacy_interrupt`]).
-fn poll_session_interrupt(enabled: &mut bool) -> bool {
+/// Signal observed on the interactive terminal session while a job runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SessionSignal {
+    None,
+    Interrupt,
+    Suspend,
+}
+
+/// Look at the session event queue without blocking.
+/// When `allow_suspend` is true, returns `SessionSignal::Suspend` on `EventKind::Suspend`
+/// (Ctrl-Z when no foreground child is active); otherwise ignores `EventKind::Suspend`.
+pub(crate) fn poll_session_signal(enabled: &mut bool, allow_suspend: bool) -> SessionSignal {
     if !*enabled {
-        return false;
+        return SessionSignal::None;
     }
     for _ in 0..16 {
         let event = {
@@ -2477,25 +2484,42 @@ fn poll_session_interrupt(enabled: &mut bool) -> bool {
                 drop(slot);
                 #[cfg(not(any(test, feature = "shell_test")))]
                 if !state::oneshot_active() {
-                    return poll_legacy_interrupt();
+                    return if poll_legacy_interrupt() {
+                        SessionSignal::Interrupt
+                    } else {
+                        SessionSignal::None
+                    };
                 }
                 *enabled = false;
-                return false;
+                return SessionSignal::None;
             };
             match session.next_event(0) {
                 Ok(event) => ScrubbedEvent(event),
-                Err(Status::WouldBlock | Status::TimedOut) => return false,
+                Err(Status::WouldBlock | Status::TimedOut) => return SessionSignal::None,
                 Err(_) => {
                     *enabled = false;
-                    return false;
+                    return SessionSignal::None;
                 }
             }
         };
-        if matches!(event.0.kind, EventKind::Interrupt) {
-            return true;
+        match event.0.kind {
+            EventKind::Interrupt => return SessionSignal::Interrupt,
+            EventKind::Suspend if allow_suspend => return SessionSignal::Suspend,
+            _ => {}
         }
     }
-    false
+    SessionSignal::None
+}
+
+/// Look at the session event queue without blocking: true when Ctrl-C was seen.
+/// Everything else typed meanwhile is discarded (scrubbed). An input service
+/// failure clears `enabled`, after which nothing is polled. Without a session
+/// (the legacy shell) the console is polled instead ([`poll_legacy_interrupt`]).
+fn poll_session_interrupt(enabled: &mut bool) -> bool {
+    matches!(
+        poll_session_signal(enabled, false),
+        SessionSignal::Interrupt
+    )
 }
 
 /// A console key that interrupts the running job: Ctrl-C pressed (or repeated), as
@@ -2710,7 +2734,22 @@ fn run_bytes(
     let mut runs = plan.later_runs.iter();
     loop {
         if pos >= cmds.len() {
+            if !session_feed
+                && serial_active()
+                && state::capture_depth() <= 1
+                && plan.output.is_none()
+            {
+                let job_name = stages[start..pos]
+                    .iter()
+                    .map(|s| s.argv.join(" "))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                run.enable_suspend(job_name);
+            }
             let driven = drive_external_sink(&mut run, feed, plan.output.as_ref());
+            if run.was_suspended() {
+                return run.detach_to_bgjobs();
+            }
             return settle_external_segment(run, driven, members, start, plan.output.as_ref());
         }
         // Built-ins (or a later external run) consume this run's stdout: collect it
@@ -3742,23 +3781,16 @@ fn dispatch_builtin(prog: &str, args: &[String], jobs: &mut Jobs) -> i32 {
         "completion" => cmd_completion(args),
         "hv" => cmd_hv(args),
         "clear" => crate::commands::cmd_clear().map(|_| 0).unwrap_or(1),
-        "jobs" => {
-            print_jobs(jobs);
-            0
-        }
+        "jobs" => crate::bgjobs::list_jobs(args, jobs),
         "fg" => {
-            // P8: wait for a background job, relaying its output; Ctrl-C cancels it.
             let status = crate::bgjobs::foreground(args);
             crate::bgjobs::report(jobs);
             status
         }
         "bg" => {
-            // CBX-09: the runtime has no suspend/resume, so a job started with `&`
-            // already runs in the background and nothing is resumed.
-            shell_stderrln(
-                "bg: background jobs are never stopped (no suspend); start one with `&`, wait with `fg %N`",
-            );
-            2
+            let status = crate::bgjobs::background(args);
+            crate::bgjobs::report(jobs);
+            status
         }
         "source" | "." => cmd_source(args, jobs),
         "sh" => with_prefix_vars(|| cmd_sh(args, jobs)),
@@ -4266,33 +4298,6 @@ fn cmd_return(args: &[String]) -> i32 {
     }
     state::request_return(code);
     code
-}
-
-/// Print all jobs: id, state, name, and for finished pipelines the whole-job
-/// status and member statuses.
-fn print_jobs(jobs: &Jobs) {
-    for job in jobs.list() {
-        let mut line = alloc::format!(
-            "[{}] {}  {}",
-            job.id,
-            match job.state {
-                JobState::Running => "Running",
-                JobState::Done => "Done   ",
-            },
-            job.name
-        );
-        if let Some(status) = job.status {
-            line.push_str(&alloc::format!("  status={}", status));
-        }
-        if job.members.len() > 1 {
-            line.push_str("  members:");
-            for (name, status) in job.members {
-                line.push_str(&alloc::format!(" {}={}", name, status));
-            }
-        }
-        line.push('\n');
-        shell_print(&line);
-    }
 }
 
 /// `test` / `[` — evaluate a condition and return 0 (true) or 1 (false).
@@ -6324,112 +6329,271 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
             return (1, None);
         }
     };
+    let label = if args.is_empty() {
+        String::from(prog)
+    } else {
+        args.join(" ")
+    };
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     let env = match launch_environment() {
         Ok(env) => env,
         Err(code) => return (code, None),
     };
     let env = env_refs(&env);
-    let mut slot = SERIAL_SESSION.lock();
-    let session = match slot.as_mut() {
-        Some(session) => session,
-        None => return (125, None),
-    };
-    let spawned = if completion {
-        session.spawn_foreground_with_completion(&path, &argv, cwd.as_bytes(), &env, None)
-    } else {
-        session.spawn_foreground(&path, &argv, cwd.as_bytes(), &env, None)
-    };
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(status) => {
-            drop(slot);
-            if launch_not_found(status, &path) {
-                shell_stderr("shell: command not found: ");
-                shell_stderrln(prog);
-                return (127, None);
-            }
-            shell_stderrln(&alloc::format!(
-                "shell: foreground preparation failed: {:?}",
-                status
-            ));
-            return (126, None);
-        }
-    };
-    let tid = child.child().root_tid as usize;
-    // Screen modes the child's relayed output switches (`screen_reset`), from its start.
-    let mut screen = RelayScreen::new();
-    let activation_failed = if let Some(status) = child.activation_error() {
-        // Publication already happened: retain the real handle, cancel it and
-        // complete owner-proven restoration/reaping instead of retrying spawn.
-        let _ = session.cancel_foreground(&child, 2);
-        let diagnostic = alloc::format!("shell: foreground activation failed: {:?}\n", status);
-        let mut offset = 0;
-        let sink = sink_for(true, streams_merged());
-        while offset < diagnostic.len() {
-            match write_sink(session, sink, &diagnostic.as_bytes()[offset..]) {
-                Ok(count) if count > 0 && count <= diagnostic.len() - offset => {
-                    offset += count;
+    flush_repl_capture();
+
+    let (child, activation_failed) = {
+        let mut slot = SERIAL_SESSION.lock();
+        let session = match slot.as_mut() {
+            Some(session) => session,
+            None => return (125, None),
+        };
+        let spawned =
+            session.spawn_foreground_isolated(&path, &argv, cwd.as_bytes(), &env, None, completion);
+        let child = match spawned {
+            Ok(child) => child,
+            Err(status) => {
+                drop(slot);
+                if launch_not_found(status, &path) {
+                    shell_stderr("shell: command not found: ");
+                    shell_stderrln(prog);
+                    return (127, None);
                 }
-                Err(Status::WouldBlock) => {}
-                _ => {
-                    let _ = syscall::sys_log("shell: activation diagnostic delivery failed\n");
+                shell_stderrln(&alloc::format!(
+                    "shell: foreground preparation failed: {:?}",
+                    status
+                ));
+                return (126, None);
+            }
+        };
+        let mut init_screen = RelayScreen::new();
+        let activation_failed = if let Some(status) = child.activation_error() {
+            let _ = session.cancel_foreground(&child, 2);
+            let diagnostic = alloc::format!("shell: foreground activation failed: {:?}\n", status);
+            let mut offset = 0;
+            let sink = sink_for(true, streams_merged());
+            while offset < diagnostic.len() {
+                match write_sink(session, sink, &diagnostic.as_bytes()[offset..]) {
+                    Ok(count) if count > 0 && count <= diagnostic.len() - offset => {
+                        offset += count;
+                    }
+                    Err(Status::WouldBlock) => {}
+                    _ => {
+                        let _ = syscall::sys_log("shell: activation diagnostic delivery failed\n");
+                        break;
+                    }
+                }
+                if relay_serial(session, Some(&mut init_screen)).is_err() {
                     break;
                 }
             }
-            if relay_serial(session, Some(&mut screen)).is_err() {
-                break;
-            }
-        }
-        true
-    } else {
-        false
+            true
+        } else {
+            false
+        };
+        (child, activation_failed)
     };
-    // Input-owner trust prompt (D79-13): drawn here, the session's only output path.
-    let mut prompt = OwnerPrompt::default();
-    // A passed `timeout` deadline cancels the child once, as the input owner does on Ctrl-C.
-    let mut deadline_cancelled = false;
-    loop {
-        if !deadline_cancelled && crate::cmd_wrap::deadline_passed() {
-            deadline_cancelled = true;
-            let _ = session.cancel_foreground(&child, 2);
-        }
-        // A failed prompt handshake (`poll` gives up once) leaves input withholding this child's
-        // input: the child is cancelled, retried every turn until the cancellation is in or
-        // restoration is observed below, which ends the quarantine and the confirmation.
-        prompt.poll(session);
-        prompt.cancel_turn(|| session.cancel_foreground(&child, 2));
-        if let Err(status) = prompt.relay(session, &mut screen) {
-            let _ = session.cancel_foreground(&child, 2);
-            let _ = syscall::sys_wait(tid);
-            let _ = syscall::sys_log(&alloc::format!(
-                "shell: foreground output failed: {:?}\n",
-                status
-            ));
-            syscall::sys_exit(125);
-        }
-        match session.finish_foreground(&mut child) {
-            Ok(()) => {
-                prompt.restored();
+
+    wait_foreground_child(
+        label,
+        child,
+        RelayScreen::new(),
+        completion,
+        activation_failed,
+    )
+}
+
+/// Pump one bounded batch of isolated `child_stdout`/`child_stderr` bytes to the
+/// terminal without holding `SERIAL_SESSION.lock()` across calls. Returns `Ok(true)`
+/// when at least one byte was pumped.
+fn pump_isolated_foreground(
+    child: &terminal_sdk::session::ForegroundChild,
+    screen: &mut RelayScreen,
+    max_chunks: usize,
+) -> Result<bool, Status> {
+    let mut chunk = ostd::session::Scrub::<512>::new();
+    let mut pumped = false;
+    for diagnostic in [false, true] {
+        for _ in 0..max_chunks {
+            let n = if diagnostic {
+                child.drain_stderr(&mut chunk)?
+            } else {
+                child.drain_stdout(&mut chunk)?
+            };
+            if n == 0 {
                 break;
             }
-            Err(Status::WouldBlock | Status::TimedOut) => ostd::task::yield_now(),
-            Err(status) => {
-                let _ = session.cancel_foreground(&child, 2);
-                let _ = syscall::sys_wait(tid);
-                let _ = syscall::sys_log(&alloc::format!(
-                    "shell: foreground owner restoration failed: {:?}\n",
-                    status
-                ));
-                // Never resume a prompt without authenticated restoration.
-                syscall::sys_exit(125);
+            pumped = true;
+            let bytes = &chunk[..n];
+            screen.feed(diagnostic, bytes);
+            if diagnostic {
+                terminal_stderr(bytes)?;
+            } else {
+                terminal_stdout(bytes)?;
             }
         }
     }
-    // The kernel's terminal record of the child (its preparer's QueryChild), not a TID
-    // wait: the child may already be fully reaped once restoration is proven, and a
-    // wait on a reaped TID cannot report its status. A child the input owner stopped
-    // (Ctrl-C cancels its operation) reports 130.
+    Ok(pumped)
+}
+
+/// Interactive wait loop shared by `run_foreground` and `fg` on a suspended
+/// `ForegroundChild`. Drops `SERIAL_SESSION.lock()` between discrete steps so
+/// background jobs relay smoothly even during bare external commands, and parks
+/// the child in `bgjobs` on `Ctrl-Z` (`$? = 148`).
+fn wait_foreground_child(
+    label: String,
+    mut child: terminal_sdk::session::ForegroundChild,
+    mut screen: RelayScreen,
+    completion: bool,
+    activation_failed: bool,
+) -> (i32, Option<SshCompletion>) {
+    let tid = child.child().root_tid as usize;
+    let mut prompt = OwnerPrompt::default();
+    let mut deadline_cancelled = false;
+    let mut idle_turns = 0u32;
+    loop {
+        if !deadline_cancelled && crate::cmd_wrap::deadline_passed() {
+            deadline_cancelled = true;
+            let _ = terminal_sdk::stream::Operation::from_ref(child.operation()).cancel(2);
+        }
+
+        // Pump dedicated child stdout/stderr when no owner trust prompt is drawn.
+        let mut pumped = false;
+        if !prompt.drawn {
+            match pump_isolated_foreground(&child, &mut screen, 8) {
+                Ok(p) => pumped = p,
+                Err(status) => {
+                    let _ = terminal_sdk::stream::Operation::from_ref(child.operation()).cancel(2);
+                    let _ = syscall::sys_wait(tid);
+                    let _ = syscall::sys_log(&alloc::format!(
+                        "shell: foreground output failed: {:?}\n",
+                        status
+                    ));
+                    syscall::sys_exit(125);
+                }
+            }
+        }
+
+        // Brief session lock for OwnerPrompt and RestoreForeground check.
+        let restored = {
+            let mut slot = SERIAL_SESSION.lock();
+            let Some(session) = slot.as_mut() else {
+                return (125, None);
+            };
+            prompt.poll(session);
+            prompt.cancel_turn(|| session.cancel_foreground(&child, 2));
+            if let Err(status) = prompt.relay(session, &mut screen) {
+                let _ = session.cancel_foreground(&child, 2);
+                let _ = syscall::sys_wait(tid);
+                let _ = syscall::sys_log(&alloc::format!(
+                    "shell: foreground output failed: {:?}\n",
+                    status
+                ));
+                syscall::sys_exit(125);
+            }
+            match session.finish_foreground(&mut child) {
+                Ok(()) => {
+                    prompt.restored();
+                    true
+                }
+                Err(Status::WouldBlock | Status::TimedOut) => false,
+                Err(status) => {
+                    let _ = session.cancel_foreground(&child, 2);
+                    let _ = syscall::sys_wait(tid);
+                    let _ = syscall::sys_log(&alloc::format!(
+                        "shell: foreground owner restoration failed: {:?}\n",
+                        status
+                    ));
+                    syscall::sys_exit(125);
+                }
+            }
+        };
+        if restored {
+            break;
+        }
+
+        // Relay background jobs while `SERIAL_SESSION` is NOT locked!
+        if !screen.needs_reset() && !prompt.drawn {
+            crate::bgjobs::relay_during_foreground();
+        } else {
+            crate::bgjobs::relay_while_screen();
+        }
+
+        // Detect Ctrl-Z (`StopOperation(STOP_REASON_TSTP)` issued by `input`).
+        if !activation_failed {
+            if let Ok(st) = child.query_stop() {
+                if st.stopped {
+                    if !crate::bgjobs::has_free_slot() {
+                        shell_stderrln(&alloc::format!(
+                            "shell: job table full (max {}); cannot suspend",
+                            crate::bgjobs::MAX_JOBS
+                        ));
+                        let _ = child.resume();
+                    } else {
+                        let suspended = {
+                            let mut slot = SERIAL_SESSION.lock();
+                            match slot.as_mut() {
+                                Some(session) => match session.suspend_foreground(&mut child) {
+                                    Ok(_) => {
+                                        if screen.needs_reset() {
+                                            restore_screen_locked(session);
+                                        }
+                                        Ok(())
+                                    }
+                                    Err(err) => Err(err),
+                                },
+                                None => Err(Status::Stale),
+                            }
+                        };
+                        match suspended {
+                            Ok(()) => {
+                                match crate::bgjobs::park_suspended_foreground(
+                                    label.clone(),
+                                    Box::new(child),
+                                    screen,
+                                    completion,
+                                ) {
+                                    Ok(jid) => {
+                                        shell_stderrln(&alloc::format!(
+                                            "^Z\n[{jid}]+  Stopped  {label}"
+                                        ));
+                                        return (148, None);
+                                    }
+                                    Err(mut returned) => {
+                                        let mut slot = SERIAL_SESSION.lock();
+                                        if let Some(session) = slot.as_mut() {
+                                            let _ = session.resume_foreground(&mut returned);
+                                        }
+                                        drop(slot);
+                                        let _ = returned.resume();
+                                        child = *returned;
+                                    }
+                                }
+                            }
+                            Err(Status::Stale | Status::InvalidChild | Status::Cancelled) => {
+                                // Child raced to exit right at Ctrl-Z: fall through to reap.
+                            }
+                            Err(_) => {
+                                let _ = child.resume();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if pumped {
+            idle_turns = 0;
+        } else {
+            idle_turns = idle_turns.saturating_add(1);
+            if idle_turns > 16 {
+                let _ = syscall::sys_set_timer(1);
+            } else {
+                ostd::task::yield_now();
+            }
+        }
+    }
+
     let code = if activation_failed {
         125
     } else {
@@ -6438,38 +6602,95 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
             Err(_) => 125,
         }
     };
-    // The child is reaped: relay what it left (bounded) so the tracker sees all of it,
-    // then the soft reset iff it left a tracked mode on.
-    for _ in 0..8 {
-        match relay_serial(session, Some(&mut screen)) {
-            Ok(true) => {}
-            Ok(false) => break,
-            Err(_) => {
-                syscall::sys_exit(125);
+    let _ = pump_isolated_foreground(&child, &mut screen, 64);
+
+    let record = {
+        let mut slot = SERIAL_SESSION.lock();
+        let Some(session) = slot.as_mut() else {
+            return (code, None);
+        };
+        for _ in 0..8 {
+            match relay_serial(session, Some(&mut screen)) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(_) => syscall::sys_exit(125),
             }
         }
+        if screen.needs_reset() {
+            restore_screen_locked(session);
+        }
+        let record = completion
+            .then(|| {
+                let mut frames = [0u8; 4096];
+                let n = child.read_completion(&mut frames).unwrap_or(0);
+                wire::ssh_completion::last_frame(&frames[..n])
+            })
+            .flatten();
+        if let Err(status) = session.close_foreground(&child) {
+            let _ = syscall::sys_log(&alloc::format!(
+                "shell: foreground operation close failed: {:?}\n",
+                status
+            ));
+        }
+        record
+    };
+    (code, record)
+}
+
+/// Resume a previously suspended `ForegroundChild` for `fg`: restores keyboard
+/// focus, replays tracked DECSET screen modes, continues the Operation, and
+/// re-enters [`wait_foreground_child`].
+pub(crate) fn resume_suspended_foreground(
+    name: String,
+    mut child: terminal_sdk::session::ForegroundChild,
+    screen: RelayScreen,
+    with_completion: bool,
+) -> i32 {
+    let resumed = {
+        let mut slot = SERIAL_SESSION.lock();
+        match slot.as_mut() {
+            Some(session) => session.resume_foreground(&mut child),
+            None => Err(Status::Stale),
+        }
+    };
+    if let Err(err) = resumed {
+        shell_stderrln(&alloc::format!("fg: cannot resume {name}: {err:?}"));
+        let _ = crate::bgjobs::park_suspended_foreground(
+            name,
+            Box::new(child),
+            screen,
+            with_completion,
+        );
+        return 1;
     }
-    if screen.needs_reset() {
-        restore_screen_locked(session);
+    let mut seq = [0u8; 22];
+    let decset = screen.resume_bytes(&mut seq);
+    if !decset.is_empty() {
+        let _ = terminal_stdout(decset);
     }
-    // The ssh Cell's lifecycle record: whatever it wrote before it ended (read before the
-    // operation is closed; a torn trailing frame is ignored).
-    let record = completion
-        .then(|| {
-            let mut frames = [0u8; 4096];
-            let n = child.read_completion(&mut frames).unwrap_or(0);
-            wire::ssh_completion::last_frame(&frames[..n])
-        })
-        .flatten();
-    // Reaped and restored: release the child operation so the session's 32-child
-    // quota is reusable. Failure is diagnostic only; the command already ran.
-    if let Err(status) = session.close_foreground(&child) {
-        let _ = syscall::sys_log(&alloc::format!(
-            "shell: foreground operation close failed: {:?}\n",
-            status
+    if let Err(err) = child.resume() {
+        shell_stderrln(&alloc::format!("fg: continue failed for {name}: {err:?}"));
+    }
+    let (status, record) = wait_foreground_child(name, child, screen, with_completion, false);
+    if with_completion && status != 148 {
+        set_ssh_completion(crate::ssh::settle(
+            record,
+            status,
+            wire::ssh_completion::Mode::Pty,
         ));
     }
-    (code, record)
+    status
+}
+
+/// Finalize a suspended `ForegroundChild` that exited in background or was killed:
+/// restores its input receipt without touching controller epoch/cursor, then closes
+/// its child operation.
+pub(crate) fn finalize_suspended_foreground(child: &mut terminal_sdk::session::ForegroundChild) {
+    let mut slot = SERIAL_SESSION.lock();
+    if let Some(session) = slot.as_mut() {
+        let _ = session.finish_foreground(child);
+        let _ = session.close_foreground(child);
+    }
 }
 
 type SshCompletion = wire::ssh_completion::CompletionV1;
@@ -6578,6 +6799,10 @@ struct ExtRun {
     err_files: Vec<(Endpoint, String)>,
     output_eof: bool,
     interrupted: bool,
+    suspended: bool,
+    allow_suspend: bool,
+    suspend_name: String,
+    signal_enabled: bool,
     cancelled: bool,
     reaped: bool,
     /// Stages `0..not_started` were never started: the kernel tore the pipeline down
@@ -6655,6 +6880,10 @@ impl ExtRun {
             err_files: Vec::new(),
             output_eof: false,
             interrupted: false,
+            suspended: false,
+            allow_suspend: false,
+            suspend_name: String::new(),
+            signal_enabled: true,
             cancelled: false,
             reaped: false,
             not_started: 0,
@@ -7060,7 +7289,7 @@ impl ExtRun {
     /// that suffix and lets the normal conclude/reap path stop this pipeline.
     /// Every chunk handed to the terminal is followed by the screen-mode tracker.
     fn forward_terminal(&mut self, bytes: &[u8], diagnostic: bool) -> Result<(), StreamStop> {
-        if self.interrupted {
+        if self.interrupted || self.suspended {
             return Err(StreamStop::Interrupted);
         }
         if !serial_active() {
@@ -7077,7 +7306,7 @@ impl ExtRun {
         self.screen.feed(diagnostic, bytes);
         terminal_write_while(bytes, diagnostic, || {
             self.poll_interrupt();
-            if self.interrupted {
+            if self.interrupted || self.suspended {
                 Err(TerminalWriteStop::Interrupted)
             } else {
                 Ok(())
@@ -7123,12 +7352,84 @@ impl ExtRun {
         progress
     }
 
+    fn enable_suspend(&mut self, name: String) {
+        self.allow_suspend = true;
+        self.suspend_name = name;
+    }
+
+    fn was_suspended(&self) -> bool {
+        self.suspended
+    }
+
+    /// Detach a `Ctrl-Z`-suspended top-level pipeline into `bgjobs` without
+    /// cancelling or closing it (`self.reaped = true` suppresses `Drop::reap`).
+    fn detach_to_bgjobs(mut self) -> i32 {
+        self.reaped = true;
+        self.close_input();
+        if let Some(writer) = self.error_writer.take() {
+            let _ = writer.close();
+        }
+        for endpoint in core::mem::take(&mut self.held) {
+            let _ = endpoint.close();
+        }
+        for (reader, _) in core::mem::take(&mut self.err_files) {
+            let _ = reader.close();
+        }
+        if core::mem::take(&mut self.screen).needs_reset() {
+            restore_screen();
+        }
+        let Some(pipeline) = self.pipeline.take() else {
+            return 148;
+        };
+        let _ = pipeline.stop(abi::cell_session::STOP_REASON_TSTP);
+        let children: Vec<Option<terminal_sdk::pipe_child::PipeChild>> = self
+            .stages
+            .iter_mut()
+            .map(|stage| stage.child.take())
+            .collect();
+        let name = core::mem::take(&mut self.suspend_name);
+        match crate::bgjobs::park_suspended_pipeline(
+            name.clone(),
+            pipeline,
+            children,
+            self.output.take(),
+            self.errors.take(),
+            None,
+        ) {
+            Ok(jid) => {
+                shell_stderrln(&alloc::format!("^Z\n[{jid}]+  Stopped  {name}"));
+                148
+            }
+            Err(()) => 148,
+        }
+    }
+
     /// Look at the session event queue (through the job latch) without blocking.
-    /// Ctrl-C marks the run interrupted; everything else typed meanwhile is
-    /// discarded (scrubbed). An input service failure stops polling: the pipeline
-    /// then runs to completion.
+    /// Ctrl-C marks the run interrupted; Ctrl-Z suspends a top-level external
+    /// pipeline when `allow_suspend` is enabled.
     fn poll_interrupt(&mut self) {
-        if self.latch.poll_now() {
+        if self.allow_suspend {
+            match poll_session_signal(&mut self.signal_enabled, true) {
+                SessionSignal::Interrupt => {
+                    self.interrupted = true;
+                }
+                SessionSignal::Suspend => {
+                    if crate::bgjobs::has_free_slot() {
+                        self.suspended = true;
+                    } else {
+                        shell_stderrln(&alloc::format!(
+                            "shell: job table full (max {}); cannot suspend",
+                            crate::bgjobs::MAX_JOBS
+                        ));
+                    }
+                }
+                SessionSignal::None => {}
+            }
+            crate::bgjobs::relay_during_foreground();
+            if crate::cmd_wrap::deadline_passed() {
+                self.interrupted = true;
+            }
+        } else if self.latch.poll_now() {
             self.interrupted = true;
         }
     }
@@ -7142,7 +7443,7 @@ impl ExtRun {
         if !progress || self.steps.is_multiple_of(16) {
             self.poll_interrupt();
         }
-        if self.interrupted {
+        if self.interrupted || self.suspended {
             return Err(StreamStop::Interrupted);
         }
         Ok(progress)
