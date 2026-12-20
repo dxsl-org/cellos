@@ -44,22 +44,13 @@ AArch64 QEMU virt nhận interrupt, lane hypervisor-machinery tới guest shell)
 
 ## CLI-first: core đủ để dev làm việc trên Cellos (rà 2026-12-08)
 
-GUI đã tách sang `dxsl-org/cellos-gui` (submodule `gui/`); `scripts/check-gui-boundary.py` OK (194 core
-package, không crate nào với vào `gui/`). Mục dưới là những gì core còn thiếu, xếp theo mức chặn dev.
+GUI đã tách sang `dxsl-org/cellos-gui` (submodule `gui/`); `scripts/check-gui-boundary.py` OK (195 core
+package, không crate nào với vào `gui/`). Các mục GUI còn sót trước đây (MIME registry, `hypha-tool-spawn`
+allowlist, bước CI `gui/Cargo.toml` và 5 script desktop/GUI) đã chuyển xong sang `cellos-gui` (2026-12-20).
+Ghi chú: `kernel/src/embedded/boot-config/*.toml` (còn dòng `fb-console`/`desktop`) là file sinh, bị gitignore;
+`generate-boot-config.py` chỉ chọn cell có artifact thật nên image CLI-only không có các dòng đó.
 
-**A. Phần GUI còn sót trong core**
-- [ ] `libs/wire/src/mime/registry.rs` gắn MIME → `/bin/ocel`, `/bin/terminal`, `/bin/files`; người dùng duy nhất là
-  `gui/cells/apps/{files,desktop}`. Chuyển registry sang `gui/` (cần commit cả hai repo).
-- [ ] `cells/apps/hypha/tools/spawn/src/spawn-policy.rs`: `SPAWN_ALLOWLIST` chỉ có `/bin/tetris` (cell GUI) ⇒ trên
-  cây CLI-only `spawn_cell` không khởi chạy được gì. Chọn một cell CLI không quyền thay thế.
-- [ ] `.github/workflows/ci.yml`: các bước/job GUI (clippy/test/build `gui/Cargo.toml`, phase04 GUI lane) chuyển
-  sang CI của `cellos-gui`; core giữ job `cli-only` và bước kiểm tra gitlink.
-- [ ] Script dựng image có GUI (`run-desktop.sh`, `run-gui.ps1`, `qemu-phase04-gui-test.sh`,
-  `qemu-tetris-c-port.sh`, `package-ocel-profile.py`) nên chuyển sang repo GUI khi repo đó có tooling image riêng.
-- Ghi chú: `kernel/src/embedded/boot-config/*.toml` (còn dòng `fb-console`/`desktop`) là file sinh, bị gitignore;
-  `generate-boot-config.py` chỉ chọn cell có artifact thật nên image CLI-only không có các dòng đó.
-
-**B. Thiếu để dev làm việc (thứ tự ưu tiên)**
+**Thiếu để dev làm việc (thứ tự ưu tiên)**
 - [x] **B1 sshd chạy `cellbox sh` thật (2026-12-09, chỉ khi kernel bật `dev-sshd-shell`):** kernel edge
   `sshd → /bin/cellbox` (Path, `SHELL_EDGE`); input nhận frontend kind Ssh (không bao giờ trả lời trust
   prompt); `FrontendHost::open_ssh`; `cellbox sh -c LINE` dưới frontend trả `$?` thật; sshd `remote.rs` +
@@ -235,13 +226,14 @@ package, không crate nào với vào `gui/`). Mục dưới là những gì cor
   bare metal (`271b943a70`).
 
 **Nợ CLI còn lại (ngoài plan, chốt 2026-12-15; làm khi anh chọn)**
-- `bg`, Ctrl-Z (không có stop/continue cho Cell); lệnh ngoài trần tự đọc console thì shell không relay job nền.
+- `bg`, Ctrl-Z (không có stop/continue cho Cell); lệnh ngoài trần tự đọc console thì shell không relay job nền — đã có thiết kế chờ anh duyệt Law-1 CP1: [plan](261220-1520-cell-stop-continue-job-control/plan.md).
   Xong (2026-12-15, c): `netstat`/`ss [-tulanp]` qua raw net `0x42` (ABI §41): thấy socket của mình + mọi listener;
   socket Cell khác chỉ trong image dev-sshd (`dev-netstat-all`). Cột `Cell` = `id/tên` Cell chủ (record 28 B, ABI §41 sửa).
   Xong (2026-12-15, b): clippy `--features shell_test` sạch (cfg-gate hàm chỉ REPL dùng, ssh.rs allow dead_code).
   Xong (2026-12-15, c): `chmod` thật: VFS `SetMode`/`GetMode` (ABI §40), CellosFS `perm` byte 500..502, RamFS `/tmp`;
   `ls -l` in `-rwxr-xr-x`, `stat` thêm `Access:`, SFTP SETSTAT lưu mode và STAT báo lại. Mode chỉ là nhãn.
-- `git` qua mạng, merge/rebase; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).
+- `git` qua mạng; compiler trên Cellos; gói có quyền + ghi `/bin` (lock 0024).
+  Xong (2026-12-20): `git merge` (`--ff/--no-ff/--ff-only/--squash/--continue/--abort`, 3-way merge + conflict stages `1..=3`, `checkout`/`restore --ours|--theirs`) và `git rebase` non-interactive (`[--onto BASE] UPSTREAM [BRANCH]`, `--continue/--skip/--abort`) trong `cells/tools/cellbox/src/git/`; host test đối chiếu byte-for-byte `status --porcelain`, `ls-files -s` và `git fsck --strict` với `git` của host.
 - Image: `cell_store.img` vừa cửa sổ 32 MB P6 (xong, `254ac163ef`); assembler x86 cấm `/bin/sshd` (có chủ đích: image
   x86 canonical không có sshd; dev sshd chỉ có bản RV64).
   Xong (2026-12-16): `gen_disk.ps1` không còn lỗi khi có zig trong PATH. Zig cell giờ opt-in (`CELLOS_ZIG_CELLS=1`):
