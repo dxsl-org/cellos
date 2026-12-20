@@ -392,6 +392,18 @@ impl Pipeline {
     pub fn cancel(&self, reason: u32) -> Result<(), Status> {
         self.operation.cancel(reason)
     }
+    /// Stop all live stages in the pipeline subtree (ABI §42).
+    pub fn stop(&self, reason: u32) -> Result<crate::stream::OperationStopAck, Status> {
+        self.operation.stop(reason)
+    }
+    /// Resume all stopped stages in the pipeline subtree (ABI §42).
+    pub fn resume(&self) -> Result<u32, Status> {
+        self.operation.resume()
+    }
+    /// Query whether the pipeline subtree is currently stopped (ABI §42).
+    pub fn query_stop(&self) -> Result<crate::stream::OperationStopState, Status> {
+        self.operation.query_stop()
+    }
     /// Release every Operation, children before parents, then the root (bounded retry
     /// on `WouldBlock`; correlation lanes are retired on success and on giving up).
     /// Drop every reaped [`PipeChild`] first: VFS settles a stage's cwd receipt, which

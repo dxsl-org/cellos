@@ -35,7 +35,7 @@ pub use session::{
 };
 pub use stream::{
     ChildRef, Endpoint, EndpointDirection, EndpointRef, EndpointRights, Operation, OperationRef,
-    PreparedChild, PreparedRef, PrincipalRef, ReceiptRef,
+    OperationStopAck, OperationStopState, PreparedChild, PreparedRef, PrincipalRef, ReceiptRef,
 };
 
 #[cfg(test)]
