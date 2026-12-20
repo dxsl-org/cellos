@@ -11,7 +11,7 @@
 //! Everything runs against [`Host`], so the commands are host-tested over a real
 //! directory next to the host's own `git` (`tests.rs`); the shell adapter is `vfs.rs`.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -19,8 +19,11 @@ use alloc::vec::Vec;
 mod cmd;
 mod diff;
 pub mod index;
+mod merge;
+mod merge3;
 pub mod object;
 mod pack;
+mod rebase;
 mod vfs;
 
 #[cfg(test)]
@@ -227,25 +230,66 @@ impl Repo {
 
     // ── index ──
 
-    pub fn read_index(&self, host: &mut dyn Host) -> Result<Vec<Entry>, String> {
+    /// Read `.git/index`, preserving conflict stages `1..=3`.
+    pub fn read_index_raw(&self, host: &mut dyn Host) -> Result<Vec<Entry>, String> {
         match host.read(&self.git_path("index"), 64 * 1024 * 1024)? {
-            Some(data) => {
-                let entries = index::parse(&data)?;
-                if entries.iter().any(|e| e.stage() != 0) {
-                    return Err(String::from(
-                        "fatal: the index holds an unresolved merge; finish it on the host",
-                    ));
-                }
-                Ok(entries)
-            }
+            Some(data) => index::parse(&data),
             None => Ok(Vec::new()),
         }
     }
 
+    /// Paths carrying any non-zero merge stage (`1..=3`).
+    pub fn unmerged_paths(entries: &[Entry]) -> BTreeSet<String> {
+        entries
+            .iter()
+            .filter(|e| e.stage() != 0)
+            .map(|e| e.path.clone())
+            .collect()
+    }
+
+    pub fn read_index(&self, host: &mut dyn Host) -> Result<Vec<Entry>, String> {
+        let entries = self.read_index_raw(host)?;
+        if entries.iter().any(|e| e.stage() != 0) {
+            return Err(String::from(
+                "error: you need to resolve your current index first",
+            ));
+        }
+        Ok(entries)
+    }
+
     pub fn write_index(&self, host: &mut dyn Host, entries: &mut Vec<Entry>) -> Result<(), String> {
-        entries.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
-        entries.dedup_by(|a, b| a.path == b.path);
+        entries.sort_by(|a, b| (a.path.as_bytes(), a.stage()).cmp(&(b.path.as_bytes(), b.stage())));
+        entries.dedup_by(|a, b| a.path == b.path && a.stage() == b.stage());
         host.write(&self.git_path("index"), &index::encode(entries))
+    }
+
+    // ── merge / rebase state ──
+
+    pub fn merge_heads(&self, host: &mut dyn Host) -> Result<Vec<Oid>, String> {
+        let Some(data) = host.read(&self.git_path("MERGE_HEAD"), 4096)? else {
+            return Ok(Vec::new());
+        };
+        let mut heads = Vec::new();
+        for line in String::from_utf8_lossy(&data).lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let oid =
+                Oid::from_hex(line).ok_or_else(|| String::from("fatal: corrupt MERGE_HEAD"))?;
+            heads.push(oid);
+        }
+        Ok(heads)
+    }
+
+    pub fn clear_merge_state(&self, host: &mut dyn Host) {
+        for name in ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "SQUASH_MSG"] {
+            let _ = host.remove(&self.git_path(name));
+        }
+    }
+
+    pub fn in_rebase(&self, host: &mut dyn Host) -> bool {
+        host.stat(&self.git_path("rebase-merge")).is_some()
     }
 
     // ── refs ──
@@ -298,7 +342,8 @@ impl Repo {
                     name = target.trim().to_string();
                     continue;
                 }
-                return Ok(Oid::from_hex(text));
+                let first = text.lines().next().unwrap_or("").trim();
+                return Ok(Oid::from_hex(first));
             }
             return Ok(self
                 .packed_refs(host)?
@@ -469,7 +514,12 @@ impl Repo {
             format!("refs/{base}"),
             String::from(base),
         ] {
-            if candidate.starts_with("refs/") || candidate == "ORIG_HEAD" {
+            if candidate.starts_with("refs/")
+                || matches!(
+                    candidate.as_str(),
+                    "ORIG_HEAD" | "MERGE_HEAD" | "REBASE_HEAD" | "AUTO_MERGE"
+                )
+            {
                 if let Some(oid) = self.resolve_ref(host, &candidate)? {
                     return Ok(Some(oid));
                 }

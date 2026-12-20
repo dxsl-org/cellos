@@ -12,7 +12,7 @@ use super::index::Entry;
 use super::object::{self, Kind, Oid, Snap, MODE_GITLINK};
 use super::{absolute, join, mkdirs, under, FileKind, Head, Host, Ignore, Repo, GLOBAL_CONFIG};
 
-type R = Result<i32, String>;
+pub(super) type R = Result<i32, String>;
 
 const COMMANDS: &[&str] = &[
     "add",
@@ -27,6 +27,8 @@ const COMMANDS: &[&str] = &[
     "branch",
     "switch",
     "checkout",
+    "merge",
+    "rebase",
     "reset",
     "tag",
     "stash",
@@ -35,9 +37,9 @@ const COMMANDS: &[&str] = &[
     "ls-files",
     "hash-object",
 ];
-const USAGE: &str = "usage: git <command> [<args>]\n\n  init config add rm mv restore status diff log show commit branch\n  switch checkout reset tag stash rev-parse cat-file ls-files hash-object\n\nLocal only: copy repositories with scp -r or sftp (no clone/fetch/push).\n";
+const USAGE: &str = "usage: git <command> [<args>]\n\n  init config add rm mv restore status diff log show commit branch\n  switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object\n\nLocal only: copy repositories with scp -r or sftp (no clone/fetch/push).\n";
 /// Most commits one history walk visits.
-const HISTORY_MAX: usize = 100_000;
+pub(super) const HISTORY_MAX: usize = 100_000;
 const NULL_OID: &str = "0000000000000000000000000000000000000000";
 const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
 const MONTHS: [&str; 12] = [
@@ -105,6 +107,8 @@ fn dispatch(host: &mut dyn Host, repo: &mut Repo, sub: &str, args: &[&str]) -> R
         "branch" => branch(host, repo, args),
         "switch" => switch(host, repo, args),
         "checkout" => checkout(host, repo, args),
+        "merge" => super::merge::merge(host, repo, args),
+        "rebase" => super::rebase::rebase(host, repo, args),
         "reset" => reset(host, repo, args),
         "tag" => tag(host, repo, args),
         "stash" => stash(host, repo, args),
@@ -117,7 +121,7 @@ fn dispatch(host: &mut dyn Host, repo: &mut Repo, sub: &str, args: &[&str]) -> R
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-fn out(host: &mut dyn Host, text: &str) {
+pub(super) fn out(host: &mut dyn Host, text: &str) {
     host.out(text.as_bytes());
 }
 
@@ -129,13 +133,14 @@ fn split_dashdash<'a>(args: &[&'a str]) -> (Vec<&'a str>, Option<Vec<&'a str>>) 
     }
 }
 
-fn unknown_option(cmd: &str, arg: &str) -> String {
+pub(super) fn unknown_option(cmd: &str, arg: &str) -> String {
     format!("usage: git {cmd}: unknown option '{arg}'")
 }
 
-fn index_snap(entries: &[Entry]) -> Snap {
+pub(super) fn index_snap(entries: &[Entry]) -> Snap {
     entries
         .iter()
+        .filter(|e| e.stage() == 0)
         .map(|e| (e.path.clone(), (e.mode, e.oid)))
         .collect()
 }
@@ -149,7 +154,7 @@ fn has_tracked_under(tracked: &BTreeSet<String>, dir: &str) -> bool {
             .is_some_and(|t| t.starts_with(&prefix))
 }
 
-fn blob(host: &mut dyn Host, repo: &mut Repo, oid: &Oid) -> Result<Vec<u8>, String> {
+pub(super) fn blob(host: &mut dyn Host, repo: &mut Repo, oid: &Oid) -> Result<Vec<u8>, String> {
     let (kind, data) = repo.store.read(host, oid)?;
     if kind != Kind::Blob {
         return Err(format!("fatal: {} is not a blob", oid.hex()));
@@ -187,6 +192,9 @@ fn scan(
         data: BTreeMap::new(),
     };
     for entry in entries.iter_mut() {
+        if entry.stage() != 0 {
+            continue;
+        }
         if !keep(&entry.path) || entry.mode == MODE_GITLINK {
             work.snap
                 .insert(entry.path.clone(), (entry.mode, entry.oid));
@@ -456,7 +464,11 @@ fn history(
     Ok(out)
 }
 
-fn ancestors(host: &mut dyn Host, repo: &mut Repo, start: &Oid) -> Result<BTreeSet<Oid>, String> {
+pub(super) fn ancestors(
+    host: &mut dyn Host,
+    repo: &mut Repo,
+    start: &Oid,
+) -> Result<BTreeSet<Oid>, String> {
     let mut seen = BTreeSet::new();
     let mut stack = vec![repo.peel(host, start)?];
     while let Some(oid) = stack.pop() {
@@ -470,7 +482,7 @@ fn ancestors(host: &mut dyn Host, repo: &mut Repo, start: &Oid) -> Result<BTreeS
     Ok(seen)
 }
 
-fn branch_of(head: &Head) -> Option<&str> {
+pub(super) fn branch_of(head: &Head) -> Option<&str> {
     match head {
         Head::Branch(name) => Some(name.strip_prefix("refs/heads/").unwrap_or(name)),
         Head::Detached(_) => None,
@@ -492,7 +504,11 @@ fn valid_ref_name(name: &str) -> bool {
             .any(|c| c.is_control() || " ~^:?*[\\".contains(c))
 }
 
-fn subject_line(host: &mut dyn Host, repo: &mut Repo, oid: &Oid) -> Result<String, String> {
+pub(super) fn subject_line(
+    host: &mut dyn Host,
+    repo: &mut Repo,
+    oid: &Oid,
+) -> Result<String, String> {
     let c = repo.read_commit(host, oid)?;
     Ok(format!("{} {}", oid.short(), c.subject()))
 }
@@ -691,23 +707,30 @@ fn stage(
     rel: &str,
     stat: &super::Stat,
 ) -> Result<(), String> {
-    let at = entries.iter().position(|e| e.path == rel);
-    if let Some(at) = at {
-        if let Some((mode, oid, data, stat)) = repo.work_state(host, &entries[at])? {
-            if data.is_none() {
+    let has_conflict = entries.iter().any(|e| e.path == rel && e.stage() != 0);
+    if !has_conflict {
+        if let Some(at) = entries.iter().position(|e| e.path == rel && e.stage() == 0) {
+            if let Some((mode, oid, data, stat)) = repo.work_state(host, &entries[at])? {
+                if data.is_none() {
+                    return Ok(());
+                }
+                let oid = if mode == entries[at].mode && oid == entries[at].oid {
+                    oid
+                } else {
+                    repo.store
+                        .write(host, Kind::Blob, &data.unwrap_or_default())?
+                };
+                entries[at] = Entry::new(rel, oid, mode, Some(&stat));
                 return Ok(());
             }
-            let oid = if mode == entries[at].mode && oid == entries[at].oid {
-                oid
-            } else {
-                repo.store
-                    .write(host, Kind::Blob, &data.unwrap_or_default())?
-            };
-            entries[at] = Entry::new(rel, oid, mode, Some(&stat));
-            return Ok(());
         }
     }
-    let (mode, data) = repo.work_blob(host, rel, stat, None)?;
+    let old_mode = entries
+        .iter()
+        .find(|e| e.path == rel && (e.stage() == 0 || e.stage() == 2))
+        .or_else(|| entries.iter().find(|e| e.path == rel && e.stage() == 3))
+        .map(|e| e.mode);
+    let (mode, data) = repo.work_blob(host, rel, stat, old_mode)?;
     let oid = repo.store.write(host, Kind::Blob, &data)?;
     entries.retain(|e| {
         // A file replaces a directory of the same name, and the reverse.
@@ -746,7 +769,7 @@ fn add(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     } else {
         specs(repo, &operands)?
     };
-    let mut entries = repo.read_index(host)?;
+    let mut entries = repo.read_index_raw(host)?;
     let tracked: BTreeSet<String> = entries.iter().map(|e| e.path.clone()).collect();
     let mut ignore = Ignore::new(host, repo);
     let (files, ignored) = if update {
@@ -780,12 +803,20 @@ fn add(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         .collect();
     for (rel, stat) in &files {
         if verbose || dry {
-            let known = entries.iter().find(|e| e.path == *rel).cloned();
-            let changed = match &known {
-                Some(e) => repo
-                    .work_state(host, e)?
-                    .is_some_and(|(m, o, _, _)| (m, o) != (e.mode, e.oid)),
-                None => true,
+            let unmerged = entries.iter().any(|e| e.path == *rel && e.stage() != 0);
+            let known = entries
+                .iter()
+                .find(|e| e.path == *rel && e.stage() == 0)
+                .cloned();
+            let changed = if unmerged {
+                true
+            } else {
+                match &known {
+                    Some(e) => repo
+                        .work_state(host, e)?
+                        .is_some_and(|(m, o, _, _)| (m, o) != (e.mode, e.oid)),
+                    None => true,
+                }
             };
             if changed {
                 out(host, &format!("add '{}'\n", repo.show(rel)));
@@ -844,9 +875,10 @@ fn rm(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         ));
     }
     let specs = specs(repo, &operands)?;
-    let mut entries = repo.read_index(host)?;
+    let mut entries = repo.read_index_raw(host)?;
     let head = repo.head_snap(host)?;
-    let mut doomed = Vec::new();
+    let mut doomed_paths = BTreeSet::new();
+    let mut doomed_entries = Vec::new();
     for (spec, operand) in specs.iter().zip(&operands) {
         let hits: Vec<&Entry> = entries.iter().filter(|e| under(&e.path, spec)).collect();
         if hits.is_empty() {
@@ -859,11 +891,19 @@ fn rm(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
                 "fatal: not removing '{operand}' recursively without -r"
             ));
         }
-        doomed.extend(hits.into_iter().cloned());
+        for e in hits {
+            if doomed_paths.insert(e.path.clone()) {
+                doomed_entries.push(e.clone());
+            }
+        }
     }
     if !force {
         let mut local = Vec::new();
-        for e in &doomed {
+        for e in &doomed_entries {
+            if e.stage() != 0 {
+                // Removing an unmerged path resolves the conflict as deleted.
+                continue;
+            }
             let staged = head.get(&e.path) != Some(&(e.mode, e.oid));
             let work = repo.work_state(host, e)?.map(|(m, o, _, _)| (m, o));
             let modified = work.is_some_and(|w| w != (e.mode, e.oid));
@@ -883,17 +923,16 @@ fn rm(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             return Err(text);
         }
     }
-    for e in &doomed {
+    for path in &doomed_paths {
         if !quiet {
-            out(host, &format!("rm '{}'\n", e.path));
+            out(host, &format!("rm '{path}'\n"));
         }
         if !dry && !cached {
-            repo.remove_file(host, &e.path);
+            repo.remove_file(host, path);
         }
     }
     if !dry {
-        let gone: BTreeSet<&str> = doomed.iter().map(|e| e.path.as_str()).collect();
-        entries.retain(|e| !gone.contains(e.path.as_str()));
+        entries.retain(|e| !doomed_paths.contains(&e.path));
         repo.write_index(host, &mut entries)?;
     }
     Ok(0)
@@ -1004,7 +1043,20 @@ fn mv(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
 struct State {
     staged: Vec<Change>,
     unstaged: Vec<Change>,
+    unmerged: Vec<(String, &'static str, &'static str)>,
     untracked: Vec<String>,
+}
+
+fn unmerged_label(stages: (bool, bool, bool)) -> (&'static str, &'static str) {
+    match stages {
+        (false, false, true) => ("UA", "added by them:"),
+        (false, true, false) => ("AU", "added by us:"),
+        (false, true, true) => ("AA", "both added:"),
+        (true, false, false) => ("DD", "both deleted:"),
+        (true, false, true) => ("DU", "deleted by us:"),
+        (true, true, false) => ("UD", "deleted by them:"),
+        _ => ("UU", "both modified:"),
+    }
 }
 
 fn state(
@@ -1014,16 +1066,35 @@ fn state(
     with_untracked: bool,
 ) -> Result<State, String> {
     let head = repo.head_snap(host)?;
-    let mut entries = repo.read_index(host)?;
+    let mut entries = repo.read_index_raw(host)?;
+    let mut stage_map: BTreeMap<String, (bool, bool, bool)> = BTreeMap::new();
+    for e in &entries {
+        match e.stage() {
+            1 => stage_map.entry(e.path.clone()).or_default().0 = true,
+            2 => stage_map.entry(e.path.clone()).or_default().1 = true,
+            3 => stage_map.entry(e.path.clone()).or_default().2 = true,
+            _ => {}
+        }
+    }
+    let unmerged_set: BTreeSet<String> = stage_map.keys().cloned().collect();
+    let unmerged: Vec<(String, &'static str, &'static str)> = stage_map
+        .into_iter()
+        .filter(|(p, _)| keep(p))
+        .map(|(p, stages)| {
+            let (code, lbl) = unmerged_label(stages);
+            (p, code, lbl)
+        })
+        .collect();
     let index = index_snap(&entries);
-    let staged = diff::changes(&head, &index, keep);
+    let keep_merged = |p: &str| keep(p) && !unmerged_set.contains(p);
+    let staged = diff::changes(&head, &index, &keep_merged);
     let mut dirty = false;
-    let work = scan(host, repo, &mut entries, keep, &mut dirty)?;
+    let work = scan(host, repo, &mut entries, &keep_merged, &mut dirty)?;
     save_refreshed(host, repo, &mut entries, dirty);
-    let unstaged = diff::changes(&index, &work.snap, keep);
+    let unstaged = diff::changes(&index, &work.snap, &keep_merged);
     let mut untracked = Vec::new();
     if with_untracked {
-        let tracked: BTreeSet<String> = index.keys().cloned().collect();
+        let tracked: BTreeSet<String> = index.keys().chain(unmerged_set.iter()).cloned().collect();
         let mut ignore = Ignore::new(host, repo);
         let files = repo.walk(host, "", &|p| has_tracked_under(&tracked, p), &mut ignore)?;
         let mut shown = BTreeSet::new();
@@ -1048,6 +1119,7 @@ fn state(
     Ok(State {
         staged,
         unstaged,
+        unmerged,
         untracked,
     })
 }
@@ -1095,6 +1167,33 @@ fn print_status(host: &mut dyn Host, repo: &mut Repo, st: &State) -> Result<(), 
         Head::Detached(oid) => format!("HEAD detached at {}\n", oid.short()),
     };
     let unborn = repo.head_commit(host)?.is_none();
+    let merging = !repo.merge_heads(host)?.is_empty();
+    let rebasing = repo.in_rebase(host);
+    if rebasing {
+        let onto = host
+            .read(&join(&repo.git, "rebase-merge/onto"), 128)?
+            .map(|b| String::from_utf8_lossy(&b).trim().to_string())
+            .unwrap_or_default();
+        let short = &onto[..onto.len().min(7)];
+        text.push_str(&format!("rebase in progress; onto {short}\n"));
+        if st.unmerged.is_empty() {
+            text.push_str("  (all conflicts fixed: run \"git rebase --continue\")\n");
+        } else {
+            text.push_str("  (fix conflicts and then run \"git rebase --continue\")\n");
+            text.push_str("  (use \"git rebase --skip\" to skip this patch)\n");
+            text.push_str("  (use \"git rebase --abort\" to check out the original branch)\n");
+        }
+        text.push('\n');
+    } else if merging {
+        if st.unmerged.is_empty() {
+            text.push_str("All conflicts fixed but you are still merging.\n");
+            text.push_str("  (use \"git commit\" to conclude merge)\n\n");
+        } else {
+            text.push_str("You have unmerged paths.\n");
+            text.push_str("  (fix conflicts and run \"git commit\")\n");
+            text.push_str("  (use \"git merge --abort\" to abort the merge)\n\n");
+        }
+    }
     if unborn {
         text.push_str("\nNo commits yet\n\n");
     }
@@ -1108,6 +1207,14 @@ fn print_status(host: &mut dyn Host, repo: &mut Repo, st: &State) -> Result<(), 
         });
         for c in &st.staged {
             text.push_str(&format!("\t{:<12}{}\n", label(c), repo.show(&c.path)));
+        }
+        text.push('\n');
+    }
+    if !st.unmerged.is_empty() {
+        text.push_str("Unmerged paths:\n");
+        text.push_str("  (use \"git add/rm <file>...\" as appropriate to mark resolution)\n");
+        for (path, _, lbl) in &st.unmerged {
+            text.push_str(&format!("\t{lbl:<17}{}\n", repo.show(path)));
         }
         text.push('\n');
     }
@@ -1135,7 +1242,7 @@ fn print_status(host: &mut dyn Host, repo: &mut Repo, st: &State) -> Result<(), 
         }
         text.push('\n');
     }
-    if !st.staged.is_empty() {
+    if !st.staged.is_empty() || !st.unmerged.is_empty() || merging {
         // Nothing follows the lists.
     } else if !st.unstaged.is_empty() {
         text.push_str("no changes added to commit (use \"git add\" and/or \"git commit -a\")\n");
@@ -1203,11 +1310,25 @@ fn status(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         .iter()
         .map(|c| (c.path.as_str(), letter(c)))
         .collect();
-    let paths: BTreeSet<&str> = staged.keys().chain(unstaged.keys()).copied().collect();
+    let unmerged: BTreeMap<&str, &str> = st
+        .unmerged
+        .iter()
+        .map(|(p, code, _)| (p.as_str(), *code))
+        .collect();
+    let paths: BTreeSet<&str> = staged
+        .keys()
+        .chain(unstaged.keys())
+        .chain(unmerged.keys())
+        .copied()
+        .collect();
     for p in paths {
-        let x = staged.get(p).copied().unwrap_or(' ');
-        let y = unstaged.get(p).copied().unwrap_or(' ');
-        text.push_str(&format!("{x}{y} {}\n", shown(p)));
+        if let Some(code) = unmerged.get(p) {
+            text.push_str(&format!("{code} {}\n", shown(p)));
+        } else {
+            let x = staged.get(p).copied().unwrap_or(' ');
+            let y = unstaged.get(p).copied().unwrap_or(' ');
+            text.push_str(&format!("{x}{y} {}\n", shown(p)));
+        }
     }
     for p in &st.untracked {
         text.push_str(&format!("?? {}\n", shown(p)));
@@ -1287,7 +1408,7 @@ fn diff_cmd(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     }
     let (revs, paths) = revs_and_paths(host, repo, &operands, after)?;
     let keep = keeper(&paths);
-    let mut entries = repo.read_index(host)?;
+    let mut entries = repo.read_index_raw(host)?;
     let index = index_snap(&entries);
     let mut dirty = false;
     let (changes, work) = match (revs.as_slice(), cached) {
@@ -1561,7 +1682,7 @@ fn show_commit(
 
 /// Git's `whitespace` cleanup: trailing spaces, leading and trailing blank lines and
 /// runs of blank lines go; the message ends in one newline.
-fn clean_message(text: &str) -> String {
+pub(super) fn clean_message(text: &str) -> String {
     let mut out = String::new();
     let mut blank = false;
     for line in text.lines() {
@@ -1578,6 +1699,19 @@ fn clean_message(text: &str) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Drop `#` comment lines (as git strips from `MERGE_MSG`) and normalize whitespace.
+pub(super) fn strip_message_comments(text: &str) -> String {
+    let mut body = String::new();
+    for line in text.lines() {
+        if line.starts_with('#') {
+            continue;
+        }
+        body.push_str(line);
+        body.push('\n');
+    }
+    clean_message(&body)
 }
 
 /// Stage modifications and deletions of tracked files (`commit -a`, `stash`).
@@ -1602,7 +1736,7 @@ fn stage_tracked(
     Ok(())
 }
 
-fn write_commit(
+pub(super) fn write_commit(
     host: &mut dyn Host,
     repo: &mut Repo,
     tree: Oid,
@@ -1622,7 +1756,7 @@ fn write_commit(
         .write(host, Kind::Commit, &object::encode_commit(&c))
 }
 
-fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
+pub(super) fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     let (mut all, mut amend, mut allow_empty, mut quiet) = (false, false, false, false);
     let mut messages: Vec<String> = Vec::new();
     let mut it = args.iter();
@@ -1631,6 +1765,7 @@ fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             "-a" | "--all" => all = true,
             "--amend" => amend = true,
             "--allow-empty" => allow_empty = true,
+            "--no-edit" => {}
             "-q" | "--quiet" => quiet = true,
             "-m" | "--message" => messages.push(
                 it.next()
@@ -1670,7 +1805,21 @@ fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             a => return Err(unknown_option("commit", a)),
         }
     }
-    let mut entries = repo.read_index(host)?;
+    let mut entries = repo.read_index_raw(host)?;
+    if !Repo::unmerged_paths(&entries).is_empty() {
+        return Err(String::from(
+            "error: Committing is not possible because you have unmerged files.\n\
+             hint: Fix them up in the work tree, and then use 'git add/rm <file>'\n\
+             hint: as appropriate to mark resolution and make a commit.\n\
+             fatal: Exiting because of an unresolved conflict.",
+        ));
+    }
+    let merge_heads = repo.merge_heads(host)?;
+    if amend && !merge_heads.is_empty() {
+        return Err(String::from(
+            "fatal: You are in the middle of a merge -- cannot amend.",
+        ));
+    }
     if all {
         stage_tracked(host, repo, &mut entries)?;
         repo.write_index(host, &mut entries)?;
@@ -1682,11 +1831,16 @@ fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         _ => None,
     };
     let message = if messages.is_empty() {
-        match &old {
-            Some(c) => c.message.clone(),
-            None => return Err(String::from(
+        if let Some(c) = &old {
+            c.message.clone()
+        } else if let Some(data) = host.read(&join(&repo.git, "MERGE_MSG"), 1 << 20)? {
+            strip_message_comments(&String::from_utf8_lossy(&data))
+        } else if let Some(data) = host.read(&join(&repo.git, "SQUASH_MSG"), 1 << 20)? {
+            strip_message_comments(&String::from_utf8_lossy(&data))
+        } else {
+            return Err(String::from(
                 "error: no commit message: use -m MESSAGE or -F FILE (Cellos git starts no editor)",
-            )),
+            ));
         }
     } else {
         clean_message(&messages.join("\n\n"))
@@ -1699,7 +1853,11 @@ fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     let tree = repo.store.write_tree(host, &sorted)?;
     let parents = match &old {
         Some(c) => c.parents.clone(),
-        None => head.into_iter().collect(),
+        None => {
+            let mut ps: Vec<Oid> = head.into_iter().collect();
+            ps.extend(merge_heads.iter().copied());
+            ps
+        }
     };
     let parent_snap = match parents.first() {
         Some(p) => repo.snap(host, p)?,
@@ -1707,7 +1865,7 @@ fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     };
     let new_snap = index_snap(&sorted);
     let changes = diff::changes(&parent_snap, &new_snap, &|_| true);
-    if changes.is_empty() && !allow_empty && !amend {
+    if changes.is_empty() && !allow_empty && !amend && parents.len() <= 1 {
         let st = state(host, repo, &|_| true, true)?;
         print_status(host, repo, &st)?;
         return Ok(1);
@@ -1724,6 +1882,9 @@ fn commit(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         )?;
     }
     repo.advance_head(host, &oid)?;
+    if !merge_heads.is_empty() || host.stat(&join(&repo.git, "SQUASH_MSG")).is_some() {
+        repo.clear_merge_state(host);
+    }
     if quiet {
         return Ok(0);
     }
@@ -1925,7 +2086,7 @@ fn branch(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
 
 /// Move the index and work tree from `from` to `to`, keeping local changes in paths
 /// the two trees agree on. Refuses, changing nothing, when a change would be lost.
-fn switch_tree(
+pub(super) fn switch_tree(
     host: &mut dyn Host,
     repo: &mut Repo,
     from: &Snap,
@@ -1992,32 +2153,38 @@ fn switch_tree(
         text.push_str("Please move or remove them before you switch branches.\nAborting");
         return Err(text);
     }
+    // Remove deleted paths before creating new ones to handle file <-> directory replacements.
     for p in &paths {
-        match to.get(p) {
-            Some(&(mode, oid)) => {
-                let data = blob(host, repo, &oid)?;
-                let stat = repo.checkout_file(host, p, mode, &data)?;
-                entries.retain(|e| e.path != *p);
-                entries.push(Entry::new(p, oid, mode, Some(&stat)));
-            }
-            None => {
-                repo.remove_file(host, p);
-                entries.retain(|e| e.path != *p);
-            }
+        if !to.contains_key(p) {
+            repo.remove_file(host, p);
+            entries.retain(|e| e.path != *p);
+        }
+    }
+    for p in &paths {
+        if let Some(&(mode, oid)) = to.get(p) {
+            let data = blob(host, repo, &oid)?;
+            let stat = repo.checkout_file(host, p, mode, &data)?;
+            entries.retain(|e| e.path != *p);
+            entries.push(Entry::new(p, oid, mode, Some(&stat)));
         }
     }
     repo.write_index(host, &mut entries)
 }
 
 /// Make the index and the tracked work tree files exactly `to` (untracked files stay).
-fn hard_reset(host: &mut dyn Host, repo: &mut Repo, to: &Snap) -> Result<(), String> {
-    let entries = repo.read_index(host)?;
+pub(super) fn hard_reset(host: &mut dyn Host, repo: &mut Repo, to: &Snap) -> Result<(), String> {
+    let entries = repo.read_index_raw(host)?;
+    let mut removed = BTreeSet::new();
     for e in &entries {
-        if !to.contains_key(&e.path) {
+        if !to.contains_key(&e.path) && removed.insert(e.path.clone()) {
             repo.remove_file(host, &e.path);
         }
     }
-    let old: BTreeMap<String, Entry> = entries.into_iter().map(|e| (e.path.clone(), e)).collect();
+    let old: BTreeMap<String, Entry> = entries
+        .into_iter()
+        .filter(|e| e.stage() == 0)
+        .map(|e| (e.path.clone(), e))
+        .collect();
     let mut fresh = Vec::new();
     for (p, &(mode, oid)) in to {
         if let Some(e) = old.get(p) {
@@ -2043,7 +2210,11 @@ fn hard_reset(host: &mut dyn Host, repo: &mut Repo, to: &Snap) -> Result<(), Str
     repo.write_index(host, &mut fresh)
 }
 
-fn snap_or_empty(host: &mut dyn Host, repo: &mut Repo, oid: Option<Oid>) -> Result<Snap, String> {
+pub(super) fn snap_or_empty(
+    host: &mut dyn Host,
+    repo: &mut Repo,
+    oid: Option<Oid>,
+) -> Result<Snap, String> {
     match oid {
         Some(oid) => repo.snap(host, &oid),
         None => Ok(Snap::new()),
@@ -2051,7 +2222,17 @@ fn snap_or_empty(host: &mut dyn Host, repo: &mut Repo, oid: Option<Oid>) -> Resu
 }
 
 /// Switch HEAD to `target` (a branch name or a detached commit).
-fn go(host: &mut dyn Host, repo: &mut Repo, head: Head, oid: Option<Oid>) -> Result<(), String> {
+pub(super) fn go(
+    host: &mut dyn Host,
+    repo: &mut Repo,
+    head: Head,
+    oid: Option<Oid>,
+) -> Result<(), String> {
+    if !repo.merge_heads(host)?.is_empty() {
+        return Err(String::from(
+            "error: you need to resolve your current index first",
+        ));
+    }
     let from = repo.head_commit(host)?;
     if from != oid {
         let from_snap = snap_or_empty(host, repo, from)?;
@@ -2061,7 +2242,7 @@ fn go(host: &mut dyn Host, repo: &mut Repo, head: Head, oid: Option<Oid>) -> Res
     repo.set_head(host, &head)
 }
 
-fn switch_to(host: &mut dyn Host, repo: &mut Repo, name: &str) -> R {
+pub(super) fn switch_to(host: &mut dyn Host, repo: &mut Repo, name: &str) -> R {
     let full = format!("refs/heads/{name}");
     let Some(oid) = repo.resolve_ref(host, &full)? else {
         return Err(format!("fatal: invalid reference: {name}"));
@@ -2130,9 +2311,58 @@ fn switch(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     }
 }
 
+/// Write conflict stage `stage` (2 = ours, 3 = theirs) into the work tree without
+/// clearing the unmerged index stages (matches `git checkout/restore --ours/--theirs`).
+fn restore_conflict_stage(
+    host: &mut dyn Host,
+    repo: &mut Repo,
+    operands: &[&str],
+    stage: u16,
+) -> R {
+    if operands.is_empty() {
+        return Err(String::from("fatal: you must specify path(s) to restore"));
+    }
+    let specs = specs(repo, operands)?;
+    let entries = repo.read_index_raw(host)?;
+    let unmerged = Repo::unmerged_paths(&entries);
+    for (spec, operand) in specs.iter().zip(operands) {
+        if !entries.iter().any(|e| under(&e.path, spec)) {
+            return Err(format!(
+                "error: pathspec '{operand}' did not match any file(s) known to git"
+            ));
+        }
+    }
+    let keep = keeper(&specs);
+    let targets: BTreeSet<String> = entries
+        .iter()
+        .filter(|e| keep(&e.path))
+        .map(|e| e.path.clone())
+        .collect();
+    let label = if stage == 2 { "our" } else { "their" };
+    for p in &targets {
+        if !unmerged.contains(p) {
+            return Err(format!("error: path '{p}' does not have {label} version"));
+        }
+        let Some(entry) = entries.iter().find(|e| e.path == *p && e.stage() == stage) else {
+            return Err(format!("error: path '{p}' does not have {label} version"));
+        };
+        let data = blob(host, repo, &entry.oid)?;
+        repo.checkout_file(host, p, entry.mode, &data)?;
+    }
+    Ok(0)
+}
+
 fn checkout(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     let (before, after) = split_dashdash(args);
     match (before.as_slice(), &after) {
+        (["--ours"], Some(paths)) => restore_conflict_stage(host, repo, paths, 2),
+        (["--theirs"], Some(paths)) => restore_conflict_stage(host, repo, paths, 3),
+        (["--ours", rest @ ..], None) if !rest.is_empty() => {
+            restore_conflict_stage(host, repo, rest, 2)
+        }
+        (["--theirs", rest @ ..], None) if !rest.is_empty() => {
+            restore_conflict_stage(host, repo, rest, 3)
+        }
         (["-b", name], None) => create_and_switch(host, repo, name, None, false),
         (["-b", name, start], None) => create_and_switch(host, repo, name, Some(start), false),
         (["-B", name, rest @ ..], None) if rest.len() <= 1 => {
@@ -2157,7 +2387,7 @@ fn checkout(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             restore_paths(host, repo, paths, None, false, true)
         }
         _ => Err(String::from(
-            "usage: git checkout [-b <new-branch> [<start>]] <branch> | [<commit>] -- <path>...",
+            "usage: git checkout [-b <new-branch> [<start>]] <branch> | [--ours|--theirs|<commit>] -- <path>...",
         )),
     }
 }
@@ -2176,7 +2406,8 @@ fn restore_paths(
         return Err(String::from("fatal: you must specify path(s) to restore"));
     }
     let specs = specs(repo, operands)?;
-    let mut entries = repo.read_index(host)?;
+    let mut entries = repo.read_index_raw(host)?;
+    let unmerged = Repo::unmerged_paths(&entries);
     let index = index_snap(&entries);
     let from = match (source, staged) {
         (Some(rev), _) => {
@@ -2187,7 +2418,12 @@ fn restore_paths(
         (None, false) => index.clone(),
     };
     for (spec, operand) in specs.iter().zip(operands) {
-        if !from.keys().chain(index.keys()).any(|p| under(p, spec)) {
+        if !from
+            .keys()
+            .chain(index.keys())
+            .chain(unmerged.iter())
+            .any(|p| under(p, spec))
+        {
             return Err(format!(
                 "error: pathspec '{operand}' did not match any file(s) known to git"
             ));
@@ -2197,9 +2433,17 @@ fn restore_paths(
     let paths: BTreeSet<String> = from
         .keys()
         .chain(index.keys())
+        .chain(unmerged.iter())
         .filter(|p| keep(p))
         .cloned()
         .collect();
+    if source.is_none() && !staged {
+        for p in &paths {
+            if unmerged.contains(p) {
+                return Err(format!("error: path '{p}' is unmerged"));
+            }
+        }
+    }
     for p in &paths {
         let want = from.get(p).copied();
         if worktree {
@@ -2209,7 +2453,7 @@ fn restore_paths(
                     let stat = repo.checkout_file(host, p, mode, &data)?;
                     if let Some(e) = entries
                         .iter_mut()
-                        .find(|e| e.path == *p && (e.mode, e.oid) == (mode, oid))
+                        .find(|e| e.path == *p && e.stage() == 0 && (e.mode, e.oid) == (mode, oid))
                     {
                         e.set_stat(&stat);
                     }
@@ -2241,6 +2485,7 @@ fn restore_paths(
 fn restore(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     let (mut staged, mut worktree) = (false, false);
     let mut source = None;
+    let mut conflict_stage: Option<u16> = None;
     let (before, after) = split_dashdash(args);
     let mut operands = Vec::new();
     let mut it = before.iter();
@@ -2248,6 +2493,8 @@ fn restore(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         match arg {
             "-S" | "--staged" => staged = true,
             "-W" | "--worktree" => worktree = true,
+            "--ours" => conflict_stage = Some(2),
+            "--theirs" => conflict_stage = Some(3),
             "-s" | "--source" => {
                 source = Some(*it.next().ok_or("usage: git restore --source <tree>")?)
             }
@@ -2257,6 +2504,14 @@ fn restore(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         }
     }
     operands.extend(after.unwrap_or_default());
+    if let Some(stage) = conflict_stage {
+        if staged || source.is_some() {
+            return Err(String::from(
+                "fatal: --ours/--theirs cannot be combined with --staged or --source",
+            ));
+        }
+        return restore_conflict_stage(host, repo, &operands, stage);
+    }
     if !staged {
         worktree = true;
     }
@@ -2294,17 +2549,19 @@ fn reset(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             return Err(format!("fatal: Cannot do {mode} reset with paths."));
         }
         let keep = keeper(&paths);
-        let mut entries = repo.read_index(host)?;
+        let mut entries = repo.read_index_raw(host)?;
+        let unmerged = Repo::unmerged_paths(&entries);
         let index = index_snap(&entries);
         for p in to
             .keys()
             .chain(index.keys())
+            .chain(unmerged.iter())
             .filter(|p| keep(p))
             .cloned()
             .collect::<BTreeSet<_>>()
         {
             let want = to.get(&p).copied();
-            if index.get(&p).copied() == want {
+            if !unmerged.contains(&p) && index.get(&p).copied() == want {
                 continue;
             }
             entries.retain(|e| e.path != p);
@@ -2314,6 +2571,14 @@ fn reset(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         }
         repo.write_index(host, &mut entries)?;
         return Ok(0);
+    }
+    if mode == "soft" {
+        let raw = repo.read_index_raw(host)?;
+        if !Repo::unmerged_paths(&raw).is_empty() || !repo.merge_heads(host)?.is_empty() {
+            return Err(String::from(
+                "fatal: Cannot do a soft reset in the middle of a merge.",
+            ));
+        }
     }
     let old = repo.head_commit(host)?;
     if let Some(old) = old {
@@ -2325,9 +2590,12 @@ fn reset(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     match mode {
         "hard" => hard_reset(host, repo, &to)?,
         "mixed" => {
-            let entries = repo.read_index(host)?;
-            let old: BTreeMap<String, Entry> =
-                entries.into_iter().map(|e| (e.path.clone(), e)).collect();
+            let entries = repo.read_index_raw(host)?;
+            let old: BTreeMap<String, Entry> = entries
+                .into_iter()
+                .filter(|e| e.stage() == 0)
+                .map(|e| (e.path.clone(), e))
+                .collect();
             let mut fresh: Vec<Entry> = to
                 .iter()
                 .map(|(p, &(m, o))| match old.get(p) {
@@ -2338,6 +2606,9 @@ fn reset(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             repo.write_index(host, &mut fresh)?;
         }
         _ => {}
+    }
+    if mode != "soft" {
+        repo.clear_merge_state(host);
     }
     if let Some(target) = target {
         repo.advance_head(host, &target)?;
@@ -2799,18 +3070,23 @@ fn cat_file(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
 
 fn ls_files(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     let stage = args.contains(&"-s") || args.contains(&"--stage");
-    let entries = repo.read_index(host)?;
+    let unmerged_only = args.contains(&"-u") || args.contains(&"--unmerged");
+    let entries = repo.read_index_raw(host)?;
     let mut text = String::new();
+    let mut seen = BTreeSet::new();
     for e in entries.iter().filter(|e| under(&e.path, &repo.prefix)) {
+        if unmerged_only && e.stage() == 0 {
+            continue;
+        }
         let shown = repo.show(&e.path);
-        if stage {
+        if stage || unmerged_only {
             text.push_str(&format!(
                 "{:06o} {} {}\t{shown}\n",
                 e.mode,
                 e.oid.hex(),
                 e.stage()
             ));
-        } else {
+        } else if seen.insert(e.path.clone()) {
             text.push_str(&format!("{shown}\n"));
         }
     }

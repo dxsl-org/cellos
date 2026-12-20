@@ -542,6 +542,15 @@ impl Store {
         self.write_level(host, &items)
     }
 
+    /// Write the trees of a flattened [`Snap`]; returns the root tree.
+    pub fn write_snap(&mut self, host: &mut dyn Host, snap: &Snap) -> Result<Oid, String> {
+        let items: Vec<(&str, u32, Oid)> = snap
+            .iter()
+            .map(|(path, &(mode, oid))| (path.as_str(), mode, oid))
+            .collect();
+        self.write_level(host, &items)
+    }
+
     fn write_level(
         &mut self,
         host: &mut dyn Host,

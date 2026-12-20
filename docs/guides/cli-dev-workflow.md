@@ -126,7 +126,7 @@ redirect reports
 
 `git` is a shell builtin that reads and writes git's own repository format, so one repository
 works on both sides. It runs `init config add rm mv restore status diff log show commit branch
-switch checkout reset tag stash rev-parse cat-file ls-files hash-object` (`man git`). There is no
+switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object` (`man git`). There is no
 network: copy a repository instead of cloning it.
 
 ```sh
@@ -144,7 +144,7 @@ git -C myproj fetch /tmp/cellos-myproj.git fix
 Cellos writes loose objects only, which the host's `git gc` packs later. It reads packs, deltas and
 `packed-refs` a host wrote, so a packed repository copies over as it is (CellosFS names go up to
 255 bytes, `pack-<sha>.idx` included). No editor starts, so `commit` and `tag -a` need `-m` (or `commit -F
-FILE`). Merge, rebase, cherry-pick, hooks, submodules and `blame` stay on the host. Cellos keeps no
+FILE`; `commit --no-edit` concludes a merge using `MERGE_MSG`). Interactive rebase, cherry-pick, hooks, submodules and `blame` stay on the host. Cellos keeps no
 execute bit: a file committed as `100755` keeps that mode, new files are `100644`. A blob is at
 most 2 MiB and a work tree walk stops at 20,000 entries.
 

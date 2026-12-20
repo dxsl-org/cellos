@@ -71,6 +71,13 @@ impl Entry {
     pub fn stage(&self) -> u16 {
         (self.flags >> 12) & 3
     }
+
+    /// Create an unmerged index entry at merge `stage` (`1..=3`) with zeroed stat fields.
+    pub fn staged(path: &str, oid: Oid, mode: u32, stage: u16) -> Entry {
+        let mut entry = Entry::new(path, oid, mode, None);
+        entry.flags = (stage & 3) << 12;
+        entry
+    }
 }
 
 fn be32(bytes: &[u8]) -> u32 {

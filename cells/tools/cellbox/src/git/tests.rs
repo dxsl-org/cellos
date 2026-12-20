@@ -514,3 +514,317 @@ fn porcelain_output_matches_the_host_git() {
     };
     assert_eq!(ours, theirs, "status -s in a subdirectory");
 }
+
+#[test]
+fn merge_fast_forward_no_ff_ff_only_squash_and_clean_3way() {
+    let mut t = T::new();
+    t.ok(&["init", "-q", "-b", "main"]);
+    t.write("doc.txt", "line1\nline2\nline3\nline4\nline5\n");
+    t.write("keep.txt", "same\n");
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "base"]);
+
+    // Fast-forward merge.
+    t.ok(&["switch", "-c", "ff"]);
+    t.write("ff.txt", "fast\n");
+    t.ok(&["add", "ff.txt"]);
+    t.ok(&["commit", "-qm", "ff commit"]);
+    let ff_tip = t.ok(&["rev-parse", "HEAD"]);
+    t.ok(&["switch", "main"]);
+    let out = t.ok(&["merge", "ff"]);
+    assert!(out.contains("Fast-forward"), "{out}");
+    assert_eq!(t.ok(&["rev-parse", "HEAD"]), ff_tip);
+    assert_eq!(t.ok(&["merge", "ff"]), "Already up to date.\n");
+
+    // --no-ff creates a 2-parent merge commit even when fast-forward is possible.
+    t.ok(&["switch", "-c", "noff"]);
+    t.write("noff.txt", "n\n");
+    t.ok(&["add", "noff.txt"]);
+    t.ok(&["commit", "-qm", "noff commit"]);
+    t.ok(&["switch", "main"]);
+    let out = t.ok(&["merge", "--no-ff", "noff"]);
+    assert!(out.contains("Merge made by"), "{out}");
+    let cat = t.ok(&["cat-file", "-p", "HEAD"]);
+    assert_eq!(
+        cat.lines().filter(|l| l.starts_with("parent ")).count(),
+        2,
+        "{cat}"
+    );
+    assert!(cat.contains("Merge branch 'noff'"), "{cat}");
+
+    // Diverged branches: --ff-only refuses, normal 3-way merges both non-overlapping edits cleanly.
+    t.ok(&["switch", "-c", "feat"]);
+    t.write("doc.txt", "LINE1\nline2\nline3\nline4\nline5\n");
+    t.write("only_feat.txt", "f\n");
+    t.write("same_edit.txt", "identical\n");
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "feat edits top"]);
+
+    t.ok(&["switch", "main"]);
+    t.write("doc.txt", "line1\nline2\nline3\nline4\nLINE5\n");
+    t.write("only_main.txt", "m\n");
+    t.write("same_edit.txt", "identical\n");
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "main edits bottom"]);
+
+    let (code, _) = t.git(&["merge", "--ff-only", "feat"]);
+    assert_eq!(code, 128);
+
+    // Dirty worktree on a touched path refuses without changing anything.
+    t.write("only_feat.txt", "untracked collision\n");
+    let (code, _) = t.git(&["merge", "feat"]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        t.read("only_feat.txt").as_deref(),
+        Some("untracked collision\n")
+    );
+    std::fs::remove_file(t.dir.join("only_feat.txt")).unwrap();
+
+    // --squash stages the 3-way merge without committing or writing MERGE_HEAD.
+    let out = t.ok(&["merge", "--squash", "feat"]);
+    assert!(out.contains("Squash commit"), "{out}");
+    assert!(!t.dir.join(".git/MERGE_HEAD").exists());
+    assert_eq!(
+        t.read("doc.txt").as_deref(),
+        Some("LINE1\nline2\nline3\nline4\nLINE5\n")
+    );
+    t.ok(&["reset", "--hard", "HEAD"]);
+
+    // Full clean 3-way merge commit.
+    let out = t.ok(&["merge", "feat"]);
+    assert!(out.contains("Merge made by"), "{out}");
+    assert_eq!(
+        t.read("doc.txt").as_deref(),
+        Some("LINE1\nline2\nline3\nline4\nLINE5\n")
+    );
+    assert_eq!(t.read("only_feat.txt").as_deref(), Some("f\n"));
+    assert_eq!(t.read("only_main.txt").as_deref(), Some("m\n"));
+    assert_eq!(t.read("same_edit.txt").as_deref(), Some("identical\n"));
+    assert_eq!(t.ok(&["status", "-s"]), "");
+
+    if has_host_git() {
+        let (ok, text) = t.host_git(&["fsck", "--strict"]).unwrap();
+        assert!(ok, "{text}");
+        let (_, st) = t.host_git(&["status", "--porcelain"]).unwrap();
+        assert_eq!(st, "");
+    }
+}
+
+#[test]
+fn merge_conflicts_stages_ours_theirs_continue_and_abort() {
+    let mut t = T::new();
+    t.ok(&["init", "-q", "-b", "main"]);
+    t.write("both.txt", "a\nbase\nz\n");
+    t.write("del_theirs.txt", "orig\n");
+    t.write("del_ours.txt", "orig\n");
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "base"]);
+
+    t.ok(&["switch", "-c", "side"]);
+    t.write("both.txt", "a\ntheirs\nz\n");
+    t.write("added.txt", "side add\n");
+    t.ok(&["rm", "-q", "del_theirs.txt"]);
+    t.write("del_ours.txt", "side modified\n");
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "side changes"]);
+
+    t.ok(&["switch", "main"]);
+    t.write("both.txt", "a\nours\nz\n");
+    t.write("added.txt", "main add\n");
+    t.write("del_theirs.txt", "main modified\n");
+    t.ok(&["rm", "-q", "del_ours.txt"]);
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "main changes"]);
+    let main_tip = t.ok(&["rev-parse", "HEAD"]);
+
+    // Merge stops with exit 1 and writes conflict markers + DIRC stages 1..=3.
+    let (code, out) = t.git(&["merge", "side"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("CONFLICT (content): Merge conflict in both.txt"),
+        "{out}"
+    );
+    assert!(
+        out.contains("CONFLICT (add/add): Merge conflict in added.txt"),
+        "{out}"
+    );
+    assert!(
+        out.contains("CONFLICT (modify/delete): del_theirs.txt"),
+        "{out}"
+    );
+    assert!(
+        out.contains("CONFLICT (modify/delete): del_ours.txt"),
+        "{out}"
+    );
+
+    let conflicted = t.read("both.txt").unwrap();
+    assert_eq!(
+        conflicted,
+        "a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> side\nz\n"
+    );
+    assert!(t.dir.join(".git/MERGE_HEAD").exists());
+    assert!(t.dir.join(".git/MERGE_MSG").exists());
+
+    // Host git sees the exact same unmerged index stages and porcelain status!
+    if has_host_git() {
+        let ours_porcelain = t.ok(&["status", "--porcelain"]);
+        let (_, host_porcelain) = t.host_git(&["status", "--porcelain"]).unwrap();
+        assert_eq!(ours_porcelain, host_porcelain);
+
+        let ours_stages = t.ok(&["ls-files", "-s"]);
+        let (_, host_stages) = t.host_git(&["ls-files", "-s"]).unwrap();
+        assert_eq!(ours_stages, host_stages);
+    }
+
+    // Committing while unmerged fails with exit 128.
+    assert_eq!(t.git(&["commit", "-m", "nope"]).0, 128);
+
+    // Abort cleanly restores HEAD worktree + index and removes MERGE_HEAD.
+    t.ok(&["merge", "--abort"]);
+    assert!(!t.dir.join(".git/MERGE_HEAD").exists());
+    assert_eq!(t.ok(&["rev-parse", "HEAD"]), main_tip);
+    assert_eq!(t.read("both.txt").as_deref(), Some("a\nours\nz\n"));
+    assert_eq!(t.ok(&["status", "-s"]), "");
+
+    // Re-run merge, resolve using --ours / --theirs / rm / add, and finish with --continue.
+    assert_eq!(t.git(&["merge", "side"]).0, 1);
+    t.ok(&["checkout", "--ours", "both.txt"]);
+    assert_eq!(t.read("both.txt").as_deref(), Some("a\nours\nz\n"));
+    t.ok(&["restore", "--theirs", "added.txt"]);
+    assert_eq!(t.read("added.txt").as_deref(), Some("side add\n"));
+    t.ok(&["add", "both.txt", "added.txt", "del_theirs.txt"]);
+    t.ok(&["rm", "-q", "del_ours.txt"]);
+    assert!(t.ok(&["status"]).contains("All conflicts fixed"));
+    t.ok(&["merge", "--continue"]);
+    assert!(!t.dir.join(".git/MERGE_HEAD").exists());
+    assert_eq!(t.ok(&["status", "-s"]), "");
+
+    let cat = t.ok(&["cat-file", "-p", "HEAD"]);
+    assert_eq!(
+        cat.lines().filter(|l| l.starts_with("parent ")).count(),
+        2,
+        "{cat}"
+    );
+    assert!(cat.contains("Merge branch 'side'"), "{cat}");
+
+    if has_host_git() {
+        let (ok, text) = t.host_git(&["fsck", "--strict"]).unwrap();
+        assert!(ok, "{text}");
+        let (_, st) = t.host_git(&["status", "--porcelain"]).unwrap();
+        assert_eq!(st, "");
+    }
+}
+
+#[test]
+fn rebase_linear_onto_continue_skip_abort_and_host_interop() {
+    let mut t = T::new();
+    t.ok(&["init", "-q", "-b", "main"]);
+    t.write("base.txt", "1\n2\n3\n4\n5\n");
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "root"]);
+
+    t.ok(&["switch", "-c", "topic"]);
+    t.host.vars.insert(
+        String::from("GIT_AUTHOR_NAME"),
+        String::from("Original Author"),
+    );
+    t.write("topic1.txt", "t1\n");
+    t.ok(&["add", "topic1.txt"]);
+    t.ok(&["commit", "-qm", "topic one"]);
+    t.write("base.txt", "ONE\n2\n3\n4\n5\n");
+    t.ok(&["add", "base.txt"]);
+    t.ok(&["commit", "-qm", "topic two"]);
+    t.host
+        .vars
+        .insert(String::from("GIT_AUTHOR_NAME"), String::from("Test User"));
+
+    t.ok(&["switch", "main"]);
+    t.write("main1.txt", "m1\n");
+    t.write("base.txt", "1\n2\n3\n4\nFIVE\n");
+    t.ok(&["add", "."]);
+    t.ok(&["commit", "-qm", "main advances"]);
+    let main_oid = t.ok(&["rev-parse", "HEAD"]);
+
+    // Interactive rebase is explicitly refused.
+    t.ok(&["switch", "topic"]);
+    assert_eq!(t.git(&["rebase", "-i", "main"]).0, 128);
+
+    // Clean linear rebase replays both commits on top of main preserving original author.
+    let out = t.ok(&["rebase", "main"]);
+    assert!(
+        out.contains("Successfully rebased and updated refs/heads/topic"),
+        "{out}"
+    );
+    assert_eq!(t.read("base.txt").as_deref(), Some("ONE\n2\n3\n4\nFIVE\n"));
+    assert_eq!(t.read("main1.txt").as_deref(), Some("m1\n"));
+    assert_eq!(t.read("topic1.txt").as_deref(), Some("t1\n"));
+    assert_eq!(t.ok(&["rev-parse", "HEAD~2"]), main_oid);
+    assert!(t.ok(&["show", "HEAD"]).contains("Original Author"));
+    assert_eq!(
+        t.ok(&["rebase", "main"]),
+        "Current branch topic is up to date.\n"
+    );
+
+    // --onto moves a sub-branch onto a different base.
+    t.ok(&["switch", "-c", "sub"]);
+    t.write("sub.txt", "s\n");
+    t.ok(&["add", "sub.txt"]);
+    t.ok(&["commit", "-qm", "sub commit"]);
+    t.ok(&["rebase", "--onto", "main", "topic", "sub"]);
+    assert_eq!(t.ok(&["rev-parse", "HEAD~1"]), main_oid);
+    assert!(!t.dir.join("topic1.txt").exists());
+    assert_eq!(t.read("sub.txt").as_deref(), Some("s\n"));
+
+    // Conflicted rebase: abort restores original tip; continue and skip both work.
+    t.ok(&["switch", "main"]);
+    t.write("c.txt", "main line\n");
+    t.ok(&["add", "c.txt"]);
+    t.ok(&["commit", "-qm", "main adds c"]);
+
+    t.ok(&["switch", "-c", "conflict-br", "HEAD~1"]);
+    t.write("c.txt", "first conflict\n");
+    t.ok(&["add", "c.txt"]);
+    t.ok(&["commit", "-qm", "first c"]);
+    t.write("after.txt", "after\n");
+    t.ok(&["add", "after.txt"]);
+    t.ok(&["commit", "-qm", "second commit"]);
+    let orig_conflict_tip = t.ok(&["rev-parse", "HEAD"]);
+
+    // 1) Start rebase -> conflict on first commit -> inspect with host git -> abort.
+    assert_eq!(t.git(&["rebase", "main"]).0, 1);
+    assert!(t.dir.join(".git/rebase-merge/stopped-sha").exists());
+    if has_host_git() {
+        let (_, host_st) = t.host_git(&["status", "--porcelain"]).unwrap();
+        assert_eq!(t.ok(&["status", "--porcelain"]), host_st);
+    }
+    t.ok(&["rebase", "--abort"]);
+    assert!(!t.dir.join(".git/rebase-merge").exists());
+    assert_eq!(t.ok(&["rev-parse", "HEAD"]), orig_conflict_tip);
+    assert_eq!(t.ok(&["status", "-s"]), "");
+
+    // 2) Start rebase -> conflict -> resolve + add + continue -> replays second commit cleanly.
+    assert_eq!(t.git(&["rebase", "main"]).0, 1);
+    assert_eq!(t.git(&["rebase", "--continue"]).0, 1); // still unmerged
+    t.write("c.txt", "resolved line\n");
+    t.ok(&["add", "c.txt"]);
+    let out = t.ok(&["rebase", "--continue"]);
+    assert!(out.contains("Successfully rebased"), "{out}");
+    assert_eq!(t.read("c.txt").as_deref(), Some("resolved line\n"));
+    assert_eq!(t.read("after.txt").as_deref(), Some("after\n"));
+    assert!(!t.dir.join(".git/rebase-merge").exists());
+
+    // 3) Start rebase -> conflict -> --skip drops conflicted commit and replays next commit.
+    t.ok(&["switch", "-c", "skip-br", orig_conflict_tip.trim()]);
+    assert_eq!(t.git(&["rebase", "main"]).0, 1);
+    let out = t.ok(&["rebase", "--skip"]);
+    assert!(out.contains("Successfully rebased"), "{out}");
+    assert_eq!(t.read("c.txt").as_deref(), Some("main line\n"));
+    assert_eq!(t.read("after.txt").as_deref(), Some("after\n"));
+
+    if has_host_git() {
+        let (ok, text) = t.host_git(&["fsck", "--strict"]).unwrap();
+        assert!(ok, "{text}");
+        let (_, st) = t.host_git(&["status", "--porcelain"]).unwrap();
+        assert_eq!(st, "");
+    }
+}
