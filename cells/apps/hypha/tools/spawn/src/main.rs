@@ -26,9 +26,9 @@ use ostd::syscall::{sys_exit, sys_force_exit, sys_spawn_from_path, SyscallResult
 
 abi::declare_manifest!(block_io = false, network = false, spawn = true);
 // ForceExit is always-permitted (SpawnCap-gated at kernel dispatch, not allowlist).
-// GrantAlloc: sys_spawn_from_path's VFS-Grant route (read_full_via_grant) needs
-// GrantAlloc/Share/Free — the whole Grant family shares bit 39, so declaring
-// one covers all six (Alloc/Share/Slice/Free/Register/Unregister).
+// GrantAlloc + LookupServiceBound: sys_spawn_from_path's VFS-Grant route
+// (read_full_via_grant) resolves service::VFS via LookupServiceBound and
+// uses GrantAlloc/Share/Free (the whole Grant family shares bit 39).
 // StateRestore: reads the spawn argv that names the owning core.
 abi::declare_syscalls![
     Send,
@@ -37,6 +37,7 @@ abi::declare_syscalls![
     Log,
     SpawnFromPath,
     GrantAlloc,
+    LookupServiceBound,
     StateRestore
 ];
 

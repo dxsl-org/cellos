@@ -1,5 +1,5 @@
-# Workspace crates that contain #[test], and whether .github/workflows/ci.yml runs them.
-# status: ci (named with -p in ci.yml) | untested (reason required) | not-host-testable (reason required)
+# Workspace crates that contain #[test], and whether CI runs them.
+# status: ci (named with -p in ci.yml) | gui-ci (named with -p in gui/.github/workflows/ci.yml) | untested (reason required) | not-host-testable (reason required)
 # Checked by scripts/check-host-test-crates.py: a new crate with #[test] must get a row.
 # format: <crate> <status> [reason...]
 
@@ -79,8 +79,8 @@ recovery-demo untested no ci.yml step runs it as of 2026-11-10; host build not y
 render-core untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 robot-demo ci
 scsi-block untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-service-activator ci
-service-compositor ci
+service-activator gui-ci
+service-compositor gui-ci
 service-config ci
 service-httpd ci
 service-hypervisor ci
@@ -107,11 +107,11 @@ vipolling untested no ci.yml step runs it as of 2026-11-10; host build not yet t
 virtio-pci-transport untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vissh untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vitui untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-lipos ci
-lipos-cellos ci
-lipos-designs ci
-lipos-macros ci
-lipos-raster ci
-lipos-text ci
+lipos gui-ci
+lipos-cellos gui-ci
+lipos-designs gui-ci
+lipos-macros gui-ci
+lipos-raster gui-ci
+lipos-text gui-ci
 vm-runner untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 wire ci

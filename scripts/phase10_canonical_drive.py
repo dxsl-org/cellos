@@ -46,7 +46,7 @@ MNT = "/mnt/sd"
 RG = MNT + "/rg"
 
 # ---- FAT data volume (P1 /mnt/sd) ---------------------------------------------------------
-# The cat/VT bytes are those of qemu-phase04-gui-test.sh's VT fixture block (same literals, same order); the
+# The cat/VT bytes are those of gui/scripts/qemu-phase04-gui-test.sh's VT fixture block (same literals, same order); the
 # hostile fixture comes from scripts/phase05_vt_hostile.py.
 VT_SAMPLE_BYTES = b"".join([
     b"\033[0m\033[?25l\033[2J",

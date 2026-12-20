@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # /bin/python in the x86 desktop's Terminal: builds the desktop image with
 # CELLOS_PYTHON=require (assemble-x86-image.py, the dev fixture kernel features of
-# run-desktop.sh) and judges it with scripts/python_desktop_check.py.
+# gui/run-desktop.sh) and judges it with scripts/python_desktop_check.py.
 #
 # Usage: X86_ACCEL=kvm|tcg bash scripts/x86/qemu-python-desktop.sh [work-dir]
 # Needs: bash scripts/fetch-monty.sh; /dev/kvm for kvm; python3 with Pillow.

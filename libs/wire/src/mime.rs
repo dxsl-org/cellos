@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! File Association and MIME Intent Routing service contract.
 
-pub mod registry;
 pub mod types;
 
-pub use registry::{
-    AppCandidate, AssociationRegistry, APP_CHROME, APP_FILES, APP_OCEL, APP_TERMINAL,
-};
 pub use types::{FileAction, LaunchIntent, MimeType};
 
 #[cfg(test)]
@@ -53,31 +49,5 @@ mod tests {
         );
         assert_eq!(MimeType::from_magic(b"hello world"), None);
         assert_eq!(MimeType::from_magic(b"P3rd quarter notes"), None);
-    }
-
-    #[test]
-    fn test_association_resolution_and_open_with() {
-        let md_intent = AssociationRegistry::resolve_intent("/data/readme.md", None);
-        assert_eq!(md_intent.mime, MimeType::TextMarkdown);
-        assert_eq!(md_intent.action, FileAction::Open);
-        assert_eq!(md_intent.app_id, "ocel");
-        assert_eq!(md_intent.app_binary, "/bin/ocel");
-
-        let candidates = AssociationRegistry::candidates_for_mime(MimeType::TextMarkdown);
-        assert_eq!(candidates.len(), 2);
-        assert_eq!(candidates[0].app_id, "ocel");
-        assert_eq!(candidates[1].app_id, "terminal");
-
-        // Specific Open-With selection
-        let term_intent =
-            AssociationRegistry::resolve_intent_with_app("/data/readme.md", "terminal", None)
-                .expect("candidate exists");
-        assert_eq!(term_intent.app_id, "terminal");
-        assert_eq!(term_intent.app_binary, "/bin/terminal");
-
-        // Executable program action separation
-        let elf_intent = AssociationRegistry::resolve_intent("/bin/test-app", None);
-        assert_eq!(elf_intent.mime, MimeType::ApplicationElf);
-        assert_eq!(elf_intent.action, FileAction::Run);
     }
 }

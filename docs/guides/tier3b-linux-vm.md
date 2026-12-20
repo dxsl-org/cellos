@@ -35,7 +35,7 @@
 > ACPI S5 and the window closes; a guest that stops before Chromium ever showed leaves
 > "The Linux guest has stopped." in the window. Chromium's downloads go to
 > `/home/chrome/Downloads`, a folder the hypervisor shares over virtio-9p: the `Chrome`
-> folder of the first data disk (`/mnt/disk/<device>/Chrome`; `run-desktop.sh` attaches
+> folder of the first data disk (`/mnt/disk/<device>/Chrome`; `gui/run-desktop.sh` attaches
 > `build/chrome-files.img`, made once by `scripts/make-chrome-files-disk.sh` and kept), so
 > files outlast the window. Without a data disk the folder is `/tmp/Chrome` and downloads
 > fail (`/tmp` cannot rename). Downloads over plain HTTP wait for Chromium's "Keep". The
@@ -54,7 +54,7 @@
 > 16-bit stereo). The guest sees a virtio sound card from the hypervisor and plays through
 > ALSA (no sound server); the hypervisor forwards the samples to `AUDIO`. Without a driver,
 > or on a physical machine (no HDA or USB-audio driver yet), the guest still plays at the
-> right pace, into silence. `run-desktop.sh` adds `virtio-sound-pci` with QEMU's default
+> right pace, into silence. `gui/run-desktop.sh` adds `virtio-sound-pci` with QEMU's default
 > audio backend; QEMU builds without a host backend (as on WSL here) produce no audible
 > sound.
 >
@@ -66,8 +66,8 @@
 > repeat keys itself. The machine needs about 3 GiB.
 >
 > To run it: `bash scripts/make-chrome-guest-disk.sh build/chrome-guest-disk.img`, then
-> `bash run-desktop.sh --rebuild` (assembles the desktop image from source and boots it; later
-> runs need no `--rebuild`). `run-desktop.sh` attaches that disk (as the lowest-addressed disk,
+> `bash gui/run-desktop.sh --rebuild` (assembles the desktop image from source and boots it; later
+> runs need no `--rebuild`). `gui/run-desktop.sh` attaches that disk (as the lowest-addressed disk,
 > which VFS mounts as `/mnt/sd`) and gives the machine 3 GiB. By hand:
 > `-m 3G -drive file=build/chrome-guest-disk.img,if=none,id=sd,format=raw
 > -device nvme,drive=sd,serial=CELLOSSD` placed before the boot disk, plus a NIC.

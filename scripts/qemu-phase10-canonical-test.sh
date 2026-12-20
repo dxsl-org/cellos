@@ -15,7 +15,7 @@
 #   disk-main  scripts/phase07_rg_fixture.py (P1 FAT32 /mnt/sd: the profile's own boot config,
 #              the /rg multi-chunk/ignore/hidden/binary/encoding tree; P5 CellosFS /srv with the
 #              read-denied `cellos/` child), plus the cat/edit/VT data tree written by
-#              `phase10_canonical_drive.py fixtures` (the qemu-phase04-gui-test.sh VT bytes and
+#              `phase10_canonical_drive.py fixtures` (the gui/scripts/qemu-phase04-gui-test.sh VT bytes and
 #              scripts/phase05_vt_hostile.py) copied onto the same P1 volume with mtools, as
 #              phase07_rg_fixture.py copies /rg. The canonical VFS mounts one FAT volume
 #              (/mnt/sd, P1 of the first NVMe disk), so this is the FAT data volume.

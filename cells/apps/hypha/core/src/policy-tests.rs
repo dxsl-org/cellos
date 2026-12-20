@@ -32,9 +32,9 @@ fn only_an_explicit_y_approves() {
 
 #[test]
 fn the_prompt_shows_the_exact_call() {
-    let prompt = confirmation_prompt("spawn_cell", r#"{"path":"/bin/tetris"}"#);
+    let prompt = confirmation_prompt("spawn_cell", r#"{"path":"/bin/free"}"#);
     assert!(
-        prompt.contains(r#"spawn_cell {"path":"/bin/tetris"}"#),
+        prompt.contains(r#"spawn_cell {"path":"/bin/free"}"#),
         "{prompt}"
     );
     assert!(prompt.ends_with("[y/N] "));
@@ -44,7 +44,7 @@ fn the_prompt_shows_the_exact_call() {
 fn model_text_cannot_drive_the_terminal() {
     // Clear screen + cursor home + carriage return would let a reply paint a
     // harmless-looking call over the real one.
-    let shown = display_escape("{\"path\":\"/x\"}\x1b[2J\x1b[H\rspawn_cell /bin/tetris");
+    let shown = display_escape("{\"path\":\"/x\"}\x1b[2J\x1b[H\rspawn_cell /bin/free");
     assert!(!shown.chars().any(|c| c.is_control()), "{shown:?}");
     assert!(shown.contains("\\u{1b}[2J") && shown.contains("\\u{d}"));
     // Bidi override and zero-width characters reorder or hide text.

@@ -289,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     push.add_argument("--name", help="package name (default: the file name)")
     push.add_argument("--arch", **arch)
     push.add_argument("--host", default="127.0.0.1")
-    push.add_argument("--port", type=int, default=2222, help="default 2222 (run-desktop.sh hostfwd)")
+    push.add_argument("--port", type=int, default=2222, help="default 2222 (gui/run-desktop.sh hostfwd)")
     push.add_argument("--user", default="dev", help="ignored by sshd (key-only); default dev")
     push.add_argument("-i", "--identity", help="ssh private key")
 

@@ -3,7 +3,7 @@
 # Hostile suite for /bin/python on the kernels the regular images ship.
 #
 #   --target rv64     the RV64 default kernel (gen-disk-ci.sh, CELLOS_PYTHON=require)
-#   --target desktop  the x86 desktop kernel (run-desktop.sh features), -smp 2,
+#   --target desktop  the x86 desktop kernel (gui/run-desktop.sh features), -smp 2,
 #                     X86_ACCEL=kvm|tcg
 # The image is the default one plus tests/python-hostile/ at /hostile in VIFS1;
 # the kernel is rebuilt with the same features around that VIFS1, nothing else
