@@ -26,6 +26,9 @@ pub mod event_kind {
     pub const TRUST_PROMPT: u16 = 9;
     /// Owner notice to the controller: the trust capture ended. Payload `accepted:u32` (0/1).
     pub const TRUST_PROMPT_END: u16 = 10;
+    /// Owner control notice to the controller: Ctrl-Z arrived while no foreground
+    /// child was active (`!raw_mode`, `!in_paste`). Empty payload; never submittable.
+    pub const SUSPEND: u16 = 11;
 }
 pub mod modifiers {
     pub const SHIFT: u32 = 1;
@@ -94,7 +97,7 @@ impl EventHeaderV1 {
         if self.payload_len as usize > TRANSFER_MAX {
             return Err(Status::Malformed);
         }
-        if !(event_kind::KEY..=event_kind::TRUST_PROMPT_END).contains(&self.kind) {
+        if !(event_kind::KEY..=event_kind::SUSPEND).contains(&self.kind) {
             return Err(Status::UnsupportedInput);
         }
         let mut w = Writer::new(
@@ -170,7 +173,7 @@ pub fn validate_event(kind: u16, payload: &[u8]) -> Result<(), Status> {
             }
             validate_paste(payload)
         }
-        PASTE_BEGIN | PASTE_END | INTERRUPT | EOF => {
+        PASTE_BEGIN | PASTE_END | INTERRUPT | EOF | SUSPEND => {
             if payload.is_empty() {
                 Ok(())
             } else {
@@ -1033,5 +1036,29 @@ mod tests {
         assert_eq!(decoder.finish(&mut frame), Err(Status::UnsupportedInput));
         assert_wiped(&decoder, "paste finish");
         assert!(!decoder.paste);
+    }
+
+    #[test]
+    fn suspend_control_event_roundtrips_and_rejects_payload_or_flags() {
+        let mut frame = [0u8; EVENT_HEADER_LEN];
+        let hdr = EventHeaderV1 {
+            sequence: 42,
+            epoch: 3,
+            kind: event_kind::SUSPEND,
+            payload_len: 0,
+            flags: 0,
+        };
+        hdr.encode(&mut frame).unwrap();
+        assert_eq!(EventHeaderV1::decode(&frame), Ok(hdr));
+        assert_eq!(validate_event(event_kind::SUSPEND, &[]), Ok(()));
+        assert_eq!(
+            validate_event(event_kind::SUSPEND, &[1]),
+            Err(Status::Malformed)
+        );
+        let bad_kind = EventHeaderV1 { kind: 12, ..hdr };
+        assert_eq!(bad_kind.encode(&mut frame), Err(Status::UnsupportedInput));
+        let mut bad_flags = frame;
+        bad_flags[20] = 1;
+        assert_eq!(EventHeaderV1::decode(&bad_flags), Err(Status::InvalidFlags));
     }
 }

@@ -359,14 +359,15 @@ mod tests {
                 Ok(selector)
             );
         }
-        // 29..=31 are the trust selectors (`super::trust`); 32 is the next free value.
-        for selector in 29..=31u16 {
+        // 29..=31 are the trust selectors (`super::trust`); 32..=33 are
+        // SuspendForeground/ResumeForeground (ABI §42); 34 is the next free value.
+        for selector in 29..=33u16 {
             assert_eq!(
                 InputOp::try_from(selector).map(|op| op as u16),
                 Ok(selector)
             );
         }
-        assert_eq!(InputOp::try_from(32), Err(Status::UnknownOperation));
+        assert_eq!(InputOp::try_from(34), Err(Status::UnknownOperation));
         assert_eq!(
             (FRONTEND_KIND_SERIAL, FRONTEND_KIND_GUI, FRONTEND_KIND_SSH),
             (0, 1, 2)

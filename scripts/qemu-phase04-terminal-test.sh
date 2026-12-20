@@ -316,8 +316,10 @@ authority = {
     "kernel/src/loader/launch_profile/profiles.rs": "78058780bad2549c67ab7487b2a1e741d52580cbbdd27d1fccef132a69aa2930",
     "kernel/src/loader/launch_profile/targets.rs": "45834caee5979f219a8df2027958ff6969a5b9d6068da07dea7ce7fb5306a48f",
     "kernel/src/loader/launch_profile/tests.rs": "b41874eb9299487aa5d857617e41027f05f638fd39dc86b6bc4ce19c7a33bc3d",
-    # Moved unchanged from libs/api/src/abi/ (Phase 13 A1); the digest is untouched.
-    "libs/abi/src/cell_session.rs": "590fe5ccaa74ae25c751dedb111d76ff6ec102edd52c088198daa28666441595",
+    # Re-pinned 2026-12-21 for ABI §42 (CP1 approved): KernelOp 31..=35 (StopOperation,
+    # ContinueOperation, SuspendSessionInput, ResumeSessionInput, QueryOperationStop)
+    # and InputOp 32..=33 (SuspendForeground, ResumeForeground).
+    "libs/abi/src/cell_session.rs": "98d985fb70b39ef24e9683a9f35f8d591ea756c857212b9da3d28eea89b3a075",
 }
 for name, expected in authority.items():
     path = root / name
