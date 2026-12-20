@@ -6,7 +6,7 @@
 # config or toolchain) fails this script.
 #
 # Copied: lipos, lipos-raster, lipos-text, lipos-fonts, lipos-macros, lipos-designs,
-# lipos-winit,
+# lipos-wgpu, lipos-winit,
 # lipos-compiler, lipos-build and the unpublished lipos-eject-tests. Not
 # lipos-cellos: it is the Cellos adapter.
 #
@@ -25,7 +25,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUI="$ROOT/gui"
-LIBS=(lipos lipos-raster lipos-text lipos-fonts lipos-macros lipos-designs lipos-winit)
+LIBS=(lipos lipos-raster lipos-text lipos-fonts lipos-macros lipos-designs lipos-wgpu lipos-winit)
 TOOLS=(lipos-compiler lipos-build lipos-eject-tests)
 CORE=(-p lipos -p lipos-raster -p lipos-text -p lipos-fonts -p lipos-designs)
 BARE=riscv64gc-unknown-none-elf
@@ -83,9 +83,9 @@ if bad:
 HOST="$(rustc "+$STABLE" -vV | sed -n 's/^host: //p')"
 step() { echo "==> $*"; "$@"; }
 step cargo "+$STABLE" fmt --all --check
-step cargo "+$STABLE" clippy --workspace --all-targets --target "$HOST" -- -D warnings
+step cargo "+$STABLE" clippy --workspace --all-targets --all-features --target "$HOST" -- -D warnings
 step cargo "+$STABLE" clippy "${CORE[@]}" --target "$BARE" -- -D warnings
-step cargo "+$STABLE" test --workspace --target "$HOST"
+step cargo "+$STABLE" test --workspace --all-features --target "$HOST"
 # All features, as docs.rs builds them (`[package.metadata.docs.rs]`): the
 # docs link feature-gated items such as `testing::png`.
 RUSTDOCFLAGS="-D warnings" step cargo "+$STABLE" doc --workspace --no-deps --all-features --target "$HOST"
@@ -100,6 +100,6 @@ for c in "${LIBS[@]}" "${TOOLS[@]}"; do
 done
 step cargo "+$STABLE" publish --dry-run --workspace --allow-dirty
 # The declared MSRV: tests (host) and the no_std core for a bare-metal target.
-step cargo "+$MSRV" test --workspace --target "$HOST"
+step cargo "+$MSRV" test --workspace --all-features --target "$HOST"
 step cargo "+$MSRV" build "${CORE[@]}" --target "$BARE"
 echo "Lipos standalone: OK ($WORK; $STABLE and $MSRV)"
