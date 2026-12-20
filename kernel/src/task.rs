@@ -1837,12 +1837,41 @@ pub(crate) fn wake_task(tid: usize, result: usize) {
         return;
     };
     if let Some(task) = sched.tasks.get_mut(&tid) {
-        if matches!(task.state, TaskState::Ready) {
+        if !matches!(task.state, TaskState::Blocked { .. }) {
             return;
         }
         task.state = TaskState::Ready;
         task.trap_frame.regs[10] = result as _;
         sched.push_ready(tid);
+    }
+}
+
+/// Safe stop point executed at the return-to-User-Mode boundary (after syscall
+/// dispatch or after a user-origin interrupt's EOI).
+///
+/// Never called while returning to kernel mode, so a thread holding kernel
+/// spinlocks, heap masks, copy guards, or session output pins always finishes
+/// its kernel frame before parking in [`TaskState::Stopped`].
+#[no_mangle]
+pub extern "Rust" fn vi_park_if_stopped_from_user() {
+    park_current_if_cell_stopped();
+}
+
+pub(crate) fn park_current_if_cell_stopped() {
+    let hart_id = crate::sched::hart_local::current_hart_id();
+    let cid = crate::sched::hart_local::ready::current_task_id_for(hart_id);
+    if cid == 0 {
+        return;
+    }
+    let now = system_ticks() as u64;
+    let should_yield = {
+        let mut guard = SCHEDULER.lock();
+        guard
+            .as_mut()
+            .is_some_and(|sched| sched.park_running_if_cell_stopped(cid, now))
+    };
+    if should_yield {
+        yield_cpu();
     }
 }
 

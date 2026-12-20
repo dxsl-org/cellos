@@ -115,6 +115,7 @@ mod tombstone_target {
                 deadline: None,
             },
             TaskState::Frozen { swap_id: 1 },
+            TaskState::Stopped,
         ] {
             assert!(!ipc_target_is_tombstone(&task(TARGET, state)), "{state:?}");
         }

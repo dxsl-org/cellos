@@ -62,6 +62,15 @@ pub enum TaskState {
     Frozen {
         swap_id: u64,
     },
+    /// Thread is stopped by job control (`CellSessionV1::StopOperation`, ABI §42).
+    ///
+    /// Invariants while Stopped:
+    /// - NOT in any scheduler ready queue and consumes zero CPU.
+    /// - `heartbeat_deadline` is paused into `paused_heartbeat_remaining`.
+    /// - Encodes as `WAITING` (`2`) in `TelemetryTaskV1` V1 snapshots.
+    /// - May be resumed via `ContinueOperation` or reaped cleanly via
+    ///   `CancelOperation`, `ForceExit`, or parent exit without running user code.
+    Stopped,
 }
 
 /// What a [`TaskState::Blocked`] task waits for.
@@ -171,6 +180,7 @@ pub fn task_state_name(state: &TaskState) -> &'static str {
         TaskState::Terminated => "terminated",
         TaskState::Retiring => "retiring",
         TaskState::Frozen { .. } => "frozen",
+        TaskState::Stopped => "stopped",
     }
 }
 
@@ -423,6 +433,11 @@ pub struct Task {
     /// = heartbeat disabled (the default; most cells don't opt in).
     pub heartbeat_deadline: Option<u64>,
 
+    /// Remaining `system_ticks` of `heartbeat_deadline` preserved while the
+    /// thread's Cell incarnation is stopped by job control (`StopOperation`),
+    /// restored as `now + rem` on `ContinueOperation`.
+    pub paused_heartbeat_remaining: Option<u64>,
+
     /// Hot-swap replacement state.
     pub hotswap: HotswapState,
 
@@ -614,6 +629,7 @@ impl Task {
             syscall_allowlist: u64::MAX, // permit-all until ELF section is read
             sched_stats: SchedStats::default(),
             heartbeat_deadline: None,
+            paused_heartbeat_remaining: None,
             hotswap: HotswapState::default(),
             is_critical: false,
             pending_msgs: PendingMailbox::new(),

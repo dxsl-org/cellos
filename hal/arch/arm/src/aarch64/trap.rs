@@ -6,8 +6,8 @@
 
 use core::arch::global_asm;
 use hal_arch_trait::{
-    vi_current_cell_id, vi_gpio_notify_irq, vi_ipi_service, vi_terminate_on_fault_aarch64,
-    vi_timer_tick, ViCell_syscall_dispatch, ViTrapFrame,
+    vi_current_cell_id, vi_gpio_notify_irq, vi_ipi_service, vi_park_if_stopped_from_user,
+    vi_terminate_on_fault_aarch64, vi_timer_tick, ViCell_syscall_dispatch, ViTrapFrame,
 };
 
 use super::backend::{ArmIrqController, ArmPlatform, Board};
@@ -43,6 +43,7 @@ fn svc_dispatch(frame: &mut TrapFrame) {
     vtf.sepc = frame.elr_el1 as usize;
     ViCell_syscall_dispatch(&mut vtf);
     frame.regs[0] = vtf.regs[10] as u64; // return value → x0
+    vi_park_if_stopped_from_user();
 }
 
 /// Install the exception vector table.
@@ -205,14 +206,20 @@ pub extern "C" fn vi_aarch64_trap_handler(frame: &mut TrapFrame, lower_kind: usi
 
 /// IRQ handler — dispatches through the board backend's interrupt controller.
 #[no_mangle]
-pub extern "C" fn vi_aarch64_irq_handler(_frame: &mut TrapFrame) {
+pub extern "C" fn vi_aarch64_irq_handler(frame: &mut TrapFrame) {
     <Board as ArmIrqController>::handle_irq();
+    if (frame.spsr_el1 & 0xF) == 0 {
+        vi_park_if_stopped_from_user();
+    }
 }
 
 /// FIQ handler — dispatches through the board backend's interrupt controller.
 #[no_mangle]
-pub extern "C" fn vi_aarch64_fiq_handler(_frame: &mut TrapFrame) {
+pub extern "C" fn vi_aarch64_fiq_handler(frame: &mut TrapFrame) {
     <Board as ArmIrqController>::handle_fiq();
+    if (frame.spsr_el1 & 0xF) == 0 {
+        vi_park_if_stopped_from_user();
+    }
 }
 
 /// GICv2 claim/dispatch/complete cycle, shared by the GICv2 backends.
@@ -232,11 +239,11 @@ pub fn handle_gic_irq<G: GicV2Layout>() {
         // in `smp_aarch64_secondary_main`'s loop and has no boot context to be
         // switched to, and a hart running a task must not re-enter the
         // scheduler between a reader's load and its use.
+        gic::complete::<G>(irq);
         // SAFETY: vi_ipi_service is `#[no_mangle]` in kernel::task.
         unsafe {
             vi_ipi_service();
         }
-        gic::complete::<G>(irq);
         return;
     }
     if irq == timer_irq {

@@ -8,7 +8,8 @@
 
 pub use hal_arch_trait::ViTrapFrame32;
 use hal_arch_trait::{
-    vi_current_cell_id, vi_terminate_on_user_trap_fault, vi_timer_tick, ViCell_syscall_dispatch,
+    vi_current_cell_id, vi_park_if_stopped_from_user, vi_terminate_on_user_trap_fault,
+    vi_timer_tick, ViCell_syscall_dispatch,
 };
 
 extern "C" {
@@ -61,6 +62,9 @@ pub extern "C" fn vi_trap_handler32(frame: &mut ViTrapFrame32) {
                 // Unknown interrupt — ignore silently to avoid nested fault.
             }
         }
+        if (frame.sstatus & 0x100) == 0 {
+            vi_park_if_stopped_from_user();
+        }
     } else {
         match code {
             8 | 9 => {
@@ -96,4 +100,5 @@ pub extern "C" fn vi_trap_handler32(frame: &mut ViTrapFrame32) {
 
 fn vi_handle_syscall(frame: &mut ViTrapFrame32) {
     ViCell_syscall_dispatch(frame);
+    vi_park_if_stopped_from_user();
 }

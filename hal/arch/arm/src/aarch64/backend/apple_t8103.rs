@@ -213,9 +213,9 @@ impl ArmIrqController for AppleT8103 {
             let kind = (event >> AIC_EVENT_TYPE_SHIFT) & 0xFF;
             if kind == AIC_EVENT_TYPE_IPI && event & 0xFFFF == AIC_EVENT_IPI_OTHER {
                 Self::aic_write(AIC1_IPI_ACK, AIC_IPI_OTHER);
+                Self::aic_write(AIC1_IPI_MASK_CLR, AIC_IPI_OTHER);
                 // SAFETY: vi_ipi_service is `#[no_mangle]` in kernel::task.
                 unsafe { vi_ipi_service() };
-                Self::aic_write(AIC1_IPI_MASK_CLR, AIC_IPI_OTHER);
             }
             // Hardware IRQ events: no device driver is wired on this board, so
             // the auto-masked line stays masked.

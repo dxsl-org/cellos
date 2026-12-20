@@ -517,6 +517,7 @@ fn is_parked(state: &TaskState) -> bool {
             | TaskState::Terminated
             | TaskState::Retiring
             | TaskState::Frozen { .. }
+            | TaskState::Stopped
     )
 }
 
