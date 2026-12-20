@@ -1,12 +1,12 @@
 ---
 title: "Thiết kế stop/continue Cell cho Ctrl-Z, bg/fg và relay job nền khi chạy lệnh ngoài trần"
-status: in_progress
+status: completed
 created: 2026-12-20
 ---
 
 # Thiết kế `stop`/`continue` Cell cho `Ctrl-Z`, `bg`/`fg` và relay job nền
 
-**Trạng thái:** Đã duyệt **CP1** và hoàn tất triển khai mã nguồn (Pha 1–4); đang chờ chủ dự án nghiệm thu **Law 1 CP2** trên diff `libs/abi/` và bằng chứng kiểm thử.
+**Trạng thái:** Đã hoàn tất triển khai (Pha 1–4) và đã được chủ dự án duyệt cả **Law 1 CP1** lẫn **CP2** (2026-12-21).
 
 ---
 
@@ -189,4 +189,4 @@ Bitmap 64-bit `__ViCell_syscalls` (`libs/abi/abi/syscalls.toml`) đã kín 64/64
 - **Pha 2 (Kernel & HAL 3 kiến trúc):** Thêm `TaskState::Stopped`, `paused_heartbeat_remaining` (đơn vị `system_ticks`), `StopReason`, Critical Service Guard (`driver_cell::owns_any_role`), safe stop points tại `Scheduler::push_ready` và biên thoát user-mode của `riscv64`/`riscv32`/`x86_64`/`aarch64` qua `vi_park_if_stopped_from_user` (không chỉnh `kernel/src/task/syscall/{mod,misc,ipc}.rs` nên giữ nguyên 33/33 `tests/rust-std-promotion`), `KernelOp` `31..=35`, `STOP_TTIN` trên `stream_io`, và chấp nhận `child_stdout`/`child_stderr` tách biệt trong `register_receipt`.
 - **Pha 3 (`service-input`, `libs/terminal`, `libs/vitui`):** Thêm `Session::suspended` (trần 8), tách `reader_epoch` / `controller_event`, lưu/khôi phục `saved_modes` + `saved_cursor` + `RESIZE`, `SuspendForeground`/`ResumeForeground`, `Ctrl-Z` (`STOP_REASON_TSTP` / `event_kind::SUSPEND`), `STOP_TTIN` trên `PollEvents`, `Operation`/`Pipeline` stop/resume/query_stop, và `TerminalSession::spawn_foreground_isolated` (giữ nguyên `spawn_foreground` cho `phase02-session-parent`).
 - **Pha 4 (`app-cellbox` & Tài liệu):** Thêm `RelayScreen::resume_bytes`, `JobState::Stopped(StopReason)`, hợp nhất `BgJobKind::{Pipeline, Foreground}` với thứ tự khóa chặt `SERIAL_SESSION -> HELD -> JOBS`, `Ctrl-Z` (`$? = 148`), `bg`/`fg`/`jobs [-l|-p]`/`kill -STOP|-TSTP|-CONT|-TERM|-KILL|-INT` (giữ zero-IPC cho non-job TID), relay job nền khi chạy lệnh ngoài trần, `ExtRun` `Ctrl-Z`, cập nhật `man.rs`, `docs/cellbox-cli.md`, `docs/security-model.md`, `.agents/TODO.md`.
-- **Còn chờ chủ dự án duyệt:** Nghiệm thu **Law 1 CP2** trên diff `libs/abi/` (và chạy QEMU smoke tích hợp khi bật đầy đủ môi trường QEMU nếu cần xác nhận thực địa bổ sung).
+- **Nghiệm thu Law 1:** Chủ dự án đã duyệt **CP1** và **CP2** ngày 2026-12-21 trên diff `libs/abi/` (SHA-256 `libs/abi/src/cell_session.rs`: `98d985fb70b39ef24e9683a9f35f8d591ea756c857212b9da3d28eea89b3a075`) cùng bộ bằng chứng kiểm thử.
