@@ -1817,12 +1817,12 @@ class CandidateRouteTests(unittest.TestCase):
     # ---- positive -----------------------------------------------------------------------
 
     def test_headless_route_admits_its_batch_with_the_dev_key(self):
-        targets = self.batch("cellbox", "platform", "service-vfs", "ls", "app-init")
+        targets = self.batch("cellbox", "platform", "service-vfs", "service-sshd", "ls", "app-init")
         with self.env(), self.as_recipe():
             self.assertTrue(self.reaches(targets, self.route()))
 
     def test_desktop_route_admits_terminal(self):
-        targets = self.batch("cellbox", "terminal", "service-compositor", "chrome", "app-init")
+        targets = self.batch("cellbox", "service-sshd", "terminal", "service-compositor", "chrome", "app-init")
         with self.env(), self.as_recipe():
             self.assertTrue(self.reaches(targets, self.route(self.DESKTOP)))
 

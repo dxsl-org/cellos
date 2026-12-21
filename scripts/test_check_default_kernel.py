@@ -60,9 +60,21 @@ class DefaultKernelRuleTests(unittest.TestCase):
         self.run_check()
 
     def test_retired_paths_are_refused(self):
-        for path in ("/bin/shell", "/bin/sshd"):
-            with self.subTest(path=path):
-                self.assert_refused("retired paths", {**CLEAN, path: b"legacy"})
+        self.assert_refused("retired paths", {**CLEAN, "/bin/shell": b"legacy"})
+
+    def test_packaged_sshd_is_admitted_only_when_not_autostarted(self):
+        off_services = b'version = 1\n\n[[cells]]\nname = "net"\npath = "/bin/net"\n'
+        off_autoload = b'version = 1\n\n[[cells]]\nname = "cellbox"\npath = "/bin/cellbox"\nargs = ["sh"]\n'
+        self.run_check({
+            **CLEAN,
+            "/bin/sshd": b"sshd",
+            "/etc/cellos/services.toml": off_services,
+            "/etc/cellos/autoload.toml": off_autoload,
+        })
+        on_sshd = b'version = 1\n\n[[cells]]\nname = "sshd"\npath = "/bin/sshd"\nafter = ["net"]\n'
+        for cfg in ("/etc/cellos/services.toml", "/etc/cellos/autoload.toml"):
+            with self.subTest(cfg=cfg):
+                self.assert_refused("autostarts /bin/sshd", {**CLEAN, "/bin/sshd": b"sshd", cfg: on_sshd})
 
     def test_a_quarantined_hash_is_refused_under_any_name(self):
         old = b"old cellbox bytes"

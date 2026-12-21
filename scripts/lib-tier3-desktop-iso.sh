@@ -46,7 +46,7 @@ tier3_build_iso() {
     EMBEDDED_OVERRIDE="$work/embedded" CARGO_TARGET_DIR="$work/kernel-target" \
     RUSTFLAGS="-C code-model=kernel -C no-redzone=yes -Z cf-protection=full -C relocation-model=static" \
     cargo build --release -p cellos-kernel --target x86_64-unknown-none -Z build-std=core,alloc \
-        --features "dev-policy-key,dev-signing-key,dev-weak-rng,signing-required,native-domains,qemu-dev-https,large-cell-va"
+        --features "dev-policy-key,dev-signing-key,dev-weak-rng,signing-required,native-domains,qemu-dev-https,large-cell-va,dev-sshd-shell"
     X86_KERNEL="$work/kernel-target/x86_64-unknown-none/release/cellos-kernel" \
         X86_ISO_ROOT="$work/iso-root" bash scripts/x86/make-iso-ci.sh "$work/cellos.iso"
 }

@@ -422,6 +422,11 @@ tier = "manual"
 reason = "drives the desktop Terminal over QMP (GUI, ~15 min ISO build); run before enabling python in the desktop image"
 
 [[lane]]
+path = "scripts/x86/qemu-cli-dev-day.sh"
+arch = "x86_64"
+tier = "pr"
+
+[[lane]]
 path = "scripts/x86/qemu-release-posture-test.sh"
 arch = "x86_64"
 tier = "pr"

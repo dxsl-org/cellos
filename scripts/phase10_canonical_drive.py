@@ -477,7 +477,7 @@ class Headless:
         m.chk("ps-required-running", set(always) | {"init", "vfs"} <= set(names), (always, names))
         m.chk("ps-only-planned-cells", set(names) <= allowed, sorted(set(names) - allowed))
         m.chk("ps-no-sshd-no-shell", not ({"sshd", "shell"} & set(names)), names)
-        m.chk("manifest-no-sshd-no-shell", "/bin/sshd" not in files and "/bin/shell" not in files, sorted(files))
+        m.chk("manifest-no-shell-and-sshd-off", "/bin/shell" not in files and "/bin/sshd" in files, sorted(files))
         exited = [c["name"] for c in services if c["name"] not in names]
         clean = log.count("Init: service exited cleanly")
         m.chk("absent-hardware-drivers-exited-cleanly", clean >= len([n for n in exited if n in ("igb", "xhci")]),
