@@ -172,5 +172,123 @@ pub fn cmd_git(args: &[String]) -> i32 {
         client: VfsClient::new(),
     };
     let cwd = crate::cmd_fs::resolve_shell_path(".");
+    #[cfg(all(not(test), not(feature = "shell_test")))]
+    if super::needs_network_worker(&mut host, &cwd, args) {
+        return crate::executor::spawn_git_net_foreground(args);
+    }
     super::run(&mut host, &cwd, args)
 }
+
+#[cfg(all(not(test), not(feature = "shell_test")))]
+mod net_child {
+    use super::*;
+    use ostd::child_context::ChildContext;
+    use ostd::io::{OutputStream, ProcessOutput};
+    use terminal_sdk::session::TerminalSession;
+
+    const WRITE_TIMEOUT_NS: u64 = 30_000_000_000;
+
+    struct NetChildHost {
+        inner: VfsHost,
+        env: Vec<(String, String)>,
+        output: Option<ProcessOutput>,
+    }
+
+    fn write_stream(stream: &OutputStream, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        let deadline = ostd::session::monotonic_ns()
+            .ok()
+            .and_then(|now| now.checked_add(WRITE_TIMEOUT_NS))
+            .filter(|&d| d != u64::MAX)
+            .unwrap_or(0);
+        let _ = stream.write_all(bytes, deadline);
+    }
+
+    impl Host for NetChildHost {
+        fn stat(&mut self, path: &str) -> Option<Stat> {
+            self.inner.stat(path)
+        }
+        fn read(&mut self, path: &str, max: usize) -> Result<Option<Vec<u8>>, String> {
+            self.inner.read(path, max)
+        }
+        fn read_at(&mut self, path: &str, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+            self.inner.read_at(path, offset, len)
+        }
+        fn write(&mut self, path: &str, data: &[u8]) -> Result<(), String> {
+            self.inner.write(path, data)
+        }
+        fn mkdir(&mut self, path: &str) -> bool {
+            self.inner.mkdir(path)
+        }
+        fn remove(&mut self, path: &str) -> bool {
+            self.inner.remove(path)
+        }
+        fn rmdir(&mut self, path: &str) -> bool {
+            self.inner.rmdir(path)
+        }
+        fn list(&mut self, path: &str) -> Option<Vec<(String, FileKind)>> {
+            self.inner.list(path)
+        }
+        fn read_link(&mut self, path: &str) -> Option<String> {
+            self.inner.read_link(path)
+        }
+        fn symlink(&mut self, path: &str, target: &str) -> bool {
+            self.inner.symlink(path, target)
+        }
+        fn rename(&mut self, old: &str, new: &str) -> bool {
+            self.inner.rename(old, new)
+        }
+        fn now_ns(&mut self) -> u64 {
+            self.inner.now_ns()
+        }
+        fn var(&mut self, name: &str) -> Option<String> {
+            self.env
+                .iter()
+                .rev()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.clone())
+        }
+        fn out(&mut self, bytes: &[u8]) {
+            if let Some(output) = self.output.as_ref() {
+                write_stream(output.stdout(), bytes);
+            }
+        }
+        fn err(&mut self, line: &str) {
+            if let Some(output) = self.output.as_ref() {
+                let mut msg = String::from(line);
+                msg.push('\n');
+                write_stream(output.stderr(), msg.as_bytes());
+            }
+        }
+    }
+
+    /// Child entry of `/bin/cellbox-ssh` when launched with `CELLBOX_GIT_NET=1` and `argv = ["git", ...]`.
+    pub fn run_net_child(context: &ChildContext, args: &[String]) -> i32 {
+        let env: Vec<(String, String)> = context
+            .environment()
+            .map(|(k, v)| (String::from(k), String::from(v)))
+            .collect();
+        let cwd = env
+            .iter()
+            .rev()
+            .find(|(k, _)| k == "PWD")
+            .map(|(_, v)| v.clone())
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| String::from("/data"));
+        let output = ProcessOutput::read_own().ok();
+        let mut session = TerminalSession::from_own_context(context).ok();
+        let mut host = NetChildHost {
+            inner: VfsHost {
+                client: VfsClient::new(),
+            },
+            env,
+            output,
+        };
+        super::super::run_with_net(&mut host, &cwd, args, session.as_mut())
+    }
+}
+
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub use net_child::run_net_child;

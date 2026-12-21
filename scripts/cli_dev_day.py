@@ -9,6 +9,7 @@ and after the 24 developer-day steps. Each step prints PASS or FAIL; the exit
 status is 0 only when every step passes.
 """
 import argparse
+import http.server
 import os
 import pty
 import re
@@ -18,6 +19,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]|\x1b[78=>]|\r")
@@ -35,6 +37,103 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class HostGitHttpServer:
+    """Loopback/SLIRP-reachable Smart HTTP Git server backed by real git-http-backend."""
+
+    def __init__(self, work):
+        self.root = os.path.join(work, "git-http-root")
+        os.makedirs(self.root, exist_ok=True)
+        self.bare = os.path.join(self.root, "net-upstream.git")
+        self.seed = os.path.join(work, "git-http-seed")
+        exec_path = subprocess.check_output(["git", "--exec-path"], text=True).strip()
+        self.backend = os.path.join(exec_path, "git-http-backend")
+        subprocess.check_call(["git", "init", "-q", "--bare", "-b", "main", self.bare])
+        subprocess.check_call(["git", "-C", self.bare, "config", "http.receivepack", "true"])
+        subprocess.check_call(["git", "init", "-q", "-b", "main", self.seed])
+        subprocess.check_call(["git", "-C", self.seed, "config", "user.name", "HostCI"])
+        subprocess.check_call(["git", "-C", self.seed, "config", "user.email", "ci@host"])
+        with open(os.path.join(self.seed, "hello.txt"), "w", encoding="utf-8") as fh:
+            fh.write("from host upstream\n")
+        subprocess.check_call(["git", "-C", self.seed, "add", "hello.txt"])
+        subprocess.check_call(["git", "-C", self.seed, "commit", "-qm", "host seed"])
+        subprocess.check_call(["git", "-C", self.seed, "push", "-q", self.bare, "main"])
+
+        project_root = self.root
+        backend_bin = self.backend
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *a):
+                pass
+
+            def _handle(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length) if length > 0 else b""
+                path_info, _, query = self.path.partition("?")
+                env = os.environ.copy()
+                env.update({
+                    "GIT_PROJECT_ROOT": project_root,
+                    "GIT_HTTP_EXPORT_ALL": "1",
+                    "REQUEST_METHOD": self.command,
+                    "PATH_INFO": path_info,
+                    "QUERY_STRING": query,
+                    "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                    "CONTENT_LENGTH": str(len(body)),
+                    "REMOTE_USER": "dev",
+                })
+                proc = subprocess.run([backend_bin], input=body, capture_output=True, env=env)
+                raw = proc.stdout
+                sep = raw.find(b"\r\n\r\n")
+                step = 4
+                if sep == -1:
+                    sep = raw.find(b"\n\n")
+                    step = 2
+                hdr_raw = raw[:sep].decode("iso-8859-1", "replace") if sep != -1 else ""
+                resp_body = raw[sep + step:] if sep != -1 else raw
+                status = 200
+                headers = []
+                for line in hdr_raw.splitlines():
+                    if line.lower().startswith("status:"):
+                        try:
+                            status = int(line.split(":", 1)[1].strip().split()[0])
+                        except ValueError:
+                            status = 200
+                    elif ":" in line:
+                        k, v = line.split(":", 1)
+                        headers.append((k.strip(), v.strip()))
+                self.send_response(status)
+                for k, v in headers:
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(resp_body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(resp_body)
+
+            def do_GET(self):
+                self._handle()
+
+            def do_POST(self):
+                self._handle()
+
+        self.httpd = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def push_host_commit(self, filename, content, message):
+        subprocess.check_call(["git", "-C", self.seed, "pull", "-q", self.bare, "main"])
+        with open(os.path.join(self.seed, filename), "w", encoding="utf-8") as fh:
+            fh.write(content)
+        subprocess.check_call(["git", "-C", self.seed, "add", filename])
+        subprocess.check_call(["git", "-C", self.seed, "commit", "-qm", message])
+        subprocess.check_call(["git", "-C", self.seed, "push", "-q", self.bare, "main"])
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
 
 
 class Ssh:
@@ -418,6 +517,56 @@ def day(ssh, work):
 
     rc, so, se = ssh.exec("rm -r /data/proj; rm /data/fix.diff; echo cleaned")
     check("cleanup over exec", rc == 0 and "cleaned" in so, so + se)
+
+    # Networked git over Smart HTTP to the host's real git-http-backend (10.0.2.2).
+    git_srv = HostGitHttpServer(work)
+    try:
+        net_url = f"http://10.0.2.2:{git_srv.port}/net-upstream.git"
+        ok, out = a.run(
+            f"rm -r /data/netrepo; git clone {net_url} /data/netrepo && "
+            "cd /data/netrepo && ls .git/objects/pack && cat hello.txt && echo net-clone-ok\r",
+            r"^net-clone-ok$",
+            120,
+        )
+        check("git clone over Smart HTTP (10.0.2.2) indexes pack and checks out",
+              ok and "from host upstream" in out and ".idx" in out, out)
+
+        ok, out = a.run(
+            "git config user.name Dev; git config user.email dev@cellos; "
+            "echo cellos-net > from_cellos.txt; git add from_cellos.txt; "
+            "git commit -qm 'cellos net push' && git push && echo net-push-ok\r",
+            r"^net-push-ok$",
+            120,
+        )
+        check("git push over Smart HTTP to host git-http-backend", ok, out)
+        r = subprocess.run(["git", "-C", git_srv.bare, "fsck", "--strict"], capture_output=True, text=True)
+        check("host bare repo fsck --strict after Cellos git push", r.returncode == 0, r.stdout + r.stderr)
+
+        git_srv.push_host_commit("host_update.txt", "concurrent host edit\n", "host concurrent")
+        ok, out = a.run(
+            "echo local-edit > local_rebase.txt; git add local_rebase.txt; "
+            "git commit -qm 'cellos rebased' && git pull --rebase && "
+            "git tag v1.0 && git push && git push --tags && cat host_update.txt && echo net-pull-ok\r",
+            r"^net-pull-ok$",
+            120,
+        )
+        check("git pull --rebase + tag + push over Smart HTTP",
+              ok and "concurrent host edit" in out, out)
+
+        r = subprocess.run(["git", "-C", git_srv.bare, "log", "--format=%s", "main"], capture_output=True, text=True)
+        check("host bare repo log matches rebased history",
+              r.stdout == "cellos rebased\nhost concurrent\ncellos net push\nhost seed\n",
+              r.stdout + r.stderr)
+        r = subprocess.run(["git", "-C", git_srv.bare, "tag"], capture_output=True, text=True)
+        check("host bare repo received pushed tag v1.0", "v1.0" in r.stdout.splitlines(), r.stdout + r.stderr)
+        r = subprocess.run(["git", "-C", git_srv.bare, "fsck", "--strict"], capture_output=True, text=True)
+        check("host bare repo fsck --strict after pull --rebase + push", r.returncode == 0, r.stdout + r.stderr)
+
+        rc, so, se = ssh.exec("rm -r /data/netrepo; echo net-cleaned")
+        check("netrepo cleanup over exec", rc == 0 and "net-cleaned" in so, so + se)
+    finally:
+        git_srv.close()
+
     b.close()
     ok, out = a.run("echo a-alive\r", r"^a-alive$")
     check("A alive after B left", ok, out)

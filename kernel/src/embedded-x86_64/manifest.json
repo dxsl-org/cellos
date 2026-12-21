@@ -46,15 +46,15 @@
       "signed": true
     },
     "/bin/cellbox": {
-      "sha256": "bd12bfb15584a093806de118f25d5604e011fc51020fd8250795b362717ae44b",
-      "size": 4593208,
+      "sha256": "4a7885a1246678f52846199e2950d257a009768c41374a47b99280cc768fdbe4",
+      "size": 4896152,
       "package": "app-cellbox",
       "binary": "cellbox",
       "signed": true
     },
     "/bin/cellbox-ssh": {
-      "sha256": "bd12bfb15584a093806de118f25d5604e011fc51020fd8250795b362717ae44b",
-      "size": 4593208,
+      "sha256": "4a7885a1246678f52846199e2950d257a009768c41374a47b99280cc768fdbe4",
+      "size": 4896152,
       "package": "app-cellbox",
       "binary": "cellbox",
       "signed": true
@@ -286,8 +286,8 @@
     }
   },
   "kernel_fs_img": {
-    "sha256": "ae7f7de8cbd2e69aeb038ecdab1fc23ee42fbfc7332791bf1455eb4e0822e301",
-    "size": 16777216
+    "sha256": "899bb0e909249291d93d8456ddf3dd006d1cc416efc759114967254ad0a846c2",
+    "size": 20971520
   },
   "init": {
     "sha256": "08428b82ad22399e14d65612c5bb3b3519397d06049d8c36cc3a7406f981eabd",
@@ -295,9 +295,9 @@
     "package": "app-init"
   },
   "source": {
-    "git_head": "074f76ef270af8db035fe9e00e5888d9ab30c739",
-    "dirty_files": 239,
-    "dirty_digest_sha256": "ad527aea80ffcc39e607abc76338c8c74cef5881b41ada02cd4e490f41a879ff",
+    "git_head": "a4364c24a90304836827d0b0f276e9be9651da2d",
+    "dirty_files": 264,
+    "dirty_digest_sha256": "4c1570e84abba8f52cb3170899b0d6e97fe58977356371bc06c86cd23a82004c",
     "cargo": "cargo 1.102.0-nightly (f93c676e3 2026-11-15)",
     "rustc": "rustc 1.102.0-nightly (c7d5ba59d 2026-11-20)",
     "rustflags": "-C relocation-model=pic",
@@ -307,6 +307,6 @@
       "BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_none": null
     }
   },
-  "build_started_utc": "2026-12-20T23:37:50+00:00",
-  "build_finished_utc": "2026-12-20T23:38:20+00:00"
+  "build_started_utc": "2026-12-21T00:59:41+00:00",
+  "build_finished_utc": "2026-12-21T01:00:14+00:00"
 }

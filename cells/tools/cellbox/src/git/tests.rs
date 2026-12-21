@@ -109,11 +109,7 @@ struct T {
 static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl T {
-    fn new() -> T {
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("cellbox-git-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    fn at(dir: PathBuf) -> T {
         let mut vars = BTreeMap::new();
         for (k, v) in [
             ("GIT_AUTHOR_NAME", "Cell Dev"),
@@ -132,6 +128,13 @@ impl T {
                 clock: 1_700_000_000_000_000_000,
             },
         }
+    }
+    fn new() -> T {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("cellbox-git-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self::at(dir)
     }
     fn root(&self) -> String {
         self.dir.to_string_lossy().into_owned()
@@ -380,7 +383,14 @@ fn identity_and_messages_are_required() {
     assert!(t.ok(&["log"]).contains("Author: Local Name <local@cellos>"));
     let (code, _) = t.git(&["push"]);
     assert_eq!(code, 128);
-    assert!(t.host.err[0].contains("local only"), "{:?}", t.host.err);
+    assert!(
+        t.host.err[0].contains("No configured push destination"),
+        "{:?}",
+        t.host.err
+    );
+    let (code, _) = t.git(&["submodule"]);
+    assert_eq!(code, 128);
+    assert!(t.host.err[0].contains("not supported"), "{:?}", t.host.err);
 }
 
 #[test]
@@ -827,4 +837,687 @@ fn rebase_linear_onto_continue_skip_abort_and_host_interop() {
         let (_, st) = t.host_git(&["status", "--porcelain"]).unwrap();
         assert_eq!(st, "");
     }
+}
+
+#[test]
+fn pack_roundtrip_thin_fix_and_host_verify_pack() {
+    if !has_host_git() {
+        return;
+    }
+    let mut src = T::new();
+    src.ok(&["init", "-q", "-b", "main"]);
+    let mut base_body = String::new();
+    for i in 0..80 {
+        base_body.push_str(&format!(
+            "line {i}: repeated payload for delta compression\n"
+        ));
+    }
+    src.write("big.txt", &base_body);
+    src.ok(&["add", "big.txt"]);
+    src.ok(&["commit", "-qm", "base"]);
+    let c1 = src.ok(&["rev-parse", "HEAD"]).trim().to_string();
+
+    let mod_body = base_body.replace("line 40:", "LINE 40 EDITED:");
+    src.write("big.txt", &mod_body);
+    src.ok(&["commit", "-qam", "edit"]);
+    let c2 = src.ok(&["rev-parse", "HEAD"]).trim().to_string();
+
+    // Ask host git to create a real thin pack (c2 delta'd against c1, with c1 omitted).
+    let mut po = Command::new("git")
+        .args([
+            "-C",
+            &src.dir.to_string_lossy(),
+            "pack-objects",
+            "--revs",
+            "--thin",
+            "--stdout",
+            "-q",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let stdin = po.stdin.as_mut().unwrap();
+        stdin
+            .write_all(format!("{c2}\n^{c1}\n").as_bytes())
+            .unwrap();
+    }
+    let thin_out = po.wait_with_output().unwrap();
+    assert!(thin_out.status.success());
+    let thin_pack = thin_out.stdout;
+
+    // Seed destination repo with c1 only, then ingest the thin pack and verify with host git.
+    let mut dst = T::new();
+    dst.ok(&["init", "-q", "-b", "main"]);
+    let mut src_repo = Repo::discover(&mut dst.host, &src.dir.to_string_lossy()).unwrap();
+    let c1_oid = super::object::Oid::from_hex(&c1).unwrap();
+    let c1_objs = src_repo
+        .store
+        .reachable_missing(&mut dst.host, &[c1_oid], &[])
+        .unwrap();
+    let c1_pack = super::pack::build_pack(&mut src_repo.store, &mut dst.host, &c1_objs).unwrap();
+
+    let mut dst_repo = Repo::discover(&mut dst.host, &dst.dir.to_string_lossy()).unwrap();
+    assert!(super::pack::ingest_pack(&mut dst_repo.store, &mut dst.host, &c1_pack).unwrap() >= 3);
+    assert!(super::pack::ingest_pack(&mut dst_repo.store, &mut dst.host, &thin_pack).unwrap() >= 3);
+    let c2_oid = super::object::Oid::from_hex(&c2).unwrap();
+    dst_repo
+        .write_ref(&mut dst.host, "refs/heads/main", &c2_oid)
+        .unwrap();
+
+    // Verify every generated .idx with `git verify-pack -v` and whole repo with `git fsck --strict`.
+    let pack_dir = dst.dir.join(".git/objects/pack");
+    let mut idx_count = 0;
+    for entry in std::fs::read_dir(&pack_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) == Some("idx") {
+            idx_count += 1;
+            let vp = Command::new("git")
+                .args(["verify-pack", "-v", &path.to_string_lossy()])
+                .output()
+                .unwrap();
+            assert!(
+                vp.status.success(),
+                "verify-pack failed: {}",
+                String::from_utf8_lossy(&vp.stderr)
+            );
+        }
+    }
+    assert!(idx_count >= 1);
+    let (ok, text) = dst.host_git(&["fsck", "--strict"]).unwrap();
+    assert!(ok, "{text}");
+}
+
+#[test]
+fn local_remote_clone_fetch_pull_rebase_and_push() {
+    let mut bare = T::new();
+    bare.ok(&["init", "-q", "--bare", "-b", "main"]);
+    let bare_path = bare.dir.to_string_lossy().into_owned();
+
+    // Alice initializes, adds/renames/sets-url remote, commits, and pushes -u.
+    let mut alice = T::new();
+    alice.ok(&["init", "-q", "-b", "main"]);
+    alice.ok(&["remote", "add", "up", "/nonexistent"]);
+    alice.ok(&["remote", "rename", "up", "origin"]);
+    alice.ok(&["remote", "set-url", "origin", &bare_path]);
+    assert_eq!(alice.ok(&["remote", "get-url", "origin"]).trim(), bare_path);
+    assert!(alice.ok(&["remote", "-v"]).contains("(push)"));
+    assert!(alice
+        .ok(&["remote", "show", "origin"])
+        .contains("Fetch URL:"));
+
+    alice.write("app.txt", "v1\n");
+    alice.ok(&["add", "app.txt"]);
+    alice.ok(&["commit", "-qm", "initial"]);
+    alice.ok(&["push", "-u", "origin", "main"]);
+    assert!(alice.ok(&["branch", "-r"]).contains("origin/main"));
+    assert!(alice.ok(&["branch", "-a"]).contains("remotes/origin/main"));
+    assert!(alice
+        .ok(&["status"])
+        .contains("up to date with 'origin/main'"));
+
+    // Bob clones from bare, edits, commits, and pushes.
+    let mut ws = T::new();
+    let bob_dir = ws.dir.join("bob");
+    let bob_path = bob_dir.to_string_lossy().into_owned();
+    assert_eq!(ws.git(&["clone", "-q", &bare_path, &bob_path]).0, 0);
+    assert!(bob_dir.join(".git/objects/pack").exists());
+    assert_eq!(
+        std::fs::read_to_string(bob_dir.join("app.txt")).unwrap(),
+        "v1\n"
+    );
+
+    let mut bob = T::at(bob_dir);
+    bob.write("bob.txt", "from bob\n");
+    bob.ok(&["add", "bob.txt"]);
+    bob.ok(&["commit", "-qm", "bob work"]);
+    assert!(bob.ok(&["status", "-sb"]).contains("[ahead 1]"));
+    bob.ok(&["push"]);
+
+    // Alice makes a concurrent commit: non-fast-forward push must be refused.
+    alice.write("alice.txt", "from alice\n");
+    alice.ok(&["add", "alice.txt"]);
+    alice.ok(&["commit", "-qm", "alice work"]);
+    let (code, _) = alice.git(&["push"]);
+    assert_eq!(code, 1);
+    assert!(
+        alice
+            .host
+            .err
+            .iter()
+            .any(|l| l.contains("non-fast-forward")),
+        "{:?}",
+        alice.host.err
+    );
+
+    // `git pull --ff-only` refuses divergence (exit 128); `git pull --rebase` replays cleanly.
+    assert_eq!(alice.git(&["pull", "--ff-only"]).0, 128);
+    alice.ok(&["pull", "--rebase"]);
+    assert_eq!(alice.read("bob.txt").as_deref(), Some("from bob\n"));
+    assert_eq!(alice.read("alice.txt").as_deref(), Some("from alice\n"));
+    assert!(alice.ok(&["status", "-sb"]).contains("[ahead 1]"));
+    alice.ok(&["push"]);
+
+    // Tags, topic branch push + delete + prune.
+    alice.ok(&["tag", "-a", "v1.0", "-m", "release"]);
+    alice.ok(&["push", "--tags"]);
+    alice.ok(&["switch", "-c", "topic"]);
+    alice.write("topic.txt", "t\n");
+    alice.ok(&["add", "topic.txt"]);
+    alice.ok(&["commit", "-qm", "topic commit"]);
+    alice.ok(&["push", "origin", "topic"]);
+    bob.ok(&["fetch"]);
+    assert!(bob.ok(&["branch", "-r"]).contains("origin/topic"));
+    alice.ok(&["push", "--delete", "origin", "topic"]);
+    bob.ok(&["fetch", "--prune"]);
+    assert!(!bob.ok(&["branch", "-r"]).contains("origin/topic"));
+
+    // Remote remove cleans config and tracking refs.
+    bob.ok(&["remote", "remove", "origin"]);
+    assert_eq!(bob.ok(&["remote"]), "");
+    assert_eq!(bob.ok(&["branch", "-r"]), "");
+
+    if has_host_git() {
+        let (ok, text) = bare.host_git(&["fsck", "--strict"]).unwrap();
+        assert!(ok, "{text}");
+        let (_, log) = bare.host_git(&["log", "--format=%s", "main"]).unwrap();
+        assert_eq!(log, "alice work\nbob work\ninitial\n");
+    }
+}
+
+#[test]
+fn smart_http_interop_with_host_git_http_backend() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    if !has_host_git() {
+        return;
+    }
+    let exec_path = Command::new("git").arg("--exec-path").output().unwrap();
+    let backend = std::path::PathBuf::from(String::from_utf8_lossy(&exec_path.stdout).trim())
+        .join("git-http-backend");
+    if !backend.exists() {
+        return;
+    }
+
+    let root = T::new();
+    let bare = root.dir.join("upstream.git");
+    assert!(Command::new("git")
+        .args([
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            &bare.to_string_lossy()
+        ])
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new("git")
+        .args([
+            "-C",
+            &bare.to_string_lossy(),
+            "config",
+            "http.receivepack",
+            "true"
+        ])
+        .status()
+        .unwrap()
+        .success());
+
+    // Seed upstream.git with one commit made by host git.
+    let seed = root.dir.join("seed");
+    assert!(Command::new("git")
+        .args(["init", "-q", "-b", "main", &seed.to_string_lossy()])
+        .status()
+        .unwrap()
+        .success());
+    for args in [
+        &["config", "user.name", "Host"][..],
+        &["config", "user.email", "host@test"],
+    ] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&seed)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    std::fs::write(seed.join("README.md"), "hello from host\n").unwrap();
+    for args in [
+        &["add", "README.md"][..],
+        &["commit", "-qm", "host init"],
+        &["push", "-q", &bare.to_string_lossy(), "main"],
+    ] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&seed)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    // Minimal loopback HTTP/1.1 CGI server driving real git-http-backend with Bearer auth.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_srv = Arc::clone(&stop);
+    let project_root = root.dir.clone();
+    let backend_bin = backend.clone();
+    let server = std::thread::spawn(move || {
+        while !stop_srv.load(Ordering::Relaxed) {
+            let Ok((mut conn, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            let _ = conn.set_nonblocking(false);
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            let hdr_end = loop {
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+                match conn.read(&mut tmp) {
+                    Ok(0) | Err(_) => break 0,
+                    Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                }
+            };
+            if hdr_end == 0 {
+                continue;
+            }
+            let hdr_str = String::from_utf8_lossy(&buf[..hdr_end - 4]).into_owned();
+            let mut lines = hdr_str.split("\r\n");
+            let req_line = lines.next().unwrap_or("");
+            let mut parts = req_line.split_whitespace();
+            let method = parts.next().unwrap_or("GET");
+            let target = parts.next().unwrap_or("/");
+            let mut content_len = 0usize;
+            let mut content_type = String::new();
+            let mut auth = String::new();
+            for l in lines {
+                if let Some((k, v)) = l.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    } else if k.eq_ignore_ascii_case("content-type") {
+                        content_type = v.trim().to_string();
+                    } else if k.eq_ignore_ascii_case("authorization") {
+                        auth = v.trim().to_string();
+                    }
+                }
+            }
+            let mut body = buf[hdr_end..].to_vec();
+            while body.len() < content_len {
+                match conn.read(&mut tmp) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => body.extend_from_slice(&tmp[..n]),
+                }
+            }
+            body.truncate(content_len);
+
+            if auth != "Bearer test-token-42" {
+                let _ = conn.write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                continue;
+            }
+
+            let (path_info, query) = target.split_once('?').unwrap_or((target, ""));
+            let mut cmd = Command::new(&backend_bin);
+            cmd.env("GIT_PROJECT_ROOT", &project_root)
+                .env("GIT_HTTP_EXPORT_ALL", "1")
+                .env("REQUEST_METHOD", method)
+                .env("PATH_INFO", path_info)
+                .env("QUERY_STRING", query)
+                .env("CONTENT_TYPE", &content_type)
+                .env("CONTENT_LENGTH", body.len().to_string())
+                .env("REMOTE_USER", "dev")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped());
+            let mut child = cmd.spawn().unwrap();
+            if !body.is_empty() {
+                child.stdin.as_mut().unwrap().write_all(&body).unwrap();
+            }
+            let out = child.wait_with_output().unwrap();
+            let raw = out.stdout;
+            let sep = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .map(|p| (p, 4))
+                .or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|p| (p, 2)))
+                .unwrap();
+            let cgi_hdr = String::from_utf8_lossy(&raw[..sep.0]);
+            let cgi_body = &raw[sep.0 + sep.1..];
+            let mut status_line = "200 OK".to_string();
+            let mut out_hdrs = Vec::new();
+            for l in cgi_hdr.lines() {
+                let l = l.trim_end_matches('\r');
+                if let Some(st) = l.strip_prefix("Status:") {
+                    status_line = st.trim().to_string();
+                } else if !l.is_empty() {
+                    out_hdrs.push(l.to_string());
+                }
+            }
+            // Exercise chunked transfer encoding on GET and Content-Length on POST.
+            let mut resp = format!("HTTP/1.1 {status_line}\r\nConnection: close\r\n");
+            for h in out_hdrs {
+                resp.push_str(&format!("{h}\r\n"));
+            }
+            if method == "GET" {
+                resp.push_str("Transfer-Encoding: chunked\r\n\r\n");
+                let _ = conn.write_all(resp.as_bytes());
+                for chunk in cgi_body.chunks(64) {
+                    let _ = conn.write_all(format!("{:x}\r\n", chunk.len()).as_bytes());
+                    let _ = conn.write_all(chunk);
+                    let _ = conn.write_all(b"\r\n");
+                }
+                let _ = conn.write_all(b"0\r\n\r\n");
+            } else {
+                resp.push_str(&format!("Content-Length: {}\r\n\r\n", cgi_body.len()));
+                let _ = conn.write_all(resp.as_bytes());
+                let _ = conn.write_all(cgi_body);
+            }
+        }
+    });
+
+    let url = format!("http://127.0.0.1:{port}/upstream.git");
+    let mut client_ws = T::new();
+
+    // 1) Without token: 401 -> Authentication failed.
+    let (code, _) = client_ws.git(&["clone", &url, "unauth"]);
+    assert_eq!(code, 128);
+    assert!(
+        client_ws
+            .host
+            .err
+            .iter()
+            .any(|l| l.contains("Authentication failed")),
+        "{:?}",
+        client_ws.host.err
+    );
+    assert!(!client_ws.dir.join("unauth").exists());
+
+    // 2) With Bearer token: clone over chunked Smart HTTP.
+    client_ws.host.vars.insert(
+        String::from("GIT_HTTP_TOKEN"),
+        String::from("test-token-42"),
+    );
+    let clone_dir = client_ws.dir.join("repo");
+    assert_eq!(
+        client_ws
+            .git(&["clone", "-q", &url, &clone_dir.to_string_lossy()])
+            .0,
+        0
+    );
+    assert_eq!(
+        std::fs::read_to_string(clone_dir.join("README.md")).unwrap(),
+        "hello from host\n"
+    );
+
+    let mut client = T::at(clone_dir);
+    client.host.vars.insert(
+        String::from("GIT_HTTP_TOKEN"),
+        String::from("test-token-42"),
+    );
+
+    // 3) Commit and push from Cellos over Smart HTTP POST.
+    client.write("cellos.txt", "pushed over http\n");
+    client.ok(&["add", "cellos.txt"]);
+    client.ok(&["commit", "-qm", "cellos http push"]);
+    client.ok(&["push"]);
+
+    let fsck = Command::new("git")
+        .args(["-C", &bare.to_string_lossy(), "fsck", "--strict"])
+        .output()
+        .unwrap();
+    assert!(
+        fsck.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fsck.stderr)
+    );
+
+    // 4) Host pushes a concurrent commit; Cellos commits locally, pulls --rebase, tags and pushes.
+    assert!(Command::new("git")
+        .args([
+            "-C",
+            &seed.to_string_lossy(),
+            "pull",
+            "-q",
+            &bare.to_string_lossy(),
+            "main"
+        ])
+        .status()
+        .unwrap()
+        .success());
+    std::fs::write(seed.join("host2.txt"), "from host 2\n").unwrap();
+    for args in [
+        &["add", "host2.txt"][..],
+        &["commit", "-qm", "host second"],
+        &["push", "-q", &bare.to_string_lossy(), "main"],
+    ] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&seed)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    client.write("local2.txt", "rebased commit\n");
+    client.ok(&["add", "local2.txt"]);
+    client.ok(&["commit", "-qm", "cellos rebased"]);
+    client.ok(&["pull", "--rebase"]);
+    assert_eq!(client.read("host2.txt").as_deref(), Some("from host 2\n"));
+    assert_eq!(
+        client.read("local2.txt").as_deref(),
+        Some("rebased commit\n")
+    );
+    client.ok(&["tag", "v2.0"]);
+    client.ok(&["push"]);
+    client.ok(&["push", "--tags"]);
+    client.ok(&["push", "--delete", "origin", "v2.0"]);
+
+    let log = Command::new("git")
+        .args(["-C", &bare.to_string_lossy(), "log", "--format=%s", "main"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&log.stdout),
+        "cellos rebased\nhost second\ncellos http push\nhost init\n"
+    );
+    let fsck2 = Command::new("git")
+        .args(["-C", &bare.to_string_lossy(), "fsck", "--strict"])
+        .output()
+        .unwrap();
+    assert!(
+        fsck2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fsck2.stderr)
+    );
+
+    stop.store(true, Ordering::Relaxed);
+    let _ = server.join();
+}
+
+#[test]
+fn stateful_stream_interop_with_host_upload_and_receive_pack() {
+    use std::io::{Read, Write};
+
+    if !has_host_git() {
+        return;
+    }
+    let root = T::new();
+    let bare = root.dir.join("repo.git");
+    assert!(Command::new("git")
+        .args([
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            &bare.to_string_lossy()
+        ])
+        .status()
+        .unwrap()
+        .success());
+    let seed = root.dir.join("seed");
+    assert!(Command::new("git")
+        .args(["init", "-q", "-b", "main", &seed.to_string_lossy()])
+        .status()
+        .unwrap()
+        .success());
+    for args in [
+        &["config", "user.name", "Host"][..],
+        &["config", "user.email", "host@test"],
+    ] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&seed)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    std::fs::write(seed.join("f.txt"), "stream seed\n").unwrap();
+    for args in [
+        &["add", "f.txt"][..],
+        &["commit", "-qm", "stream init"],
+        &["push", "-q", &bare.to_string_lossy(), "main"],
+    ] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&seed)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    /// Drives real `git-upload-pack` / `git-receive-pack` through `StatefulDriver`,
+    /// exercising the exact duplex protocol used over SSH exec channels.
+    struct SubprocessStreamTransport(std::path::PathBuf);
+    impl super::transport::GitTransport for SubprocessStreamTransport {
+        fn exchange(
+            &mut self,
+            host: &mut dyn Host,
+            service: super::transport::Service,
+            _quiet: bool,
+            build_request: &mut super::transport::RequestFn<'_>,
+        ) -> Result<Option<Vec<u8>>, String> {
+            let sub = match service {
+                super::transport::Service::UploadPack => "upload-pack",
+                super::transport::Service::ReceivePack => "receive-pack",
+            };
+            let mut child = Command::new("git")
+                .args([sub, &self.0.to_string_lossy()])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("fatal: spawn git {sub}: {e}"))?;
+            let mut stdout = child.stdout.take().unwrap();
+            let mut stdin = child.stdin.take();
+            let mut driver = super::transport::StatefulDriver::new(build_request);
+            let mut buf = [0u8; 256];
+            loop {
+                let n = stdout.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                let mut to_send = Vec::new();
+                let eof = driver.on_stdout(host, &buf[..n], &mut to_send)?;
+                if !to_send.is_empty() {
+                    if let Some(ref mut s) = stdin {
+                        s.write_all(&to_send).unwrap();
+                        s.flush().unwrap();
+                    }
+                }
+                if eof {
+                    stdin.take();
+                }
+            }
+            let status = child.wait().unwrap();
+            assert!(status.success(), "git {sub} exited {status}");
+            driver.finish()
+        }
+    }
+
+    let mut ws = T::new();
+    let clone_dir = ws.dir.join("cloned");
+    let mut tr = SubprocessStreamTransport(bare.clone());
+    let clone_args = vec![
+        String::from("clone"),
+        String::from("-q"),
+        String::from("git@example.com:repo.git"),
+        clone_dir.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(
+        super::cmd::run_with_transport(
+            &mut ws.host,
+            &ws.dir.to_string_lossy(),
+            &clone_args,
+            &mut tr,
+        ),
+        0
+    );
+    assert_eq!(
+        std::fs::read_to_string(clone_dir.join("f.txt")).unwrap(),
+        "stream seed\n"
+    );
+
+    // Commit and push back through StatefulDriver + git-receive-pack.
+    std::fs::write(clone_dir.join("g.txt"), "via ssh stream\n").unwrap();
+    let mut client = T::at(clone_dir.clone());
+    client.ok(&["add", "g.txt"]);
+    client.ok(&["commit", "-qm", "stream push"]);
+    let push_args = vec![String::from("push"), String::from("-q")];
+    assert_eq!(
+        super::cmd::run_with_transport(
+            &mut client.host,
+            &clone_dir.to_string_lossy(),
+            &push_args,
+            &mut tr,
+        ),
+        0
+    );
+    let log = Command::new("git")
+        .args(["-C", &bare.to_string_lossy(), "log", "--format=%s", "main"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&log.stdout),
+        "stream push\nstream init\n"
+    );
+
+    // Verify network-worker delegation decision.
+    assert!(super::remote::needs_network_worker(
+        &mut client.host,
+        &clone_dir.to_string_lossy(),
+        &[String::from("push")]
+    ));
+    assert!(super::remote::needs_network_worker(
+        &mut client.host,
+        &clone_dir.to_string_lossy(),
+        &[
+            String::from("clone"),
+            String::from("https://github.com/org/repo.git")
+        ]
+    ));
+    assert!(!super::remote::needs_network_worker(
+        &mut client.host,
+        &clone_dir.to_string_lossy(),
+        &[String::from("clone"), String::from("/data/local-repo")]
+    ));
+    assert!(!super::remote::needs_network_worker(
+        &mut client.host,
+        &clone_dir.to_string_lossy(),
+        &[String::from("remote"), String::from("-v")]
+    ));
 }

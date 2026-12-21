@@ -92,6 +92,13 @@ pub const REMOTE_KEY: &str = "CELLBOX_REMOTE";
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const REMOTE_SSH: &str = "ssh";
 
+/// Launch-context environment entry telling `/bin/cellbox-ssh` to run a networked `git`
+/// command (`clone`/`fetch`/`pull`/`push`) using its reviewed outbound client ceiling.
+pub const GIT_NET_KEY: &str = "CELLBOX_GIT_NET";
+
+/// The only value of [`GIT_NET_KEY`] that selects the networked `git` worker entry.
+pub const GIT_NET_VAL: &str = "1";
+
 /// True when the launch context's environment marks a remote SSH-hosted shell.
 #[cfg(any(test, not(feature = "shell_test")))]
 pub fn is_remote_ssh<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
@@ -100,7 +107,14 @@ pub fn is_remote_ssh<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str
         .any(|(key, value)| key == REMOTE_KEY && value == REMOTE_SSH)
 }
 
+/// True when the launch context selects the networked `git` child entry.
 #[cfg(any(test, not(feature = "shell_test")))]
+pub fn is_git_net<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    environment
+        .into_iter()
+        .any(|(key, value)| key == GIT_NET_KEY && value == GIT_NET_VAL)
+}
+
 static REMOTE_SSH_SESSION: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 
@@ -111,7 +125,6 @@ pub fn mark_remote_ssh() {
 }
 
 /// Whether this `cellbox` incarnation is serving a remote SSH session.
-#[cfg(any(test, not(feature = "shell_test")))]
 pub fn remote_ssh_session() -> bool {
     REMOTE_SSH_SESSION.load(core::sync::atomic::Ordering::Acquire)
 }

@@ -135,8 +135,9 @@ python3 scripts/cellos-pkg-build.py push target/x86_64-unknown-none/release/hell
     --port 2222 -i ~/.ssh/cellos_ed25519
 ```
 
-See [cli-dev-workflow.md](cli-dev-workflow.md) for the full `pkg` and local `git` round-trip
-workflow (`scp -r` / `sftp get -r` verified by host `git fsck --strict`).
+See [cli-dev-workflow.md](cli-dev-workflow.md) for the full `pkg` and `git` workflow (both
+direct networked `git clone/fetch/pull/push` over SSH/HTTP/HTTPS/`git://` from inside Cellos and
+host-driven `scp -r` / `sftp get -r` verified by host `git fsck --strict`).
 
 ### 5. Manage keys and turn `sshd` off
 
@@ -193,8 +194,8 @@ sshd key clear
 | OpenSSH warns `REMOTE HOST IDENTIFICATION HAS CHANGED` | A newly provisioned disk generates a fresh `/srv/sshd/host_ed25519.seed`. Run `ssh-keygen -R '[127.0.0.1]:2222'` or use `-o UserKnownHostsFile=/dev/null` for disposable dev images. |
 
 To run the full automated `x86_64` acceptance test (default-off check, local enable, remote-tamper
-refusal, 24 developer-day steps across parallel `ssh -tt`, `exec`, `sftp`, `git`, and `python`,
-followed by local disable):
+refusal, developer-day steps across parallel `ssh -tt`, `exec`, `sftp`, local + networked Smart
+HTTP `git clone/pull/push`, and `python`, followed by local disable):
 
 ```bash
 CELLOS_PYTHON=require bash scripts/x86/qemu-cli-dev-day.sh

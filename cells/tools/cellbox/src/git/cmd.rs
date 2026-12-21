@@ -36,8 +36,12 @@ const COMMANDS: &[&str] = &[
     "cat-file",
     "ls-files",
     "hash-object",
+    "remote",
+    "fetch",
+    "pull",
+    "push",
 ];
-const USAGE: &str = "usage: git <command> [<args>]\n\n  init config add rm mv restore status diff log show commit branch\n  switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object\n\nLocal only: copy repositories with scp -r or sftp (no clone/fetch/push).\n";
+const USAGE: &str = "usage: git <command> [<args>]\n\n  init clone config remote fetch pull push add rm mv restore status diff log show\n  commit branch switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object\n\nTransports: ssh://, user@host:path, http://, https://, git://, file://, local paths.\n";
 /// Most commits one history walk visits.
 pub(super) const HISTORY_MAX: usize = 100_000;
 const NULL_OID: &str = "0000000000000000000000000000000000000000";
@@ -48,6 +52,46 @@ const MONTHS: [&str; 12] = [
 
 /// Run `git ARGS` with the current directory `cwd`; returns the exit status.
 pub fn run(host: &mut dyn Host, cwd: &str, args: &[String]) -> i32 {
+    run_inner(host, cwd, args, &mut super::remote::NetCtx::LocalOnly)
+}
+
+/// Run `git ARGS` inside `/bin/cellbox-ssh` with outbound network & KMS SSH rights.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub fn run_with_net(
+    host: &mut dyn Host,
+    cwd: &str,
+    args: &[String],
+    session: Option<&mut terminal_sdk::session::TerminalSession>,
+) -> i32 {
+    run_inner(
+        host,
+        cwd,
+        args,
+        &mut super::remote::NetCtx::CellosNet(session),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn run_with_transport(
+    host: &mut dyn Host,
+    cwd: &str,
+    args: &[String],
+    transport: &mut dyn super::transport::GitTransport,
+) -> i32 {
+    run_inner(
+        host,
+        cwd,
+        args,
+        &mut super::remote::NetCtx::Injected(transport),
+    )
+}
+
+fn run_inner(
+    host: &mut dyn Host,
+    cwd: &str,
+    args: &[String],
+    net: &mut super::remote::NetCtx<'_>,
+) -> i32 {
     let Some((sub, rest)) = args.split_first() else {
         host.out(USAGE.as_bytes());
         return 1;
@@ -55,24 +99,27 @@ pub fn run(host: &mut dyn Host, cwd: &str, args: &[String]) -> i32 {
     let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
     let result = match sub.as_str() {
         "init" => init(host, cwd, &rest),
+        "clone" => super::remote::clone(host, cwd, &rest, net),
         "config" => config(host, cwd, &rest),
         "help" | "--help" | "-h" => {
             host.out(USAGE.as_bytes());
             Ok(0)
         }
         "version" | "--version" => {
-            host.out(b"git version 2.43.0.cellos (local subset)\n");
+            host.out(b"git version 2.43.0.cellos\n");
             Ok(0)
         }
-        "clone" | "fetch" | "pull" | "push" | "remote" | "submodule" => Err(format!(
-            "fatal: 'git {sub}' needs the network; Cellos git is local only. Copy the repository with scp -r or sftp."
+        "submodule" => Err(String::from(
+            "fatal: 'git submodule' is not supported by Cellos git",
         )),
         name if COMMANDS.contains(&name) => match Repo::discover(host, cwd) {
-            Ok(mut repo) => dispatch(host, &mut repo, name, &rest),
+            Ok(mut repo) => dispatch(host, &mut repo, cwd, name, &rest, net),
             Err(why) => Err(why),
         },
         name => {
-            host.err(&format!("git: '{name}' is not a git command. See 'git --help'."));
+            host.err(&format!(
+                "git: '{name}' is not a git command. See 'git --help'."
+            ));
             return 1;
         }
     };
@@ -93,7 +140,14 @@ pub fn run(host: &mut dyn Host, cwd: &str, args: &[String]) -> i32 {
     }
 }
 
-fn dispatch(host: &mut dyn Host, repo: &mut Repo, sub: &str, args: &[&str]) -> R {
+fn dispatch(
+    host: &mut dyn Host,
+    repo: &mut Repo,
+    cwd: &str,
+    sub: &str,
+    args: &[&str],
+    net: &mut super::remote::NetCtx<'_>,
+) -> R {
     match sub {
         "add" => add(host, repo, args),
         "rm" => rm(host, repo, args),
@@ -115,6 +169,10 @@ fn dispatch(host: &mut dyn Host, repo: &mut Repo, sub: &str, args: &[&str]) -> R
         "rev-parse" => rev_parse(host, repo, args),
         "cat-file" => cat_file(host, repo, args),
         "ls-files" => ls_files(host, repo, args),
+        "remote" => super::remote::remote(host, repo, args),
+        "fetch" => super::remote::fetch(host, repo, cwd, args, net),
+        "pull" => super::remote::pull(host, repo, cwd, args, net),
+        "push" => super::remote::push(host, repo, cwd, args, net),
         _ => hash_object(host, repo, args),
     }
 }
@@ -517,16 +575,18 @@ pub(super) fn subject_line(
 
 fn init(host: &mut dyn Host, cwd: &str, args: &[&str]) -> R {
     let mut quiet = false;
+    let mut bare = false;
     let mut branch = None;
     let mut dir = None;
     let mut it = args.iter();
     while let Some(&arg) = it.next() {
         match arg {
             "-q" | "--quiet" => quiet = true,
+            "--bare" => bare = true,
             "-b" | "--initial-branch" => {
                 branch = Some(
                     it.next()
-                        .ok_or("usage: git init [-q] [-b BRANCH] [DIR]")?
+                        .ok_or("usage: git init [-q] [--bare] [-b BRANCH] [DIR]")?
                         .to_string(),
                 )
             }
@@ -537,7 +597,11 @@ fn init(host: &mut dyn Host, cwd: &str, args: &[&str]) -> R {
     }
     let root = absolute(cwd, dir.unwrap_or("."));
     mkdirs(host, &root)?;
-    let git = join(&root, ".git");
+    let git = if bare {
+        root.clone()
+    } else {
+        join(&root, ".git")
+    };
     let again = host.stat(&join(&git, "HEAD")).is_some();
     if !again {
         let branch = match branch {
@@ -563,10 +627,12 @@ fn init(host: &mut dyn Host, cwd: &str, args: &[&str]) -> R {
             &join(&git, "HEAD"),
             format!("ref: refs/heads/{branch}\n").as_bytes(),
         )?;
-        host.write(
-            &join(&git, "config"),
-            b"[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n\tlogallrefupdates = true\n",
-        )?;
+        let cfg = if bare {
+            &b"[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = true\n"[..]
+        } else {
+            &b"[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n\tlogallrefupdates = true\n"[..]
+        };
+        host.write(&join(&git, "config"), cfg)?;
         host.write(
             &join(&git, "description"),
             b"Unnamed repository; edit this file 'description' to name the repository.\n",
@@ -1157,6 +1223,35 @@ fn show_path(repo: &Repo, rel: &str) -> String {
     }
 }
 
+fn upstream_divergence(
+    host: &mut dyn Host,
+    repo: &mut Repo,
+    branch: &str,
+) -> Result<Option<(String, usize, usize)>, String> {
+    let Some(remote) = repo.config(host, &format!("branch.{branch}.remote"))? else {
+        return Ok(None);
+    };
+    let Some(merge) = repo.config(host, &format!("branch.{branch}.merge"))? else {
+        return Ok(None);
+    };
+    let short = merge.strip_prefix("refs/heads/").unwrap_or(&merge);
+    let label = format!("{remote}/{short}");
+    let Some(up_oid) = repo.resolve_ref(host, &format!("refs/remotes/{label}"))? else {
+        return Ok(None);
+    };
+    let Some(head_oid) = repo.head_commit(host)? else {
+        return Ok(None);
+    };
+    if head_oid == up_oid {
+        return Ok(Some((label, 0, 0)));
+    }
+    let head_anc = ancestors(host, repo, &head_oid)?;
+    let up_anc = ancestors(host, repo, &up_oid)?;
+    let ahead = head_anc.difference(&up_anc).count();
+    let behind = up_anc.difference(&head_anc).count();
+    Ok(Some((label, ahead, behind)))
+}
+
 fn print_status(host: &mut dyn Host, repo: &mut Repo, st: &State) -> Result<(), String> {
     let head = repo.head(host)?;
     let mut text = match &head {
@@ -1166,6 +1261,24 @@ fn print_status(host: &mut dyn Host, repo: &mut Repo, st: &State) -> Result<(), 
         ),
         Head::Detached(oid) => format!("HEAD detached at {}\n", oid.short()),
     };
+    if let Some(name) = branch_of(&head) {
+        if let Some((up, ahead, behind)) = upstream_divergence(host, repo, name)? {
+            match (ahead, behind) {
+                (0, 0) => text.push_str(&format!("Your branch is up to date with '{up}'.\n")),
+                (a, 0) => text.push_str(&format!(
+                    "Your branch is ahead of '{up}' by {a} commit{}.\n",
+                    plural(a)
+                )),
+                (0, b) => text.push_str(&format!(
+                    "Your branch is behind '{up}' by {b} commit{}.\n",
+                    plural(b)
+                )),
+                (a, b) => text.push_str(&format!(
+                    "Your branch and '{up}' have diverged,\nand have {a} and {b} different commits each, respectively.\n"
+                )),
+            }
+        }
+    }
     let unborn = repo.head_commit(host)?.is_none();
     let merging = !repo.merge_heads(host)?.is_empty();
     let rebasing = repo.in_rebase(host);
@@ -1266,6 +1379,10 @@ fn status(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     for arg in before {
         match arg {
             "-s" | "--short" => short = true,
+            "-sb" | "-bs" => {
+                short = true;
+                branch = true;
+            }
             "--porcelain" | "--porcelain=v1" => porcelain = true,
             "-b" | "--branch" => branch = true,
             "-uno" | "--untracked-files=no" => untracked = false,
@@ -1282,13 +1399,6 @@ fn status(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
         print_status(host, repo, &st)?;
         return Ok(0);
     }
-    let shown = |p: &str| {
-        if porcelain {
-            String::from(p)
-        } else {
-            show_path(repo, p)
-        }
-    };
     let mut text = String::new();
     if branch {
         let head = repo.head(host)?;
@@ -1296,10 +1406,30 @@ fn status(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             Some(name) if repo.head_commit(host)?.is_none() => {
                 text.push_str(&format!("## No commits yet on {name}\n"))
             }
-            Some(name) => text.push_str(&format!("## {name}\n")),
+            Some(name) => {
+                if let Some((up, ahead, behind)) = upstream_divergence(host, repo, name)? {
+                    match (ahead, behind) {
+                        (0, 0) => text.push_str(&format!("## {name}...{up}\n")),
+                        (a, 0) => text.push_str(&format!("## {name}...{up} [ahead {a}]\n")),
+                        (0, b) => text.push_str(&format!("## {name}...{up} [behind {b}]\n")),
+                        (a, b) => {
+                            text.push_str(&format!("## {name}...{up} [ahead {a}, behind {b}]\n"))
+                        }
+                    }
+                } else {
+                    text.push_str(&format!("## {name}\n"));
+                }
+            }
             None => text.push_str("## HEAD (no branch)\n"),
         }
     }
+    let shown = |p: &str| {
+        if porcelain {
+            String::from(p)
+        } else {
+            show_path(repo, p)
+        }
+    };
     let staged: BTreeMap<&str, char> = st
         .staged
         .iter()
@@ -1935,6 +2065,8 @@ fn branch(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     let mut rename = false;
     let mut force = false;
     let mut show_current = false;
+    let mut list_heads = true;
+    let mut list_remotes = false;
     let mut operands = Vec::new();
     for &arg in args {
         match arg {
@@ -1947,7 +2079,15 @@ fn branch(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
             }
             "-f" | "--force" => force = true,
             "--show-current" => show_current = true,
-            "-a" | "-l" | "--list" | "-v" | "-vv" => {}
+            "-r" | "--remotes" => {
+                list_heads = false;
+                list_remotes = true;
+            }
+            "-a" | "--all" => {
+                list_heads = true;
+                list_remotes = true;
+            }
+            "-l" | "--list" | "-v" | "-vv" => {}
             a if a.starts_with('-') => return Err(unknown_option("branch", a)),
             a => operands.push(a),
         }
@@ -2042,16 +2182,30 @@ fn branch(host: &mut dyn Host, repo: &mut Repo, args: &[&str]) -> R {
     match operands.as_slice() {
         [] => {
             let mut text = String::new();
-            if let Head::Detached(oid) = head {
-                text.push_str(&format!("* (HEAD detached at {})\n", oid.short()));
+            if list_heads {
+                if let Head::Detached(oid) = head {
+                    text.push_str(&format!("* (HEAD detached at {})\n", oid.short()));
+                }
+                for name in repo.refs(host, "refs/heads/")?.keys() {
+                    let mark = if current.as_deref() == Some(name.as_str()) {
+                        '*'
+                    } else {
+                        ' '
+                    };
+                    text.push_str(&format!("{mark} {name}\n"));
+                }
             }
-            for name in repo.refs(host, "refs/heads/")?.keys() {
-                let mark = if current.as_deref() == Some(name.as_str()) {
-                    '*'
-                } else {
-                    ' '
-                };
-                text.push_str(&format!("{mark} {name}\n"));
+            if list_remotes {
+                for name in repo.refs(host, "refs/remotes/")?.keys() {
+                    if name.ends_with("/HEAD") {
+                        continue;
+                    }
+                    if list_heads {
+                        text.push_str(&format!("  remotes/{name}\n"));
+                    } else {
+                        text.push_str(&format!("  {name}\n"));
+                    }
+                }
             }
             out(host, &text);
             Ok(0)

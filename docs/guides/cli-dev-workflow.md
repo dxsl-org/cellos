@@ -148,31 +148,49 @@ terminal session. A built-in may consume an external stage's output there too (`
 redirect reports
 `cannot start …: Denied`, status 126, not 127.
 
-## Version control: local `git`
+## Version control: local and networked `git`
 
 `git` is a shell builtin that reads and writes git's own repository format, so one repository
-works on both sides. It runs `init config add rm mv restore status diff log show commit branch
-switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object` (`man git`). There is no
-network: copy a repository instead of cloning it.
+works identically on Cellos and the host. It runs `init [--bare] config remote clone fetch pull
+push add rm mv restore status diff log show commit branch [-r|-a] switch checkout merge rebase
+reset tag stash rev-parse cat-file ls-files hash-object` (`man git`).
+
+Networked `clone`, `fetch`, `pull` (`--ff`, `--ff-only`, `--no-ff`, `-r`/`--rebase`) and `push`
+(`-u`, `-f`, `--tags`, `-d`/`--delete`) work directly from Cellos over **SSH**
+(`ssh://[user@]host[:port]/path`, `[user@]host:path` via `vissh` + KMS host-key trust and KMS
+Ed25519 key signing), **Smart HTTP / HTTPS** (`http://`, `https://`), **`git://`** (read-only),
+and local paths / `file://`. `/bin/cellbox` itself remains zero-network (D79-9): networked git
+commands automatically delegate to the `/bin/cellbox-ssh` foreground worker (`CELLBOX_GIT_NET=1`).
 
 ```sh
-# on the host: copy the repository to Cellos
-scp -P 2222 -r myproj dev@CELLOS:/data/
-# on Cellos
-cd /data/myproj
+# on Cellos: clone directly from a Smart HTTP or SSH remote
 git config --global user.name "Me"; git config --global user.email me@example.com
+git clone http://10.0.2.2:8080/myproj.git /data/myproj
+# or over SSH (uses KMS identity 'default', or set GIT_SSH_IDENTITY / GIT_SSH_AUTH=password):
+# git clone git@myserver.lan:team/myproj.git /data/myproj
+
+cd /data/myproj
 git switch -c fix; edit src/main.rs; git commit -am "fix the parser"
-# on the host: fetch the branch back, then merge or push from there
-scp -P 2222 -r dev@CELLOS:/data/myproj/.git /tmp/cellos-myproj.git
-git -C myproj fetch /tmp/cellos-myproj.git fix
+git pull --rebase
+git push -u origin fix
 ```
 
-Cellos writes loose objects only, which the host's `git gc` packs later. It reads packs, deltas and
-`packed-refs` a host wrote, so a packed repository copies over as it is (CellosFS names go up to
-255 bytes, `pack-<sha>.idx` included). No editor starts, so `commit` and `tag -a` need `-m` (or `commit -F
-FILE`; `commit --no-edit` concludes a merge using `MERGE_MSG`). Interactive rebase, cherry-pick, hooks, submodules and `blame` stay on the host. Cellos keeps no
-execute bit: a file committed as `100755` keeps that mode, new files are `100644`. A blob is at
-most 2 MiB and a work tree walk stops at 20,000 entries.
+HTTP authentication supports URL userinfo (`https://user:token@host/repo.git`),
+`GIT_HTTP_TOKEN` (Bearer, or Basic when `GIT_HTTP_AUTH=basic`), `GIT_HTTP_USER` +
+`GIT_HTTP_PASSWORD`, or `git config http.extraHeader "Authorization: ..."`. On canonical images
+whose `service-net` TLS roots require authenticated time, `https://` fails closed until
+authenticated time or a dev-TLS `service-net` build is present; `ssh://` and `http://` work out of
+the box. For air-gapped workflows, copying `.git` with `scp -r` / `sftp` continues to work.
+
+Received packs are indexed directly into `.git/objects/pack/pack-<sha1>.{pack,idx}` (v2 pack + v2
+index, with thin-pack external `REF_DELTA` base fixing) rather than exploding into thousands of
+loose files, preserving CellosFS's 2048-inode budget (CellosFS names go up to 255 bytes). Local
+commits write loose objects and `git push` packs only missing reachable objects into a v2
+packfile (`PACK_WIRE_MAX = 3 MiB`). No editor starts, so `commit` and `tag -a` need `-m` (or
+`commit -F FILE`; `commit --no-edit` concludes a merge using `MERGE_MSG`). Interactive rebase,
+cherry-pick, hooks, submodules and `blame` stay on the host. Cellos keeps no execute bit: a file
+committed as `100755` keeps that mode, new files are `100644`. A blob is at most 2 MiB and a work
+tree walk stops at 20,000 entries.
 
 ## Acceptance: one developer day
 
@@ -186,7 +204,10 @@ plus exec and sftp connections:
   with `patch -p1`, commits and `git log`;
 - a `sh` script with arguments and `set -e`, and a `#!` python script;
 - a background job's log followed with `tail -f` from the other session, Tab completion, Ctrl-R;
-- `sftp get -r` of the repository, then `git fsck --strict` on the host.
+- `sftp get -r` of the local repository, then `git fsck --strict` on the host;
+- networked `git clone`, `git push`, concurrent host commit + `git pull --rebase`, `git tag v1.0`,
+  and `git push --tags` over Smart HTTP (`http://10.0.2.2:<port>/net-upstream.git`) against the
+  host's real `git-http-backend`, verified with `.pack`/`.idx` presence and host `git fsck --strict`.
 
 It exits 0 only when all steps pass. CI runs them as the `cli-dev-day` and
 `cli-dev-day-x86` jobs (QEMU lanes: self-hosted runner, or manual `heavy` dispatch). On an

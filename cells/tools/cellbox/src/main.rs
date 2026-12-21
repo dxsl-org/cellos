@@ -168,6 +168,11 @@ fn cellbox_main() {
             }
             let argv: alloc::vec::Vec<alloc::string::String> =
                 context.argv().map(alloc::string::String::from).collect();
+            if context_session::is_git_net(context.environment())
+                && argv.first().map(alloc::string::String::as_str) == Some("git")
+            {
+                ostd::syscall::sys_exit(git::run_net_child(&context, &argv[1..]) as u32 as usize);
+            }
             match oneshot::classify(context.frontend_grant().is_some(), &argv) {
                 // The ssh client Cell, which the shell itself starts from
                 // `/bin/cellbox-ssh` with argv `["ssh", ...]`.

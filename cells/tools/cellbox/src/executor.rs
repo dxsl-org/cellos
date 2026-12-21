@@ -6332,6 +6332,20 @@ pub(crate) fn spawn_ssh_foreground(prog: &str, args: &[String]) -> (i32, Option<
     run_foreground(prog, args, true)
 }
 
+/// Run a networked `git` command (`clone`/`fetch`/`pull`/`push`) in `/bin/cellbox-ssh`
+/// so only the reviewed `/bin/cellbox-ssh` edge holds outbound network and KMS rights.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub(crate) fn spawn_git_net_foreground(git_args: &[String]) -> i32 {
+    if !serial_active() {
+        shell_stderrln("fatal: network git commands require an active terminal session");
+        return 128;
+    }
+    let mut child_argv = Vec::with_capacity(git_args.len() + 1);
+    child_argv.push(String::from("git"));
+    child_argv.extend(git_args.iter().cloned());
+    run_foreground(crate::ssh::SSH_PATH, &child_argv, false).0
+}
+
 fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option<SshCompletion>) {
     if state::bg_spawn() {
         shell_stderrln("shell: SDK background launch requires explicit nonterminal streams");
@@ -6359,10 +6373,18 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
         Ok(env) => env,
         Err(code) => return (code, None),
     };
-    // `/bin/sshd` accesses `/srv/sshd/**` and SFTP paths by name, so it must stay
-    // unsealed (empty `cwd` skips `ReserveCwd`), while `PWD` still resolves relative
-    // key-file arguments.
-    let child_cwd: &[u8] = if path == "/bin/sshd" {
+    // `/bin/sshd` and networked `git` inside `/bin/cellbox-ssh` access VFS paths by name
+    // (`/srv/sshd/**`, `/data/.gitconfig`, target worktrees), so they must stay unsealed
+    // (empty `cwd` skips `ReserveCwd`), while `PWD` preserves relative-path resolution.
+    let git_net_worker =
+        path == crate::ssh::SSH_PATH && args.first().map(String::as_str) == Some("git");
+    if git_net_worker {
+        env.push((
+            String::from(crate::context_session::GIT_NET_KEY),
+            String::from(crate::context_session::GIT_NET_VAL),
+        ));
+    }
+    let child_cwd: &[u8] = if path == "/bin/sshd" || git_net_worker {
         if !env.iter().any(|(k, _)| k == "PWD") {
             env.push((String::from("PWD"), cwd.clone()));
         }

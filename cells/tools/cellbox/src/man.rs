@@ -150,12 +150,13 @@ pub const PAGES: &[Page] = &[
     ]),
     p("free", "show physical memory", "free", &[]),
     p("from", "typed stage: parse JSON input into records", "... | from json|jsonl [--typed]", &[]),
-    p("git", "local version control (git's own repository format)", "git COMMAND [ARGS]", &[
-        "Commands: init config add rm mv restore status diff log show commit branch switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object.",
-        "Local only: no clone/fetch/push. Move a repository with scp -r or sftp; the host's git reads it and Cellos reads packs the host wrote.",
+    p("git", "version control (local and network, git repository format)", "git COMMAND [ARGS]", &[
+        "Commands: init [--bare] clone config remote fetch pull push add rm mv restore status diff log show commit branch [-r|-a] switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object.",
+        "Transports: ssh://, user@host:path (via /bin/cellbox-ssh + KMS), http://, https:// (service-net TLS), git:// (read-only), file:// and local paths. Received packs are indexed as .git/objects/pack/*.{pack,idx}.",
+        "Auth env/config: GIT_SSH_IDENTITY / ssh.identity (KMS key name, default 'default'), GIT_SSH_AUTH=password, GIT_HTTP_TOKEN / GIT_HTTP_USER+GIT_HTTP_PASSWORD / http.extraHeader.",
         "No editor starts: commit and tag -a need -m MESSAGE (or commit -F FILE; commit --no-edit uses MERGE_MSG/SQUASH_MSG). Identity: GIT_AUTHOR_NAME/EMAIL or git config [--global] user.name/user.email (global file /data/.gitconfig).",
-        "merge supports --ff/--no-ff/--ff-only/--squash/--continue/--abort and 3-way conflicts (stages 1..3, checkout/restore --ours|--theirs). rebase supports [--onto BASE] UPSTREAM [BRANCH] and --continue/--skip/--abort (non-interactive).",
-        "Cellos keeps no execute bit: a file committed as 100755 stays 100755, new files are 100644. No interactive rebase or hooks.",
+        "merge supports --ff/--no-ff/--ff-only/--squash/--continue/--abort and 3-way conflicts (stages 1..3, checkout/restore --ours|--theirs). rebase supports [--onto BASE] UPSTREAM [BRANCH] and --continue/--skip/--abort (non-interactive). pull supports --ff-only, --no-ff and --rebase.",
+        "Cellos keeps no execute bit: a file committed as 100755 stays 100755, new files are 100644. No interactive rebase, submodules or hooks.",
     ]),
     p("grep", "print lines that match a pattern", "grep [-E|-F] [-ivnwxcqloLhH] [-A N] [-B N] [-C N] [-m N] [-r [--include=GLOB] [--exclude=GLOB] [--exclude-dir=GLOB]] [-e PAT | -f FILE] PATTERN [FILE...]", &[
         "-A/-B/-C print N lines of context (groups split by --), -o only the matched",
