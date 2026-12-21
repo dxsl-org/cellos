@@ -58,7 +58,7 @@ Ghi chú: `kernel/src/embedded/boot-config/*.toml` (còn dòng `fb-console`/`des
   data, flow control hai chiều, `exit-status`/`exit-signal`, `onlcr` khi có pty. Docs: security-model KL5.
   Smoke QEMU RV64 (2026-12-09, `scripts/build-dev-sshd-image.sh`): `ssh exec` (echo, `false`→1, pipe builtin,
   stderr + mã lỗi, redirect lệnh ngoài), `ssh -tt` shell có pty, key lạ bị từ chối (255) đều PASS.
-  Còn mở: assembler x86 vẫn cấm `/bin/sshd`. (`env`: P2.6/B6; nhiều kết nối: P5, chỉ bản dev.)
+  (`env`: P2.6/B6; nhiều kết nối: P5, chỉ bản dev; `x86_64` default-off + CLI bật/tắt + `qemu-cli-dev-day` xong 2026-12-21.)
   Đã sửa (2026-12-10): `ssh host cmd < /dev/null` với lệnh ngoài không còn `BrokenPipe` (input cho launch sau
   EndInput, stdin của con đọc EOF ngay, shell giữ EOF khi lấy lại foreground); `exec` ngắn không còn thỉnh thoảng
   `exec request failed` (sshd coi frontend `Closed` trong lúc chờ attach là shell đã chạy xong, lấy output + status).
@@ -234,8 +234,7 @@ Ghi chú: `kernel/src/embedded/boot-config/*.toml` (còn dòng `fb-console`/`des
   Xong (2026-12-15, b): clippy `--features shell_test` sạch (cfg-gate hàm chỉ REPL dùng, ssh.rs allow dead_code).
   Xong (2026-12-15, c): `chmod` thật: VFS `SetMode`/`GetMode` (ABI §40), CellosFS `perm` byte 500..502, RamFS `/tmp`;
   `ls -l` in `-rwxr-xr-x`, `stat` thêm `Access:`, SFTP SETSTAT lưu mode và STAT báo lại. Mode chỉ là nhãn.
-- Image: `cell_store.img` vừa cửa sổ 32 MB P6 (xong, `254ac163ef`); assembler x86 cấm `/bin/sshd` (có chủ đích: image
-  x86 canonical không có sshd; dev sshd chỉ có bản RV64).
+- Image: `cell_store.img` vừa cửa sổ 32 MB P6 (xong, `254ac163ef`); inbound `sshd` đã có trên cả `x86_64` (mặc định tắt, bật tường minh qua `sshd enable` + `sshd &` từ local terminal; E2E `scripts/x86/qemu-cli-dev-day.sh`, CI `cli-dev-day-x86`).
   Xong (2026-12-16): `gen_disk.ps1` không còn lỗi khi có zig trong PATH. Zig cell giờ opt-in (`CELLOS_ZIG_CELLS=1`):
   `cellos-sign` từ chối zig-hello (Tier 1, không phải crate `cells/` nên không quy được), zig-mlibc-smoke link lỗi
   với zig 0.13 (`libc not available`, thiếu `puts`/`printf` dù `third_party/mlibc/build/libc.a` có) hoặc bỏ qua khi

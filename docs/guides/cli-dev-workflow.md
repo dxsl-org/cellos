@@ -40,6 +40,7 @@ it did not list (except the always-permitted ones such as `Exit` and `Yield`). `
 ```bash
 python3 scripts/cellos-pkg-build.py build -p hello-pkg            # riscv64, unsigned
 python3 scripts/cellos-pkg-build.py build -p hello-pkg --sign     # dev key (scripts/cellos-sign)
+python3 scripts/cellos-pkg-build.py build -p hello-pkg --arch x86_64
 python3 scripts/cellos-pkg-build.py build -p hello-pkg --arch aarch64
 ```
 
@@ -65,9 +66,10 @@ pkg install /mnt/sd/hello-pkg
 hello-pkg a b
 ```
 
-**Over SSH (dev builds only).** A kernel built with `dev-sshd-shell` and an sshd built with
-`dev-sshd-sftp` (both refused in canonical and release images; `docs/security-model.md`, known
-limitation 5) accept:
+**Over SSH (`sshd` — off by default on x86_64, dev builds on RV64).** With a kernel
+carrying `dev-sshd-shell` (forbidden in `release-posture`; `docs/security-model.md`,
+known limitation 5) and `service-sshd` built with `dev-sshd-sftp`, the host can copy
+packages and work remotely:
 
 ```bash
 python3 scripts/cellos-pkg-build.py push target/riscv64gc-unknown-none-elf/release/hello-pkg \
@@ -77,6 +79,24 @@ python3 scripts/cellos-pkg-build.py push target/riscv64gc-unknown-none-elf/relea
 `push` copies the file to `/data/NAME.pkg` with `scp` (SFTP), then runs
 `pkg install /data/NAME.pkg NAME; rm /data/NAME.pkg` through `ssh` exec. The key must be in
 `/srv/sshd/authorized_keys`.
+
+**Enabling `sshd` on x86_64 (off by default).** Canonical `x86_64` images (`headless` and
+`desktop`) and `scripts/build-dev-sshd-image.sh --arch x86_64` package `/bin/sshd`, but
+never autostart it and keep `/srv/sshd/enabled` absent so port 22 stays closed on boot.
+To turn it on from a **local console or GUI Terminal** (remote SSH sessions are refused
+`sshd` administration with exit 126):
+
+```sh
+sshd status                                       # state: disabled (default), listener: inactive
+sshd enable --key "ssh-ed25519 AAAA... dev@host"  # or: sshd enable /mnt/sd/id_ed25519.pub
+sshd &                                            # starts TCP listener on 0.0.0.0:22
+sshd disable                                      # refuses new logins at once and stays off on reboot
+```
+
+`sshd key list`, `sshd key add <file | --key ...>` and `sshd key clear` (which also
+disables `sshd`) manage `/srv/sshd/authorized_keys`. For full CLI subcommands,
+QEMU/KVM/VMware port-forwarding examples, and troubleshooting, see
+[inbound-sshd.md](inbound-sshd.md).
 
 The dev sshd serves up to 4 connections at once, each with its own `cellbox sh`, so one
 terminal can `tail -f` a log or run `scp` while another works (a canonical sshd serves one).
@@ -90,12 +110,18 @@ without a stdin of its own (no pipe, no `<`) reads it: a leading `/bin` program 
 built-in (`cat`, `wc`, `sort`, `tar -f -`…) reads it to EOF (at most 4 MiB). With `ssh -t` the
 input stays keystrokes, as in an interactive shell.
 
-Such an image is built by `scripts/build-dev-sshd-image.sh --pubkey ~/.ssh/id_ed25519.pub`
-(default `disk_dev_sshd.img`; it refuses `disk_v3.img`). It builds sshd with `dev-sshd-sftp`
-into VIFS1, the kernel with `dev-sshd-shell`, selects the `sshd` boot row (packaging feature
-`dev-sshd`) and seeds `/srv/sshd/authorized_keys` with the key. Boot it with
-`-netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22`. The kernel lands on the production
-path, so run `bash scripts/gen-disk-ci.sh` (or `gen_disk.ps1`) again before other lanes.
+Disposable dev images are built by:
+- **RV64:** `scripts/build-dev-sshd-image.sh --pubkey ~/.ssh/id_ed25519.pub` (default
+  `disk_dev_sshd.img`; refuses `disk_v3.img`). Builds sshd with `dev-sshd-sftp` into VIFS1,
+  the kernel with `dev-sshd-shell`, selects the `sshd` boot row (`dev-sshd`) and seeds
+  `/srv/sshd/{authorized_keys,enabled}`. Rebuild the canonical pair afterwards with
+  `bash scripts/gen-disk-ci.sh`.
+- **x86_64:** `scripts/build-dev-sshd-image.sh --arch x86_64 [--pubkey ~/.ssh/id_ed25519.pub]`
+  (default ISO `build/vicell-x86-dev-sshd.iso` and disk `disk_dev_sshd_x86.img`; completely
+  isolated under `target/x86-dev-sshd*`, never modifying `kernel/src/embedded-x86_64` or
+  `build/vicell-x86.iso`). Includes `/bin/python`, `dev-netstat-all` and Tier-2 admission,
+  with `sshd` **disabled by default** (pass `--autostart` only when unattended boot is
+  explicitly wanted). Boot with `-netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22`.
 
 `scp` and `scp -p` copy without warnings: `SETSTAT`/`FSETSTAT` apply a size (one VFS
 `Truncate`: cut, keep, grow with zeros) and the modification time (VFS `SetTimes`; kept on `/srv`,
@@ -150,18 +176,22 @@ most 2 MiB and a work tree walk stops at 20,000 entries.
 
 ## Acceptance: one developer day
 
-`scripts/qemu-cli-dev-day.sh` checks this page end to end on QEMU (riscv64). It builds a dev sshd
-image with a throw-away key, then works in it over two interactive `ssh -tt` sessions plus exec
-and sftp connections:
+`scripts/qemu-cli-dev-day.sh` (RV64) and `scripts/x86/qemu-cli-dev-day.sh` (`x86_64`)
+check this page end to end on QEMU. Each builds a dev sshd image with a throw-away key
+(on `x86_64` it first verifies that `sshd` is off at boot, refuses to start while disabled,
+enables and starts it from the local serial console, verifies remote SSH cannot run `sshd`,
+and disables it again at the end), then works in it over two interactive `ssh -tt` sessions
+plus exec and sftp connections:
 - `git init`, code written with a heredoc, `sed -i`, `grep -rn`, `find -newer`, `git diff` replayed
   with `patch -p1`, commits and `git log`;
 - a `sh` script with arguments and `set -e`, and a `#!` python script;
 - a background job's log followed with `tail -f` from the other session, Tab completion, Ctrl-R;
 - `sftp get -r` of the repository, then `git fsck --strict` on the host.
 
-It exits 0 only when all 24 steps pass. CI runs it as the `cli-dev-day` job (a QEMU lane: the
-self-hosted runner, or a manual `heavy` dispatch). On an image that is already built, run
-`--no-build --disk IMG --key KEY`; the drive takes about 90 s.
+It exits 0 only when all steps pass. CI runs them as the `cli-dev-day` and
+`cli-dev-day-x86` jobs (QEMU lanes: self-hosted runner, or manual `heavy` dispatch). On an
+image that is already built, run `--no-build --disk IMG --key KEY` (plus `--iso ISO` on
+`x86_64`).
 
 ## Not covered yet
 
