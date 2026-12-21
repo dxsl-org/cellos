@@ -25,6 +25,7 @@ pub const FORBIDDEN_IN_RELEASE: &[&str] = &[
     "phase02-terminal-profile",
     "phase03-filter-profile",
     "phase04-driver-profile",
+    "dev-sshd-shell",
     "getrandom-sas-test",
     "x86-idt-cpl3-test",
     "x86-mmio-smoke",

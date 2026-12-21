@@ -288,11 +288,17 @@ pub fn run(host_key: KeyPair) -> ! {
         resp: [0; IPC_BUF_SIZE],
     };
     let listen_cap = loop {
-        if let Ok(NetResponse::CapId(cap)) = net.call(&NetRequest::TcpListen { port: SSH_PORT }) {
-            log("[sshd] TCP listener active on 0.0.0.0:22");
-            break cap;
+        match net.call(&NetRequest::TcpListen { port: SSH_PORT }) {
+            Ok(NetResponse::CapId(cap)) => {
+                log("[sshd] TCP listener active on 0.0.0.0:22");
+                break cap;
+            }
+            Ok(NetResponse::Err(code)) if code == wire::proto::net::NetError::AddrInUse as u8 => {
+                log("[sshd] port 22 already in use (another sshd is running)");
+                ostd::syscall::sys_exit(1);
+            }
+            _ => sys_yield(),
         }
-        sys_yield();
     };
 
     let mut clients: Vec<Client> = Vec::new();
@@ -303,23 +309,29 @@ pub fn run(host_key: KeyPair) -> ! {
             if let Ok(NetResponse::CapId(cap)) =
                 net.call(&NetRequest::TcpAccept { cap_id: listen_cap })
             {
-                log("[sshd] client connected");
-                // Re-read per connection so a key added or removed takes effect
-                // for the next login without a restart.
-                let session = SshSession::new(
-                    host_key.clone(),
-                    kex::kernel_entropy,
-                    authorized_keys::load(),
-                );
-                net.send(cap, session.initial_outbound());
-                clients.push(Client {
-                    cap,
-                    session,
-                    accepted_ms: now_ms(),
-                    remote: None,
-                    sftp: None,
-                });
-                work_done = true;
+                if !crate::control::is_enabled_vfs() {
+                    log("[sshd] connection refused: sshd is disabled");
+                    net.close(cap);
+                    work_done = true;
+                } else {
+                    log("[sshd] client connected");
+                    // Re-read per connection so a key added or removed takes effect
+                    // for the next login without a restart.
+                    let session = SshSession::new(
+                        host_key.clone(),
+                        kex::kernel_entropy,
+                        authorized_keys::load(),
+                    );
+                    net.send(cap, session.initial_outbound());
+                    clients.push(Client {
+                        cap,
+                        session,
+                        accepted_ms: now_ms(),
+                        remote: None,
+                        sftp: None,
+                    });
+                    work_done = true;
+                }
             }
         }
 

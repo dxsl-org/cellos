@@ -133,6 +133,11 @@ pub(super) fn cellbox_profile(route: LaunchRoute, target: &str) -> Option<Launch
         // Tier 3 on demand (`hv`): the kernel-resolved path route only, exactly the
         // hypervisor's own ceiling. Not in the generic reviewed table.
         LaunchRoute::Path if target == HYPERVISOR => hypervisor_edge()?,
+        // Inbound sshd on demand (`sshd status|enable|disable|key` and `sshd &` from
+        // a local shell): kernel-resolved path route only, bounded to sshd's own
+        // boot ceiling (`NET_LISTENER`). Not in `user_target`, so init autoload,
+        // desktop launchers and caller-owned ELF routes cannot start it.
+        LaunchRoute::Path if target == SSHD => crate::catalog::boot(SSHD)?,
         LaunchRoute::Path | LaunchRoute::Elf => return reviewed_target(target, LABEL, false),
         LaunchRoute::Mem | LaunchRoute::Pinned => return None,
     };
@@ -196,6 +201,7 @@ pub(super) fn pipe_test_profile(route: LaunchRoute, target: &str) -> Option<Laun
 }
 
 pub(super) const HYPERVISOR: &str = "/bin/hypervisor";
+pub(super) const SSHD: &str = "/bin/sshd";
 
 /// The ceiling the shell's `hv` and a guest launcher (`gui::role_profile`)
 /// start the hypervisor with: its own catalog boot row (`hypervisor + net_l2`

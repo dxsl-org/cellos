@@ -303,6 +303,37 @@ fn shell_can_launch_the_hypervisor_cell_with_only_its_own_authority() {
     );
 }
 
+/// Inbound sshd on demand: the shell reaches `/bin/sshd` only on the kernel-resolved
+/// path route with sshd's own listen-only boot ceiling (`NET_LISTENER + LEGACY`);
+/// caller-owned ELF routes and non-shell/non-init callers are refused.
+#[test]
+fn shell_can_launch_sshd_only_on_path_route_with_listen_only_ceiling() {
+    let edge = shell_edge(LaunchRoute::Path, "/bin/sshd");
+    assert_eq!(
+        edge.child_ceiling,
+        CapSet {
+            net_listen: true,
+            ..LEGACY
+        }
+    );
+    assert_eq!(edge.child_ceiling, boot_ceiling::boot_ceiling("/bin/sshd"));
+    assert!(!edge.requires_lifecycle_authority);
+    for route in [LaunchRoute::Elf, LaunchRoute::Mem, LaunchRoute::Pinned] {
+        assert!(
+            fixed_edge(caller("cellbox", false, false), route, "/bin/sshd").is_none(),
+            "{route:?}"
+        );
+    }
+    for other in ["desktop", "terminal", "chrome", "hypha-core", "sshd"] {
+        for route in [LaunchRoute::Path, LaunchRoute::Elf] {
+            assert!(
+                fixed_edge(caller(other, true, true), route, "/bin/sshd").is_none(),
+                "{other} {route:?}"
+            );
+        }
+    }
+}
+
 /// A guest launcher starts its guest's hypervisor with exactly the shell's
 /// hypervisor edge, and nothing else: no other target, no other route.
 #[cfg(feature = "gui-apps")]

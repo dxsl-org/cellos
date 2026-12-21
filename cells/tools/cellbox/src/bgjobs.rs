@@ -461,10 +461,17 @@ pub fn start(
         };
         let stage = &stages[index];
         let args: Vec<&str> = stage.argv[1..].iter().map(String::as_str).collect();
+        // `/bin/sshd` accesses `/srv/sshd/**` and SFTP paths by name, so empty `cwd`
+        // skips `ReserveCwd` and keeps it unsealed in VFS.
+        let stage_cwd: &[u8] = if stage.path == "/bin/sshd" {
+            b""
+        } else {
+            cwd.as_bytes()
+        };
         let spec = PipeSpec {
             path: &stage.path,
             argv: &args,
-            cwd: cwd.as_bytes(),
+            cwd: stage_cwd,
             environment,
             cwd_source: None,
             completion: false,

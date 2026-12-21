@@ -163,6 +163,9 @@ fn cellbox_main() {
     #[cfg(not(feature = "shell_test"))]
     match ostd::child_context::ChildContext::read_own() {
         Ok(context) => {
+            if context_session::is_remote_ssh(context.environment()) {
+                context_session::mark_remote_ssh();
+            }
             let argv: alloc::vec::Vec<alloc::string::String> =
                 context.argv().map(alloc::string::String::from).collect();
             match oneshot::classify(context.frontend_grant().is_some(), &argv) {

@@ -4550,6 +4550,10 @@ fn spawn_external(prog: &str, args: &[String]) -> i32 {
     }
 
     let path = external_path(prog);
+    if path == "/bin/sshd" && crate::context_session::remote_ssh_session() {
+        shell_stderrln("shell: sshd administration requires a local console or GUI Terminal");
+        return 126;
+    }
     // Try the kernel's own path route first: it is the only route that reaches a
     // cell whose reviewed launch edge carries authority (the VFS-loaded route
     // refuses a non-empty child ceiling), and for VIFS1-resident cells it is also
@@ -6292,12 +6296,24 @@ fn spawn_background(
             }
         })
         .collect();
+    if crate::context_session::remote_ssh_session()
+        && stages.iter().any(|stage| stage.path == "/bin/sshd")
+    {
+        shell_stderrln("shell: sshd administration requires a local console or GUI Terminal");
+        return Err(126);
+    }
+    let mut env_owned = environment;
+    if stages.iter().any(|stage| stage.path == "/bin/sshd")
+        && !env_owned.iter().any(|(k, _)| k == "PWD")
+    {
+        env_owned.push((String::from("PWD"), cwd.clone()));
+    }
     crate::bgjobs::start(
         jid,
         String::from(name),
         &stages,
         &cwd,
-        &env_refs(&environment),
+        &env_refs(&env_owned),
         operation,
         sink,
     )
@@ -6322,6 +6338,10 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
         return (2, None);
     }
     let path = external_path(prog);
+    if path == "/bin/sshd" && crate::context_session::remote_ssh_session() {
+        shell_stderrln("shell: sshd administration requires a local console or GUI Terminal");
+        return (126, None);
+    }
     let cwd = match crate::cmd_cwd::get_shell_cwd() {
         Ok(cwd) => cwd,
         Err(_) => {
@@ -6335,9 +6355,20 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
         args.join(" ")
     };
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-    let env = match launch_environment() {
+    let mut env = match launch_environment() {
         Ok(env) => env,
         Err(code) => return (code, None),
+    };
+    // `/bin/sshd` accesses `/srv/sshd/**` and SFTP paths by name, so it must stay
+    // unsealed (empty `cwd` skips `ReserveCwd`), while `PWD` still resolves relative
+    // key-file arguments.
+    let child_cwd: &[u8] = if path == "/bin/sshd" {
+        if !env.iter().any(|(k, _)| k == "PWD") {
+            env.push((String::from("PWD"), cwd.clone()));
+        }
+        b""
+    } else {
+        cwd.as_bytes()
     };
     let env = env_refs(&env);
     flush_repl_capture();
@@ -6349,7 +6380,7 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
             None => return (125, None),
         };
         let spawned =
-            session.spawn_foreground_isolated(&path, &argv, cwd.as_bytes(), &env, None, completion);
+            session.spawn_foreground_isolated(&path, &argv, child_cwd, &env, None, completion);
         let child = match spawned {
             Ok(child) => child,
             Err(status) => {
@@ -6988,11 +7019,29 @@ impl ExtRun {
                     words[1..].iter().map(String::as_str).collect(),
                 )
             };
+            if path == "/bin/sshd" && crate::context_session::remote_ssh_session() {
+                shell_stderrln(
+                    "shell: sshd administration requires a local console or GUI Terminal",
+                );
+                return Err(StartFailure {
+                    stage: index,
+                    status: 126,
+                });
+            }
+            let mut stage_env: Vec<(&str, &str)> = environment.to_vec();
+            let stage_cwd: &[u8] = if path == "/bin/sshd" {
+                if !stage_env.iter().any(|(k, _)| *k == "PWD") {
+                    stage_env.push(("PWD", cwd));
+                }
+                b""
+            } else {
+                cwd.as_bytes()
+            };
             let spec = PipeSpec {
                 path: &path,
                 argv: &args,
-                cwd: cwd.as_bytes(),
-                environment,
+                cwd: stage_cwd,
+                environment: &stage_env,
                 cwd_source: None,
                 completion: ssh,
             };

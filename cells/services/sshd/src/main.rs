@@ -27,6 +27,7 @@ mod authorized_keys;
 mod base64;
 mod cipher;
 mod connection;
+mod control;
 mod handshake;
 mod host_key;
 mod kex;
@@ -55,6 +56,8 @@ abi::declare_syscalls![
     SetTimer,
     GetRandom,
     VfsMutate,
+    StateRestore,
+    CellSessionV1,
     SpawnFromPath
 ];
 // Dev only: SFTP writes inside a file (`WriteHandleGrant`) move the bytes through a
@@ -74,6 +77,8 @@ abi::declare_syscalls![
     SetTimer,
     GetRandom,
     VfsMutate,
+    StateRestore,
+    CellSessionV1,
     SpawnFromPath,
     GrantAlloc,
     GrantShare,
@@ -111,16 +116,35 @@ ostd::cell_main!(cell_main);
 #[cfg(target_os = "none")]
 fn cell_main() {
     init_custom_heap();
+    let args = ostd::args();
+    let cmd = control::Command::parse(&args);
+    if cmd != control::Command::Daemon {
+        if cmd.needs_vfs() {
+            for _ in 0..500 {
+                if ostd::service::provider_tid(abi::syscall::service::VFS).is_some() {
+                    break;
+                }
+                ostd::syscall::sys_yield();
+            }
+        }
+        let code = control::run_cli(cmd);
+        ostd::syscall::sys_exit(code);
+    }
+
     log("[sshd] Cellos SSH-2.0 daemon starting...");
 
     while ostd::service::provider_tid(abi::syscall::service::VFS).is_none() {
         ostd::syscall::sys_yield();
     }
+    if let Err(why) = control::require_enabled_vfs() {
+        control::emit_daemon_error(why);
+        ostd::syscall::sys_exit(1);
+    }
     let host_key = match host_key::load_or_create(kex::kernel_entropy) {
         Ok(keypair) => keypair,
         Err(why) => {
-            log2("[sshd] refusing to start: ", why);
-            return;
+            control::emit_daemon_error(why);
+            ostd::syscall::sys_exit(1);
         }
     };
     log2(

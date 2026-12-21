@@ -82,6 +82,40 @@ pub const STDIN_KEY: &str = "CELLBOX_STDIN";
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const STDIN_STREAM: &str = "stream";
 
+/// Launch-context environment entry sshd sets on every remote shell or `exec` it starts.
+/// Read once from `ChildContext` at startup and latched into an immutable flag so
+/// remote SSH sessions cannot run local-only `/bin/sshd` administration commands.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub const REMOTE_KEY: &str = "CELLBOX_REMOTE";
+
+/// The only value of [`REMOTE_KEY`] that marks an SSH-hosted remote shell.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub const REMOTE_SSH: &str = "ssh";
+
+/// True when the launch context's environment marks a remote SSH-hosted shell.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn is_remote_ssh<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    environment
+        .into_iter()
+        .any(|(key, value)| key == REMOTE_KEY && value == REMOTE_SSH)
+}
+
+#[cfg(any(test, not(feature = "shell_test")))]
+static REMOTE_SSH_SESSION: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// Latch that this `cellbox` incarnation was launched by `sshd` for a remote session.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn mark_remote_ssh() {
+    REMOTE_SSH_SESSION.store(true, core::sync::atomic::Ordering::Release);
+}
+
+/// Whether this `cellbox` incarnation is serving a remote SSH session.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn remote_ssh_session() -> bool {
+    REMOTE_SSH_SESSION.load(core::sync::atomic::Ordering::Acquire)
+}
+
 /// True when the launch context's environment carries the exact stdin-stream entry.
 #[cfg(any(test, not(feature = "shell_test")))]
 pub fn stdin_stream<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
@@ -244,6 +278,16 @@ mod tests {
         assert!(!stdin_stream([("CELLBOX_STDIN", "Stream")]));
         assert!(!stdin_stream([("CELLBOX_STDIN", "")]));
         assert!(!stdin_stream([("CELLBOX_STREAMS", "stream")]));
+    }
+
+    #[test]
+    fn only_the_exact_remote_entry_marks_an_ssh_session() {
+        assert!(is_remote_ssh([("CELLBOX_REMOTE", "ssh")]));
+        assert!(is_remote_ssh([("A", "1"), ("CELLBOX_REMOTE", "ssh")]));
+        assert!(!is_remote_ssh([]));
+        assert!(!is_remote_ssh([("CELLBOX_REMOTE", "SSH")]));
+        assert!(!is_remote_ssh([("CELLBOX_REMOTE", "")]));
+        assert!(!is_remote_ssh([("CELLBOX_STDIN", "ssh")]));
     }
 
     #[test]
