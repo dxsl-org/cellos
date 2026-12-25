@@ -769,49 +769,71 @@ impl<T: C2cbTransport> GuestBridgeMux<T> {
 
     fn on_client_read_eof(&mut self, idx: usize, outbound_frames: &mut Vec<C2cbFrame>) {
         let fd = self.clients[idx].stream.as_raw_fd();
+        let full_close = is_peer_fully_closed(fd);
+        let has_unsent = !self.clients[idx].rx_buf.is_empty();
         match &mut self.clients[idx].mode {
             ClientMode::Streaming {
                 request_id, iface, ..
             } => {
-                // Client disconnected while server stream was still open -> send StreamCancel!
-                if let Ok(cf) = C2cbFrame::new(
-                    C2cbKind::StreamCancel,
-                    0,
-                    *request_id,
-                    iface.service_id,
-                    EXPORT_ID_STREAM_CANCEL,
-                    0,
-                    0,
-                    Vec::new(),
-                ) {
-                    outbound_frames.push(cf);
+                // Only cancel on full socket disconnect (`POLLHUP`); preserve clean `shutdown(SHUT_WR)`
+                // where the client still reads the remaining stream replies.
+                if full_close {
+                    if let Ok(cf) = C2cbFrame::new(
+                        C2cbKind::StreamCancel,
+                        0,
+                        *request_id,
+                        iface.service_id,
+                        EXPORT_ID_STREAM_CANCEL,
+                        0,
+                        0,
+                        Vec::new(),
+                    ) {
+                        outbound_frames.push(cf);
+                    }
+                    self.clients[idx].mode = ClientMode::Idle;
+                    self.clients[idx].dead = true;
                 }
-                self.clients[idx].mode = ClientMode::Idle;
-                self.clients[idx].dead = true;
             }
             ClientMode::UpgradedBulk {
                 request_id,
                 service_id,
                 export_id,
+                guest_fin_tx,
                 host_fin_tx,
                 ..
             } => {
                 // Distinguish clean half-close `shutdown(SHUT_WR)` (peer still reading)
-                // from full socket close / `SIGKILL` (`POLLHUP` set while `!host_fin_tx`)!
-                let full_close = is_peer_fully_closed(fd);
-                if full_close && !*host_fin_tx {
-                    if let Ok(af) = C2cbFrame::new(
-                        C2cbKind::BulkAbort,
-                        C2CB_FLAG_UPGRADED,
-                        *request_id,
-                        *service_id,
-                        *export_id,
-                        0,
-                        0,
-                        Vec::new(),
-                    ) {
-                        outbound_frames.push(af);
+                // from full socket close / `SIGKILL` (`POLLHUP`). On full close, ALWAYS tear
+                // down so buffered unsendable upload bytes can never leak the client slot!
+                if full_close {
+                    if !*host_fin_tx || has_unsent {
+                        if let Ok(af) = C2cbFrame::new(
+                            C2cbKind::BulkAbort,
+                            C2CB_FLAG_UPGRADED,
+                            *request_id,
+                            *service_id,
+                            *export_id,
+                            0,
+                            0,
+                            Vec::new(),
+                        ) {
+                            outbound_frames.push(af);
+                        }
+                    } else if !*guest_fin_tx {
+                        if let Ok(bf) = C2cbFrame::new(
+                            C2cbKind::BulkChunk,
+                            C2CB_FLAG_UPGRADED | C2CB_FLAG_FIN_TX,
+                            *request_id,
+                            *service_id,
+                            *export_id,
+                            0,
+                            0,
+                            Vec::new(),
+                        ) {
+                            outbound_frames.push(bf);
+                        }
                     }
+                    self.clients[idx].rx_buf.clear();
                     self.clients[idx].mode = ClientMode::Idle;
                     self.clients[idx].dead = true;
                 }
@@ -1031,8 +1053,28 @@ impl<T: C2cbTransport> GuestBridgeMux<T> {
                     }
                 }
 
+                // If client wrote upload bytes on a credit=0 (`ProviderToCaller`) upgraded
+                // stream and then half-closed or closed, abort cleanly rather than wedging
+                // `rx_buf` and leaking the `ClientConn` slot forever!
+                if *peer_eof && !rx_buf.is_empty() && *host_credit_avail == 0 {
+                    if let Ok(af) = C2cbFrame::new(
+                        C2cbKind::BulkAbort,
+                        C2CB_FLAG_UPGRADED,
+                        *request_id,
+                        *service_id,
+                        *export_id,
+                        0,
+                        0,
+                        Vec::new(),
+                    ) {
+                        outbound_frames.push(af);
+                    }
+                    rx_buf.clear();
+                    bulk_completed = true;
+                }
+
                 // Clean `shutdown(SHUT_WR)` with empty rx_buf -> send 0-byte `FIN_TX` frame once.
-                if *peer_eof && rx_buf.is_empty() && !*guest_fin_tx {
+                if !bulk_completed && *peer_eof && rx_buf.is_empty() && !*guest_fin_tx {
                     *guest_fin_tx = true;
                     if let Ok(bf) = C2cbFrame::new(
                         C2cbKind::BulkChunk,

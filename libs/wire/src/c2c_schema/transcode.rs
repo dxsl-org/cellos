@@ -549,7 +549,7 @@ pub fn decode_stream_wire_reply(
                     let serr_code = read_varint_u64(&mut cursor, 2)?;
                     let serr_u8 =
                         u8::try_from(serr_code).map_err(|_| TranscodeError::InvalidWireEncoding)?;
-                    if serr_u8 > 5 {
+                    if serr_u8 > 4 {
                         return Err(TranscodeError::InvalidWireEncoding);
                     }
                     DynamicStreamTail::StreamErr(serr_u8)

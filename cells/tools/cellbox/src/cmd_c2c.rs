@@ -49,7 +49,7 @@ pub const EXIT_REFUSED: i32 = 75;
 pub const EXIT_UNCERTAIN: i32 = 78;
 
 pub const USAGE: &str = "usage: c2c list | c2c info <uri> | c2c introspect <uri> [--varlink] | \
-c2c call [--more] [--credit 1..8] [--oneway] [--timeout MS] [--auth publickey|password] \
+c2c call [--more] [--credit 1..8] [--oneway] [--timeout MS] [--auth publickey] \
 [--identity KEY_ID] <uri> <method> [KEY=VAL... | --json JSON]";
 
 /// True when `argv` (`argv[0] == "c2c"`) is a typed record producer (`list`, `info`,
@@ -439,6 +439,12 @@ fn parse_call_plan(args: &[String]) -> Result<ParsedCallPlan, i32> {
         user, host, port, ..
     } = &uri
     {
+        if method.mode == CallMode::BulkUpgrade {
+            crate::executor::shell_stderrln(
+                "c2c call: bulk upgrade is only supported on local: endpoints",
+            );
+            return Err(2);
+        }
         let ssh_argv =
             ssh_rpc::build_ssh_rpc_argv(user, host, *port, &auth, &identity, timeout_ms);
         if !crate::typed::is_ssh_stage(&ssh_argv) {
@@ -1147,33 +1153,31 @@ pub(crate) fn execute_local_collect(
 
     if let Some(binding) = lookup_service(iface.service_id) {
         if oneway {
-            let mut reaper = OnewayReaper::new();
-            return match reaper.submit_framed(iface.service_id, binding, &frame) {
-                Ok(()) => {
-                    let unsettled = reaper.flush_bounded(ticks.min(50));
-                    if unsettled > 0 {
-                        CollectedLocalCall {
-                            rows: Vec::new(),
-                            exit_code: EXIT_UNCERTAIN,
-                            error_message: Some(String::from(
-                                "c2c oneway: dispatch ack timed out before exit (Uncertain)",
-                            )),
-                        }
-                    } else {
-                        CollectedLocalCall {
-                            rows: alloc::vec![Value::Record(alloc::vec![
-                                kv("status", Value::String(String::from("dispatched"))),
-                                kv("oneway", Value::Bool(true)),
-                            ])],
-                            exit_code: 0,
-                            error_message: None,
-                        }
-                    }
-                }
-                Err(r) => CollectedLocalCall {
+            return match OnewayReaper::submit_and_flush_checked(
+                iface.service_id,
+                binding,
+                &frame,
+                ticks.min(50),
+            ) {
+                CallOutcome::Reply(()) => CollectedLocalCall {
+                    rows: alloc::vec![Value::Record(alloc::vec![
+                        kv("status", Value::String(String::from("dispatched"))),
+                        kv("oneway", Value::Bool(true)),
+                    ])],
+                    exit_code: 0,
+                    error_message: None,
+                },
+                CallOutcome::Refused(r) => CollectedLocalCall {
                     rows: Vec::new(),
                     exit_code: EXIT_REFUSED,
                     error_message: Some(format!("c2c oneway refused: {r:?}")),
+                },
+                CallOutcome::Uncertain(u) => CollectedLocalCall {
+                    rows: Vec::new(),
+                    exit_code: EXIT_UNCERTAIN,
+                    error_message: Some(format!(
+                        "c2c oneway dispatch ack uncertain ({u:?})"
+                    )),
                 },
             };
         }
@@ -1704,7 +1708,46 @@ mod tests {
             ],
         )
         .unwrap();
-        let (_ow_stdout, ow_status) = ssh_rpc::execute_stdio_rpc_request(&ok_oneway_req);
+        let (ow_stdout, ow_status) = ssh_rpc::execute_stdio_rpc_request(&ok_oneway_req);
         assert_eq!(ow_status, 0);
+        let notify_method = iface.find_method_by_name("Notify").unwrap();
+        let verified_ow = ssh_rpc::verify_ssh_rpc_output(
+            iface,
+            notify_method,
+            ow_stdout.as_bytes(),
+            Some(&clean_comp),
+        );
+        assert_eq!(
+            verified_ow.exit_code, 0,
+            "verified ssh oneway must succeed: {:?}",
+            verified_ow.error_message
+        );
+        assert_eq!(verified_ow.rows.len(), 1);
+
+        // BulkUpgrade is refused over ssh:// (both client parse_call_plan and server --stdio-rpc).
+        let (_bulk_ssh_out, bulk_ssh_code) =
+            eval_line("c2c call ssh://dmin@10.0.2.2/diag BulkRead byte_len=64 seed=1");
+        assert_eq!(bulk_ssh_code, 2);
+        let bulk_rpc_req = ssh_rpc::encode_stdio_rpc_request(
+            "diag",
+            "BulkRead",
+            false,
+            4,
+            false,
+            5_000,
+            &[
+                (String::from("byte_len"), C2cDynamicValue::UInt(64)),
+                (String::from("seed"), C2cDynamicValue::UInt(1)),
+            ],
+        )
+        .unwrap();
+        let (_bulk_rpc_out, bulk_rpc_status) = ssh_rpc::execute_stdio_rpc_request(&bulk_rpc_req);
+        assert_eq!(bulk_rpc_status, 2);
+
+        // Non-object `args` in --stdio-rpc JSON must fail closed with status 2.
+        let (_bad_args_out, bad_args_status) = ssh_rpc::execute_stdio_rpc_request(
+            br#"{"service":"diag","method":"Ping","more":false,"credit":4,"oneway":false,"timeout_ms":5000,"args":123}"#,
+        );
+        assert_eq!(bad_args_status, 2);
     }
 }

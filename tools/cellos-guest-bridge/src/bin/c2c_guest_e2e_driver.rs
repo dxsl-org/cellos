@@ -8,6 +8,9 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(not(target_os = "linux"))]
+compile_error!("c2c-guest-e2e-driver targets Linux Tier-3 guests only");
+
 #[allow(dead_code)]
 #[path = "../sysfs_port.rs"]
 mod sysfs_port;

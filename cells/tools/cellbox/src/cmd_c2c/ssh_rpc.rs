@@ -216,6 +216,16 @@ pub fn verify_ssh_rpc_output(
             };
         };
 
+        if method.mode == CallMode::Oneway {
+            return VerifiedSshRpc {
+                rows: Vec::new(),
+                exit_code: EXIT_UNCERTAIN,
+                error_message: Some(String::from(
+                    "c2c ssh: unexpected c2c_row for oneway method (Uncertain)",
+                )),
+            };
+        }
+
         let verified_row =
             match validate_and_sanitize_remote_row(iface, method.outputs, row_payload) {
                 Ok(r) => r,
@@ -292,6 +302,12 @@ pub fn verify_ssh_rpc_output(
                 "c2c ssh: remote_status ({ssh_remote_status}) disagrees with c2c_end status ({normalized_code}) (Uncertain)"
             )),
         };
+    }
+    if method.mode == CallMode::Oneway && normalized_code == 0 {
+        rows.push(Value::Record(alloc::vec![
+            (String::from("status"), Value::String(String::from("dispatched"))),
+            (String::from("oneway"), Value::Bool(true)),
+        ]));
     }
     VerifiedSshRpc {
         rows,
@@ -405,15 +421,22 @@ pub fn execute_stdio_rpc_request(stdin_bytes: &[u8]) -> (String, i32) {
         .iter()
         .find_map(|(k, v)| if k == "args" { Some(v) } else { None });
     let mut dyn_args = Vec::new();
-    if let Some(Value::Record(arg_pairs)) = args_record {
-        for (k, v) in arg_pairs {
-            match super::value_bridge::value_to_dynamic(v) {
-                Ok(dv) => dyn_args.push((k.clone(), dv)),
-                Err(e) => {
-                    let code = emit_end(&mut out, 2, Some(&e));
-                    return (out, code);
+    match args_record {
+        Some(Value::Record(arg_pairs)) => {
+            for (k, v) in arg_pairs {
+                match super::value_bridge::value_to_dynamic(v) {
+                    Ok(dv) => dyn_args.push((k.clone(), dv)),
+                    Err(e) => {
+                        let code = emit_end(&mut out, 2, Some(&e));
+                        return (out, code);
+                    }
                 }
             }
+        }
+        Some(Value::Null) | None => {}
+        Some(_) => {
+            let code = emit_end(&mut out, 2, Some("args must be a JSON object"));
+            return (out, code);
         }
     }
 
@@ -439,7 +462,15 @@ pub fn execute_stdio_rpc_request(stdin_bytes: &[u8]) -> (String, i32) {
             );
             return (out, code);
         }
-        (CallMode::Unary | CallMode::BulkUpgrade, false, false) => {}
+        (CallMode::Unary, false, false) => {}
+        (CallMode::BulkUpgrade, _, _) => {
+            let code = emit_end(
+                &mut out,
+                2,
+                Some("bulk upgrade is only supported on local: endpoints"),
+            );
+            return (out, code);
+        }
         (_, true, _) => {
             let code = emit_end(
                 &mut out,
@@ -471,11 +502,13 @@ pub fn execute_stdio_rpc_request(stdin_bytes: &[u8]) -> (String, i32) {
 
     let result =
         super::execute_local_collect(iface, method, &dyn_args, more, credit, oneway, timeout_ms);
-    for row in result.rows {
-        let wrapped = Value::Record(alloc::vec![(String::from("c2c_row"), row)]);
-        if let Ok(line) = value_to_json(&wrapped, false) {
-            out.push_str(&line);
-            out.push('\n');
+    if method.mode != CallMode::Oneway {
+        for row in result.rows {
+            let wrapped = Value::Record(alloc::vec![(String::from("c2c_row"), row)]);
+            if let Ok(line) = value_to_json(&wrapped, false) {
+                out.push_str(&line);
+                out.push('\n');
+            }
         }
     }
     let code = emit_end(&mut out, result.exit_code, result.error_message.as_deref());

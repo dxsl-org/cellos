@@ -382,11 +382,12 @@ impl C2cDiagService {
             }
         }
         let byte_len = hs.request.byte_len;
-        if byte_len > MAX_BULK_READ_BYTES || (byte_len as u64) > hs.max_bytes {
+        let effective_max = (MAX_BULK_READ_BYTES as u64).min(hs.max_bytes) as u32;
+        if byte_len > effective_max {
             let err_rep = C2cWireReply::<UpgradeAccepted<BulkReadOut>, DiagError>::AppError(
                 DiagError::LimitExceeded {
                     requested: byte_len,
-                    max_allowed: MAX_BULK_READ_BYTES,
+                    max_allowed: effective_max,
                 },
             );
             return ipc_encode(&err_rep, reply_buf)

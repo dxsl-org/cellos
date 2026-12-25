@@ -676,6 +676,51 @@ impl OnewayReaper {
             let _ = crate::ipc::wait(1);
         }
     }
+
+    /// Submit one pre-framed `Oneway` call and wait boundedly for its pre-handler ack,
+    /// returning the verified [`CallOutcome`] (`ContractRejected` -> `Refusal::Rejected`,
+    /// malformed/expired -> `Uncertain`).
+    pub fn submit_and_flush_checked(
+        service_id: u16,
+        binding: ServiceBinding,
+        framed_bytes: &[u8],
+        timeout_ticks: u64,
+    ) -> CallOutcome<()> {
+        let pending = match submit_raw_bound(service_id, binding, framed_bytes) {
+            Ok(p) => p,
+            Err(r) => return CallOutcome::Refused(r),
+        };
+        let started = crate::syscall::sys_get_scheduler_ticks().unwrap_or(0);
+        let mut scratch = [0u8; IPC_BUF_SIZE];
+        loop {
+            if let Some(outcome) = pending.try_take(&mut scratch) {
+                return match outcome {
+                    CallOutcome::Reply(bytes) => {
+                        match ipc_decode::<C2cWireReply<(), ()>>(bytes) {
+                            Ok(C2cWireReply::Ok(())) => CallOutcome::Reply(()),
+                            Ok(C2cWireReply::ContractRejected(ContractRejectReason::Busy)) => {
+                                CallOutcome::Refused(Refusal::Busy)
+                            }
+                            Ok(C2cWireReply::ContractRejected(_)) => {
+                                CallOutcome::Refused(Refusal::Rejected)
+                            }
+                            Ok(C2cWireReply::AppError(())) | Err(_) => {
+                                CallOutcome::Uncertain(Uncertainty::Malformed)
+                            }
+                        }
+                    }
+                    CallOutcome::Refused(r) => CallOutcome::Refused(r),
+                    CallOutcome::Uncertain(u) => CallOutcome::Uncertain(u),
+                };
+            }
+            let now = crate::syscall::sys_get_scheduler_ticks().unwrap_or(started);
+            if now.wrapping_sub(started) >= timeout_ticks {
+                let _ = pending.cancel();
+                return CallOutcome::Uncertain(Uncertainty::Expired);
+            }
+            let _ = crate::ipc::wait(1);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1882,7 +1882,7 @@ jobs:
         with:
           toolchain: nightly-2026-11-21
           components: rust-src
-          targets: x86_64-unknown-none
+          targets: x86_64-unknown-none, x86_64-unknown-linux-musl
 
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -1936,7 +1936,8 @@ jobs:
             "${{ job.status }}" "${{ steps.virtio-e2e.outcome }}" \
             >> "$RUNNER_TEMP/x86-virtio-e2e-evidence/gate.log"
           for log in build/x86-virtio-e2e/run1.log build/x86-virtio-e2e/run1.raw.log \
-                     build/x86-virtio-e2e/run2.log build/x86-virtio-e2e/run2.raw.log; do
+                     build/x86-virtio-e2e/run2.log build/x86-virtio-e2e/run2.raw.log \
+                     build/x86-c2c-varlink/host-leg.log build/x86-c2c-varlink/guest-leg.log; do
             if [ -f "$log" ]; then
               cp "$log" "$RUNNER_TEMP/x86-virtio-e2e-evidence/"
             fi
@@ -2498,6 +2499,8 @@ jobs:
           cargo test -p driver-i2c-bcm -p driver-spi-bcm \
             -p service-hypervisor --target x86_64-unknown-linux-gnu
           cargo test -p service-hypervisor --features guest-c2c-bridge-dev \
+            --target x86_64-unknown-linux-gnu
+          cargo test -p vm-runner --features c2c-diag-responder \
             --target x86_64-unknown-linux-gnu
           cargo test --manifest-path tools/cellos-guest-bridge/Cargo.toml \
             --target x86_64-unknown-linux-gnu

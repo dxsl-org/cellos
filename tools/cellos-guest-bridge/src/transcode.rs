@@ -211,6 +211,9 @@ pub fn prepare_c2cb_call(
             if req.upgrade {
                 return Err(invalid_param_reply("upgrade"));
             }
+            if req.oneway {
+                return Err(invalid_param_reply("oneway"));
+            }
         }
     }
 
@@ -229,7 +232,8 @@ pub fn prepare_c2cb_call(
     encode_fields_postcard(iface, method.inputs, &dyn_params, &mut body)
         .map_err(map_transcode_err)?;
 
-    let hdr = C2cMethodHeader::new(method.export_id, body.len() as u16, iface.schema_digest8)
+    let body_len = u16::try_from(body.len()).map_err(|_| invalid_param_reply("payload_len"))?;
+    let hdr = C2cMethodHeader::new(method.export_id, body_len, iface.schema_digest8)
         .map_err(|_| invalid_param_reply("payload_len"))?;
     let mut framed_payload = Vec::with_capacity(C2C_HEADER_LEN + body.len());
     framed_payload.extend_from_slice(&hdr.encode());

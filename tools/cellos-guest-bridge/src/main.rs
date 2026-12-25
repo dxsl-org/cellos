@@ -4,6 +4,9 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(not(target_os = "linux"))]
+compile_error!("cellos-guest-bridge targets Linux Tier-3 guests only");
+
 mod mux;
 mod sysfs_port;
 mod transcode;

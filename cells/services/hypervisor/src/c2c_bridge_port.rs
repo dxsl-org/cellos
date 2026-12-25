@@ -364,6 +364,35 @@ impl C2cBridgeDevice {
                 })
                 .unwrap_or(0);
 
+            // Reject any single descriptor chain exceeding `MAX_TX_NOTIFY_BYTES` (32 KiB) so a
+            // hostile root guest cannot stall `Mutex<Machine>` with a multi-MiB TX chain.
+            if chain_readable > MAX_TX_NOTIFY_BYTES {
+                self.last_avail_tx = self.last_avail_tx.wrapping_add(1);
+                self.decoder.reset();
+                if self.bad_frame_logs < 8 {
+                    self.bad_frame_logs += 1;
+                    ostd::io::println("[hv-c2c] drop oversized VirtIO TX chain");
+                }
+                let Some(elem_gpa) = used_entry_gpa(qcfg.used_gpa, self.used_tx, q_size) else {
+                    break;
+                };
+                let mut elem = [0u8; 8];
+                elem[0..4].copy_from_slice(&u32::from(head).to_le_bytes());
+                elem[4..8].copy_from_slice(&0u32.to_le_bytes());
+                if crate::vmm::write_guest_memory(vm_id, elem_gpa, &elem) != 8 {
+                    break;
+                }
+                let next_used = self.used_tx.wrapping_add(1);
+                if crate::vmm::write_guest_memory(vm_id, used_idx_gpa, &next_used.to_le_bytes())
+                    != 2
+                {
+                    break;
+                }
+                self.used_tx = next_used;
+                published += 1;
+                continue;
+            }
+
             // Leave subsequent chains in the avail ring instead of silently truncating
             // once this batch reaches `MAX_TX_NOTIFY_BYTES`.
             if batch_bytes > 0 && batch_bytes.saturating_add(chain_readable) > MAX_TX_NOTIFY_BYTES {

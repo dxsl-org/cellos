@@ -268,6 +268,12 @@ impl<S> BoundedUpgradeTable<S> {
     /// per-service quota) complete **before** constructing [`OwnedPipeEnd`]. Rejected
     /// handshakes NEVER call `sys_pipe_close` on an unproven handle, preventing a
     /// malicious caller from closing unrelated provider or sibling-caller pipes.
+    ///
+    /// Residual trade-off (Law 1 freeze): without kernel `PipeShare` sender provenance,
+    /// a legitimate caller whose already-shared `peer_end` is rejected before admission
+    /// leaves that handle open in the provider's handle table until provider restart.
+    /// Full closure requires a future Law-1 boundary record adding sender-attested pipe
+    /// transfer; callers should validate arguments locally before allocating/sharing.
     pub fn admit_local_pipe(
         &mut self,
         caller: &CallerIdentity,

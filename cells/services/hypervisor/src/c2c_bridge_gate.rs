@@ -290,7 +290,7 @@ fn try_read_policy_via_vfs() -> Option<Vec<u8>> {
         return None;
     };
 
-    let wire::ipc::VfsResponse::DirHandle(etc) = ostd::ipc::service_call_typed_bounded(
+    let etc = match ostd::ipc::service_call_typed_bounded(
         vfs_tid,
         &wire::ipc::VfsRequest::OpenDir {
             dir: root,
@@ -299,14 +299,15 @@ fn try_read_policy_via_vfs() -> Option<Vec<u8>> {
         &mut sbuf,
         &mut rbuf,
         300,
-    )
-    .ok()?
-    else {
-        close_dir(vfs_tid, root);
-        return None;
+    ) {
+        Ok(wire::ipc::VfsResponse::DirHandle(etc)) => etc,
+        _ => {
+            close_dir(vfs_tid, root);
+            return None;
+        }
     };
 
-    let wire::ipc::VfsResponse::DirHandle(cellos) = ostd::ipc::service_call_typed_bounded(
+    let cellos = match ostd::ipc::service_call_typed_bounded(
         vfs_tid,
         &wire::ipc::VfsRequest::OpenDir {
             dir: etc,
@@ -315,12 +316,13 @@ fn try_read_policy_via_vfs() -> Option<Vec<u8>> {
         &mut sbuf,
         &mut rbuf,
         300,
-    )
-    .ok()?
-    else {
-        close_dir(vfs_tid, etc);
-        close_dir(vfs_tid, root);
-        return None;
+    ) {
+        Ok(wire::ipc::VfsResponse::DirHandle(cellos)) => cellos,
+        _ => {
+            close_dir(vfs_tid, etc);
+            close_dir(vfs_tid, root);
+            return None;
+        }
     };
 
     let data = match ostd::ipc::service_call_typed_bounded(
@@ -1460,6 +1462,21 @@ impl GuestBridgeGate {
                             }
                         }
 
+                        if chunk.data.len() > wire::c2c_guest_bridge::C2CB_MAX_PAYLOAD_LEN {
+                            self.teardown_and_remove_bulk(req_id, gen);
+                            return C2cbFrame::new(
+                                C2cbKind::BulkAbort,
+                                C2CB_FLAG_UPGRADED,
+                                req_id,
+                                sid,
+                                eid,
+                                0,
+                                0,
+                                Vec::new(),
+                            )
+                            .ok();
+                        }
+
                         let mut flags = C2CB_FLAG_UPGRADED;
                         if chunk.fin {
                             flags |= C2CB_FLAG_FIN_TX;
@@ -1678,10 +1695,15 @@ pub const fn is_slot_expired(submitted_at_ticks: u64, deadline_ms: u32, now_tick
     now_ticks.wrapping_sub(submitted_at_ticks) >= deadline_ms_to_ticks(deadline_ms)
 }
 
+/// Maximum host console log lines emitted for Layer-1 `gate-deny` refusals
+/// (prevents a hostile guest from flooding host logs under `Mutex<Machine>`).
+const MAX_GATE_DENY_LOGS: u16 = 32;
+
 /// BSP-owned non-blocking runtime held **outside `Mutex<Machine>`**.
 pub struct GuestBridgeRuntime {
     gate: GuestBridgeGate,
     inflight: [Option<InflightSlot>; MAX_BRIDGE_INFLIGHT],
+    gate_deny_logs: u16,
 }
 
 impl GuestBridgeRuntime {
@@ -1693,11 +1715,12 @@ impl GuestBridgeRuntime {
         Self {
             gate: GuestBridgeGate::new(policy),
             inflight: [const { None }; MAX_BRIDGE_INFLIGHT],
+            gate_deny_logs: 0,
         }
     }
 
     pub fn has_inflight(&self) -> bool {
-        self.inflight.iter().any(Option::is_some)
+        self.inflight.iter().any(Option::is_some) || !self.gate.deferred_teardowns.is_empty()
     }
 
     /// Handle VirtIO Slot-7 reset (`Status = 0`): cancel all in-flight guest requests,
@@ -1819,12 +1842,18 @@ impl GuestBridgeRuntime {
 
         let frames = port.drain_inbound(16);
         let mut to_submit: Vec<(ApprovedSubmission, Option<u64>)> = Vec::new();
-        let mut free_inflight = self.inflight.iter().filter(|s| s.is_none()).count();
+        let mut free_inflight = self
+            .inflight
+            .iter()
+            .filter(|s| s.is_none())
+            .count()
+            .saturating_sub(self.gate.deferred_teardowns.len());
 
         for frame in frames {
             match self.gate.authorize_inbound(&frame) {
                 GateDecision::ConsumedNoIpc => {}
                 GateDecision::AbortBulk => {
+                    free_inflight = free_inflight.saturating_sub(1);
                     if let Ok(abort_f) = C2cbFrame::new(
                         C2cbKind::BulkAbort,
                         C2CB_FLAG_UPGRADED,
@@ -1839,10 +1868,13 @@ impl GuestBridgeRuntime {
                     }
                 }
                 GateDecision::Refuse { send_reply } => {
-                    ostd::io::print_fmt(format_args!(
-                        "[hv-c2c] gate-deny sid={} eid={}\n",
-                        frame.header.service_id, frame.header.export_id
-                    ));
+                    if self.gate_deny_logs < MAX_GATE_DENY_LOGS {
+                        self.gate_deny_logs = self.gate_deny_logs.saturating_add(1);
+                        ostd::io::print_fmt(format_args!(
+                            "[hv-c2c] gate-deny sid={} eid={}\n",
+                            frame.header.service_id, frame.header.export_id
+                        ));
+                    }
                     if send_reply {
                         if let Ok(refused) = C2cbFrame::new(
                             C2cbKind::ReplyRefused,
@@ -2037,6 +2069,31 @@ impl GuestBridgeRuntime {
         all_submissions.extend(to_submit);
 
         for (sub, rx_tok) in all_submissions {
+            // Reserve a free inflight slot BEFORE invoking `submit_raw_bound` so we never
+            // submit live kernel IPC and then drop `PendingRawCall` or leak stream/bulk slots!
+            let Some(free_idx) = self.inflight.iter().position(Option::is_none) else {
+                if rx_tok.is_none()
+                    && matches!(
+                        sub.kind,
+                        SubmissionKind::StreamCancel | SubmissionKind::BulkAbort
+                    )
+                {
+                    // Re-queue deferred teardown for the next poll once an inflight slot frees.
+                    self.gate.deferred_teardowns.push(sub);
+                } else {
+                    let rep = self
+                        .gate
+                        .complete_submission(&sub, CallOutcome::Refused(Refusal::Busy));
+                    match (rx_tok, rep) {
+                        (Some(tok), Some(r)) => committed_replies.push((tok, r)),
+                        (Some(tok), None) => cancelled_tokens.push(tok),
+                        (None, Some(r)) => immediate_refusals.push(r),
+                        (None, None) => {}
+                    }
+                }
+                continue;
+            };
+
             let resolved = match sub.pinned_binding {
                 Some(b) => Some(b),
                 None => ostd::service::lookup(sub.service_id),
@@ -2057,19 +2114,15 @@ impl GuestBridgeRuntime {
             match submit_raw_bound(sub.service_id, binding, &sub.framed_ipc) {
                 Ok(pending) => {
                     self.gate.bind_submitted_provider(&sub, binding);
-                    if let Some(free_slot) = self.inflight.iter_mut().find(|s| s.is_none()) {
-                        *free_slot = Some(InflightSlot {
-                            submission: sub,
-                            rx_token: rx_tok,
-                            pending,
-                            submitted_at_ticks: now_ticks,
-                            teardown_after_open: false,
-                            teardown_binding: None,
-                            teardown_digest8: 0,
-                        });
-                    } else if let Some(tok) = rx_tok {
-                        cancelled_tokens.push(tok);
-                    }
+                    self.inflight[free_idx] = Some(InflightSlot {
+                        submission: sub,
+                        rx_token: rx_tok,
+                        pending,
+                        submitted_at_ticks: now_ticks,
+                        teardown_after_open: false,
+                        teardown_binding: None,
+                        teardown_digest8: 0,
+                    });
                 }
                 Err(refusal) => {
                     let rep = self
