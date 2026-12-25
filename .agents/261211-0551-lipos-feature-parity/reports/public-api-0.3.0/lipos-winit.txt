@@ -1,0 +1,11 @@
+pub mod lipos_winit
+#[non_exhaustive] pub enum lipos_winit::Error
+pub lipos_winit::Error::EventLoop(alloc::string::String)
+pub lipos_winit::Error::Present(alloc::string::String)
+pub lipos_winit::Error::Surface(alloc::string::String)
+pub lipos_winit::Error::Window(alloc::string::String)
+impl core::error::Error for lipos_winit::Error
+impl core::fmt::Display for lipos_winit::Error
+pub fn lipos_winit::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub fn lipos_winit::run<F, N>(&str, (u32, u32), F) -> core::result::Result<(), lipos_winit::Error> where F: core::ops::function::FnOnce() -> N + 'static, N: lipos::node::IntoNode
+pub fn lipos_winit::run_app<F>(&str, (u32, u32), F) -> core::result::Result<(), lipos_winit::Error> where F: core::ops::function::FnOnce(alloc::boxed::Box<dyn lipos::renderer::Renderer>, f32) -> lipos::app_runner::App + 'static

@@ -1,0 +1,69 @@
+pub mod lipos_raster
+pub mod lipos_raster::font8x8
+pub static lipos_raster::font8x8::FONT8X8: [[u8; 8]; 95]
+pub fn lipos_raster::font8x8::draw_text(&mut [u8], usize, i32, i32, &str, u32)
+pub mod lipos_raster::icons
+#[repr(u8)] pub enum lipos_raster::icons::LineIcon
+pub lipos_raster::icons::LineIcon::Appearance
+pub lipos_raster::icons::LineIcon::Application
+pub lipos_raster::icons::LineIcon::Blocks
+pub lipos_raster::icons::LineIcon::Code
+pub lipos_raster::icons::LineIcon::Counter
+pub lipos_raster::icons::LineIcon::Dashboard
+pub lipos_raster::icons::LineIcon::Document
+pub lipos_raster::icons::LineIcon::Folder
+pub lipos_raster::icons::LineIcon::Globe
+pub lipos_raster::icons::LineIcon::Image
+pub lipos_raster::icons::LineIcon::Pulse
+pub lipos_raster::icons::LineIcon::Search
+pub lipos_raster::icons::LineIcon::Terminal
+impl lipos_raster::icons::LineIcon
+pub const lipos_raster::icons::LineIcon::ALL: [Self; 13]
+pub fn lipos_raster::icons::LineIcon::from_u8(u8) -> core::option::Option<Self>
+pub const lipos_raster::icons::ICON_SIZE: u32
+pub fn lipos_raster::icons::paint_icon(&mut lipos_raster::Canvas<'_>, lipos_raster::icons::LineIcon, i32, i32, lipos_raster::Bgra)
+pub struct lipos_raster::Canvas<'a>
+impl lipos_raster::Canvas<'_>
+pub fn lipos_raster::Canvas<'_>::drop_shadow(&mut self, &[lipos_raster::RoundRect], &lipos_raster::Shadow)
+impl<'a> lipos_raster::Canvas<'a>
+pub fn lipos_raster::Canvas<'a>::clip_to(self, i32, i32, u32, u32) -> Self
+pub fn lipos_raster::Canvas<'a>::fill_rect(&mut self, i32, i32, u32, u32, lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::fill_round(&mut self, &lipos_raster::RoundRect, lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::fill_round_with(&mut self, &lipos_raster::RoundRect, impl core::ops::function::FnMut(i64, i64) -> lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::hline(&mut self, i32, i32, u32, lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::line(&mut self, i32, i32, i32, i32, lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::new(&'a mut [u8], u32, u32, usize) -> Self
+pub fn lipos_raster::Canvas<'a>::stroke_rect(&mut self, i32, i32, u32, u32, lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::stroke_round(&mut self, &lipos_raster::RoundRect, lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::stroke_round_with(&mut self, &lipos_raster::RoundRect, u32, impl core::ops::function::FnMut(i64, i64) -> lipos_raster::Bgra)
+pub fn lipos_raster::Canvas<'a>::vline(&mut self, i32, i32, u32, lipos_raster::Bgra)
+pub struct lipos_raster::Radii
+pub lipos_raster::Radii::bottom_left: u32
+pub lipos_raster::Radii::bottom_right: u32
+pub lipos_raster::Radii::top_left: u32
+pub lipos_raster::Radii::top_right: u32
+impl lipos_raster::Radii
+pub const fn lipos_raster::Radii::all(u32) -> Self
+pub struct lipos_raster::RoundRect
+pub lipos_raster::RoundRect::h: u32
+pub lipos_raster::RoundRect::radii: lipos_raster::Radii
+pub lipos_raster::RoundRect::w: u32
+pub lipos_raster::RoundRect::x: i32
+pub lipos_raster::RoundRect::y: i32
+impl lipos_raster::RoundRect
+pub fn lipos_raster::RoundRect::inset(&self, u32) -> core::option::Option<Self>
+pub fn lipos_raster::RoundRect::insets(&self, u32) -> (u32, u32)
+pub const fn lipos_raster::RoundRect::new(i32, i32, u32, u32, lipos_raster::Radii) -> Self
+pub fn lipos_raster::RoundRect::outline(&self, u32) -> ((u32, u32), (u32, u32))
+pub struct lipos_raster::Shadow
+pub lipos_raster::Shadow::color: lipos_raster::Bgra
+pub lipos_raster::Shadow::offset_x: i32
+pub lipos_raster::Shadow::offset_y: i32
+pub lipos_raster::Shadow::opacity: u8
+pub lipos_raster::Shadow::spread: u32
+pub const lipos_raster::CONTROL_RADIUS: u32
+pub const lipos_raster::MAX_SPREAD: u32
+pub const lipos_raster::PANEL_RADIUS: u32
+pub fn lipos_raster::clip_segment((i64, i64), (i64, i64), (i64, i64), (i64, i64)) -> core::option::Option<((i64, i64), (i64, i64))>
+pub const fn lipos_raster::corner_inset(u32, u32) -> u32
+pub type lipos_raster::Bgra = [u8; 4]

@@ -1,0 +1,89 @@
+pub mod lipos_text
+pub mod lipos_text::font_atlas
+pub struct lipos_text::font_atlas::GlyphAtlas
+impl lipos_text::font_atlas::GlyphAtlas
+pub fn lipos_text::font_atlas::GlyphAtlas::advance(&self, char, f32) -> f32
+pub fn lipos_text::font_atlas::GlyphAtlas::ascender(&self, f32) -> f32
+pub fn lipos_text::font_atlas::GlyphAtlas::from_static(&'static [u8]) -> core::option::Option<Self>
+pub fn lipos_text::font_atlas::GlyphAtlas::glyph_advance(&self, u16, f32) -> f32
+pub fn lipos_text::font_atlas::GlyphAtlas::glyph_id(&self, char) -> u16
+pub fn lipos_text::font_atlas::GlyphAtlas::glyph_kerning(&self, u16, u16, f32) -> f32
+pub fn lipos_text::font_atlas::GlyphAtlas::kerning(&self, char, char, f32) -> f32
+pub fn lipos_text::font_atlas::GlyphAtlas::line_height(&self, f32) -> f32
+pub fn lipos_text::font_atlas::GlyphAtlas::measure(&self, &str, f32) -> f32
+pub fn lipos_text::font_atlas::GlyphAtlas::new(&[u8]) -> core::option::Option<Self>
+pub fn lipos_text::font_atlas::GlyphAtlas::rasterize(&mut self, char, f32) -> (lipos_text::font_atlas::GlyphMetrics, &[u8])
+pub fn lipos_text::font_atlas::GlyphAtlas::rasterize_glyph(&mut self, u16, f32) -> (lipos_text::font_atlas::GlyphMetrics, &[u8])
+pub struct lipos_text::font_atlas::GlyphMetrics
+pub lipos_text::font_atlas::GlyphMetrics::advance_width: f32
+pub lipos_text::font_atlas::GlyphMetrics::height: usize
+pub lipos_text::font_atlas::GlyphMetrics::width: usize
+pub lipos_text::font_atlas::GlyphMetrics::xmin: i32
+pub lipos_text::font_atlas::GlyphMetrics::ymin: i32
+pub const lipos_text::font_atlas::MAX_FONT_PX: f32
+pub fn lipos_text::font_atlas::supported_size(f32) -> bool
+pub mod lipos_text::fonts
+pub struct lipos_text::fonts::FontId(pub u16)
+impl lipos_text::fonts::FontId
+pub const lipos_text::fonts::FontId::MONO: Self
+pub const lipos_text::fonts::FontId::MONO_BOLD: Self
+pub const lipos_text::fonts::FontId::UI: Self
+pub const lipos_text::fonts::FontId::UI_ITALIC: Self
+pub const lipos_text::fonts::FontId::UI_SEMIBOLD: Self
+pub const lipos_text::fonts::FontId::UI_SEMIBOLD_ITALIC: Self
+pub struct lipos_text::fonts::Fonts
+impl lipos_text::fonts::Fonts
+pub fn lipos_text::fonts::Fonts::add_fallback(&mut self, lipos_text::fonts::FontId)
+pub fn lipos_text::fonts::Fonts::ascent(&self, lipos_text::fonts::FontId, f32) -> f32
+pub fn lipos_text::fonts::Fonts::by_name(&self, &str) -> core::option::Option<lipos_text::fonts::FontId>
+pub fn lipos_text::fonts::Fonts::line_height(&self, lipos_text::fonts::FontId, f32) -> f32
+pub fn lipos_text::fonts::Fonts::measure(&self, &str, lipos_text::fonts::FontId, f32) -> f32
+pub fn lipos_text::fonts::Fonts::new() -> Self
+pub fn lipos_text::fonts::Fonts::register(&mut self, &str, &[u8]) -> core::option::Option<lipos_text::fonts::FontId>
+pub fn lipos_text::fonts::Fonts::register_static(&mut self, &str, &'static [u8]) -> core::option::Option<lipos_text::fonts::FontId>
+impl lipos_text::fonts::Fonts
+pub fn lipos_text::fonts::Fonts::draw_run(&self, &mut [u8], (u32, u32, usize), (f32, f32), &lipos_text::run::TextRun, [u8; 4], (i32, i32, i32, i32))
+pub fn lipos_text::fonts::Fonts::shape(&self, &str, lipos_text::fonts::FontId, f32) -> lipos_text::run::TextRun
+pub fn lipos_text::fonts::Fonts::shape_spaced(&self, &str, lipos_text::fonts::FontId, f32, f32) -> lipos_text::run::TextRun
+impl lipos_text::fonts::Fonts
+pub fn lipos_text::fonts::Fonts::layout(&self, &str, &lipos_text::layout::LayoutOptions) -> lipos_text::layout::TextLayout
+impl core::default::Default for lipos_text::fonts::Fonts
+pub fn lipos_text::fonts::Fonts::default() -> Self
+pub mod lipos_text::layout
+pub struct lipos_text::layout::LayoutOptions
+pub lipos_text::layout::LayoutOptions::elide: bool
+pub lipos_text::layout::LayoutOptions::font: lipos_text::fonts::FontId
+pub lipos_text::layout::LayoutOptions::letter_spacing: f32
+pub lipos_text::layout::LayoutOptions::max_width: f32
+pub lipos_text::layout::LayoutOptions::px: f32
+pub lipos_text::layout::LayoutOptions::wrap: bool
+impl lipos_text::layout::LayoutOptions
+pub fn lipos_text::layout::LayoutOptions::new(lipos_text::fonts::FontId, f32) -> Self
+pub struct lipos_text::layout::Line
+pub lipos_text::layout::Line::range: core::ops::range::Range<usize>
+pub lipos_text::layout::Line::run: lipos_text::run::TextRun
+pub struct lipos_text::layout::TextLayout
+pub lipos_text::layout::TextLayout::height: f32
+pub lipos_text::layout::TextLayout::line_height: f32
+pub lipos_text::layout::TextLayout::lines: alloc::vec::Vec<lipos_text::layout::Line>
+pub lipos_text::layout::TextLayout::width: f32
+pub const lipos_text::layout::ELLIPSIS: &str
+pub mod lipos_text::run
+pub struct lipos_text::run::ShapedGlyph
+pub lipos_text::run::ShapedGlyph::cluster: u32
+pub lipos_text::run::ShapedGlyph::font: lipos_text::fonts::FontId
+pub lipos_text::run::ShapedGlyph::glyph: u16
+pub lipos_text::run::ShapedGlyph::x: f32
+pub lipos_text::run::ShapedGlyph::y: f32
+pub struct lipos_text::run::TextRun
+pub lipos_text::run::TextRun::ascent: f32
+pub lipos_text::run::TextRun::glyphs: alloc::vec::Vec<lipos_text::run::ShapedGlyph>
+pub lipos_text::run::TextRun::level: u8
+pub lipos_text::run::TextRun::line_height: f32
+pub lipos_text::run::TextRun::px: f32
+pub lipos_text::run::TextRun::width: f32
+impl lipos_text::run::TextRun
+pub fn lipos_text::run::TextRun::boundaries(&self, usize, &mut alloc::vec::Vec<(usize, f32)>)
+pub mod lipos_text::typography
+pub use lipos_text::typography::is_combining_mark
+pub fn lipos_text::typography::normalized_chars(&str) -> impl core::iter::traits::iterator::Iterator<Item = char> + '_

@@ -1,0 +1,2 @@
+pub mod lipos_macros
+pub proc macro lipos_macros::lps!()

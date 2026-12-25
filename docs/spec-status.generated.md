@@ -259,29 +259,29 @@ Plans linked from `.agents/plan-portfolio.md`, `README.md`, `docs/README.md` wit
 - `docs/specs/17-ipc-wire-contract.md:20` — 1. Scope & model
 - `docs/specs/17-ipc-wire-contract.md:63` — 2. The recv-mask rule (most important)
 - `docs/specs/17-ipc-wire-contract.md:110` — 3. Byte-0 discriminant registry
-- `docs/specs/17-ipc-wire-contract.md:156` — 4. Framing
-- `docs/specs/17-ipc-wire-contract.md:174` — 5. Buffer sizes
-- `docs/specs/17-ipc-wire-contract.md:194` — 6. Blocking discipline & the input queue
-- `docs/specs/17-ipc-wire-contract.md:224` — 7. Fail loud, never silent
-- `docs/specs/17-ipc-wire-contract.md:243` — 8. Case studies (the evidence this spec is built on)
-- `docs/specs/17-ipc-wire-contract.md:267` — 9. Compliance checklist & amendments
-- `docs/specs/17-ipc-wire-contract.md:443` — 10. Readiness notifications (G4 P2.5) — Draft / reserved-but-unbuilt
-- `docs/specs/17-ipc-wire-contract.md:452` — 10.1 `NET_READY` frame
-- `docs/specs/17-ipc-wire-contract.md:467` — 10.2 Collision-safety invariants (normative)
-- `docs/specs/17-ipc-wire-contract.md:483` — 10.3 Interest registration
-- `docs/specs/17-ipc-wire-contract.md:497` — 10.4 Edge semantics + delivery
-- `docs/specs/17-ipc-wire-contract.md:509` — 10.5 `REACTOR_WAKE` + the kernel same-cell fallback
-- `docs/specs/17-ipc-wire-contract.md:528` — 10.6 One recv consumer per tid + demux
-- `docs/specs/17-ipc-wire-contract.md:548` — 10.7 Handle namespace (frozen)
-- `docs/specs/17-ipc-wire-contract.md:558` — 11. Caller attestation — Ratified 2026-07-30
-- `docs/specs/17-ipc-wire-contract.md:563` — 11.1 The problem
-- `docs/specs/17-ipc-wire-contract.md:581` — 11.2 The mechanism
-- `docs/specs/17-ipc-wire-contract.md:598` — 11.3 Normative rules
-- `docs/specs/17-ipc-wire-contract.md:624` — 11.4 Direct (non-`ecall`) service calls
-- `docs/specs/17-ipc-wire-contract.md:646` — 12. Addendum: Tier 2 Native Domain IPC & Boundary Contracts
-- `docs/specs/17-ipc-wire-contract.md:650` — 12.1 Copied IPC across Domain Boundaries
-- `docs/specs/17-ipc-wire-contract.md:660` — 12.2 Inter-Domain Zero-Copy Grants
-- `docs/specs/17-ipc-wire-contract.md:667` — 12.3 Private-root grant lifecycle — Ratified 2026-09-28
+- `docs/specs/17-ipc-wire-contract.md:157` — 4. Framing
+- `docs/specs/17-ipc-wire-contract.md:175` — 5. Buffer sizes
+- `docs/specs/17-ipc-wire-contract.md:195` — 6. Blocking discipline & the input queue
+- `docs/specs/17-ipc-wire-contract.md:225` — 7. Fail loud, never silent
+- `docs/specs/17-ipc-wire-contract.md:244` — 8. Case studies (the evidence this spec is built on)
+- `docs/specs/17-ipc-wire-contract.md:268` — 9. Compliance checklist & amendments
+- `docs/specs/17-ipc-wire-contract.md:453` — 10. Readiness notifications (G4 P2.5) — Draft / reserved-but-unbuilt
+- `docs/specs/17-ipc-wire-contract.md:462` — 10.1 `NET_READY` frame
+- `docs/specs/17-ipc-wire-contract.md:477` — 10.2 Collision-safety invariants (normative)
+- `docs/specs/17-ipc-wire-contract.md:493` — 10.3 Interest registration
+- `docs/specs/17-ipc-wire-contract.md:507` — 10.4 Edge semantics + delivery
+- `docs/specs/17-ipc-wire-contract.md:519` — 10.5 `REACTOR_WAKE` + the kernel same-cell fallback
+- `docs/specs/17-ipc-wire-contract.md:538` — 10.6 One recv consumer per tid + demux
+- `docs/specs/17-ipc-wire-contract.md:558` — 10.7 Handle namespace (frozen)
+- `docs/specs/17-ipc-wire-contract.md:568` — 11. Caller attestation — Ratified 2026-07-30
+- `docs/specs/17-ipc-wire-contract.md:573` — 11.1 The problem
+- `docs/specs/17-ipc-wire-contract.md:591` — 11.2 The mechanism
+- `docs/specs/17-ipc-wire-contract.md:608` — 11.3 Normative rules
+- `docs/specs/17-ipc-wire-contract.md:634` — 11.4 Direct (non-`ecall`) service calls
+- `docs/specs/17-ipc-wire-contract.md:656` — 12. Addendum: Tier 2 Native Domain IPC & Boundary Contracts
+- `docs/specs/17-ipc-wire-contract.md:660` — 12.1 Copied IPC across Domain Boundaries
+- `docs/specs/17-ipc-wire-contract.md:670` — 12.2 Inter-Domain Zero-Copy Grants
+- `docs/specs/17-ipc-wire-contract.md:677` — 12.3 Private-root grant lifecycle — Ratified 2026-09-28
 - `docs/specs/18-cell-trust-tiers.md:12` — 1. Context
 - `docs/specs/18-cell-trust-tiers.md:36` — 2. Decision
 - `docs/specs/18-cell-trust-tiers.md:98` — 2.1 Tier 1 admission — `cellos-sign`
