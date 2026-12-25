@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_URI_HOST_LEN","MAX_URI_IDENT_LEN"],"enum":["C2cUri","C2cUriError"],"fn":["is_valid_c2c_ident","is_valid_principal_label","validate_host","validate_method_name"]};

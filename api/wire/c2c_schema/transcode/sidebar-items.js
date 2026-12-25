@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_DYNAMIC_ARRAY_LEN","MAX_DYNAMIC_DEPTH"],"enum":["C2cDynamicValue","DynamicStreamReply","DynamicStreamTail","DynamicWireReply","TranscodeError"],"fn":["decode_fields_cursor","decode_fields_postcard","decode_stream_wire_reply","decode_unary_wire_reply","encode_fields_postcard"]};

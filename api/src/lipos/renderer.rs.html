@@ -122,7 +122,7 @@
 <a href=#122 id=122 data-nosnippet>122</a>}
 <a href=#123 id=123 data-nosnippet>123</a>
 <a href=#124 id=124 data-nosnippet>124</a><span class="doccomment">/// Convert Lipos float bounds into a clipped, outward-rounded surface rectangle.
-<a href=#125 id=125 data-nosnippet>125</a></span><span class="kw">fn </span>clipped_damage(damage: Rect, width: u32, height: u32) -&gt; <span class="prelude-ty">Option</span>&lt;PixelRect&gt; {
+<a href=#125 id=125 data-nosnippet>125</a></span><span class="kw">pub fn </span>clipped_damage(damage: Rect, width: u32, height: u32) -&gt; <span class="prelude-ty">Option</span>&lt;PixelRect&gt; {
 <a href=#126 id=126 data-nosnippet>126</a>    <span class="kw">if </span>damage.w &lt;= <span class="number">0.0
 <a href=#127 id=127 data-nosnippet>127</a>        </span>|| damage.h &lt;= <span class="number">0.0
 <a href=#128 id=128 data-nosnippet>128</a>        </span>|| !damage.x.is_finite()

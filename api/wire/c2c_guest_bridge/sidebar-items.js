@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["C2CB_FLAG_CONTINUES","C2CB_FLAG_FIN_TX","C2CB_FLAG_UPGRADED","C2CB_HEADER_LEN","C2CB_KNOWN_FLAGS","C2CB_MAGIC","C2CB_MAX_FRAME_LEN","C2CB_MAX_PAYLOAD_LEN","C2CB_VERSION"],"enum":["C2cbError","C2cbKind"],"struct":["C2cbFrame","C2cbHeader","C2cbStreamDecoder"]};

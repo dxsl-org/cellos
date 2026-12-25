@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["BOTTOM_BLOTTER_H","LEFT_TOOLS_W","RIGHT_SIDE_W","SUB_BAR_H","TOP_BAR_H"],"fn":["chip","paint_bottom_blotter","paint_left_tools","paint_order_ticket","paint_right_sidebar","paint_sub_bar","paint_terminal","paint_top_bar"]};

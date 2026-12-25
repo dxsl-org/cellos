@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["JobState"],"struct":["Job","JobView","Jobs"]};
+window.SIDEBAR_ITEMS = {"enum":["JobState","StopReason"],"struct":["Job","JobView","Jobs"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_FEE_BPS","DEFAULT_LEVERAGE","HISTORY_LIMIT","MAINTENANCE_DIVISOR","MAX_NOTIONAL_MICRO","MAX_PENDING_ORDERS","MAX_POSITIONS"],"enum":["EngineError"],"fn":["calc_pnl_micro","fee_micro","notional_micro"],"struct":["PaperEngine"]};

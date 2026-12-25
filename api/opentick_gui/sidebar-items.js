@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DISPLAY_H","DISPLAY_W","EPOCH_BASE_MS"],"fn":["build_terminal_ui","bundled_fonts","cell_main","init_custom_heap","main"],"mod":["chart","panels","state","theme_pal"],"static":["__CUSTOM_HEAP_ARENA"],"struct":["__CustomHeapArena"]};

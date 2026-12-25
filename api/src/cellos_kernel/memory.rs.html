@@ -2,36 +2,38 @@
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="attr">#[cfg(all(feature = <span class="string">"native-domains"</span>, cellos_wide))]
 <a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">pub mod </span>address_space;
-<a href=#5 id=5 data-nosnippet>5</a><span class="kw">pub mod </span>cell_quota;
-<a href=#6 id=6 data-nosnippet>6</a><span class="doccomment">/// A cell image's segment frames and VA slot, released as one operation.
-<a href=#7 id=7 data-nosnippet>7</a></span><span class="kw">pub mod </span>cell_segments;
-<a href=#8 id=8 data-nosnippet>8</a><span class="doccomment">/// Bounded deferred release of page-table frames whose tag invalidation was not
-<a href=#9 id=9 data-nosnippet>9</a>/// confirmed synchronously, plus the reaper that completes them.
-<a href=#10 id=10 data-nosnippet>10</a></span><span class="attr">#[cfg(all(feature = <span class="string">"native-domains"</span>, cellos_wide))]
-<a href=#11 id=11 data-nosnippet>11</a></span><span class="kw">pub mod </span>deferred_release;
-<a href=#12 id=12 data-nosnippet>12</a><span class="attr">#[cfg(all(feature = <span class="string">"native-domains"</span>, cellos_wide))]
-<a href=#13 id=13 data-nosnippet>13</a>#[path = <span class="string">"memory/domain-supervisor-registry.rs"</span>]
-<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>domain_supervisor_registry;
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub mod </span>frame;
-<a href=#16 id=16 data-nosnippet>16</a><span class="doccomment">/// One owner type for runs of physical frames and the release contract they
-<a href=#17 id=17 data-nosnippet>17</a>/// follow: unpublish, flush once per operation, normalise, free — or quarantine.
-<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">pub mod </span>frame_run;
-<a href=#19 id=19 data-nosnippet>19</a><span class="kw">pub mod </span>heap;
-<a href=#20 id=20 data-nosnippet>20</a><span class="doccomment">/// Permission changes on already-mapped pages (`protect_page` / `protect_range`).
-<a href=#21 id=21 data-nosnippet>21</a>/// Re-exported through `paging`; kept separate so `paging.rs` stops growing.
-<a href=#22 id=22 data-nosnippet>22</a></span><span class="kw">pub mod </span>page_protect;
-<a href=#23 id=23 data-nosnippet>23</a><span class="kw">pub mod </span>paging;
-<a href=#24 id=24 data-nosnippet>24</a><span class="doccomment">/// Regions an in-flight asynchronous operation still reads or writes, and the
-<a href=#25 id=25 data-nosnippet>25</a>/// quarantine that withholds their frames when the owner dies mid-operation.
-<a href=#26 id=26 data-nosnippet>26</a></span><span class="kw">pub mod </span>pin;
-<a href=#27 id=27 data-nosnippet>27</a><span class="doccomment">/// The one record (owner, rights, receiver, pin state, frames) behind the grant,
-<a href=#28 id=28 data-nosnippet>28</a>/// SHM and DMA export tables.
-<a href=#29 id=29 data-nosnippet>29</a></span><span class="kw">pub mod </span>region;
-<a href=#30 id=30 data-nosnippet>30</a><span class="kw">pub mod </span>rt_heap;
-<a href=#31 id=31 data-nosnippet>31</a><span class="kw">pub mod </span>stage2;
-<a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// One allocator for architectural tags (private-root ASIDs, VMIDs, SVM
-<a href=#33 id=33 data-nosnippet>33</a>/// ASIDs) with a per-owner limit.
-<a href=#34 id=34 data-nosnippet>34</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>tag_pool;
-<a href=#35 id=35 data-nosnippet>35</a><span class="doccomment">/// Completion boundary for changed translations before execution or memory reuse.
-<a href=#36 id=36 data-nosnippet>36</a></span><span class="kw">pub mod </span>tlb_shootdown;
+<a href=#5 id=5 data-nosnippet>5</a><span class="attr">#[cfg(all(feature = <span class="string">"native-domains"</span>, cellos_wide))]
+<a href=#6 id=6 data-nosnippet>6</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>anon_extent;
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">pub mod </span>cell_quota;
+<a href=#8 id=8 data-nosnippet>8</a><span class="doccomment">/// A cell image's segment frames and VA slot, released as one operation.
+<a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">pub mod </span>cell_segments;
+<a href=#10 id=10 data-nosnippet>10</a><span class="doccomment">/// Bounded deferred release of page-table frames whose tag invalidation was not
+<a href=#11 id=11 data-nosnippet>11</a>/// confirmed synchronously, plus the reaper that completes them.
+<a href=#12 id=12 data-nosnippet>12</a></span><span class="attr">#[cfg(all(feature = <span class="string">"native-domains"</span>, cellos_wide))]
+<a href=#13 id=13 data-nosnippet>13</a></span><span class="kw">pub mod </span>deferred_release;
+<a href=#14 id=14 data-nosnippet>14</a><span class="attr">#[cfg(all(feature = <span class="string">"native-domains"</span>, cellos_wide))]
+<a href=#15 id=15 data-nosnippet>15</a>#[path = <span class="string">"memory/domain-supervisor-registry.rs"</span>]
+<a href=#16 id=16 data-nosnippet>16</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>domain_supervisor_registry;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">pub mod </span>frame;
+<a href=#18 id=18 data-nosnippet>18</a><span class="doccomment">/// One owner type for runs of physical frames and the release contract they
+<a href=#19 id=19 data-nosnippet>19</a>/// follow: unpublish, flush once per operation, normalise, free — or quarantine.
+<a href=#20 id=20 data-nosnippet>20</a></span><span class="kw">pub mod </span>frame_run;
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">pub mod </span>heap;
+<a href=#22 id=22 data-nosnippet>22</a><span class="doccomment">/// Permission changes on already-mapped pages (`protect_page` / `protect_range`).
+<a href=#23 id=23 data-nosnippet>23</a>/// Re-exported through `paging`; kept separate so `paging.rs` stops growing.
+<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">pub mod </span>page_protect;
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">pub mod </span>paging;
+<a href=#26 id=26 data-nosnippet>26</a><span class="doccomment">/// Regions an in-flight asynchronous operation still reads or writes, and the
+<a href=#27 id=27 data-nosnippet>27</a>/// quarantine that withholds their frames when the owner dies mid-operation.
+<a href=#28 id=28 data-nosnippet>28</a></span><span class="kw">pub mod </span>pin;
+<a href=#29 id=29 data-nosnippet>29</a><span class="doccomment">/// The one record (owner, rights, receiver, pin state, frames) behind the grant,
+<a href=#30 id=30 data-nosnippet>30</a>/// SHM and DMA export tables.
+<a href=#31 id=31 data-nosnippet>31</a></span><span class="kw">pub mod </span>region;
+<a href=#32 id=32 data-nosnippet>32</a><span class="kw">pub mod </span>rt_heap;
+<a href=#33 id=33 data-nosnippet>33</a><span class="kw">pub mod </span>stage2;
+<a href=#34 id=34 data-nosnippet>34</a><span class="doccomment">/// One allocator for architectural tags (private-root ASIDs, VMIDs, SVM
+<a href=#35 id=35 data-nosnippet>35</a>/// ASIDs) with a per-owner limit.
+<a href=#36 id=36 data-nosnippet>36</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>tag_pool;
+<a href=#37 id=37 data-nosnippet>37</a><span class="doccomment">/// Completion boundary for changed translations before execution or memory reuse.
+<a href=#38 id=38 data-nosnippet>38</a></span><span class="kw">pub mod </span>tlb_shootdown;
 </code></pre></div></section></main></body></html>

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["INITIAL_EQUITY_MICRO","PRICE_SCALE"],"enum":["CloseReason","OrderKind","OrderStatus","Side","Timeframe"],"fn":["clamp_non_negative","opentick_clamp_non_negative_v4"],"struct":["AccountSnapshot","Candle","ClosedPosition","Fill","Instrument","Order","Position"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PathOutcome"],"fn":["apply_tree_merge","check_worktree_safety","diff_hunks","hunks_overlap","is_regular","merge3_text","merge_base","merge_snaps","push_conflict","push_lines","reconstruct_region","report_conflicts","resolve_regular_mode","split_lines"],"struct":["Hunk","MergeText","TreeMerge"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["cmd_git","why"],"struct":["VfsHost"]};
+window.SIDEBAR_ITEMS = {"fn":["cmd_git","why"],"mod":["net_child"],"struct":["VfsHost"]};

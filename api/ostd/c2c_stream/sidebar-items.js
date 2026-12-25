@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_STREAM_LEASE_TICKS","MAX_STREAMS_PER_CALLER","MAX_STREAMS_PER_SERVICE","STREAM_CANCEL_DROP_TICKS"],"fn":["watch_c2c_stateful_request"],"struct":["BoundedStreamTable","C2cStreamReader"],"type":["StreamOpenOutcome"]};

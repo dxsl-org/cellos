@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["coerce_cli_token","dynamic_fields_to_record","dynamic_to_value","parse_cli_arguments","sanitize_terminal_text","validate_and_sanitize_remote_row","value_to_dynamic"]};

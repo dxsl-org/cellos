@@ -62,7 +62,7 @@
 <a href=#62 id=62 data-nosnippet>62</a>
 <a href=#63 id=63 data-nosnippet>63</a>    <span class="doccomment">/// The halving of `bitmap` to draw it `w` × `h` pixels from; `None`: the
 <a href=#64 id=64 data-nosnippet>64</a>    /// bitmap itself (drawn at more than half its size).
-<a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>level(<span class="kw-2">&amp;mut </span><span class="self">self</span>, bitmap: <span class="kw-2">&amp;</span>Bitmap, w: u64, h: u64) -&gt; <span class="prelude-ty">Option</span>&lt;Bitmap&gt; {
+<a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">pub fn </span>level(<span class="kw-2">&amp;mut </span><span class="self">self</span>, bitmap: <span class="kw-2">&amp;</span>Bitmap, w: u64, h: u64) -&gt; <span class="prelude-ty">Option</span>&lt;Bitmap&gt; {
 <a href=#66 id=66 data-nosnippet>66</a>        <span class="kw">let </span>(bw, bh) = (u64::from(bitmap.width()), u64::from(bitmap.height()));
 <a href=#67 id=67 data-nosnippet>67</a>        <span class="kw">let </span><span class="kw-2">mut </span>depth = <span class="number">0</span>;
 <a href=#68 id=68 data-nosnippet>68</a>        <span class="kw">while </span>w &gt; <span class="number">0 </span>&amp;&amp; h &gt; <span class="number">0 </span>&amp;&amp; (bw &gt;&gt; (depth + <span class="number">1</span>)) &gt;= w &amp;&amp; (bh &gt;&gt; (depth + <span class="number">1</span>)) &gt;= h {
@@ -146,7 +146,7 @@
 <a href=#146 id=146 data-nosnippet>146</a>}
 <a href=#147 id=147 data-nosnippet>147</a>
 <a href=#148 id=148 data-nosnippet>148</a><span class="doccomment">/// `bitmap` at half its size, in a new buffer.
-<a href=#149 id=149 data-nosnippet>149</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>halve(bitmap: <span class="kw-2">&amp;</span>Bitmap) -&gt; Bitmap {
+<a href=#149 id=149 data-nosnippet>149</a></span><span class="kw">pub fn </span>halve(bitmap: <span class="kw-2">&amp;</span>Bitmap) -&gt; Bitmap {
 <a href=#150 id=150 data-nosnippet>150</a>    <span class="kw">let </span>(w, h) = half_size(bitmap);
 <a href=#151 id=151 data-nosnippet>151</a>    <span class="kw">let </span><span class="kw-2">mut </span>out =
 <a href=#152 id=152 data-nosnippet>152</a>        Bitmap::from_bgra(w, h, <span class="macro">alloc::vec!</span>[<span class="number">0</span>; w <span class="kw">as </span>usize * h <span class="kw">as </span>usize * <span class="number">4</span>]).expect(<span class="string">"sized"</span>);

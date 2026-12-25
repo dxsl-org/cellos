@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["HailyRequest","HailyResponse","ToolApprovalRequest"]};
+window.SIDEBAR_ITEMS = {"struct":["HailyRequest","HailyResponse","ToolApprovalRequest","VerifyReportDto"]};

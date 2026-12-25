@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_PATH_BYTES","SPECS_ROOT","SPEC_LOCK_PATH"],"enum":["SpecGateError"],"fn":["authorize_and_format_lock","confine_spec_file","json_escape_str","parse_pin_spec_args"],"mod":["tool_owner"]};

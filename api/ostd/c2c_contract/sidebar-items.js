@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_ONEWAY_INFLIGHT"],"enum":["CallPrincipal","CallerOrigin","ContractCallError","DispatchOutcome"],"fn":["handle_unary","map_wire_reply"],"struct":["C2c","ContractServerDispatcher","OnewayReaper","OnewayWindow","PendingContractCall","VerifiedCall"],"trait":["DescribedCellMethod","OnewaySlot"]};

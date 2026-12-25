@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_STREAM_CHUNK_WIRE_BYTES","MAX_STREAM_CREDIT","MIN_STREAM_CREDIT"],"enum":["StreamError","StreamTail"],"fn":["is_valid_stream_credit","pack_stream_batch","virtualize_stream_reply_id"],"struct":["StreamCancel","StreamChunk","StreamOpen","StreamPull"]};

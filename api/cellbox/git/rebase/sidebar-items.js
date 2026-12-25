@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["STATE_DIR"],"fn":["apply_remaining","cleanup_rebase_state","collect_linear_commits","finish_head","pop_next_todo","read_state_file","read_state_oid","rebase","rebase_abort","rebase_continue","rebase_skip","remove_tree","require_clean_worktree"]};

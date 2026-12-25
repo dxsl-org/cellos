@@ -63,7 +63,7 @@
 <a href=#63 id=63 data-nosnippet>63</a><span class="doccomment">/// The size actually used for `px`: clamped to `MAX_FONT_PX`; 0 (draws and
 <a href=#64 id=64 data-nosnippet>64</a>/// measures nothing) for a non-finite or non-positive request. Sizes come from
 <a href=#65 id=65 data-nosnippet>65</a>/// layout arithmetic and app input, so they are normalized, never asserted.
-<a href=#66 id=66 data-nosnippet>66</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>usable_px(px: f32) -&gt; f32 {
+<a href=#66 id=66 data-nosnippet>66</a></span><span class="kw">pub fn </span>usable_px(px: f32) -&gt; f32 {
 <a href=#67 id=67 data-nosnippet>67</a>    <span class="kw">if </span>px.is_finite() &amp;&amp; px &gt; <span class="number">0.0 </span>{
 <a href=#68 id=68 data-nosnippet>68</a>        px.min(MAX_FONT_PX)
 <a href=#69 id=69 data-nosnippet>69</a>    } <span class="kw">else </span>{

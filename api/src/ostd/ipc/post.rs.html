@@ -74,45 +74,58 @@
 <a href=#74 id=74 data-nosnippet>74</a>        <span class="self">self</span>.sender
 <a href=#75 id=75 data-nosnippet>75</a>    }
 <a href=#76 id=76 data-nosnippet>76</a>
-<a href=#77 id=77 data-nosnippet>77</a>    <span class="doccomment">/// Answer the request without parking.
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="doccomment">/// Whether this request arrived as an exact bounded operation (`IpcSubmit`).
 <a href=#78 id=78 data-nosnippet>78</a>    ///
-<a href=#79 id=79 data-nosnippet>79</a>    /// An exact operation is answered with `IpcReply`, which completes it
-<a href=#80 id=80 data-nosnippet>80</a>    /// whether or not the caller is receiving. A request that arrived as a raw
-<a href=#81 id=81 data-nosnippet>81</a>    /// `Send` has no operation, so its reply is [`post`]ed to the sender's
-<a href=#82 id=82 data-nosnippet>82</a>    /// mailbox for the sender's next receive.
-<a href=#83 id=83 data-nosnippet>83</a>    ///
-<a href=#84 id=84 data-nosnippet>84</a>    /// # Errors
-<a href=#85 id=85 data-nosnippet>85</a>    /// [`PostError::ReplyRefused`] when the operation no longer accepts a reply,
-<a href=#86 id=86 data-nosnippet>86</a>    /// and [`PostError::Undeliverable`] when a posted reply cannot be queued.
-<a href=#87 id=87 data-nosnippet>87</a>    </span><span class="kw">pub fn </span>reply(<span class="kw-2">&amp;</span><span class="self">self</span>, reply: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;(), PostError&gt; {
-<a href=#88 id=88 data-nosnippet>88</a>        <span class="kw">match </span><span class="self">self</span>.op {
-<a href=#89 id=89 data-nosnippet>89</a>            <span class="prelude-val">Some</span>(op) =&gt; <span class="kw">super</span>::reply(op, reply).map_err(|<span class="kw">_</span>| PostError::ReplyRefused),
-<a href=#90 id=90 data-nosnippet>90</a>            <span class="prelude-val">None </span>=&gt; post(<span class="self">self</span>.sender, reply),
-<a href=#91 id=91 data-nosnippet>91</a>        }
-<a href=#92 id=92 data-nosnippet>92</a>    }
-<a href=#93 id=93 data-nosnippet>93</a>}
-<a href=#94 id=94 data-nosnippet>94</a>
-<a href=#95 id=95 data-nosnippet>95</a><span class="doccomment">/// Answer `sender`'s request from a reply wrapper, without parking when the
-<a href=#96 id=96 data-nosnippet>96</a>/// request is the one this task received last.
-<a href=#97 id=97 data-nosnippet>97</a>///
-<a href=#98 id=98 data-nosnippet>98</a>/// Every receive replaces the kernel's record of the current request (VFS
-<a href=#99 id=99 data-nosnippet>99</a>/// keeps its outer request across masked receives), so a wrapper cannot trust
-<a href=#100 id=100 data-nosnippet>100</a>/// a token it did not capture. Without a current operation the reply is
-<a href=#101 id=101 data-nosnippet>101</a>/// [`post`]ed. With one, it goes through the kernel's reply bridge, which
-<a href=#102 id=102 data-nosnippet>102</a>/// completes the operation only when `sender` is the caller it belongs to; for
-<a href=#103 id=103 data-nosnippet>103</a>/// any other sender the bridge falls back to a raw send, which can park. A
-<a href=#104 id=104 data-nosnippet>104</a>/// handler that receives again before replying should capture [`Incoming`].
-<a href=#105 id=105 data-nosnippet>105</a>///
-<a href=#106 id=106 data-nosnippet>106</a>/// # Errors
-<a href=#107 id=107 data-nosnippet>107</a>/// [`PostError::Undeliverable`] when the bridge refuses the reply or a posted
-<a href=#108 id=108 data-nosnippet>108</a>/// reply cannot be queued.
-<a href=#109 id=109 data-nosnippet>109</a></span><span class="kw">pub fn </span>reply_to(sender: usize, reply: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;(), PostError&gt; {
-<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">if </span><span class="kw">super</span>::current().is_none() {
-<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">return </span>post(sender, reply);
-<a href=#112 id=112 data-nosnippet>112</a>    }
-<a href=#113 id=113 data-nosnippet>113</a>    <span class="kw">match </span><span class="kw">crate</span>::syscall::sys_send(sender, reply) {
-<a href=#114 id=114 data-nosnippet>114</a>        SyscallResult::Ok(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(()),
-<a href=#115 id=115 data-nosnippet>115</a>        SyscallResult::Err(<span class="kw">_</span>) =&gt; <span class="prelude-val">Err</span>(PostError::Undeliverable),
-<a href=#116 id=116 data-nosnippet>116</a>    }
-<a href=#117 id=117 data-nosnippet>117</a>}
+<a href=#79 id=79 data-nosnippet>79</a>    /// Raw `Send` / [`post`] messages carry no operation token; contracts that
+<a href=#80 id=80 data-nosnippet>80</a>    /// forbid posting replies into a caller's raw mailbox inspect this first.
+<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">pub const fn </span>has_operation(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="self">self</span>.op.is_some()
+<a href=#83 id=83 data-nosnippet>83</a>    }
+<a href=#84 id=84 data-nosnippet>84</a>
+<a href=#85 id=85 data-nosnippet>85</a>    <span class="attr">#[cfg(test)]
+<a href=#86 id=86 data-nosnippet>86</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const fn </span>for_test(sender: usize, op: <span class="prelude-ty">Option</span>&lt;IpcOpId&gt;) -&gt; <span class="self">Self </span>{
+<a href=#87 id=87 data-nosnippet>87</a>        <span class="self">Self </span>{ sender, op }
+<a href=#88 id=88 data-nosnippet>88</a>    }
+<a href=#89 id=89 data-nosnippet>89</a>
+<a href=#90 id=90 data-nosnippet>90</a>    <span class="doccomment">/// Answer the request without parking.
+<a href=#91 id=91 data-nosnippet>91</a>    ///
+<a href=#92 id=92 data-nosnippet>92</a>    /// An exact operation is answered with `IpcReply`, which completes it
+<a href=#93 id=93 data-nosnippet>93</a>    /// whether or not the caller is receiving. A request that arrived as a raw
+<a href=#94 id=94 data-nosnippet>94</a>    /// `Send` has no operation, so its reply is [`post`]ed to the sender's
+<a href=#95 id=95 data-nosnippet>95</a>    /// mailbox for the sender's next receive.
+<a href=#96 id=96 data-nosnippet>96</a>    ///
+<a href=#97 id=97 data-nosnippet>97</a>    /// # Errors
+<a href=#98 id=98 data-nosnippet>98</a>    /// [`PostError::ReplyRefused`] when the operation no longer accepts a reply,
+<a href=#99 id=99 data-nosnippet>99</a>    /// and [`PostError::Undeliverable`] when a posted reply cannot be queued.
+<a href=#100 id=100 data-nosnippet>100</a>    </span><span class="kw">pub fn </span>reply(<span class="kw-2">&amp;</span><span class="self">self</span>, reply: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;(), PostError&gt; {
+<a href=#101 id=101 data-nosnippet>101</a>        <span class="kw">match </span><span class="self">self</span>.op {
+<a href=#102 id=102 data-nosnippet>102</a>            <span class="prelude-val">Some</span>(op) =&gt; <span class="kw">super</span>::reply(op, reply).map_err(|<span class="kw">_</span>| PostError::ReplyRefused),
+<a href=#103 id=103 data-nosnippet>103</a>            <span class="prelude-val">None </span>=&gt; post(<span class="self">self</span>.sender, reply),
+<a href=#104 id=104 data-nosnippet>104</a>        }
+<a href=#105 id=105 data-nosnippet>105</a>    }
+<a href=#106 id=106 data-nosnippet>106</a>}
+<a href=#107 id=107 data-nosnippet>107</a>
+<a href=#108 id=108 data-nosnippet>108</a><span class="doccomment">/// Answer `sender`'s request from a reply wrapper, without parking when the
+<a href=#109 id=109 data-nosnippet>109</a>/// request is the one this task received last.
+<a href=#110 id=110 data-nosnippet>110</a>///
+<a href=#111 id=111 data-nosnippet>111</a>/// Every receive replaces the kernel's record of the current request (VFS
+<a href=#112 id=112 data-nosnippet>112</a>/// keeps its outer request across masked receives), so a wrapper cannot trust
+<a href=#113 id=113 data-nosnippet>113</a>/// a token it did not capture. Without a current operation the reply is
+<a href=#114 id=114 data-nosnippet>114</a>/// [`post`]ed. With one, it goes through the kernel's reply bridge, which
+<a href=#115 id=115 data-nosnippet>115</a>/// completes the operation only when `sender` is the caller it belongs to; for
+<a href=#116 id=116 data-nosnippet>116</a>/// any other sender the bridge falls back to a raw send, which can park. A
+<a href=#117 id=117 data-nosnippet>117</a>/// handler that receives again before replying should capture [`Incoming`].
+<a href=#118 id=118 data-nosnippet>118</a>///
+<a href=#119 id=119 data-nosnippet>119</a>/// # Errors
+<a href=#120 id=120 data-nosnippet>120</a>/// [`PostError::Undeliverable`] when the bridge refuses the reply or a posted
+<a href=#121 id=121 data-nosnippet>121</a>/// reply cannot be queued.
+<a href=#122 id=122 data-nosnippet>122</a></span><span class="kw">pub fn </span>reply_to(sender: usize, reply: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;(), PostError&gt; {
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">if </span><span class="kw">super</span>::current().is_none() {
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="kw">return </span>post(sender, reply);
+<a href=#125 id=125 data-nosnippet>125</a>    }
+<a href=#126 id=126 data-nosnippet>126</a>    <span class="kw">match </span><span class="kw">crate</span>::syscall::sys_send(sender, reply) {
+<a href=#127 id=127 data-nosnippet>127</a>        SyscallResult::Ok(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(()),
+<a href=#128 id=128 data-nosnippet>128</a>        SyscallResult::Err(<span class="kw">_</span>) =&gt; <span class="prelude-val">Err</span>(PostError::Undeliverable),
+<a href=#129 id=129 data-nosnippet>129</a>    }
+<a href=#130 id=130 data-nosnippet>130</a>}
 </code></pre></div></section></main></body></html>

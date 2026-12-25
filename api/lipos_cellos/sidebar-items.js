@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["appearance","chrome","design","icons","input","managed_surface","shell_theme","window_lifecycle"],"struct":["Surface","ThemePreferenceState"]};
+window.SIDEBAR_ITEMS = {"mod":["appearance","chrome","design","icons","input","managed_surface","mime_registry","shell_theme","window_lifecycle"],"struct":["Surface","ThemePreferenceState"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["CellEndpoint","EndpointError","RemoteCallError"],"struct":["LocalEndpoint","RemoteEndpoint"],"trait":["CellMethod"]};
+window.SIDEBAR_ITEMS = {"enum":["CellEndpoint","EndpointError","RemoteCallError"],"fn":["classify_against_binding","classify_submit_refusal","submit_raw_bound"],"struct":["LocalEndpoint","PendingEndpointCall","PendingRawCall","RemoteEndpoint"],"trait":["CellMethod"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["f64_abs","f64_round","f64_sqrt","f64_trunc"]};

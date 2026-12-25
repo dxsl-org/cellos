@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_UPGRADE_LEASE_TICKS","MAX_UPGRADES_PER_CALLER","MAX_UPGRADES_PER_SERVICE"],"fn":["read_bulk_from_source","read_bulk_pipe_verified"],"struct":["BoundedUpgradeTable","CallerPipeUpgrade","OutgoingWireBuffer","OwnedPipeEnd"]};

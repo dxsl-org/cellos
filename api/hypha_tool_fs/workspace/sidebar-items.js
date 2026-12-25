@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_PATH_BYTES","WORKSPACE_ROOT"],"enum":["PathRefusal"],"fn":["confine"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_PATH_BYTES","PROTECTED_SPECS_ROOT","WORKSPACE_ROOT"],"enum":["PathRefusal"],"fn":["confine","confine_for_mutation"]};

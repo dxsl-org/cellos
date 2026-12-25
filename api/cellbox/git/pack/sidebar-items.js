@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["IDX_MAGIC","IDX_MAX"],"enum":["Head"],"fn":["apply_delta","be32","varint"],"struct":["Pack"]};
+window.SIDEBAR_ITEMS = {"constant":["IDX_MAGIC","IDX_MAX","INDEX_DELTA_DEPTH","PACK_WIRE_MAX"],"enum":["Head"],"fn":["apply_delta","be32","build_idx_v2","build_pack","encode_entry_header","ingest_pack","parse_raw_entry_head","reconstruct_entry","varint"],"struct":["Pack","ScanEntry"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ANON_WINDOW_END","ANON_WINDOW_START","MAX_ANON_EXTENTS"],"enum":["AnonProt"],"struct":["AnonExtent","AnonWindow"]};

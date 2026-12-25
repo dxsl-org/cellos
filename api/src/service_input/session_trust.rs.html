@@ -161,7 +161,7 @@
 <a href=#161 id=161 data-nosnippet>161</a>        <span class="kw">return </span>Typed::Ignore;
 <a href=#162 id=162 data-nosnippet>162</a>    }
 <a href=#163 id=163 data-nosnippet>163</a>    <span class="kw">match </span>code {
-<a href=#164 id=164 data-nosnippet>164</a>        <span class="number">67 </span>| <span class="number">99 </span><span class="kw">if </span>mods &amp; modifiers::CONTROL != <span class="number">0 </span>=&gt; Typed::Refuse,
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="number">67 </span>| <span class="number">99 </span>| <span class="number">90 </span>| <span class="number">122 </span><span class="kw">if </span>mods &amp; modifiers::CONTROL != <span class="number">0 </span>=&gt; Typed::Refuse,
 <a href=#165 id=165 data-nosnippet>165</a>        key_code::ENTER =&gt; Typed::Enter,
 <a href=#166 id=166 data-nosnippet>166</a>        key_code::BACKSPACE =&gt; Typed::Erase,
 <a href=#167 id=167 data-nosnippet>167</a>        key_code::ESCAPE =&gt; Typed::Refuse,
@@ -307,7 +307,7 @@
 <a href=#307 id=307 data-nosnippet>307</a>        <span class="kw">if </span>s.frozen {
 <a href=#308 id=308 data-nosnippet>308</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Status::WouldBlock);
 <a href=#309 id=309 data-nosnippet>309</a>        }
-<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">if </span>s.epoch != request.epoch {
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">if </span>s.reader_epoch != request.epoch {
 <a href=#311 id=311 data-nosnippet>311</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Status::WrongEpoch);
 <a href=#312 id=312 data-nosnippet>312</a>        }
 <a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">if </span>now_ns() &gt;= <span class="self">self</span>.challenges[n].expiry {
@@ -350,7 +350,7 @@
 <a href=#350 id=350 data-nosnippet>350</a>            .notices
 <a href=#351 id=351 data-nosnippet>351</a>            .try_reserve(<span class="number">1</span>)
 <a href=#352 id=352 data-nosnippet>352</a>            .map_err(|<span class="kw">_</span>| Status::QuotaExceeded)<span class="question-mark">?</span>;
-<a href=#353 id=353 data-nosnippet>353</a>        <span class="kw">let </span>event = <span class="self">self</span>.event(i, event_kind::TRUST_PROMPT, <span class="kw-2">&amp;</span>payload[..len])<span class="question-mark">?</span>;
+<a href=#353 id=353 data-nosnippet>353</a>        <span class="kw">let </span>event = <span class="self">self</span>.controller_event(i, event_kind::TRUST_PROMPT, <span class="kw-2">&amp;</span>payload[..len])<span class="question-mark">?</span>;
 <a href=#354 id=354 data-nosnippet>354</a>        <span class="comment">// Nothing queued before Begin reaches the child while the prompt is up: its unread
 <a href=#355 id=355 data-nosnippet>355</a>        // input is discarded and an outstanding poll is answered empty, in this same step.
 <a href=#356 id=356 data-nosnippet>356</a>        </span><span class="self">self</span>.invalidate_poll(i, Status::WouldBlock);
@@ -448,7 +448,7 @@
 <a href=#448 id=448 data-nosnippet>448</a>            .notices
 <a href=#449 id=449 data-nosnippet>449</a>            .try_reserve(<span class="number">1</span>)
 <a href=#450 id=450 data-nosnippet>450</a>            .map_err(|<span class="kw">_</span>| Status::QuotaExceeded)<span class="question-mark">?</span>;
-<a href=#451 id=451 data-nosnippet>451</a>        <span class="kw">let </span>event = <span class="self">self</span>.event(i, kind, payload)<span class="question-mark">?</span>;
+<a href=#451 id=451 data-nosnippet>451</a>        <span class="kw">let </span>event = <span class="self">self</span>.controller_event(i, kind, payload)<span class="question-mark">?</span>;
 <a href=#452 id=452 data-nosnippet>452</a>        <span class="kw">let </span>sequence = event.sequence;
 <a href=#453 id=453 data-nosnippet>453</a>        <span class="kw">let </span>s = <span class="kw-2">&amp;mut </span><span class="self">self</span>.sessions[i];
 <a href=#454 id=454 data-nosnippet>454</a>        s.sequence = sequence;

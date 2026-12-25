@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["encode_account","encode_alert","encode_candles","encode_closed","encode_dom","encode_fill","encode_indicator","encode_instrument","encode_order","encode_position","encode_snapshot","escape","micro","safe"]};
