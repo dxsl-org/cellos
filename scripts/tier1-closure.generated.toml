@@ -391,7 +391,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "aes"
-version = "0.9.3"
+version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 60
 attrs = 0
@@ -419,7 +419,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "aho-corasick"
-version = "1.1.4"
+version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 227
 attrs = 0
@@ -496,7 +496,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "bitflags"
-version = "2.13.1"
+version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 2
 attrs = 0
@@ -531,7 +531,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "bstr"
-version = "1.13.1"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 39
 attrs = 0
@@ -608,7 +608,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "clatter"
-version = "2.2.0"
+version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
@@ -811,7 +811,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "ed25519-compact"
-version = "2.3.1"
+version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 1
 attrs = 0
@@ -993,13 +993,6 @@ attrs = 0
 
 [[thirdparty]]
 name = "hashbrown"
-version = "0.16.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 329
-attrs = 0
-
-[[thirdparty]]
-name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 454
@@ -1133,16 +1126,16 @@ attrs = 0
 
 [[thirdparty]]
 name = "log"
-version = "0.4.33"
+version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 6
 attrs = 0
 
 [[thirdparty]]
 name = "lru"
-version = "0.16.4"
+version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 82
+unsafe = 94
 attrs = 0
 
 [[thirdparty]]
@@ -1154,7 +1147,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "memchr"
-version = "2.8.3"
+version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 333
 attrs = 0
@@ -1294,14 +1287,14 @@ attrs = 0
 
 [[thirdparty]]
 name = "portable-atomic"
-version = "1.14.0"
+version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 642
+unsafe = 628
 attrs = 0
 
 [[thirdparty]]
 name = "postcard"
-version = "1.1.3"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 11
 attrs = 0
@@ -1371,14 +1364,14 @@ attrs = 0
 
 [[thirdparty]]
 name = "ratatui-core"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
 
 [[thirdparty]]
 name = "ratatui-widgets"
-version = "0.3.0"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
@@ -1392,14 +1385,14 @@ attrs = 0
 
 [[thirdparty]]
 name = "regex-automata"
-version = "0.4.16"
+version = "0.4.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 55
 attrs = 0
 
 [[thirdparty]]
 name = "regex-syntax"
-version = "0.8.11"
+version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
@@ -1462,14 +1455,14 @@ attrs = 0
 
 [[thirdparty]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 2
 attrs = 0
 
 [[thirdparty]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 2
 attrs = 0
@@ -1616,7 +1609,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "strum"
-version = "0.27.2"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
@@ -1819,7 +1812,7 @@ attrs = 0
 
 [[thirdparty]]
 name = "webpki-roots"
-version = "1.0.11"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
@@ -1868,9 +1861,9 @@ attrs = 0
 
 [[thirdparty]]
 name = "zerocopy"
-version = "0.8.55"
+version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 486
+unsafe = 538
 attrs = 0
 
 [[thirdparty]]
@@ -1882,9 +1875,9 @@ attrs = 0
 
 [[thirdparty]]
 name = "zeroize"
-version = "1.9.0"
+version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 17
+unsafe = 18
 attrs = 0
 
 [[thirdparty]]
@@ -1974,7 +1967,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
 [[proc_macro]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 
 [[proc_macro]]
@@ -1984,7 +1977,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
 [[proc_macro]]
 name = "strum_macros"
-version = "0.27.2"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 
 [[proc_macro]]
