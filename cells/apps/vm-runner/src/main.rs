@@ -9,8 +9,8 @@
 //!
 //! Enables zero-compilation app installation and launches on Intel VT-x hardware.
 
-#![no_std]
-#![cfg_attr(not(test), no_main)]
+#![cfg_attr(target_os = "none", no_std)]
+#![cfg_attr(target_os = "none", no_main)]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
@@ -21,13 +21,23 @@ use alloc::string::String;
 use ostd::io::println;
 use ostd::syscall::sys_exit;
 
+#[cfg(feature = "c2c-diag-responder")]
+mod diag_responder;
+
+#[cfg(not(feature = "c2c-diag-responder"))]
 abi::declare_manifest!(block_io = true, network = true, spawn = true);
+#[cfg(feature = "c2c-diag-responder")]
+abi::declare_manifest!(block_io = false, network = false, spawn = false);
+
 abi::declare_syscalls![
     Log,
     Send,
     SendGather,
     Recv,
+    TryRecv,
     RecvTimeout,
+    Heartbeat,
+    GetTime,
     OpenCap,
     CloseCap,
     // `ostd::args()` reads the spawner's argv out of the state stash.
@@ -80,10 +90,15 @@ fn extract_app_name(arg: &str) -> String {
 }
 
 fn cell_main() {
+    let args = ostd::args();
+    #[cfg(feature = "c2c-diag-responder")]
+    if args.iter().any(|a| a == "--serve-c2c-diag") {
+        diag_responder::serve_forever();
+    }
+
     println("[vm-runner] CellOS Universal Linux App Runner v0.1");
 
     // `ostd::args()` carries no program-name entry: the app is the first argument.
-    let args = ostd::args();
     let target_arg = match args.first() {
         Some(arg) if !arg.is_empty() => arg.as_str(),
         _ => "chrome",

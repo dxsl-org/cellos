@@ -121,6 +121,7 @@ so the allocation is **global and must not collide**. Current owners:
 | `0x12` | **Reserved:** proposed `REACTOR_WAKE` (§10.5, Draft) | same-cell thread → reactor tid | No implementation exists. Held against reuse under ADR 0001; no same-cell pending-message fallback is claimed yet |
 | `0x30`–`0x32` | legacy TLS raw ops (connect/send/recv) in the net service | client → net | Predates typed `NetRequest`; kept for `ostd::tls`. **Client→net only — the net service never emits these toward a client** (§10.2) |
 | `0xAC` | `proto::app_envelope::MAGIC` — App SDK envelope | any → `run_app!`/`app_entry!` cell | byte 1 = event type (`0x00` Message, `0xFF` Shutdown, `0xF0`/`0xF1` hotswap, `0xF2` **CapRevoked** — kernel-sent after a runtime capability revocation, payload `[0xAC, 0xF2, mask_le4]`) |
+| `0xC2` | `c2c_schema::C2C_METHOD_MAGIC` — Declarative C2C contract header (`C2cMethodHeader`, 16 B LE) | client → `ContractServerDispatcher` service | Carries `mode_flags` (`FLAG_GUEST_PROXIED = 1 << 0`), `export_id: u16`, explicit `payload_len: u16` (`<= 4048` to slice exact postcard bytes out of the zero-padded `4064 B` attested receive window), `reserved: u16 = 0`, and `schema_digest8: u64`. Disjoint from all postcard enum ranges (`0x00`–`0x35`), raw net/TLS ops (`0x30`–`0x42`), and `0xAC` |
 
 **Hazard:** the NIC Driver-Cell raw ops (`OP_TX=0`, `OP_RX=1`, `OP_GETMAC=2`)
 live in the SAME low range as postcard variant indices. They do not collide
@@ -437,6 +438,15 @@ the reason the value is safe against existing owners.
     can carry a pointer. An old `DataPtr` frame decodes to it and its fields are ignored.
   - Path reads use `ReadFileGrant` into a caller-owned grant (or the handle-addressed reads). Every
     later request and response keeps its byte (`libs/wire/src/ipc.rs` tests).
+- 2026-12-21 — **Declarative C2C contract header `0xC2` registered (plan
+  `.agents/261221-0825-varlink-inspired-c2c-evolution`, owner-approved):**
+  - Registers byte-0 `0xC2` (`wire::c2c_schema::C2C_METHOD_MAGIC`) in §3 for the 16-byte
+    little-endian `C2cMethodHeader` used by `c2c_interface!` services (`ContractServerDispatcher`).
+  - Carries explicit `payload_len: u16` (`<= 4048`) to delimit the postcard request body inside the
+    zero-padded `4064 B` attested receive window, `schema_digest8: u64` (compile-time SHA-256 prefix),
+    and `FLAG_GUEST_PROXIED` (`1 << 0`, accepted only from the live `service::HYPERVISOR` provider
+    for `guest_exportable` methods and stripping all hypervisor caller flags).
+  - Userspace `libs/wire` + `libs/ostd` only; zero `libs/abi`, `libs/types`, or `kernel` changes.
 
 ---
 

@@ -44,6 +44,9 @@ pub fn row_producer(
     latch: &Rc<InterruptLatch>,
 ) -> Option<Result<Box<dyn RowSource>, i32>> {
     let command = argv.first()?.as_str();
+    if command == "c2c" && crate::cmd_c2c::is_row_producer_invocation(argv) {
+        return Some(crate::cmd_c2c::producer_from_argv(argv, latch));
+    }
     if command == "verify" && crate::cmd_verify::is_row_producer_invocation(argv) {
         return Some(crate::cmd_verify::producer_from_argv(argv));
     }

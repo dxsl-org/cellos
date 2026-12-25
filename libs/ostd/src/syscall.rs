@@ -255,8 +255,14 @@ pub fn sys_blk_write(sector: u64, buf: &[u8; 512]) -> bool {
 }
 
 pub fn sys_log(msg: &str) -> SyscallResult {
+    #[cfg(any(target_os = "none", target_os = "cellos"))]
     unsafe {
         syscall(ViSyscall::Log, msg.as_ptr() as usize, msg.len(), 0, 0);
+        SyscallResult::Ok(0)
+    }
+    #[cfg(not(any(target_os = "none", target_os = "cellos")))]
+    {
+        let _ = msg;
         SyscallResult::Ok(0)
     }
 }

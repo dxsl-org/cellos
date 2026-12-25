@@ -26,6 +26,8 @@ use abi::hypervisor::ViVmExit;
 use alloc::vec::Vec;
 use ostd::io::println;
 use ostd::sync::Mutex;
+#[cfg(feature = "guest-c2c-bridge-dev")]
+use x86_mmio_dispatch::C2C_BRIDGE_SLOT;
 use x86_mmio_dispatch::{
     MmioDevices, MmioDevicesMut, CONSOLE_SLOT, GPU_SLOT, INPUT_SLOT, P9_SLOT, SND_SLOT,
 };
@@ -55,6 +57,10 @@ pub(super) struct Machine {
     /// BSP's thread (`run_loop_x86::serve_host`).
     pub snd: SndDev,
     pub snd_vmio: VirtioMmio,
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    pub c2c_bridge: crate::c2c_bridge_port::C2cBridgeDevice,
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    pub c2c_bridge_vmio: VirtioMmio,
     pub uart: Uart16550,
     /// The guest's ISA lines on the kernel's 8259 pair.
     pub lines: x86_irq_dispatch::IsaLines,
@@ -110,10 +116,17 @@ impl Machine {
             }
             ViVmExit::MmioWrite { ipa, size, val } => {
                 // The guest is sending or refilling its receive queue: an
-                // answer from the network is likely to follow.
-                if crate::virtio_mmio::owns(ipa) && crate::virtio_mmio::slot_and_offset(ipa).0 == 1
-                {
-                    self.eager_polls = EAGER_POLLS;
+                // answer from the network (or C2C guest bridge) is likely to follow.
+                if crate::virtio_mmio::owns(ipa) {
+                    let slot = crate::virtio_mmio::slot_and_offset(ipa).0;
+                    #[cfg(not(feature = "guest-c2c-bridge-dev"))]
+                    if slot == 1 {
+                        self.eager_polls = EAGER_POLLS;
+                    }
+                    #[cfg(feature = "guest-c2c-bridge-dev")]
+                    if slot == 1 || slot == usize::from(C2C_BRIDGE_SLOT) {
+                        self.eager_polls = EAGER_POLLS;
+                    }
                 }
                 x86_mmio_dispatch::write(
                     ipa,
@@ -135,6 +148,10 @@ impl Machine {
                         p9_mmio: &mut self.p9_vmio,
                         snd: &mut self.snd,
                         snd_mmio: &mut self.snd_vmio,
+                        #[cfg(feature = "guest-c2c-bridge-dev")]
+                        c2c_bridge: &mut self.c2c_bridge,
+                        #[cfg(feature = "guest-c2c-bridge-dev")]
+                        c2c_bridge_mmio: &mut self.c2c_bridge_vmio,
                     },
                 )
             }
@@ -156,6 +173,10 @@ impl Machine {
                         p9_mmio: &self.p9_vmio,
                         snd: &self.snd,
                         snd_mmio: &self.snd_vmio,
+                        #[cfg(feature = "guest-c2c-bridge-dev")]
+                        c2c_bridge: &self.c2c_bridge,
+                        #[cfg(feature = "guest-c2c-bridge-dev")]
+                        c2c_bridge_mmio: &self.c2c_bridge_vmio,
                     },
                 );
                 if let Some(value) = value {
@@ -195,8 +216,11 @@ impl Machine {
             &mut self.p9_vmio,
             &mut self.snd_vmio,
         );
+        #[cfg(not(feature = "guest-c2c-bridge-dev"))]
         let mut all;
+        #[cfg(not(feature = "guest-c2c-bridge-dev"))]
         let mut held;
+        #[cfg(not(feature = "guest-c2c-bridge-dev"))]
         let display: &mut [(u8, &mut VirtioMmio)] = match gpu_vmio {
             Some(gpu) => {
                 all = [
@@ -214,6 +238,36 @@ impl Machine {
                     (CONSOLE_SLOT, console),
                     (P9_SLOT, p9),
                     (SND_SLOT, snd),
+                ];
+                &mut held
+            }
+        };
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        let c2c_bridge = &mut self.c2c_bridge_vmio;
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        let mut all;
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        let mut held;
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        let display: &mut [(u8, &mut VirtioMmio)] = match gpu_vmio {
+            Some(gpu) => {
+                all = [
+                    (GPU_SLOT as u8, gpu),
+                    (INPUT_SLOT, input),
+                    (CONSOLE_SLOT, console),
+                    (P9_SLOT, p9),
+                    (SND_SLOT, snd),
+                    (C2C_BRIDGE_SLOT, c2c_bridge),
+                ];
+                &mut all
+            }
+            None => {
+                held = [
+                    (INPUT_SLOT, input),
+                    (CONSOLE_SLOT, console),
+                    (P9_SLOT, p9),
+                    (SND_SLOT, snd),
+                    (C2C_BRIDGE_SLOT, c2c_bridge),
                 ];
                 &mut held
             }

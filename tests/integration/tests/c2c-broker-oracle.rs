@@ -185,7 +185,8 @@ fn assert_runtime_wake_evidence(lines: &[&str]) {
                     "idle IPC wake result has no preceding same-cycle ARMED marker: {result_line}"
                 )
             });
-        let (_, armed_return_ticks, armed_budget, armed_proof_ceiling) = assert_armed_wait(armed_line);
+        let (_, armed_return_ticks, armed_budget, armed_proof_ceiling) =
+            assert_armed_wait(armed_line);
 
         assert!(
             has_token(result_line, "wake=recordless"),

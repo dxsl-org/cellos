@@ -21,6 +21,9 @@ pub fn cmd_help() -> ViResult<()> {
         "  Proof:   verify init|lock-spec|scan|pack-job|check|submit|inspect-reply|receipt (CellProof)",
     );
     crate::executor::shell_println(
+        "  C2C:     c2c list|info|introspect|call  (Varlink-inspired C2C introspection & typed RPC)",
+    );
+    crate::executor::shell_println(
         "  Shell:   help  man  history  echo  export  alias  unalias  jobs  source  .",
     );
     crate::executor::shell_println(

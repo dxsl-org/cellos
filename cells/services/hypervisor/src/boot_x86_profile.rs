@@ -137,14 +137,16 @@ impl GuestProfile {
             alloc::string::String::from(base)
         };
         let base = base.as_str();
-        let Some(khz) = tsc_khz() else {
-            return base.into();
-        };
         // Kernel parameters go before ` -- `; what follows it belongs to init.
         let (kernel, init) = base
             .split_once(" -- ")
             .map_or((base, None), |(k, i)| (k, Some(i)));
-        let mut line = alloc::format!("{kernel} tsc_early_khz={khz} tsc=reliable");
+        let mut line = alloc::string::String::from(kernel);
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        line.push_str(" virtio_mmio.device=512@0xd0000e00:3:7");
+        if let Some(khz) = tsc_khz() {
+            line.push_str(&alloc::format!(" tsc_early_khz={khz} tsc=reliable"));
+        }
         if let Some(init) = init {
             line.push_str(" -- ");
             line.push_str(init);

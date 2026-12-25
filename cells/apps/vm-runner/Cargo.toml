@@ -8,6 +8,10 @@ license.workspace = true
 name = "vm-runner"
 path = "src/main.rs"
 
+[features]
+default = []
+c2c-diag-responder = []
+
 [dependencies]
 ostd = { path = "../../../libs/ostd", version = "0.2.0" }
 abi  = { path = "../../../libs/abi", version = "0.1.0" }

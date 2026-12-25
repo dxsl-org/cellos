@@ -84,6 +84,7 @@ ostd::declare_custom_heap!(HEAP_ARENA_BYTES);
 
 mod arith;
 mod bgjobs;
+mod cmd_c2c;
 mod cmd_cwd;
 mod cmd_disk;
 mod cmd_files;

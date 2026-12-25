@@ -11,6 +11,10 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+pub use crate::verify_schema::{
+    C2C_DESCRIPTOR, VERIFY_SCHEMA_DIGEST, VERIFY_SCHEMA_DIGEST8, VERIFY_SERVICE_ID,
+};
+
 pub const MAGIC: [u8; 4] = *b"CPW1";
 pub const VERSION: u8 = 1;
 

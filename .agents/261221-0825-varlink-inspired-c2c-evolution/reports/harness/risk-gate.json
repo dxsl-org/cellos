@@ -1,0 +1,11 @@
+{
+  "highRisk": true,
+  "reasons": [
+    "Tier-3 VM guest-to-host AC-24 security boundary (dev-only guest-c2c-bridge-dev)",
+    "Public userspace C2C wire contracts (Spec 17 §3 byte-0 0xC2, C2CB v1, ABI boundary records §43)",
+    "CI workflow and lane manifest registration (.github/workflows/ci.yml, scripts/lanes.toml)"
+  ],
+  "autoStopRequired": false,
+  "humanApproved": true,
+  "largeDiff": true
+}

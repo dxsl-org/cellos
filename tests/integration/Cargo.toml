@@ -210,6 +210,10 @@ name = "local-service-lifecycle-x86"
 path = "tests/local-service-lifecycle-x86.rs"
 
 [[test]]
+name = "c2c-varlink-x86"
+path = "tests/c2c-varlink-x86.rs"
+
+[[test]]
 name = "desktop-x86"
 path = "tests/desktop-x86.rs"
 

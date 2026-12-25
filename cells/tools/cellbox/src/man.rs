@@ -59,6 +59,11 @@ pub const PAGES: &[Page] = &[
         "Attempts a raw sector read and reports `denied` (expected) or `ALLOWED (BUG)`.",
     ]),
     p("break", "leave the innermost loop", "break", &[]),
+    p("c2c", "introspect and call declarative Cell-to-Cell interfaces", "c2c list | c2c info URI | c2c introspect URI [--varlink] | c2c call [FLAGS] URI METHOD [KEY=VAL... | --json JSON]", &[
+        "URIs are locality-explicit: local:<service>, node:<peer>/<service>, ssh://<user>@<host>[:port]/<service>, guest:<vm>/<service>.",
+        "c2c list, info and call emit typed rows directly into Cellos pipelines (| where ... | take N).",
+        "Exit status: 0 Reply(Ok), 1 AppError, 2 usage/schema error, 75 Refused (never ran), 78 Uncertain (may have run).",
+    ]),
     p("cat", "print files", "cat [FILE...]", &[
         "Prints each FILE (or stdin, or `-`) exactly, at most 1 MiB per file.",
     ]),

@@ -539,6 +539,23 @@ capture received about 20 MiB over TLS. Hosted CI remains unobserved.
 
 ---
 
+## Dev-Only Tier-3 Varlink C2C Guest Bridge (`guest-c2c-bridge-dev`, 2026-12-21)
+
+> **Evidence ceiling:** Qualified on **x86_64 QEMU (KVM/TCG) dev-preview images only** (`scripts/x86/qemu-c2c-varlink-smoke.py`, integration target `c2c-varlink-x86`). Disabled by default in canonical/release `service-hypervisor` builds and does **not** claim physical Intel VMX/EPT hardware qualification (`CELL-CONTRACT-0024` P09/P10).
+
+Inside a Tier-3 Linux MicroVM built with `service-hypervisor/guest-c2c-bridge-dev`, Linux processes can invoke explicitly exported Cellos C2C contracts without `dbus-daemon` by speaking standard brokerless **Varlink (`UTF-8 JSON + 0x00`)** over `/run/cellos/c2c.sock` (`0600`):
+
+1. **Guest daemon (`tools/cellos-guest-bridge`):** Discovers VirtIO-MMIO Slot 7 (`0xd000_0e00`, `DISPLAY_IRQ = 3`) dynamically via `/sys/class/tty/hvc*` + `/proc/iomem` (`/dev/hvc0` on `Console`/`Fixture` profiles without Slot 2, `/dev/hvc1` on `Chrome`), switches the tty descriptor into raw 8-bit transparent mode via Linux `ioctl(TCGETS2/TCSETS2)` while keeping the fd open for the daemon's lifetime, serves `org.varlink.service.{GetInfo, GetInterfaceDescription}`, multiplexes up to 32 concurrent Unix client sockets over binary `C2CB` v1 frames (`wire::c2c_guest_bridge`, 36 B header + IEEE CRC-32), credit-paces `"more": true` streams (`credit = 4`, `StreamCancel` on early client close), and drives `"upgrade": true` raw bulk streams (`BulkChunk`, `BulkCredit`, `shutdown(SHUT_WR)` ↔ `FIN_TX`, and `BulkAbort` on client crash).
+2. **Host VMM `AC-24` gate (`cells/services/hypervisor/src/{c2c_bridge_gate,c2c_bridge_port}.rs`):** Fails closed unless `/etc/cellos/guest-c2c-bridge.cfg` (`version = 1`, Class `S` record in `docs/abi-boundary-records.md` §43) loads cleanly; **unconditionally hard-denies all system/driver services `service_id <= 31`** (and `< 0x0100`) in code regardless of policy contents; validates exact `(service_id, export_id, schema_digest8, mode, max_credit, max_deadline_ms)`; stamps `FLAG_GUEST_PROXIED` so `ContractServerDispatcher` strips VMM capability flags into `CallerOrigin::GuestBridge` (`effective_flags() == 0`) and checks `guest_exportable == true`; virtualizes stream/bulk IDs in `GuestStreamTable` (`MAX_GUEST_STREAMS = 4`, `MAX_GUEST_BULK = 2`); reserves from a static 16-frame RX ring (`< 64 KiB`) before submission; and drives 16-slot `PendingCall::{submit, try_take}` (`0`-wait) **outside `Mutex<Machine>`** on the BSP thread with `EAGER_POLLS`.
+
+```bash
+# Build isolated witness ISOs and run both the host `cellbox c2c` typed-pipeline leg
+# and the Tier-3 Linux guest Varlink + 6 AC-24 negative-control leg on QEMU x86_64:
+python3 scripts/x86/qemu-c2c-varlink-smoke.py
+```
+
+---
+
 ## When to Use Tier 3 `linux-guest`
 
 ✅ Existing Linux C/C++ code (no rewrite)

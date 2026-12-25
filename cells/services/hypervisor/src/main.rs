@@ -154,6 +154,10 @@ mod boot_info;
 mod boot_x86;
 #[cfg(target_arch = "x86_64")]
 mod boot_x86_profile;
+#[cfg(all(target_arch = "x86_64", feature = "guest-c2c-bridge-dev"))]
+mod c2c_bridge_gate;
+#[cfg(all(target_arch = "x86_64", feature = "guest-c2c-bridge-dev"))]
+mod c2c_bridge_port;
 #[cfg(target_arch = "x86_64")]
 mod client_audio;
 #[cfg(target_arch = "x86_64")]

@@ -1,0 +1,59 @@
+{
+  "decision": "PASS",
+  "verdict": "APPROVE",
+  "reviewerConversationId": "ffa25e4a-de12-4596-b88f-945058035228",
+  "criticalCount": 0,
+  "importantCount": 0,
+  "minorCount": 0,
+  "remediatedFindings": [
+    {
+      "id": "I-01",
+      "severity": "Important",
+      "status": "resolved",
+      "summary": "Keep reset-enqueued StreamCancel/FramedBulkAbort PendingRawCalls alive in GuestBridgeRuntime::inflight and drain boundedly (5 ticks = 50 ms) in teardown_on_vm_exit on VM exit."
+    },
+    {
+      "id": "I-02",
+      "severity": "Important",
+      "status": "resolved",
+      "summary": "Prevent guest_request_id aliasing on pre-handshake StreamCancel/BulkAbort via cancel_requested tombstone and deferred_teardowns cancellation once host_stream_id/host_session_id arrives."
+    },
+    {
+      "id": "I-03",
+      "severity": "Important",
+      "status": "resolved",
+      "summary": "Advance caller cursor via advance_fn on partial LocalPipe writes in BoundedUpgradeTable::pump_outgoing_turn_with so partial writes never duplicate bytes."
+    },
+    {
+      "id": "I-04",
+      "severity": "Important",
+      "status": "resolved",
+      "summary": "Scrub CELLBOX_* startup env vars on ssh launches in ExtRun::launch and fail closed to EXIT_UNCERTAIN (78) when remote CompletionV1 is absent."
+    },
+    {
+      "id": "M-01",
+      "severity": "Minor",
+      "status": "resolved",
+      "summary": "Advertise credit = 0 for guest->host upload on ProviderToCaller BulkOpen, honor credit == 0 directly in cellos-guest-bridge mux.rs, and abort on non-empty guest BulkChunk."
+    },
+    {
+      "id": "M-02",
+      "severity": "Minor",
+      "status": "resolved",
+      "summary": "Align VERIFY_CANONICAL_AST in libs/wire/src/verify_schema.rs with c2c_interface! :in(...) / :out(...) syntax."
+    },
+    {
+      "id": "M-03",
+      "severity": "Minor",
+      "status": "resolved",
+      "summary": "Align lookup_builtin_interface doc comment in libs/wire/src/c2c_schema.rs with BUILTIN_INTERFACES."
+    },
+    {
+      "id": "M-04",
+      "severity": "Minor",
+      "status": "resolved",
+      "summary": "Derive Clone, Copy on ContractServerDispatcher and reuse self.dispatcher in C2cDiagService::on_request."
+    }
+  ],
+  "timestamp": "2026-12-21T04:14:30.000Z"
+}

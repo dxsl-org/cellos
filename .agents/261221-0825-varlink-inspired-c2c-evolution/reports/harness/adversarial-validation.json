@@ -1,0 +1,20 @@
+{
+  "decision": "PASS",
+  "reviewerRole": "Independent C2C Security Reviewer",
+  "reviewerConversationId": "ffa25e4a-de12-4596-b88f-945058035228",
+  "axes": {
+    "acceptance": "PASS",
+    "securityAndContracts": "PASS",
+    "regressionAndScope": "PASS",
+    "consistencyAndHygiene": "PASS",
+    "governanceDocsAndCi": "PASS"
+  },
+  "invariantsVerified": [
+    "Zero C2C/Varlink edits in libs/abi/**, libs/types/**, and kernel/**",
+    "AC-24 hard-deny service_id <= 31 (< 0x0100), FLAG_GUEST_PROXIED stamping, GuestStreamTable ID virtualization, and 16-slot static RX reservation outside Mutex<Machine>",
+    "python3 scripts/cellos-sign --check (F5, F1 unsafe confinement, tier class, Tier-1 closure) PASS",
+    "python3 scripts/check-lanes.py and python3 scripts/check-service-wire-literals.py PASS",
+    "Live QEMU x86_64 KVM E2E smoke (host cellbox c2c leg + Tier-3 Linux guest Varlink/AC-24 leg) PASS"
+  ],
+  "timestamp": "2026-12-21T04:14:30.000Z"
+}

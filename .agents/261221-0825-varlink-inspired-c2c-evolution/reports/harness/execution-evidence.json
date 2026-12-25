@@ -1,0 +1,23 @@
+{
+  "phase": "phase-05-vmm-ac24-gate-and-x86-e2e-qualification",
+  "criteria": [
+    {
+      "criterion": "Host cellbox c2c typed pipelines (list | where, introspect --varlink, Ping, Echo, LimitExceeded RC=1, --oneway, --more | take 3 + StreamCancel, 32 KiB LocalPipe BulkRead, --stdio-rpc, node: RC=75) pass on live x86_64 QEMU kernel",
+      "command": "python3 scripts/x86/qemu-c2c-varlink-smoke.py --skip-build",
+      "evidenceRef": "C2C_VARLINK_HOST_CELLBOX_LEG=PASS in build/x86-c2c-varlink/host-leg.log",
+      "pass": true
+    },
+    {
+      "criterion": "Tier-3 Linux guest raw /dev/hvc0 AC-24 negative controls 1..=6 (VFS=1/KMS=13 hard-deny, unlisted HostOnlyProbe, forged StreamPull ID, mismatched schema_digest8, bad CRC32 drop & recovery, and 24-frame undrained receiveq flood bounded <= 16 without vCPU/timer hang)",
+      "command": "cargo test --manifest-path tests/integration/Cargo.toml --target x86_64-unknown-linux-gnu --test c2c-varlink-x86 -- --nocapture",
+      "evidenceRef": "AC24_NEG1..NEG6=PASS in build/x86-c2c-varlink/guest-leg.log",
+      "pass": true
+    },
+    {
+      "criterion": "Tier-3 Linux guest cellos-guest-bridge /run/cellos/c2c.sock (0600) Varlink GetInfo, GetInterfaceDescription, Ping (guest_proxied=true), Echo, Notify oneway, StreamSeq more, and 64 KiB BulkRead upgrade (SHUT_WR -> FIN_TX + BulkCredit)",
+      "command": "cargo test --manifest-path tests/integration/Cargo.toml --target x86_64-unknown-linux-gnu --test c2c-varlink-x86 -- --nocapture",
+      "evidenceRef": "VARLINK_SOCK_MODE_0600=PASS .. VARLINK_UPGRADE_64KIB=PASS, C2C_VARLINK_GUEST_E2E_PASS (9.24s)",
+      "pass": true
+    }
+  ]
+}

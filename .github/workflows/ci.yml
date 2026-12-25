@@ -1917,6 +1917,18 @@ jobs:
           BOOT_WINDOW: "1200"
         run: bash scripts/qemu-x86-virtio-e2e.sh build/vicell-x86-virtio-e2e.iso
 
+      - name: Run x86 C2C Varlink + Tier-3 AC-24 bridge smoke
+        timeout-minutes: 30
+        env:
+          QEMU_X86_BIN: ${{ env.QEMU_X86_PREFIX }}/bin/qemu-system-x86_64
+          BOOT_WINDOW: "900"
+        run: |
+          python3 scripts/ensure-ci-python-deps.py
+          cargo test --manifest-path tools/cellos-guest-bridge/Cargo.toml --target x86_64-unknown-linux-gnu
+          python3 scripts/x86/qemu-c2c-varlink-smoke.py --build-only
+          cargo test --manifest-path tests/integration/Cargo.toml \
+            --target x86_64-unknown-linux-gnu --test c2c-varlink-x86 -- --nocapture
+
       - name: Collect e2e evidence
         if: always()
         run: |
@@ -2485,6 +2497,10 @@ jobs:
             -p service-platform --target x86_64-unknown-linux-gnu
           cargo test -p driver-i2c-bcm -p driver-spi-bcm \
             -p service-hypervisor --target x86_64-unknown-linux-gnu
+          cargo test -p service-hypervisor --features guest-c2c-bridge-dev \
+            --target x86_64-unknown-linux-gnu
+          cargo test --manifest-path tools/cellos-guest-bridge/Cargo.toml \
+            --target x86_64-unknown-linux-gnu
           # Phase 10 S10-3c: the NVMe driver's time budgets and init's block-driver wait.
           # Plan 261103-2218 phase 08: the e1000e cell's register/PHY/ring/IVAR tests;
           # phase 09: vmxnet3 layout/ring/command and PVSCSI layout/LUN/completion tests.

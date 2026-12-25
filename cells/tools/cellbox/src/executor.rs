@@ -1265,6 +1265,7 @@ pub const BUILTINS: &[&str] = &[
     "bg",
     "blktest",
     "break",
+    "c2c",
     "cat",
     "cd",
     "clear",
@@ -3548,6 +3549,7 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "shutdown" => Status(|_| crate::cmd_sys::cmd_shutdown()),
         "machine" => Status(crate::cmd_machine::cmd_machine),
         "pkg" => Status(crate::pkg::cmd_pkg),
+        "c2c" => Status(crate::cmd_c2c::cmd_c2c),
         "verify" => Status(crate::cmd_verify::cmd_verify),
         "basename" => Status(crate::cmd_text::cmd_basename),
         "cut" => Status(crate::cmd_text::cmd_cut),
@@ -6800,6 +6802,70 @@ pub(crate) fn set_ssh_completion(record: SshCompletion) {
     *SSH_COMPLETION.lock() = Some(record);
 }
 
+/// Run `/bin/cellbox-ssh` non-interactively with `stdin_payload`, bounded `512 KiB`
+/// `stdout` capture, and slot-5 `CompletionV1` recovery for `c2c call ssh://...`.
+pub(crate) fn run_ssh_stdio_rpc(
+    ssh_argv: &[String],
+    stdin_payload: Vec<u8>,
+    latch: &Rc<InterruptLatch>,
+) -> Result<(i32, Vec<u8>, Option<SshCompletion>), i32> {
+    if state::oneshot_active() {
+        shell_stderrln("c2c: oneshot mode permits only 'local:' URIs");
+        return Err(2);
+    }
+    // H-5: Strictly require `vissh`-validated publickey exec stage so `ExtRun::start`
+    // can NEVER fall back to PATH `ssh` or skip `CELLBOX_*` environment stripping.
+    if !typed::is_ssh_stage(ssh_argv) {
+        shell_stderrln("c2c ssh: refused non-publickey or malformed ssh stage");
+        return Err(2);
+    }
+    *SSH_COMPLETION.lock() = None;
+    let stage = StageIn {
+        argv: ssh_argv.to_vec(),
+        redirects: Vec::new(),
+    };
+    let mut run = ExtRun::start(core::slice::from_ref(&stage), true, latch).map_err(|failed| {
+        if failed.status == 126 || failed.status == 127 {
+            crate::cmd_c2c::EXIT_REFUSED
+        } else {
+            failed.status
+        }
+    })?;
+    run.feed = stdin_payload;
+    let mut stdout_bytes = Vec::new();
+    let mut chunk = [0u8; 512];
+    loop {
+        match run.read_output(&mut chunk) {
+            Ok(Some(n)) => {
+                if stdout_bytes.len() + n > typed::MAX_TABLE_HEAP_BYTES {
+                    run.close_consumer();
+                    let _ = run.conclude();
+                    shell_stderrln("c2c ssh: response exceeded 512 KiB ceiling");
+                    return Err(crate::cmd_c2c::EXIT_UNCERTAIN);
+                }
+                stdout_bytes.extend_from_slice(&chunk[..n]);
+            }
+            Ok(None) => break,
+            Err(StreamStop::Interrupted) => {
+                let _ = run.conclude();
+                return Err(INTERRUPTED_STATUS);
+            }
+            Err(StreamStop::Failed(msg)) => {
+                let _ = run.conclude();
+                shell_stderrln(&alloc::format!("c2c ssh: {msg}"));
+                return Err(crate::cmd_c2c::EXIT_UNCERTAIN);
+            }
+        }
+    }
+    let statuses = run.conclude();
+    let code = statuses
+        .first()
+        .copied()
+        .unwrap_or(crate::cmd_c2c::EXIT_UNCERTAIN);
+    let comp = *SSH_COMPLETION.lock();
+    Ok((code, stdout_bytes, comp))
+}
+
 /// `completion`: print the newest `cellbox.ssh.completion` record as one line.
 pub(crate) fn cmd_completion(args: &[String]) -> i32 {
     if !args.is_empty() {
@@ -7096,6 +7162,11 @@ impl ExtRun {
                 });
             }
             let mut stage_env: Vec<(&str, &str)> = environment.to_vec();
+            if ssh {
+                // Scrub internal `CELLBOX_*` startup switches so user-exported environment
+                // variables cannot alter `/bin/cellbox-ssh` mode dispatch.
+                stage_env.retain(|(k, _)| !k.starts_with("CELLBOX_"));
+            }
             let stage_cwd: &[u8] = if path == "/bin/sshd" {
                 if !stage_env.iter().any(|(k, _)| *k == "PWD") {
                     stage_env.push(("PWD", cwd));

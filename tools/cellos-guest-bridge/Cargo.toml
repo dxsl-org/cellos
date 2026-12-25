@@ -1,0 +1,29 @@
+[package]
+name = "cellos-guest-bridge"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Brokerless Varlink (/run/cellos/c2c.sock) to C2CB v1 VirtIO-MMIO Slot-7 daemon for Tier-3 Linux MicroVMs"
+publish = false
+default-run = "cellos-guest-bridge"
+
+[[bin]]
+name = "cellos-guest-bridge"
+path = "src/main.rs"
+
+[[bin]]
+name = "c2c-guest-e2e-driver"
+path = "src/bin/c2c_guest_e2e_driver.rs"
+
+[workspace]
+
+[dependencies]
+types = { path = "../../libs/types" }
+wire = { path = "../../libs/wire" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -74,6 +74,19 @@ impl Incoming {
         self.sender
     }
 
+    /// Whether this request arrived as an exact bounded operation (`IpcSubmit`).
+    ///
+    /// Raw `Send` / [`post`] messages carry no operation token; contracts that
+    /// forbid posting replies into a caller's raw mailbox inspect this first.
+    pub const fn has_operation(&self) -> bool {
+        self.op.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn for_test(sender: usize, op: Option<IpcOpId>) -> Self {
+        Self { sender, op }
+    }
+
     /// Answer the request without parking.
     ///
     /// An exact operation is answered with `IpcReply`, which completes it
