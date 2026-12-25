@@ -102,11 +102,11 @@ pid_t Sysdeps<GetTid>::operator()() {
 
 int Sysdeps<PrepareStack>::operator()(void **stack, void *entry, void *user_arg, void *tcb,
                                       size_t *stack_size, size_t *guard_size, void **stack_base) {
-    *guard_size = 0;
     uintptr_t *block;
     if (*stack) {
         // Caller's stack: the block sits at its 16-byte-aligned top, and the
         // thread switches sp to it.
+        *guard_size = 0;
         if (*stack_size < 4096)
             return EINVAL;
         *stack_base = *stack;
@@ -114,13 +114,84 @@ int Sysdeps<PrepareStack>::operator()(void **stack, void *entry, void *user_arg,
         block = reinterpret_cast<uintptr_t *>(top) - 4;
         block[3] = 0;
     } else {
-        void *mem;
-        if (int e = sysdep<AnonAllocate>(4 * sizeof(uintptr_t), &mem))
-            return e;
-        block = static_cast<uintptr_t *>(mem);
-        block[3] = 1;
-        *stack_base = nullptr;
-        *stack_size = VI_SPAWN_STACK_BYTES;
+        size_t req_stack = *stack_size ? ((*stack_size + 4095UL) & ~4095UL) : 0x200000UL;
+        size_t req_guard = *guard_size ? ((*guard_size + 4095UL) & ~4095UL) : 4096UL;
+        size_t total = req_stack + req_guard;
+        if (total < req_stack)
+            return ENOMEM;
+
+        void *region = nullptr;
+        int map_err = ENOSYS;
+        if (total <= VI_ANON_COMMIT_MAX) {
+            unsigned long r = (unsigned long)vicell_syscall(
+                VI_SYS_ANON_MEMORY, (long)VI_ANON_MAP, 0, (long)total,
+                (long)(VI_ANON_PROT_READ | VI_ANON_PROT_WRITE));
+            if (r < (unsigned long)-16L) {
+                region = reinterpret_cast<void *>(r);
+                map_err = 0;
+            } else if (r == VI_ANON_ERR_NOTSUP) {
+                map_err = ENOSYS;
+            } else {
+                map_err = ENOMEM;
+            }
+        } else {
+            unsigned long base = (unsigned long)vicell_syscall(
+                VI_SYS_ANON_MEMORY, (long)VI_ANON_MAP, 0, (long)total, 0);
+            if (base < (unsigned long)-16L) {
+                size_t off = 0;
+                map_err = 0;
+                while (off < total) {
+                    size_t chunk = total - off;
+                    if (chunk > VI_ANON_COMMIT_MAX) chunk = VI_ANON_COMMIT_MAX;
+                    unsigned long r = (unsigned long)vicell_syscall(
+                        VI_SYS_ANON_MEMORY, (long)VI_ANON_MAP, (long)(base + off), (long)chunk,
+                        (long)(VI_ANON_FIXED | VI_ANON_PROT_READ | VI_ANON_PROT_WRITE));
+                    if (r >= (unsigned long)-16L) {
+                        vicell_syscall(VI_SYS_ANON_MEMORY, (long)VI_ANON_UNMAP,
+                                       (long)base, (long)total, 0);
+                        map_err = ENOMEM;
+                        break;
+                    }
+                    off += chunk;
+                }
+                if (map_err == 0) region = reinterpret_cast<void *>(base);
+            } else if (base == VI_ANON_ERR_NOTSUP) {
+                map_err = ENOSYS;
+            } else {
+                map_err = ENOMEM;
+            }
+        }
+
+        if (map_err == 0) {
+            if (req_guard > 0) {
+                unsigned long pr = (unsigned long)vicell_syscall(
+                    VI_SYS_ANON_MEMORY, (long)VI_ANON_PROTECT, (long)region, (long)req_guard, 0);
+                if (pr != 0) {
+                    vicell_syscall(VI_SYS_ANON_MEMORY, (long)VI_ANON_UNMAP,
+                                   (long)region, (long)total, 0);
+                    return ENOMEM;
+                }
+            }
+            unsigned char *usable = static_cast<unsigned char *>(region) + req_guard;
+            *stack_base = usable;
+            *stack_size = req_stack;
+            *guard_size = req_guard;
+            uintptr_t top = (reinterpret_cast<uintptr_t>(usable) + req_stack) & ~uintptr_t(15);
+            block = reinterpret_cast<uintptr_t *>(top) - 4;
+            block[3] = 0;
+        } else if (map_err == ENOSYS) {
+            // Fallback when AnonMemory is unavailable (non-x86_64 or anon_limit == 0).
+            *guard_size = 0;
+            void *mem;
+            if (int e = sysdep<AnonAllocate>(4 * sizeof(uintptr_t), &mem))
+                return e;
+            block = static_cast<uintptr_t *>(mem);
+            block[3] = 1;
+            *stack_base = nullptr;
+            *stack_size = VI_SPAWN_STACK_BYTES;
+        } else {
+            return map_err;
+        }
     }
     block[0] = reinterpret_cast<uintptr_t>(entry);
     block[1] = reinterpret_cast<uintptr_t>(user_arg);

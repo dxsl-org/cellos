@@ -1,0 +1,11 @@
+target_name = "cspace_model"
+language = "rust"
+assurance_level = "V3"
+function = "derive_attenuated_slot"
+requires = "parent_live && parent_depth < 8 && parent_idx < 256"
+ensures = "child_depth == parent_depth + 1 && (child_rights & !parent_rights) == 0"
+
+[params]
+parent_live = "bool"
+parent_depth = "u8"
+parent_idx = "usize"

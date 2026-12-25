@@ -1,0 +1,9 @@
+target_name = "charge_journal"
+language = "rust"
+assurance_level = "V2"
+function = "verified_stream_partition"
+requires = "len >= 32 && len <= 65536"
+ensures = "hashed == len - 32 && trailer == 32"
+
+[params]
+len = "usize"

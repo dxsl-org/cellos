@@ -83,7 +83,15 @@ echo "==> Signing cells + init with the dev key..."
 sign_cells "${CELL_BINARIES[@]}" "$REL/app-init"
 
 echo "==> Assembling kernel_fs.img..."
-"$PYTHON_BIN" tools/mkfat32.py --config-features input "$TH_DIR/kernel_fs.img" "${FAT_CELL_ARGS[@]}"
+cat > "$TH_DIR/system.toml" <<'EOF'
+version = 1
+
+[memory]
+tier2_anon_default_mib = 256
+EOF
+"$PYTHON_BIN" tools/mkfat32.py --config-features input "$TH_DIR/kernel_fs.img" \
+    "$TH_DIR/system.toml" /etc/cellos/system.toml \
+    "${FAT_CELL_ARGS[@]}"
 [[ -s "$TH_DIR/kernel_fs.img" ]] || { echo "FAIL: kernel_fs.img not produced" >&2; exit 1; }
 cp "$REL/app-init" "$TH_DIR/init"
 

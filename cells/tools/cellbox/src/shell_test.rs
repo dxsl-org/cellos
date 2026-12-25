@@ -478,12 +478,14 @@ fn test_awk(jobs: &mut Jobs) {
 }
 
 fn test_fg_bg(jobs: &mut Jobs) {
-    // P8: fg waits for a background job (1 when there is none, 2 on a bad operand);
-    // bg refuses (2): nothing is ever suspended. Neither is "command not found" (127).
+    // ABI §42: fg/bg take an optional job spec (`%N`, `%+`, `%%`, `%-`), return 1
+    // when there is no matching/current job, and 2 on a usage error.
     assert_status(jobs, "fg without a job reports no current job", "fg", 1);
     assert_status(jobs, "fg %N without that job", "fg %7", 1);
     assert_status(jobs, "fg with two operands is a usage error", "fg %1 %2", 2);
-    assert_status(jobs, "bg refuses: nothing is suspended", "bg", 2);
+    assert_status(jobs, "bg without a job reports no current job", "bg", 1);
+    assert_status(jobs, "bg %N without that job", "bg %7", 1);
+    assert_status(jobs, "bg with two operands is a usage error", "bg %1 %2", 2);
 }
 
 fn test_top_batch(jobs: &mut Jobs) {
@@ -1141,7 +1143,8 @@ fn test_typed_admission_refusals(jobs: &mut Jobs) {
         core::str::from_utf8(&cwd_before).unwrap_or("<invalid utf8>"),
     );
     expect_status(jobs, "fg without a job reports status 1", "fg", 1);
-    expect_status(jobs, "bg reports unsupported with status 2", "bg", 2);
+    expect_status(jobs, "bg without a job reports status 1", "bg", 1);
+    expect_status(jobs, "bg with two operands reports status 2", "bg %1 %2", 2);
 }
 
 fn test_typed_data_paths(jobs: &mut Jobs) {

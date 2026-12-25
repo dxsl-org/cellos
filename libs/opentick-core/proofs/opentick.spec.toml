@@ -1,0 +1,11 @@
+target_name = "opentick_core"
+language = "rust"
+assurance_level = "V2"
+function = "hedged_pnl_zero_sum"
+requires = "entry_micro >= 0 && mark_micro >= 0 && qty_micro > 0 && entry_micro <= 1000000000000 && mark_micro <= 1000000000000 && qty_micro <= 1000000000000"
+ensures = "net == 0"
+
+[params]
+entry_micro = "i64"
+mark_micro = "i64"
+qty_micro = "i64"

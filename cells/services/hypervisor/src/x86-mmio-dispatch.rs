@@ -31,6 +31,10 @@ pub struct MmioDevicesMut<'a> {
     pub p9_mmio: &'a mut VirtioMmio,
     pub snd: &'a mut SndDev,
     pub snd_mmio: &'a mut VirtioMmio,
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    pub c2c_bridge: &'a mut crate::c2c_bridge_port::C2cBridgeDevice,
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    pub c2c_bridge_mmio: &'a mut VirtioMmio,
 }
 
 /// Shared device bundle passed to the read dispatcher; `gpu` as in
@@ -49,6 +53,10 @@ pub struct MmioDevices<'a> {
     pub p9_mmio: &'a VirtioMmio,
     pub snd: &'a SndDev,
     pub snd_mmio: &'a VirtioMmio,
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    pub c2c_bridge: &'a crate::c2c_bridge_port::C2cBridgeDevice,
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    pub c2c_bridge_mmio: &'a VirtioMmio,
 }
 
 /// The virtio-mmio slots of [`write`] and [`read`] below, by device.
@@ -59,6 +67,8 @@ pub const GPU_SLOT: usize = 3;
 pub const INPUT_SLOT: u8 = 4;
 pub const P9_SLOT: u8 = 5;
 pub const SND_SLOT: u8 = 6;
+#[cfg(feature = "guest-c2c-bridge-dev")]
+pub const C2C_BRIDGE_SLOT: u8 = crate::c2c_bridge_port::C2C_BRIDGE_SLOT;
 
 pub fn write(
     ipa: u64,
@@ -115,6 +125,10 @@ pub fn write(
         6 => dev
             .snd_mmio
             .mmio_write(offset, value, dev.snd, vm_id, vcpu_id),
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        7 => dev
+            .c2c_bridge_mmio
+            .mmio_write(offset, value, dev.c2c_bridge, vm_id, vcpu_id),
         _ => {}
     }
     true
@@ -188,6 +202,13 @@ pub fn read(ipa: u64, size: u8, dev: &MmioDevices<'_>) -> Option<u32> {
                 println("[hv-x86] virtio-mmio snd probe");
             }
             dev.snd_mmio.mmio_read(aligned, dev.snd) as u32
+        }
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        7 => {
+            if offset == 0 {
+                println("[hv-x86] virtio-mmio c2c-bridge probe");
+            }
+            dev.c2c_bridge_mmio.mmio_read(aligned, dev.c2c_bridge) as u32
         }
         _ => 0,
     };

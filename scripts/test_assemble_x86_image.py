@@ -59,13 +59,13 @@ class ManifestTables(unittest.TestCase):
     def test_headless_packages_and_paths(self):
         self.assertEqual(HEADLESS.packages(), [
             "app-cellbox", "service-vfs", "service-machine-pin", "service-config", "service-input", "service-net",
-            "service-platform", "supervisor", "service-kms", "driver-nvme", "driver-e1000", "driver-igb",
+            "service-sshd", "service-platform", "supervisor", "service-kms", "driver-nvme", "driver-e1000", "driver-igb",
             "driver-e1000e", "driver-vmxnet3", "driver-igc", "driver-r8169", "driver-bcm57xx", "driver-ixgbe", "driver-i40e", "driver-ahci", "driver-xhci", "driver-virtio-blk",
             "driver-virtio-net", "driver-virtio-scsi", "driver-pvscsi", "driver-serial-x86",
             "app-sys-tools", "tier2-smoke",
             "tier2-exploit"])
         self.assertEqual(HEADLESS.image_paths(), {"/bin/" + name for name in (
-            "cellbox", "cellbox-ssh", "vfs", "machine-pin", "config", "net", "input", "platform", "supervisor", "kms",
+            "cellbox", "cellbox-ssh", "vfs", "machine-pin", "config", "net", "sshd", "input", "platform", "supervisor", "kms",
             "nvme", "e1000", "igb", "e1000e", "vmxnet3", "igc", "r8169", "bcm57xx", "ixgbe", "i40e", "ahci", "xhci", "block", "virtio-net",
             "virtio-scsi", "pvscsi", "serial", "ls", "cat", "echo", "ps", "kill", "shutdown", "tier2-smoke",
             "tier2-exploit")}
@@ -81,7 +81,8 @@ class ManifestTables(unittest.TestCase):
             "virtio-snd")}
             | {"/vmlinux", "/chrome-initrd.gz"})
         self.assertEqual(HEADLESS.guest_files, ())
-        self.assertEqual(DESKTOP.package_features(), ["service-hypervisor/volatile-disk"])
+        self.assertEqual(DESKTOP.package_features(),
+                         ["service-sshd/dev-sshd-sftp", "service-hypervisor/volatile-disk"])
         # The graphical cells build from gui/Cargo.toml; the headless profile needs none.
         self.assertEqual(DESKTOP.packages(gui=True), [
             "service-compositor", "fb-console", "desktop", "files", "terminal", "app-chrome", "ocel"])
@@ -89,7 +90,7 @@ class ManifestTables(unittest.TestCase):
             "service-hypervisor", "driver-virtio-snd"])
         self.assertEqual(HEADLESS.packages(gui=True), [])
         self.assertEqual(DESKTOP.package_features(gui=True), [])
-        self.assertEqual(HEADLESS.package_features(), [])
+        self.assertEqual(HEADLESS.package_features(), ["service-sshd/dev-sshd-sftp"])
         self.assertTrue(HEADLESS.image_paths() < DESKTOP.image_paths())
         self.assertEqual(DESKTOP.init_features, ("input", "ui", "supervisor"))
 
@@ -100,7 +101,8 @@ class ManifestTables(unittest.TestCase):
             self.assertEqual(len(owners), 1)
             self.assertEqual(owners[0].paths, ("/bin/cellbox", "/bin/cellbox-ssh"))
             self.assertEqual(owners[0].binary, "cellbox")
-            self.assertFalse(profile.image_paths() & {"/bin/shell", "/bin/sshd", "/bin/init"})
+            self.assertFalse(profile.image_paths() & {"/bin/shell", "/bin/init"})
+            self.assertIn("/bin/sshd", profile.image_paths())
 
     def test_worker_set_is_d10_6(self):
         workers = {cell.binary for cell in HEADLESS.cells if cell.package == "app-sys-tools"}
@@ -193,9 +195,12 @@ class OutputChecks(unittest.TestCase):
         with self.assertRaisesRegex(asm.AssemblyError, "/bin/shell"):
             image.check()
 
-    def test_refuses_an_extra_bin_sshd(self):
-        image = self.fixture(add=[("/bin/sshd", b"\x7fELF inbound service")])
-        with self.assertRaisesRegex(asm.AssemblyError, "/bin/sshd"):
+    def test_refuses_an_autoload_row_for_bin_sshd(self):
+        def edit(templates: Path):
+            with (templates / "autoload.toml").open("a") as handle:
+                handle.write('\n[[cells]]\nname = "sshd"\npath = "/bin/sshd"\nrestart = "on-failure"\n')
+        image = self.fixture(template_edit=edit)
+        with self.assertRaisesRegex(asm.AssemblyError, "autoload starts a refused path: /bin/sshd"):
             image.check()
 
     def test_refuses_any_other_extra_file(self):
@@ -401,12 +406,12 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(self.assembler().assemble()["key_class"], "dev")
 
     def test_manifest_records_the_canonical_fleet_kernel_features(self):
-        self.assertEqual(asm.CANONICAL_KERNEL_FEATURES, ("policy-required",))
+        self.assertEqual(asm.CANONICAL_KERNEL_FEATURES, ("policy-required", "dev-sshd-shell"))
         for profile in (HEADLESS, DESKTOP):
             with self.subTest(profile=profile.name):
                 self.assembler(profile).assemble()
                 manifest = json.loads((self.out / "manifest.json").read_text())
-                self.assertEqual(manifest["kernel_features"], ["policy-required"])
+                self.assertEqual(manifest["kernel_features"], ["policy-required", "dev-sshd-shell"])
 
     def test_invalidation_removes_stale_inputs_before_the_build(self):
         assembler = self.assembler(fail_build=True)
@@ -486,10 +491,8 @@ class EndToEnd(unittest.TestCase):
     def test_injected_retired_paths_are_refused(self):
         source = self.root / "legacy"
         source.write_bytes(b"\x7fELF legacy")
-        for path in ("/bin/shell", "/bin/sshd"):
-            with self.subTest(path=path):
-                self.assert_refused(self.assembler(extra_pairs=((source, path),)),
-                                    "retired or forbidden image paths refused")
+        self.assert_refused(self.assembler(extra_pairs=((source, "/bin/shell"),)),
+                            "retired or forbidden image paths refused")
 
     def test_missing_out_dir_is_created_only_on_success(self):
         self.out = self.root / "fresh"

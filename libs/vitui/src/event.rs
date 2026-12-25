@@ -117,7 +117,9 @@ impl EventAdapter {
             EventKind::Lost(reason) => Event::Lost(reason),
             // Input-owner notices address the session controller only; the SDK never
             // delivers them as reader events, so an application has nothing to map.
-            EventKind::TrustPrompt { .. } | EventKind::TrustPromptEnd { .. } => return None,
+            EventKind::TrustPrompt { .. }
+            | EventKind::TrustPromptEnd { .. }
+            | EventKind::Suspend => return None,
         })
     }
 

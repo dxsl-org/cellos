@@ -1379,7 +1379,7 @@
     "closure": "exact-set",
     "digest_algorithm": "sha256(canonical-json(entries))",
     "entry_count": 11,
-    "inventory_digest": "0bbe97239b9b5dc42f0fffa325acbbd852b0e71ec00da6cba57c52dd577a39e3",
+    "inventory_digest": "16aef52911509fc12b7d6f5d6e206962b7d85d2ac0d7aee8486fffb6bebb5394",
     "entries": [
       {
         "path": "kernel/Cargo.toml",
@@ -1423,7 +1423,7 @@
         "roles": [
           "grant-teardown lock ordering for the GetRandom write"
         ],
-        "sha256": "49792ba7650b7ef98dac035b7b18a0bf8c31cf48e62f7cd2b1c38f6663e9efaf"
+        "sha256": "60fbd324336bcdbae79920d82459c15a2953d9f79cd504fcf3d29067d82d9b8a"
       },
       {
         "path": "kernel/src/task/syscall/ipc.rs",
@@ -1460,7 +1460,7 @@
         "roles": [
           "typed GetRandom caller wrapper"
         ],
-        "sha256": "a44ee7b9ed159f7248793d9f7b33492bd1da2ff4c900d7ccecde4b878b547534"
+        "sha256": "75c739d93af12ac2a4352f4103c4ebfceb7ae2906d276550c881de0ddef49811"
       }
     ],
     "required_paths": [

@@ -7,7 +7,7 @@ Recommendation: **CONDITIONAL GO — PAL-IMPLEMENTATION-CHECKPOINT is unblocked 
 
 | Input manifest | SHA-256 | Inputs | State |
 |---|---|---:|---|
-| `artifacts/approval-input-manifest.json` | `24da5b106ca042f8a092d4aed4890d5bba9a907f94634e615de350801d11efbf` | 114 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
+| `artifacts/approval-input-manifest.json` | `78d113a9f85e8debb9a6af4c49eae6ef3a05cdf6ca07ca5083fb08084b84ca29` | 114 | package, GetRandom technical backing, and PAL approvals verified; checkpoint unblocked |
 
 The canonical manifest binds all six package plans, three upstream plans, six contracts including the hook/source map and governed GetRandom hostile-evidence report, 46 pinned Rust sources, twelve other cited Cellos backing sources (three added by the COMPILER-INTEGRATION re-decision of 2026-11-30: `patches/rust-std-cellos.patch`, `libs/cell-build/src/cell.ld.in` and `libs/cell-build/src/lib.rs`, the PAL heap allocator and its linker placement), the exact eleven-file kernel security-backing inventory, three hostile-evidence fixture sources, the hostile-evidence runner, eight benchmark sources, six tools, both tests, all eight fixtures, and both expected reports. It explicitly excludes itself, this decision record, and all approval/checkpoint records so those records can embed the manifest digest without a hash cycle. No individual digest substitution outside that manifest is an approval input.
 
@@ -36,7 +36,7 @@ Final verification passed 33/33 feasibility tests, 57/57 validator adversarial a
 | `BENCHMARK-CONTRACT-APPROVAL` | performance owner; independent measurement reviewer | GRANTED (APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT 2026-09-16) |
 | `PAL-IMPLEMENTATION-CHECKPOINT` | all six roles above plus umbrella Phase 03 production-gate owner | UNBLOCKED / CONDITIONAL GO (2026-09-16) |
 
-All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `24da5b106ca042f8a092d4aed4890d5bba9a907f94634e615de350801d11efbf` as of 2026-09-16.
+All six approval rows and the implementation checkpoint are ratified and bound to approval-input-manifest digest `78d113a9f85e8debb9a6af4c49eae6ef3a05cdf6ca07ca5083fb08084b84ca29` as of 2026-09-16.
 
 ## Non-Waivable Blockers and Risks
 

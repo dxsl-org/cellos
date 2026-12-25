@@ -87,6 +87,8 @@ struct Operation {
     cancelled_by: u64,
     /// Non-zero (the reason) while a cancellation of this subtree is queued.
     pending: u32,
+    /// Job-control stop state (reason, monotonic stop_seq) for this operation (ABI §42).
+    stopped: Option<(crate::sched::scheduler::StopReason, u64)>,
 }
 #[derive(Clone, Copy)]
 struct Endpoint {
@@ -158,6 +160,7 @@ struct Receipt {
     bound: bool,
     producers: [Ref; 2],
     restored: bool,
+    suspended: bool,
     materialized: bool,
     _charge: Reservation,
 }
@@ -194,6 +197,7 @@ enum Begin {
 pub(crate) struct State {
     next: u64,
     terminal_next: u64,
+    stop_next: u64,
     operations: Vec<Operation>,
     endpoints: Vec<Holder>,
     prepared: Vec<Prepared>,
@@ -250,6 +254,7 @@ impl State {
         Self {
             next: 1,
             terminal_next: 1,
+            stop_next: 1,
             operations: Vec::new(),
             endpoints: Vec::new(),
             prepared: Vec::new(),
@@ -703,6 +708,7 @@ impl State {
         self.pass += 1;
         let pass = self.pass;
         self.operations[root].state = 1;
+        self.operations[root].stopped = None;
         self.operations[root].cancelled_by = pass;
         for i in root + 1..self.operations.len() {
             if self.operations[i].state != 0 || self.operations[i].parent == ZERO {
@@ -720,6 +726,7 @@ impl State {
             };
             if marked {
                 self.operations[i].state = 1;
+                self.operations[i].stopped = None;
                 self.operations[i].cancelled_by = pass;
             }
         }
@@ -1046,7 +1053,7 @@ impl State {
         let (operation, authorised) = match selector {
             // Zero is the correlation scope only for own-principal root
             // operation creation (and its acknowledgement/query).
-            1 | 2 | 8 | 9 | 10 | 20 | 21 | 25 | 28 => {
+            1 | 2 | 8 | 9 | 10 | 20 | 21 | 25 | 28 | 31 | 32 | 35 => {
                 if reference == ZERO && !matches!(selector, 1 | 25 | 28) {
                     return Err(Status::Malformed);
                 }
@@ -1061,6 +1068,23 @@ impl State {
                             .receipts
                             .iter()
                             .any(|rr| rr.operation == reference && is_actor(rr.issuer))
+                } else if selector == 31 {
+                    // StopOperation: owner of `op`, or live INPUT holding an active
+                    // kind-1 foreground receipt inside `op`'s subtree.
+                    self.operations[i].owner == actor
+                        || issuer(sched, actor, abi::syscall::service::INPUT)
+                            .ok()
+                            .is_some_and(|inp| {
+                                self.receipts.iter().any(|rr| {
+                                    rr.kind == 1
+                                        && rr.state == 1
+                                        && !rr.restored
+                                        && rr.issuer == inp
+                                        && self.is_subtree(rr.operation, reference)
+                                })
+                            })
+                } else if selector == 32 {
+                    self.operations[i].owner == actor
                 } else {
                     self.op_member(actor, reference).is_ok()
                 };
@@ -1080,7 +1104,7 @@ impl State {
                 };
                 (p.operation, allowed)
             }
-            16 | 24 | 29 => {
+            16 | 24 | 29 | 33 | 34 => {
                 let rr = &self.receipts[self.receipt_index(reference)?];
                 (rr.operation, is_actor(rr.issuer))
             }
@@ -1304,6 +1328,7 @@ impl State {
                     depth,
                     cancelled_by: 0,
                     pending: 0,
+                    stopped: None,
                 });
                 w.reference(reference)?;
             }
@@ -1709,6 +1734,11 @@ impl State {
                 w.reference(intent)?;
             }
             29 => self.restore(sched, actor, r, &mut w)?,
+            31 => self.stop_operation(sched, actor, r, &mut w)?,
+            32 => self.continue_operation(sched, actor, r, &mut w)?,
+            33 => self.suspend_session_input(sched, actor, r)?,
+            34 => self.resume_session_input(sched, actor, r)?,
+            35 => self.query_operation_stop(sched, actor, r, &mut w)?,
             _ => return Err(Status::UnknownOperation),
         }
         Ok(w.position())
@@ -1998,12 +2028,17 @@ impl State {
                 return Err(Status::Denied);
             }
             // Foreground exclusivity and monotonic epochs per session.
+            // A suspended foreground receipt (`rr.suspended`) keeps its producer
+            // peers open for `fg`, while freeing the active foreground slot so
+            // subsequent commands can run in the session.
             for rr in self
                 .receipts
                 .iter()
                 .filter(|rr| rr.kind == 1 && read_ref(&rr.seal, 0).ok() == Some(session))
             {
-                if (rr.state == 0 || (rr.state == 1 && !rr.restored)) && rr.prepared != reference {
+                if (rr.state == 0 || (rr.state == 1 && !rr.restored && !rr.suspended))
+                    && rr.prepared != reference
+                {
                     return Err(Status::WrongEpoch);
                 }
                 if rr.state == 1 && expected < rr.next_epoch {
@@ -2029,11 +2064,20 @@ impl State {
                     .handle
                     .pipe)
             };
-            // stdout/stderr continue on the session's rings; stdin/control are
-            // new exclusive rings distinct from the baseline and every earlier epoch.
-            if ring(streams[1])? != ring(b.endpoints[1])?
-                || ring(streams[2])? != ring(b.endpoints[2])?
+            // stdout/stderr may either share the session's baseline rings or use
+            // dedicated write-only streams staged by the controller, but never
+            // alias any stdin/control ring; stdin/control are new exclusive rings
+            // distinct from the baseline and every earlier epoch.
+            let out_write_only = [1usize, 2].iter().all(|&slot| {
+                parsed.grants[slot].is_some_and(|g| (g.rights as u32) & (READ | WRITE) == WRITE)
+            });
+            if !out_write_only
                 || ring(streams[0])? == ring(streams[3])?
+                || [streams[1], streams[2]].iter().any(|out_end| {
+                    [streams[0], streams[3], b.endpoints[0], b.endpoints[3]]
+                        .iter()
+                        .any(|in_end| ring(*out_end).ok() == ring(*in_end).ok())
+                })
                 || [streams[0], streams[3]].iter().any(|new| {
                     [b.endpoints[0], b.endpoints[3]]
                         .iter()
@@ -2180,6 +2224,7 @@ impl State {
             bound: false,
             producers,
             restored: false,
+            suspended: false,
             materialized: false,
             _charge: charge,
         });
@@ -2383,9 +2428,20 @@ impl State {
             .publication
             .take()
             .expect("reserved publication");
+        let committed_child = self.prepared[pi].child;
+        let committed_op = self.prepared[pi].operation;
         publication.task.child_context = Some(core::mem::take(&mut self.prepared[pi].context));
         self.prepared[pi].state = 1;
         publication.publish(sched);
+        if let Some((reason, _)) = self.operation_stop_info(committed_op) {
+            if let Some(owner) = sched.resolve_live_cell_owner(
+                CellId(committed_child.principal.cell_id),
+                committed_child.principal.generation,
+            ) {
+                let now = crate::task::system_ticks() as u64;
+                sched.stop_cell_incarnation(owner, reason, now);
+            }
+        }
         Ok(())
     }
 }
@@ -2637,12 +2693,13 @@ impl State {
         {
             return Err(Status::WrongOwner);
         }
-        let (prepared, next_epoch, rr_issuer, producers, restored) = (
+        let (prepared, next_epoch, rr_issuer, producers, restored, suspended) = (
             rr.prepared,
             rr.next_epoch,
             rr.issuer,
             rr.producers,
             rr.restored,
+            rr.suspended,
         );
         let session = read_ref(&rr.seal, 0)?;
         let p = &self.prepared[self.preparation(prepared)?];
@@ -2663,14 +2720,17 @@ impl State {
                     && b.controller == preparer
             })
             .ok_or(Status::WrongSession)?;
-        if self.receipts.iter().any(|other| {
-            other.kind == 1
-                && other.state == 1
-                && !other.restored
-                && other.reference != reference
-                && read_ref(&other.seal, 0).ok() == Some(session)
-                && other.next_epoch > expected_epoch
-        }) {
+        if !suspended
+            && self.receipts.iter().any(|other| {
+                other.kind == 1
+                    && other.state == 1
+                    && !other.restored
+                    && !other.suspended
+                    && other.reference != reference
+                    && read_ref(&other.seal, 0).ok() == Some(session)
+                    && other.next_epoch > expected_epoch
+            })
+        {
             return Err(Status::WrongEpoch);
         }
         let baseline = [
@@ -2678,28 +2738,361 @@ impl State {
             self.bootstraps[bi].endpoints[3],
         ];
         if !restored {
-            let controller = self.bootstraps[bi].controller;
-            let handles = [
-                self.endpoint(controller, baseline[0], READ)?.handle,
-                self.endpoint(controller, baseline[1], READ)?.handle,
-            ];
-            for handle in handles {
-                if pipe::session_counts(handle).is_none() {
-                    return Err(Status::Stale);
+            if !suspended {
+                let controller = self.bootstraps[bi].controller;
+                let handles = [
+                    self.endpoint(controller, baseline[0], READ)?.handle,
+                    self.endpoint(controller, baseline[1], READ)?.handle,
+                ];
+                for handle in handles {
+                    if pipe::session_counts(handle).is_none() {
+                        return Err(Status::Stale);
+                    }
                 }
-            }
-            for producer in producers {
-                if let Ok(ei) = self.endpoint_index(producer) {
-                    self.close_holder(sched, ei, 1);
+                for producer in producers {
+                    if let Ok(ei) = self.endpoint_index(producer) {
+                        self.close_holder(sched, ei, 1);
+                    }
                 }
-            }
-            for handle in handles {
-                pipe::session_flush(sched, handle);
+                for handle in handles {
+                    pipe::session_flush(sched, handle);
+                }
+            } else {
+                // Baseline rings were already flushed on SuspendSessionInput; a
+                // background/killed suspended child only closes its producer peers.
+                for producer in producers {
+                    if let Ok(ei) = self.endpoint_index(producer) {
+                        self.close_holder(sched, ei, 1);
+                    }
+                }
             }
             self.receipts[ri].restored = true;
+            self.receipts[ri].suspended = false;
         }
         w.reference(baseline[0])?;
         w.reference(baseline[1])
+    }
+
+    fn operation_stop_info(&self, op: Ref) -> Option<(crate::sched::scheduler::StopReason, u64)> {
+        let Ok(mut at) = self.op_index(op) else {
+            return None;
+        };
+        loop {
+            let entry = &self.operations[at];
+            if entry.state != 0 {
+                return None;
+            }
+            if let Some(info) = entry.stopped {
+                return Some(info);
+            }
+            if entry.parent == ZERO {
+                return None;
+            }
+            let Ok(parent) = self.op_index(entry.parent) else {
+                return None;
+            };
+            at = parent;
+        }
+    }
+
+    fn live_owners_in_subtree(
+        &self,
+        sched: &Scheduler,
+        root_op: Ref,
+    ) -> Vec<abi::cell_owner::CellOwner> {
+        let mut out = Vec::new();
+        for p in &self.prepared {
+            if p.state != 1 || !self.is_subtree(p.operation, root_op) {
+                continue;
+            }
+            if let Some(owner) = sched.resolve_live_cell_owner(
+                CellId(p.child.principal.cell_id),
+                p.child.principal.generation,
+            ) {
+                if !out.contains(&owner) {
+                    out.push(owner);
+                }
+            }
+        }
+        out
+    }
+
+    fn stop_operation_subtree(
+        &mut self,
+        sched: &mut Scheduler,
+        op_idx: usize,
+        reason: crate::sched::scheduler::StopReason,
+    ) -> Result<(u64, u32)> {
+        if self.operations[op_idx].state != 0 {
+            return Err(Status::Cancelled);
+        }
+        let op_ref = self.operations[op_idx].reference;
+        let live_owners = self.live_owners_in_subtree(sched, op_ref);
+        if live_owners.is_empty() {
+            return Err(Status::Stale);
+        }
+        // Critical Service Guard: validate every live stage in the subtree
+        // before mutating any operation or stopping any thread.
+        for owner in &live_owners {
+            if sched.is_critical_cell(owner.root_tid as usize) {
+                return Err(Status::Denied);
+            }
+        }
+        let (effective_reason, seq) =
+            if let Some((existing_reason, existing_seq)) = self.operation_stop_info(op_ref) {
+                (existing_reason, existing_seq)
+            } else {
+                let seq = self.stop_next;
+                self.stop_next = self.stop_next.saturating_add(1).max(1);
+                (reason, seq)
+            };
+        for i in op_idx..self.operations.len() {
+            if self.operations[i].state == 0
+                && self.is_subtree(self.operations[i].reference, op_ref)
+            {
+                self.operations[i].stopped = Some((effective_reason, seq));
+            }
+        }
+        let now = crate::task::system_ticks() as u64;
+        for owner in &live_owners {
+            sched.stop_cell_incarnation(*owner, effective_reason, now);
+        }
+        Ok((seq, live_owners.len() as u32))
+    }
+
+    fn stop_operation(
+        &mut self,
+        sched: &mut Scheduler,
+        actor: Principal,
+        mut r: Reader<'_>,
+        w: &mut Writer<'_>,
+    ) -> Result<()> {
+        let op = r.reference()?;
+        let reason = crate::sched::scheduler::StopReason::try_from(r.u32()?)
+            .map_err(|_| Status::Malformed)?;
+        zero(r.u32()?)?;
+        r.finish()?;
+        let op_idx = self.op_index(op)?;
+        let authorized = self.operations[op_idx].owner == actor
+            || issuer(sched, actor, abi::syscall::service::INPUT)
+                .ok()
+                .is_some_and(|inp| {
+                    self.receipts.iter().any(|rr| {
+                        rr.kind == 1
+                            && rr.state == 1
+                            && !rr.restored
+                            && rr.issuer == inp
+                            && self.is_subtree(rr.operation, op)
+                    })
+                });
+        if !authorized {
+            return Err(Status::WrongOwner);
+        }
+        let (seq, live) = self.stop_operation_subtree(sched, op_idx, reason)?;
+        w.u64(seq)?;
+        w.u32(live)?;
+        w.u32(0)
+    }
+
+    fn continue_operation(
+        &mut self,
+        sched: &mut Scheduler,
+        actor: Principal,
+        mut r: Reader<'_>,
+        w: &mut Writer<'_>,
+    ) -> Result<()> {
+        let op = r.reference()?;
+        if r.u64()? != 0 {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        let op_idx = self.op_index(op)?;
+        if self.operations[op_idx].owner != actor {
+            return Err(Status::WrongOwner);
+        }
+        if self.operations[op_idx].state != 0 {
+            return Err(Status::Cancelled);
+        }
+        let live_owners = self.live_owners_in_subtree(sched, op);
+        if live_owners.is_empty() {
+            return Err(Status::Stale);
+        }
+        for i in op_idx..self.operations.len() {
+            if self.operations[i].state == 0 && self.is_subtree(self.operations[i].reference, op) {
+                self.operations[i].stopped = None;
+            }
+        }
+        let now = crate::task::system_ticks() as u64;
+        for owner in &live_owners {
+            sched.continue_cell_incarnation(*owner, now);
+        }
+        w.u32(live_owners.len() as u32)?;
+        w.u32(0)
+    }
+
+    fn suspend_session_input(
+        &mut self,
+        sched: &mut Scheduler,
+        actor: Principal,
+        mut r: Reader<'_>,
+    ) -> Result<()> {
+        let receipt = r.reference()?;
+        let session = r.reference()?;
+        if r.u64()? != 0 {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        let ri = self.receipt_index(receipt)?;
+        let rr = &self.receipts[ri];
+        if rr.kind != 1
+            || rr.state != 1
+            || issuer(sched, actor, abi::syscall::service::INPUT)? != rr.issuer
+        {
+            return Err(Status::WrongOwner);
+        }
+        if read_ref(&rr.seal, 0)? != session {
+            return Err(Status::WrongSession);
+        }
+        if rr.restored || rr.suspended {
+            return Err(Status::Denied);
+        }
+        let (prepared, rr_issuer, producers, rr_op) =
+            (rr.prepared, rr.issuer, rr.producers, rr.operation);
+        let p = &self.prepared[self.preparation(prepared)?];
+        if p.state != 1 {
+            return Err(Status::InvalidChild);
+        }
+        let preparer = p.preparer;
+        if self.operation_stop_info(rr_op).is_none() {
+            return Err(Status::Denied);
+        }
+        let bi = self
+            .bootstraps
+            .iter()
+            .position(|b| {
+                b.state == 2
+                    && b.session == session
+                    && b.issuer == rr_issuer
+                    && b.controller == preparer
+            })
+            .ok_or(Status::WrongSession)?;
+        let controller = self.bootstraps[bi].controller;
+        let baseline_handles = [
+            self.endpoint(controller, self.bootstraps[bi].endpoints[0], READ)?
+                .handle,
+            self.endpoint(controller, self.bootstraps[bi].endpoints[3], READ)?
+                .handle,
+        ];
+        for handle in baseline_handles {
+            if pipe::session_counts(handle).is_none() {
+                return Err(Status::Stale);
+            }
+        }
+        for handle in baseline_handles {
+            pipe::session_flush(sched, handle);
+        }
+        // Wake any child thread already blocked on stdin so push_ready parks it
+        // in TaskState::Stopped; a subsequent `bg` (ContinueOperation) will then
+        // re-enter `stream_io` and trigger `STOP_TTIN` instead of sleeping forever.
+        if let Ok(ei) = self.endpoint_index(producers[0]) {
+            let stdin_handle = self.endpoints[ei].endpoint.handle;
+            pipe::session_wake_all(sched, stdin_handle);
+        }
+        self.receipts[ri].suspended = true;
+        Ok(())
+    }
+
+    fn resume_session_input(
+        &mut self,
+        sched: &mut Scheduler,
+        actor: Principal,
+        mut r: Reader<'_>,
+    ) -> Result<()> {
+        let receipt = r.reference()?;
+        let session = r.reference()?;
+        if r.u64()? != 0 {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        let ri = self.receipt_index(receipt)?;
+        let rr = &self.receipts[ri];
+        if rr.kind != 1
+            || rr.state != 1
+            || issuer(sched, actor, abi::syscall::service::INPUT)? != rr.issuer
+        {
+            return Err(Status::WrongOwner);
+        }
+        if read_ref(&rr.seal, 0)? != session {
+            return Err(Status::WrongSession);
+        }
+        if rr.restored || !rr.suspended {
+            return Err(Status::Denied);
+        }
+        let p = &self.prepared[self.preparation(rr.prepared)?];
+        if p.state != 1 {
+            return Err(Status::InvalidChild);
+        }
+        if self.receipts.iter().any(|other| {
+            other.kind == 1
+                && other.reference != receipt
+                && read_ref(&other.seal, 0).ok() == Some(session)
+                && (other.state == 0 || (other.state == 1 && !other.restored && !other.suspended))
+        }) {
+            return Err(Status::WrongEpoch);
+        }
+        self.receipts[ri].suspended = false;
+        Ok(())
+    }
+
+    fn query_operation_stop(
+        &mut self,
+        sched: &Scheduler,
+        actor: Principal,
+        mut r: Reader<'_>,
+        w: &mut Writer<'_>,
+    ) -> Result<()> {
+        let op = r.reference()?;
+        if r.u64()? != 0 {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        let op_idx = self.op_index(op)?;
+        let is_actor = |b: Binding| b.cell_id == actor.cell_id && b.generation == actor.generation;
+        let authorized = self.operations[op_idx].owner == actor
+            || self.receipts.iter().any(|rr| {
+                rr.state == 1 && is_actor(rr.issuer) && self.is_subtree(rr.operation, op)
+            });
+        if !authorized {
+            return Err(Status::WrongOwner);
+        }
+        let live_owners = self.live_owners_in_subtree(sched, op);
+        let live = live_owners.len() as u32;
+        let (stopped, reason, seq) = if live == 0 {
+            (0u32, 0u32, 0u64)
+        } else if let Some((reason, seq)) = self.operation_stop_info(op) {
+            (1u32, reason as u32, seq)
+        } else {
+            (0u32, 0u32, 0u64)
+        };
+        w.u32(stopped)?;
+        w.u32(reason)?;
+        w.u64(seq)?;
+        w.u32(live)?;
+        w.u32(0)
+    }
+
+    fn suspended_stdin_operation(&self, pipe_id: usize) -> Option<Ref> {
+        for rr in &self.receipts {
+            if rr.kind != 1 || rr.state != 1 || rr.restored || !rr.suspended {
+                continue;
+            }
+            if let Ok(ei) = self.endpoint_index(rr.producers[0]) {
+                if self.endpoints[ei].endpoint.handle.pipe == pipe_id {
+                    return Some(rr.operation);
+                }
+            }
+        }
+        None
     }
     /// Release terminal records of `operation` that nothing can still refer to.
     /// A retained outcome keeps exactly the record named by its request: a replay
@@ -2851,7 +3244,10 @@ pub(crate) fn sweep(sched: &mut Scheduler) {
 }
 
 fn mutating(selector: u16, body: &[u8]) -> bool {
-    if matches!(selector, 9 | 17 | 18 | 19 | 23 | 24 | 25 | 26 | 28 | 30) {
+    if matches!(
+        selector,
+        9 | 17 | 18 | 19 | 23 | 24 | 25 | 26 | 28 | 30 | 35
+    ) {
         return false;
     }
     if matches!(selector, 16 | 22) {
@@ -2891,7 +3287,10 @@ pub(crate) fn required_result(selector: u16, body: &[u8]) -> usize {
             24 => 56,
             26 => 80,
             28 => RESULT_MAX - HEADER_LEN,
-            30 => 24,
+            30 | 35 => 24,
+            31 => 16,
+            32 => 8,
+            33 | 34 => 0,
             _ => 0,
         }
 }
@@ -3253,6 +3652,41 @@ fn stream_io(
             }
             return Ok(w.position());
         }
+        // Auto-stop STOP_TTIN (ABI §42): if a foreground-born child is running
+        // in background (input receipt suspended) and tries to read an empty
+        // terminal stdin ring, stop its Operation subtree instead of blocking
+        // forever or stealing terminal input. Resumes transparently on `fg`.
+        if selector == 5 {
+            if let Some(ttin_op) = sched.cell_session.suspended_stdin_operation(e.handle.pipe) {
+                let stopped = with_state(sched, |state, sched| {
+                    state
+                        .op_index(ttin_op)
+                        .and_then(|op_idx| {
+                            state.stop_operation_subtree(
+                                sched,
+                                op_idx,
+                                crate::sched::scheduler::StopReason::Ttin,
+                            )
+                        })
+                        .is_ok()
+                });
+                if stopped {
+                    let now = crate::task::system_ticks() as u64;
+                    if let Some(task) = sched.tasks.get_mut(&caller) {
+                        if let Some(deadline) = task.heartbeat_deadline.take() {
+                            task.paused_heartbeat_remaining = Some(deadline.saturating_sub(now));
+                        }
+                        task.state = crate::task::tcb::TaskState::Stopped;
+                    }
+                    sched
+                        .tasks
+                        .note_parked(caller, &crate::task::tcb::TaskState::Stopped);
+                    drop(guard);
+                    crate::task::yield_cpu();
+                    continue;
+                }
+            }
+        }
         if deadline_ns == 0 {
             return Err(Status::WouldBlock);
         }
@@ -3497,6 +3931,7 @@ pub(crate) mod test_hooks {
             bound: false,
             producers: [ZERO; 2],
             restored: false,
+            suspended: false,
             materialized: false,
             _charge: uncharged(),
         });
@@ -3780,6 +4215,7 @@ pub(crate) mod test_hooks {
             bound: true,
             producers,
             restored: false,
+            suspended: false,
             materialized: false,
             _charge: uncharged(),
         });
@@ -3896,6 +4332,7 @@ pub(crate) mod test_hooks {
             bound: true,
             producers: [ZERO; 2],
             restored: false,
+            suspended: false,
             materialized: false,
             _charge: uncharged(),
         });
@@ -4020,6 +4457,7 @@ pub(crate) mod test_hooks {
             bound: false,
             producers: [ZERO; 2],
             restored: false,
+            suspended: false,
             materialized: false,
             _charge: uncharged(),
         });
@@ -4363,5 +4801,355 @@ mod tests {
             assert!(state.bootstraps.len() <= MAX_BOOTSTRAPS_PER_CONTROLLER);
         }
         assert_eq!(state.admit_bootstrap(OWNER), Ok(()));
+    }
+
+    fn insert_live_cell(
+        sched: &mut Scheduler,
+        tid: usize,
+        cell_id: u64,
+        generation: u64,
+        state: crate::task::tcb::TaskState,
+    ) -> abi::cell_owner::CellOwner {
+        let mut task = crate::task::tcb::Task::of_incarnation(
+            tid,
+            CellId(cell_id),
+            generation,
+            "job",
+            alloc::vec::Vec::new(),
+        );
+        task.state = state;
+        sched.tasks.insert(tid, alloc::boxed::Box::new(task));
+        let owner = abi::cell_owner::CellOwner::new(cell_id, generation, tid as u64);
+        assert!(sched.publish_live_cell_owner(owner));
+        owner
+    }
+
+    fn req_bytes(
+        state: &mut State,
+        sched: &mut Scheduler,
+        actor: Principal,
+        selector: u16,
+        body: &[u8],
+    ) -> Result<Vec<u8>> {
+        let mut out = alloc::vec![0u8; RESULT_MAX];
+        let n = state.execute(sched, actor, selector, body, &mut out)?;
+        out.truncate(n);
+        Ok(out)
+    }
+
+    fn create_child_op(
+        state: &mut State,
+        sched: &mut Scheduler,
+        actor: Principal,
+        parent: Ref,
+    ) -> Ref {
+        let mut body = [0u8; 16];
+        Writer::new(&mut body).reference(parent).unwrap();
+        let out = req_bytes(state, sched, actor, 1, &body).expect("create op");
+        Ref::from_bytes(&out).unwrap()
+    }
+
+    #[test]
+    fn stop_continue_pipeline_subtree_and_critical_guard() {
+        let _lock = crate::TEST_STATE_LOCK.lock();
+        let mut sched = Scheduler::new();
+        let mut state = State::new();
+
+        let root_op = create_child_op(&mut state, &mut sched, OWNER, ZERO);
+        let stage1_op = create_child_op(&mut state, &mut sched, OWNER, root_op);
+        let stage2_op = create_child_op(&mut state, &mut sched, OWNER, root_op);
+
+        // Two live stages in one pipeline operation tree.
+        let c1 = (40u64, 1u64);
+        let c2 = (41u64, 1u64);
+        let o1 = insert_live_cell(
+            &mut sched,
+            940,
+            c1.0,
+            c1.1,
+            crate::task::tcb::TaskState::Ready,
+        );
+        let o2 = insert_live_cell(
+            &mut sched,
+            941,
+            c2.0,
+            c2.1,
+            crate::task::tcb::TaskState::Ready,
+        );
+        let _ = sched.push_ready(940);
+        let _ = sched.push_ready(941);
+        for (op, (cid, gen), tid) in [(stage1_op, c1, 940u64), (stage2_op, c2, 941u64)] {
+            let child = Child {
+                principal: Principal {
+                    cell_id: cid,
+                    generation: gen,
+                },
+                root_tid: tid,
+                publication_generation: 1,
+            };
+            state.prepared.push(Prepared {
+                reference: child.prepared_ref(),
+                child,
+                preparer: OWNER,
+                operation: op,
+                deadline: u64::MAX,
+                written: 0,
+                context: Vec::new(),
+                parsed: None,
+                publication: None,
+                state: 1,
+                reason: 0,
+                exit_code: 0,
+                terminal_sequence: 0,
+                kill: false,
+                intent: None,
+                receipts: [ZERO; 3],
+                _charge: reserve(OWNER, 0).unwrap(),
+            });
+        }
+
+        // Foreign actor cannot stop or query.
+        let mut stop_body = [0u8; 24];
+        {
+            let mut w = Writer::new(&mut stop_body);
+            w.reference(root_op).unwrap();
+            w.u32(abi::cell_session::STOP_REASON_TSTP).unwrap();
+            w.u32(0).unwrap();
+        }
+        assert_eq!(
+            req_bytes(&mut state, &mut sched, MEMBER, 31, &stop_body),
+            Err(Status::WrongOwner)
+        );
+        let mut query_body = [0u8; 24];
+        {
+            let mut w = Writer::new(&mut query_body);
+            w.reference(root_op).unwrap();
+            w.u64(0).unwrap();
+        }
+        assert_eq!(
+            req_bytes(&mut state, &mut sched, MEMBER, 35, &query_body),
+            Err(Status::WrongOwner)
+        );
+
+        // Critical Service Guard: marking stage2 critical refuses stopping stage1 too.
+        sched.tasks.get_mut(&941).unwrap().rights.network = true;
+        assert_eq!(
+            req_bytes(&mut state, &mut sched, OWNER, 31, &stop_body),
+            Err(Status::Denied)
+        );
+        assert_eq!(sched.cell_stop_reason(CellId(c1.0), c1.1), None);
+        assert_eq!(sched.cell_stop_reason(CellId(c2.0), c2.1), None);
+        sched.tasks.get_mut(&941).unwrap().rights.network = false;
+
+        // Atomic stop stops both stages and QueryOperationStop reports both.
+        let rep = req_bytes(&mut state, &mut sched, OWNER, 31, &stop_body).unwrap();
+        let mut r = Reader::new(&rep);
+        let seq = r.u64().unwrap();
+        assert!(seq >= 1);
+        assert_eq!(r.u32(), Ok(2));
+        assert_eq!(r.u32(), Ok(0));
+        assert_eq!(
+            sched.tasks.get(&940).unwrap().state,
+            crate::task::tcb::TaskState::Stopped
+        );
+        assert_eq!(
+            sched.tasks.get(&941).unwrap().state,
+            crate::task::tcb::TaskState::Stopped
+        );
+
+        let qrep = req_bytes(&mut state, &mut sched, OWNER, 35, &query_body).unwrap();
+        let mut r = Reader::new(&qrep);
+        assert_eq!(
+            (r.u32(), r.u32(), r.u64(), r.u32(), r.u32()),
+            (
+                Ok(1),
+                Ok(abi::cell_session::STOP_REASON_TSTP),
+                Ok(seq),
+                Ok(2),
+                Ok(0)
+            )
+        );
+
+        // Continue resumes both stages and clears QueryOperationStop.
+        let crep = req_bytes(&mut state, &mut sched, OWNER, 32, &query_body).unwrap();
+        let mut r = Reader::new(&crep);
+        assert_eq!((r.u32(), r.u32()), (Ok(2), Ok(0)));
+        assert_eq!(
+            sched.tasks.get(&940).unwrap().state,
+            crate::task::tcb::TaskState::Ready
+        );
+        assert_eq!(
+            sched.tasks.get(&941).unwrap().state,
+            crate::task::tcb::TaskState::Ready
+        );
+
+        let qrep = req_bytes(&mut state, &mut sched, OWNER, 35, &query_body).unwrap();
+        let mut r = Reader::new(&qrep);
+        assert_eq!(
+            (r.u32(), r.u32(), r.u64(), r.u32(), r.u32()),
+            (Ok(0), Ok(0), Ok(0), Ok(2), Ok(0))
+        );
+
+        // CancelOperation while Stopped retires cleanly.
+        let _ = req_bytes(&mut state, &mut sched, OWNER, 31, &stop_body).unwrap();
+        let mut cancel_body = [0u8; 24];
+        {
+            let mut w = Writer::new(&mut cancel_body);
+            w.reference(root_op).unwrap();
+            w.u32(2).unwrap();
+            w.u32(0).unwrap();
+        }
+        assert!(req_bytes(&mut state, &mut sched, OWNER, 8, &cancel_body).is_ok());
+        assert!(state.operation_stop_info(root_op).is_none());
+
+        crate::sched::hart_local::ready::remove_from_all(940);
+        crate::sched::hart_local::ready::remove_from_all(941);
+        sched.clear_live_cell_owner_for_test(o1);
+        sched.clear_live_cell_owner_for_test(o2);
+    }
+
+    #[test]
+    fn suspend_and_resume_session_input_and_ttin_lookup() {
+        let _lock = crate::TEST_STATE_LOCK.lock();
+        let mut sched = Scheduler::new();
+        let mut state = State::new();
+
+        // Register a live INPUT service provider.
+        let input_principal = Principal {
+            cell_id: 42,
+            generation: 1,
+        };
+        let input_owner =
+            insert_live_cell(&mut sched, 942, 42, 1, crate::task::tcb::TaskState::Ready);
+        crate::cell::service_registry::register(abi::syscall::service::INPUT, 942, 42, 1);
+        let input_binding = binding(&sched, abi::syscall::service::INPUT).unwrap();
+
+        let session_op = create_child_op(&mut state, &mut sched, OWNER, ZERO);
+        state.admit_bootstrap(OWNER).unwrap();
+        let (boot_ref, _) = state
+            .install_bootstrap(&mut sched, OWNER, session_op, input_binding, 0)
+            .unwrap();
+        let session_ref = Ref {
+            id: 777,
+            generation: 1,
+        };
+        let bi = state.bootstrap_index(boot_ref).unwrap();
+        state.bootstraps[bi].state = 2;
+        state.bootstraps[bi].session = session_ref;
+        for ep in state.bootstraps[bi].endpoints {
+            if let Ok(ei) = state.endpoint_index(ep) {
+                state.endpoints[ei].endpoint.enabled = true;
+            }
+        }
+
+        let child_op = create_child_op(&mut state, &mut sched, OWNER, session_op);
+        let child_owner =
+            insert_live_cell(&mut sched, 943, 43, 1, crate::task::tcb::TaskState::Ready);
+        let child = Child {
+            principal: Principal {
+                cell_id: 43,
+                generation: 1,
+            },
+            root_tid: 943,
+            publication_generation: 1,
+        };
+        let [_in_r, in_w] = state.create_stream(OWNER, child_op, 1024).unwrap();
+        let [_ctl_r, ctl_w] = state.create_stream(OWNER, child_op, 1024).unwrap();
+        let producers = [in_w, ctl_w];
+        let receipt_ref = state.mint().unwrap();
+        let mut seal = [0u8; 256];
+        seal[..16].copy_from_slice(&session_ref.to_bytes());
+        state.prepared.push(Prepared {
+            reference: child.prepared_ref(),
+            child,
+            preparer: OWNER,
+            operation: child_op,
+            deadline: u64::MAX,
+            written: 0,
+            context: Vec::new(),
+            parsed: None,
+            publication: None,
+            state: 1,
+            reason: 0,
+            exit_code: 0,
+            terminal_sequence: 0,
+            kill: false,
+            intent: None,
+            receipts: [receipt_ref, ZERO, ZERO],
+            _charge: reserve(OWNER, 0).unwrap(),
+        });
+        state.receipts.push(Receipt {
+            reference: receipt_ref,
+            prepared: child.prepared_ref(),
+            child,
+            operation: child_op,
+            issuer: input_binding,
+            kind: 1,
+            slot: 0,
+            object: ZERO,
+            expected_epoch: 1,
+            next_epoch: 2,
+            digest: [0; 32],
+            seal,
+            seal_len: 192,
+            state: 1,
+            bound: true,
+            producers,
+            restored: false,
+            suspended: false,
+            materialized: false,
+            _charge: reserve(OWNER, 0).unwrap(),
+        });
+        let ri = state.receipt_index(receipt_ref).unwrap();
+        let stdin_pipe = state.endpoints[state.endpoint_index(producers[0]).unwrap()]
+            .endpoint
+            .handle
+            .pipe;
+
+        // SuspendSessionInput requires child_op to be stopped first.
+        let mut susp_body = [0u8; 40];
+        {
+            let mut w = Writer::new(&mut susp_body);
+            w.reference(receipt_ref).unwrap();
+            w.reference(session_ref).unwrap();
+            w.u64(0).unwrap();
+        }
+        assert_eq!(
+            req_bytes(&mut state, &mut sched, input_principal, 33, &susp_body),
+            Err(Status::Denied)
+        );
+
+        // INPUT holding live kind-1 receipt is authorized to StopOperation(STOP_TSTP).
+        let mut stop_body = [0u8; 24];
+        {
+            let mut w = Writer::new(&mut stop_body);
+            w.reference(child_op).unwrap();
+            w.u32(abi::cell_session::STOP_REASON_TSTP).unwrap();
+            w.u32(0).unwrap();
+        }
+        assert!(req_bytes(&mut state, &mut sched, input_principal, 31, &stop_body).is_ok());
+
+        // Now SuspendSessionInput succeeds, keeps producers open, and enables TTIN detection.
+        assert_eq!(
+            req_bytes(&mut state, &mut sched, input_principal, 33, &susp_body),
+            Ok(alloc::vec![])
+        );
+        assert!(state.receipts[ri].suspended);
+        assert!(!state.receipts[ri].restored);
+        assert_eq!(state.suspended_stdin_operation(stdin_pipe), Some(child_op));
+
+        // ResumeSessionInput clears suspended and disables TTIN detection.
+        assert_eq!(
+            req_bytes(&mut state, &mut sched, input_principal, 34, &susp_body),
+            Ok(alloc::vec![])
+        );
+        assert!(!state.receipts[ri].suspended);
+        assert_eq!(state.suspended_stdin_operation(stdin_pipe), None);
+
+        crate::cell::service_registry::clear_tid(942);
+        crate::sched::hart_local::ready::remove_from_all(942);
+        crate::sched::hart_local::ready::remove_from_all(943);
+        sched.clear_live_cell_owner_for_test(input_owner);
+        sched.clear_live_cell_owner_for_test(child_owner);
     }
 }

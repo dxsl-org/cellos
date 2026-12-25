@@ -5,7 +5,7 @@ use super::{
 };
 use hal_arch_trait::{
     vi_handle_page_fault, vi_handle_sci, vi_handle_uart_irq, vi_ipi_service,
-    vi_terminate_on_user_trap_fault, vi_timer_tick,
+    vi_park_if_stopped_from_user, vi_terminate_on_user_trap_fault, vi_timer_tick,
 };
 
 #[no_mangle]
@@ -87,5 +87,8 @@ pub(super) extern "C" fn x86_64_idt_dispatch(frame: &mut EntryFrame) {
             debug_assert_eq!(selected.eoi, Eoi::None);
         }
         Route::FatalException | Route::FatalUnknown => fatal::halt(frame),
+    }
+    if matches!(Origin::from_saved_cs(frame.cs), Origin::User) {
+        vi_park_if_stopped_from_user();
     }
 }

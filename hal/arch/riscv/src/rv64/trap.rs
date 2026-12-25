@@ -4,9 +4,9 @@
 
 pub use hal_arch_trait::ViTrapFrame;
 use hal_arch_trait::{
-    vi_current_cell_id, vi_handle_riscv_external_irq, vi_riscv_plic_context,
-    vi_terminate_on_user_trap_fault, vi_timer_tick, vi_tlb_shootdown_test_fault,
-    vi_user_copy_guard_fault, ViCell_syscall_dispatch,
+    vi_current_cell_id, vi_handle_riscv_external_irq, vi_park_if_stopped_from_user,
+    vi_riscv_plic_context, vi_terminate_on_user_trap_fault, vi_timer_tick,
+    vi_tlb_shootdown_test_fault, vi_user_copy_guard_fault, ViCell_syscall_dispatch,
 };
 
 // External assembly functions
@@ -132,6 +132,9 @@ pub extern "C" fn vi_trap_handler(frame: &mut ViTrapFrame) {
                 // log::warn!("Unknown interrupt: {}", code);
             }
         }
+        if (frame.sstatus & 0x100) == 0 {
+            vi_park_if_stopped_from_user();
+        }
     } else {
         // Handle exceptions
         match code {
@@ -241,4 +244,5 @@ fn plic_complete(context: usize, irq: u32) {
 /// Handle syscall from userspace (Vi prefix per Luật 6)
 fn vi_handle_syscall(frame: &mut ViTrapFrame) {
     ViCell_syscall_dispatch(frame);
+    vi_park_if_stopped_from_user();
 }

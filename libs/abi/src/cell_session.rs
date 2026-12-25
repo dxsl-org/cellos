@@ -28,6 +28,10 @@ pub const GRANT_KIND_INPUT_FRONTEND: u16 = 6;
 pub const SLOT_FRONTEND: u16 = 8;
 /// `RegisterBindReceipt` seal of a kind-6 receipt: frontend Ref + exact ChildRefV1.
 pub const FRONTEND_SEAL_LEN: usize = OBJECT_REF_LEN + CHILD_REF_LEN;
+/// `StopOperation` / `QueryOperationStop` stop reason codes (ABI §42).
+pub const STOP_REASON_USER: u32 = 1;
+pub const STOP_REASON_TSTP: u32 = 2;
+pub const STOP_REASON_TTIN: u32 = 3;
 
 macro_rules! wire_enum {
     ($name:ident { $($variant:ident = $value:literal),+ $(,)? }) => {
@@ -123,6 +127,18 @@ wire_enum!(KernelOp {
     // (1 live, 2 retiring, 3 terminal), reason:u32, exit_code:i32,
     // reserved u32 = 0, terminal_sequence:u64.
     QueryChild = 30,
+    // Job-control stop/continue and foreground input suspend/resume (ABI §42).
+    // StopOperation: req 24 B (op:Ref, reason:u32, rsv:u32=0); rep 16 B (stop_seq:u64, live:u32, rsv:u32=0).
+    StopOperation = 31,
+    // ContinueOperation: req 24 B (op:Ref, rsv:u64=0); rep 8 B (resumed:u32, rsv:u32=0).
+    ContinueOperation = 32,
+    // SuspendSessionInput: req 40 B (receipt:Ref, session:Ref, rsv:u64=0); rep 0 B.
+    SuspendSessionInput = 33,
+    // ResumeSessionInput: req 40 B (receipt:Ref, session:Ref, rsv:u64=0); rep 0 B.
+    ResumeSessionInput = 34,
+    // QueryOperationStop: req 24 B (op:Ref, rsv:u64=0);
+    // rep 24 B (stopped:u32, reason:u32, stop_seq:u64, live:u32, rsv:u32=0).
+    QueryOperationStop = 35,
 });
 /// `PrepareChild` routes. Body: `operation:Ref, route:u32, path_len:u32,
 /// context_len:u32, reserved:u32 = 0`, then for [`PREPARE_ROUTE_ELF`] only
@@ -158,6 +174,10 @@ wire_enum!(InputOp {
     // result `trust::TrustDecisionV1` (decision:u32, challenge, target, session,
     // epoch, descriptor SHA-256). Lane = the confirmation Ref.
     RegisterTrustChallenge = 29, BeginTrustConfirmation = 30, CollectTrustDecision = 31,
+    // Foreground suspend/resume selectors (ABI §42).
+    // SuspendForeground / ResumeForeground: req 48 B (session:Ref, epoch:u64, child_op:Ref, rsv:u64=0);
+    // rep 16 B (next_epoch:u64, mode:u32, rsv:u32=0).
+    SuspendForeground = 32, ResumeForeground = 33,
 });
 wire_enum!(VfsOp {
     ReserveCwd = 1, FinalizeCwd = 2, ResolveCwd = 3,
@@ -656,7 +676,7 @@ mod tests {
     fn query_child_selector_and_24_byte_result_body_codec() {
         assert_eq!(KernelOp::try_from(30), Ok(KernelOp::QueryChild));
         assert_eq!(KernelOp::QueryChild as u16, 30);
-        assert!(KernelOp::try_from(31).is_err());
+        assert!(KernelOp::try_from(36).is_err());
         let mut body = [0xaa; 24];
         let mut w = Writer::new(&mut body);
         w.u32(3).unwrap();
@@ -688,5 +708,96 @@ mod tests {
         assert_eq!(r.child(), Ok(child));
         assert_eq!(r.finish(), Ok(()));
         assert_eq!(Reader::new(&bytes[..31]).child(), Err(Status::Malformed));
+    }
+    #[test]
+    fn stop_continue_and_suspend_resume_selectors_and_codecs() {
+        assert_eq!(
+            (STOP_REASON_USER, STOP_REASON_TSTP, STOP_REASON_TTIN),
+            (1, 2, 3)
+        );
+        assert_eq!(KernelOp::try_from(31), Ok(KernelOp::StopOperation));
+        assert_eq!(KernelOp::try_from(32), Ok(KernelOp::ContinueOperation));
+        assert_eq!(KernelOp::try_from(33), Ok(KernelOp::SuspendSessionInput));
+        assert_eq!(KernelOp::try_from(34), Ok(KernelOp::ResumeSessionInput));
+        assert_eq!(KernelOp::try_from(35), Ok(KernelOp::QueryOperationStop));
+        assert_eq!(KernelOp::try_from(36), Err(Status::UnknownOperation));
+        assert_eq!(InputOp::try_from(32), Ok(InputOp::SuspendForeground));
+        assert_eq!(InputOp::try_from(33), Ok(InputOp::ResumeForeground));
+        assert_eq!(InputOp::try_from(34), Err(Status::UnknownOperation));
+
+        let op = ObjectRefV1 {
+            id: 11,
+            generation: 22,
+        };
+        let session = ObjectRefV1 {
+            id: 33,
+            generation: 44,
+        };
+        // StopOperation req 24 B / rep 16 B.
+        let mut stop_req = [0u8; 24];
+        let mut w = Writer::new(&mut stop_req);
+        w.reference(op).unwrap();
+        w.u32(STOP_REASON_TSTP).unwrap();
+        w.u32(0).unwrap();
+        assert_eq!(w.position(), 24);
+        let mut r = Reader::new(&stop_req);
+        assert_eq!(r.reference(), Ok(op));
+        assert_eq!(r.u32(), Ok(STOP_REASON_TSTP));
+        assert_eq!(r.u32(), Ok(0));
+        assert_eq!(r.finish(), Ok(()));
+
+        // SuspendSessionInput / ResumeSessionInput req 40 B.
+        let mut suspend_in = [0u8; 40];
+        let mut w = Writer::new(&mut suspend_in);
+        w.reference(op).unwrap();
+        w.reference(session).unwrap();
+        w.u64(0).unwrap();
+        assert_eq!(w.position(), 40);
+        let mut r = Reader::new(&suspend_in);
+        assert_eq!(r.reference(), Ok(op));
+        assert_eq!(r.reference(), Ok(session));
+        assert_eq!(r.u64(), Ok(0));
+        assert_eq!(r.finish(), Ok(()));
+
+        // QueryOperationStop rep 24 B.
+        let mut query_rep = [0u8; 24];
+        let mut w = Writer::new(&mut query_rep);
+        w.u32(1).unwrap();
+        w.u32(STOP_REASON_TTIN).unwrap();
+        w.u64(99).unwrap();
+        w.u32(2).unwrap();
+        w.u32(0).unwrap();
+        assert_eq!(w.position(), 24);
+        let mut r = Reader::new(&query_rep);
+        assert_eq!(
+            (r.u32(), r.u32(), r.u64(), r.u32(), r.u32()),
+            (Ok(1), Ok(STOP_REASON_TTIN), Ok(99), Ok(2), Ok(0))
+        );
+        assert_eq!(r.finish(), Ok(()));
+
+        // SuspendForeground / ResumeForeground req 48 B / rep 16 B.
+        let mut fg_req = [0u8; 48];
+        let mut w = Writer::new(&mut fg_req);
+        w.reference(session).unwrap();
+        w.u64(7).unwrap();
+        w.reference(op).unwrap();
+        w.u64(0).unwrap();
+        assert_eq!(w.position(), 48);
+        let mut r = Reader::new(&fg_req);
+        assert_eq!(r.reference(), Ok(session));
+        assert_eq!(r.u64(), Ok(7));
+        assert_eq!(r.reference(), Ok(op));
+        assert_eq!(r.u64(), Ok(0));
+        assert_eq!(r.finish(), Ok(()));
+
+        let mut fg_rep = [0u8; 16];
+        let mut w = Writer::new(&mut fg_rep);
+        w.u64(8).unwrap();
+        w.u32(3).unwrap();
+        w.u32(0).unwrap();
+        assert_eq!(w.position(), 16);
+        let mut r = Reader::new(&fg_rep);
+        assert_eq!((r.u64(), r.u32(), r.u32()), (Ok(8), Ok(3), Ok(0)));
+        assert_eq!(r.finish(), Ok(()));
     }
 }

@@ -321,10 +321,10 @@ pub fn handle_gicv3_irq<G: GicV3Layout>() {
     let intid = claim_irq();
 
     if intid == SGI_IPI {
+        complete_irq(intid);
         unsafe {
             vi_ipi_service();
         }
-        complete_irq(intid);
     } else if intid == timer_ppi() {
         super::timer::reset();
         complete_irq(intid);

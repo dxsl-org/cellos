@@ -1,0 +1,24 @@
+[package]
+name = "hypha-tool-spec"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+
+# Hypha tool-spec — Capability-isolated Spec-Guard Cell for CellProof (Phase 05).
+# Exclusively owns mutations under `/data/hypha/specs` and requires explicit
+# operator confirmation (`operator_confirmed: true`) before pinning `spec.lock`.
+
+[[bin]]
+name = "hypha-tool-spec"
+path = "src/main.rs"
+test = false
+doc = false
+
+[dependencies]
+ostd        = { path = "../../../../../libs/ostd", version = "0.2.0" }
+abi         = { path = "../../../../../libs/abi", version = "0.1.0" }
+agent-proto = { path = "../../../../../libs/agent-proto", version = "0.1.0" }
+postcard    = { version = "1", default-features = false, features = ["alloc"] }
+
+[build-dependencies]
+cell-build = { path = "../../../../../libs/cell-build", version = "0.2.0" }

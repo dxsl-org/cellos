@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+pub use agent_proto::VerifyReportDto;
 use alloc::string::String;
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,8 @@ pub struct HailyResponse {
     pub status: String,
     pub reply: String,
     pub tool_invocations: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify_report: Option<VerifyReportDto>,
 }
 
 /// Explicit approval request for mutating tools.

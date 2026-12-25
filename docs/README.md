@@ -114,6 +114,9 @@ GUI, browser, AI, robotics, general-purpose OS expansion, and new AMD/ARM/RISC-V
 
 | File | Purpose |
 |------|---------|
+| [inbound-sshd.md](guides/inbound-sshd.md) | Inbound SSH-2.0 (`sshd`) usage, local-only opt-in on `x86_64`, SFTP, and key management |
+| [cli-dev-workflow.md](guides/cli-dev-workflow.md) | Cross-build packages on the host, install via `pkg` / `sshd`, and local `git` workflow |
+| [running-on-kvm-and-vmware.md](guides/running-on-kvm-and-vmware.md) | Verified QEMU/KVM, libvirt, and VMware Workstation `x86_64` configurations |
 | [scripting-guide.md](scripting-guide.md) | Lua 5.4 usage; historical MicroPython status |
 | [ocel-viewer.md](guides/ocel-viewer.md) | Ocel native viewer, its Tier 2 script service, and the QEMU lane |
 | [hotswap-guide.md](hotswap-guide.md) | Live Cell upgrade protocol |

@@ -202,6 +202,7 @@ const STATEFUL: &[&str] = &[
 
 const BUILTINS: &[&str] = &[
     "ls",
+    "c2c",
     "cat",
     "wc",
     "head",
@@ -218,6 +219,7 @@ const BUILTINS: &[&str] = &[
     "mv",
     "cp",
     "vcat",
+    "verify",
     "vwrite",
     "vappend",
     "kill",
@@ -410,6 +412,8 @@ fn classify_stage(argv: &[String]) -> Class {
             }
         }
         "ps" | "ls" | "top" if argv[1..].iter().any(|arg| arg == "--records") => Class::Producer,
+        "c2c" if crate::cmd_c2c::is_row_producer_invocation(argv) => Class::Producer,
+        "verify" if crate::cmd_verify::is_row_producer_invocation(argv) => Class::Producer,
         // `rg` is always typed; its whole argv is checked here, before any effect.
         "rg" => match crate::rg::args::parse(argv) {
             Ok(args) if args.stdin => Class::SearchStdin(args),
@@ -439,6 +443,16 @@ pub fn might_be_typed(first: &str, args: &[&str]) -> bool {
         "select" | "where" | "sort-by" | "take" | "to" | "from" | "top" | "rg"
     ) || first.contains('$')
         || (matches!(first, "ps" | "ls") && args.contains(&"--records"))
+        || (first == "c2c"
+            && matches!(args.first().copied(), Some("list" | "info" | "call"))
+            && !args.contains(&"-h")
+            && !args.contains(&"--help")
+            && !args.contains(&"--stdio-rpc"))
+        || (first == "verify"
+            && matches!(args.first().copied(), Some("inspect-reply" | "receipt"))
+            && args.contains(&"--records")
+            && !args.contains(&"-h")
+            && !args.contains(&"--help"))
 }
 
 // ─── Admission result ────────────────────────────────────────────────────────

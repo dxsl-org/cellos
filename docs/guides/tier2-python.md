@@ -9,7 +9,7 @@ It reads and writes files only at or below the shell's working directory.
 
 | Image | `/bin/python` |
 |---|---|
-| x86 desktop (`run-desktop.sh --rebuild`, `assemble-x86-image.py --profile desktop`) | yes |
+| x86 desktop (`gui/run-desktop.sh --rebuild`, `assemble-x86-image.py --profile desktop`) | yes |
 | RV64 (`scripts/gen-disk-ci.sh`; `gen_disk.ps1` on Linux) | yes |
 | RV64 built by `gen_disk.ps1` on Windows | no (the build needs bash) |
 | x86 headless/canonical, AArch64 | no (the canonical kernel refuses Tier 2 cells) |
@@ -104,7 +104,7 @@ grows a buffer in place), which ends the run with 137 instead of `MemoryError`.
 ## Randomness
 
 `os.urandom` and `random` read the kernel's `GetRandom`. On the x86 desktop that is RDRAND: a CPU
-without it makes `python` exit 2 (QEMU TCG needs `-cpu ...,+rdrand`, as `run-desktop.sh` passes).
+without it makes `python` exit 2 (QEMU TCG needs `-cpu ...,+rdrand`, as `gui/run-desktop.sh` passes).
 The RV64 development image may serve a weak software generator (`dev-weak-rng`), so do not use it
 for keys or tokens there.
 

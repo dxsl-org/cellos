@@ -8,9 +8,13 @@
 #include <link.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
 #define THREADS 8
 #define ROUNDS 1000
@@ -92,6 +96,129 @@ static int check(const char *name, int ok) {
     return ok ? 1 : 0;
 }
 
+// Worker for thread-stack-4m: allocates a 2 MiB local array on its thread stack
+// (32x larger than the old 64 KiB kernel spawn stack) and verifies every page.
+static void *big_stack_worker(void *arg) {
+    (void)arg;
+    volatile unsigned char buf[2 * 1024 * 1024];
+    for (size_t i = 0; i < sizeof(buf); i += 4096) {
+        buf[i] = (unsigned char)((i >> 12) ^ 0xA5u);
+    }
+    int ok = 1;
+    for (size_t i = 0; i < sizeof(buf); i += 4096) {
+        if (buf[i] != (unsigned char)((i >> 12) ^ 0xA5u)) {
+            ok = 0;
+            break;
+        }
+    }
+    return (void *)(long)ok;
+}
+
+static int test_anon_mmap_128m(void) {
+    const size_t len = 128UL * 1024UL * 1024UL;
+    unsigned char *p = (unsigned char *)mmap(
+        NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED)
+        return 0;
+
+    int ok = 1;
+    // Touch stride pages across the full 128 MiB (> 64 MiB single-commit cap).
+    for (size_t off = 0; off < len; off += 1024UL * 1024UL) {
+        p[off] = (unsigned char)((off >> 20) ^ 0x5Au);
+    }
+    for (size_t off = 0; off < len; off += 1024UL * 1024UL) {
+        if (p[off] != (unsigned char)((off >> 20) ^ 0x5Au)) {
+            ok = 0;
+            break;
+        }
+    }
+
+    // Downgrade first 64 KiB to PROT_READ and verify contents remain readable.
+    p[4096] = 0x3Cu;
+    if (mprotect(p, 65536, PROT_READ) != 0 || p[4096] != 0x3Cu)
+        ok = 0;
+
+    // Downgrade second 64 KiB to PROT_NONE, then restore RW and confirm
+    // backing frames preserved written contents.
+    p[65536] = 0x7Eu;
+    if (mprotect(p + 65536, 65536, PROT_NONE) != 0)
+        ok = 0;
+    if (mprotect(p + 65536, 65536, PROT_READ | PROT_WRITE) != 0 || p[65536] != 0x7Eu)
+        ok = 0;
+
+    if (munmap(p, len) != 0)
+        ok = 0;
+    return ok;
+}
+
+static int test_malloc_churn_192m(void) {
+    const size_t chunk = 32UL * 1024UL * 1024UL;
+    for (int round = 0; round < 6; round++) {
+        unsigned char *buf = (unsigned char *)malloc(chunk);
+        if (!buf)
+            return 0;
+        unsigned char tag = (unsigned char)(0xC0 + round);
+        buf[0] = tag;
+        buf[chunk / 2] = (unsigned char)(tag ^ 0x33u);
+        buf[chunk - 1] = (unsigned char)(tag ^ 0x55u);
+        if (buf[0] != tag || buf[chunk / 2] != (unsigned char)(tag ^ 0x33u)
+            || buf[chunk - 1] != (unsigned char)(tag ^ 0x55u)) {
+            free(buf);
+            return 0;
+        }
+        free(buf);
+    }
+    return 1;
+}
+
+static int test_file_mmap_private(void) {
+    int fd = open("/bin/mlibc-smoke", O_RDONLY);
+    if (fd < 0)
+        return 0;
+    if (lseek(fd, 64, SEEK_SET) != 64) {
+        close(fd);
+        return 0;
+    }
+    unsigned char *p = (unsigned char *)mmap(
+        NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (p == MAP_FAILED) {
+        close(fd);
+        return 0;
+    }
+    int ok = (p[0] == 0x7Fu && p[1] == 'E' && p[2] == 'L' && p[3] == 'F');
+    // Mutate private copy and verify fd offset stayed at 64 and file is intact.
+    p[0] = 'X';
+    if (lseek(fd, 0, SEEK_CUR) != 64)
+        ok = 0;
+    unsigned char hdr[4] = {0, 0, 0, 0};
+    if (lseek(fd, 0, SEEK_SET) != 0 || read(fd, hdr, 4) != 4
+        || hdr[0] != 0x7Fu || hdr[1] != 'E' || hdr[2] != 'L' || hdr[3] != 'F')
+        ok = 0;
+    if (munmap(p, 8192) != 0)
+        ok = 0;
+    close(fd);
+    return ok;
+}
+
+static int test_thread_stack_4m(void) {
+    pthread_attr_t tattr;
+    if (pthread_attr_init(&tattr) != 0)
+        return 0;
+    if (pthread_attr_setstacksize(&tattr, 4UL * 1024UL * 1024UL) != 0) {
+        pthread_attr_destroy(&tattr);
+        return 0;
+    }
+    pthread_t tid;
+    int rc = pthread_create(&tid, &tattr, big_stack_worker, NULL);
+    pthread_attr_destroy(&tattr);
+    if (rc != 0)
+        return 0;
+    void *ret = NULL;
+    if (pthread_join(tid, &ret) != 0)
+        return 0;
+    return ret == (void *)1;
+}
+
 int mlibc_posix_witness(void) {
     int pass = 0, total = 0;
 
@@ -136,6 +263,11 @@ int mlibc_posix_witness(void) {
     struct phdr_scan scan = {0, 0};
     dl_iterate_phdr(scan_phdrs, &scan);
     total++, pass += check("dl_iterate_phdr", scan.eh_frame && scan.build_id);
+
+    total++, pass += check("anon-mmap-128m", test_anon_mmap_128m());
+    total++, pass += check("malloc-churn-192m", test_malloc_churn_192m());
+    total++, pass += check("file-mmap-private", test_file_mmap_private());
+    total++, pass += check("thread-stack-4m", test_thread_stack_4m());
 
     printf("MLIBC-POSIX: %d/%d pass\n", pass, total);
     return pass == total ? 0 : 1;

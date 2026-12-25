@@ -180,13 +180,23 @@ jobs:
       - name: Check lockfiles are current
         run: |
           cargo metadata --locked --format-version 1 > /dev/null
-          cargo metadata --locked --format-version 1 --manifest-path gui/Cargo.toml > /dev/null
           cargo metadata --locked --format-version 1 --manifest-path tests/integration/Cargo.toml > /dev/null
 
       # The core workspace (kernel, terminal, CLI cells) must not reach into the
       # graphical stack's own workspace under gui/ (ADR-0038, step 3).
       - name: Check the core/GUI workspace boundary
         run: python3 scripts/check-gui-boundary.py
+
+      # Core keeps only the gitlink to dxsl-org/cellos-gui; GUI lint/test/build
+      # run in cellos-gui's own CI (gui/.github/workflows/ci.yml).
+      - name: Check gui/ submodule gitlink
+        run: |
+          entry="$(git ls-tree HEAD gui)"
+          case "$entry" in
+            "160000 commit "*) ;;
+            *) echo "FAIL: gui must be a 160000 gitlink in HEAD, got: $entry" >&2; exit 1 ;;
+          esac
+          test -f gui/Cargo.toml
 
       # libs/abi/src/disk.rs is the partition layout; every image/provisioning
       # tool's literal copy must equal it, and scripts/disk-layout.json is its
@@ -263,9 +273,7 @@ jobs:
           cache-on-failure: true
 
       - name: Check formatting
-        run: |
-          cargo fmt --all --check
-          cargo fmt --all --check --manifest-path gui/Cargo.toml
+        run: cargo fmt --all --check
 
       # clippy executes build scripts: littlefs2-sys (via service-vfs) compiles
       # its vendored C core, so the riscv64 cross gcc must be present even for
@@ -299,27 +307,6 @@ jobs:
           --exclude lua
           --target riscv64gc-unknown-none-elf
           --features cellos-kernel/compile-only
-          -Z build-std=core,alloc
-          -- -D warnings
-
-      # The graphical stack (gui/Cargo.toml): compositor, Lipos, GUI apps and
-      # demos, linted in the shared target dir. doom, tetris-c and tetris-lua
-      # are excluded for the C-core reason given above.
-      - name: Clippy (riscv64, gui workspace)
-        env:
-          CC_riscv64gc_unknown_none_elf: riscv64-unknown-elf-gcc
-          AR_riscv64gc_unknown_none_elf: riscv64-unknown-elf-ar
-          CFLAGS_riscv64gc_unknown_none_elf: -march=rv64gc -mabi=lp64d -mcmodel=medany -ffreestanding -DLFS_NO_INTRINSICS -I${{ github.workspace }}/third_party/freestanding-include
-        run: >
-          cargo clippy
-          --locked
-          --manifest-path gui/Cargo.toml
-          --target-dir target
-          --workspace
-          --exclude doom
-          --exclude tetris-c
-          --exclude tetris-lua
-          --target riscv64gc-unknown-none-elf
           -Z build-std=core,alloc
           -- -D warnings
 
@@ -403,9 +390,6 @@ jobs:
               --workspace --exclude cellos-kernel --exclude app-mlibc-smoke
               --exclude app-mlibc-posix-x86 --exclude app-drm-lite-x86 --exclude app-cpp-hosted-smoke
               --exclude lua
-            # The graphical stack's workspace (gui/Cargo.toml), same exclusions.
-            gui_args: >-
-              --workspace --exclude doom --exclude tetris-c --exclude tetris-lua
           - target: aarch64-unknown-none-softfloat
             short: aarch64
             cc_pkg: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
@@ -414,19 +398,13 @@ jobs:
             # `app-c-spawn-child`) compile a thunk whose header says "Cell builds
             # require RISC-V" and whose non-RISC-V branch expects a host-test
             # backend (`cellos_test_syscall4`), so the AArch64 leg excludes them
-            # the way it already excludes lua/doom/tetris-c. `ocel-pdf` asserts an
-            # RV64 target in its build script; `ocel-quickjs` compiles its
-            # floating-point engine with `-mgeneral-regs-only` on aarch64, which gcc
-            # refuses, and no aarch64 image ships it. The x86 mlibc witnesses are
+            # the way it already excludes lua. The x86 mlibc witnesses are
             # excluded for the feature-unification reason given on the riscv64 row.
             cells_args: >-
               --workspace --exclude cellos-kernel --exclude app-mlibc-smoke
               --exclude app-mlibc-posix-x86 --exclude app-drm-lite-x86 --exclude app-cpp-hosted-smoke
               --exclude c-pthread --exclude app-c-spawn --exclude app-c-spawn-child
               --exclude lua
-            gui_args: >-
-              --workspace --exclude ocel-pdf --exclude ocel-quickjs
-              --exclude doom --exclude tetris-c --exclude tetris-lua
           - target: x86_64-unknown-none
             short: x86_64
             cc_pkg: ""
@@ -434,7 +412,6 @@ jobs:
             cells_args: >-
               -p app-init -p app-cellbox -p service-vfs -p service-machine-pin -p service-config
               -p service-platform -p driver-nvme -p driver-e1000 -p app-sys-tools
-            gui_args: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -539,12 +516,7 @@ jobs:
         # --exclude lua / tetris-lua: on riscv64 they link picolibc/newlib
         #   libc.a from the local xpack toolchain — Ubuntu's bare-elf gcc ships
         #   no libc.a, and newlib's locale/timelocal objects are non-PIC anyway.
-        run: |
-          cargo build --release ${{ matrix.cells_args }} --target ${{ matrix.target }} -Z build-std=core,alloc
-          if [ -n "${{ matrix.gui_args }}" ]; then
-            cargo build --release --manifest-path gui/Cargo.toml --target-dir target \
-              ${{ matrix.gui_args }} --target ${{ matrix.target }} -Z build-std=core,alloc
-          fi
+        run: cargo build --release ${{ matrix.cells_args }} --target ${{ matrix.target }} -Z build-std=core,alloc
 
       - name: Upload kernel ELF
         if: matrix.short == 'rv64'
@@ -865,10 +837,6 @@ jobs:
           -p app-init -p app-cellbox -p service-vfs -p service-config
           -p service-net -p service-input
           -p periph-demo -p input-test -p app-sys-tools
-          && cargo build --release --manifest-path gui/Cargo.toml --target-dir target
-          --target aarch64-unknown-none-softfloat
-          -Z build-std=core,alloc
-          -p service-compositor
 
       # kernel_fs.img is a gitignored build artifact; assemble it from the
       # cells built above so the kernel embeds a real VIFS1 (build.rs would
@@ -1229,26 +1197,6 @@ jobs:
           --exclude app-posix-shim-test
           --target x86_64-unknown-none
           --features cellos-kernel/compile-only
-          -Z build-std=core,alloc
-          -- -D warnings
-
-      - name: Clippy (x86_64, gui workspace)
-        env:
-          CC_x86_64_unknown_none: cc
-          CFLAGS_x86_64_unknown_none: -ffreestanding -fno-stack-protector -mno-red-zone -mno-sse -mno-mmx -DLFS_NO_INTRINSICS -I${{ github.workspace }}/third_party/freestanding-include
-          BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_none: --target=x86_64-linux-gnu
-        run: >
-          cargo clippy
-          --locked
-          --manifest-path gui/Cargo.toml
-          --target-dir target
-          --workspace
-          --exclude doom
-          --exclude tetris-c
-          --exclude tetris-lua
-          --exclude ocel-pdf
-          --exclude ocel-quickjs
-          --target x86_64-unknown-none
           -Z build-std=core,alloc
           -- -D warnings
 
@@ -1934,7 +1882,7 @@ jobs:
         with:
           toolchain: nightly-2026-11-21
           components: rust-src
-          targets: x86_64-unknown-none
+          targets: x86_64-unknown-none, x86_64-unknown-linux-musl
 
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -1969,6 +1917,18 @@ jobs:
           BOOT_WINDOW: "1200"
         run: bash scripts/qemu-x86-virtio-e2e.sh build/vicell-x86-virtio-e2e.iso
 
+      - name: Run x86 C2C Varlink + Tier-3 AC-24 bridge smoke
+        timeout-minutes: 30
+        env:
+          QEMU_X86_BIN: ${{ env.QEMU_X86_PREFIX }}/bin/qemu-system-x86_64
+          BOOT_WINDOW: "900"
+        run: |
+          python3 scripts/ensure-ci-python-deps.py
+          cargo test --manifest-path tools/cellos-guest-bridge/Cargo.toml --target x86_64-unknown-linux-gnu
+          python3 scripts/x86/qemu-c2c-varlink-smoke.py --build-only
+          cargo test --manifest-path tests/integration/Cargo.toml \
+            --target x86_64-unknown-linux-gnu --test c2c-varlink-x86 -- --nocapture
+
       - name: Collect e2e evidence
         if: always()
         run: |
@@ -1976,7 +1936,8 @@ jobs:
             "${{ job.status }}" "${{ steps.virtio-e2e.outcome }}" \
             >> "$RUNNER_TEMP/x86-virtio-e2e-evidence/gate.log"
           for log in build/x86-virtio-e2e/run1.log build/x86-virtio-e2e/run1.raw.log \
-                     build/x86-virtio-e2e/run2.log build/x86-virtio-e2e/run2.raw.log; do
+                     build/x86-virtio-e2e/run2.log build/x86-virtio-e2e/run2.raw.log \
+                     build/x86-c2c-varlink/host-leg.log build/x86-c2c-varlink/guest-leg.log; do
             if [ -f "$log" ]; then
               cp "$log" "$RUNNER_TEMP/x86-virtio-e2e-evidence/"
             fi
@@ -2388,6 +2349,65 @@ jobs:
           path: /tmp/cli-dev-day-qemu.log
           if-no-files-found: ignore
 
+  cli-dev-day-x86:
+    # x86_64 P9 acceptance: verifies default-off inbound sshd lifecycle (no sshd at
+    # boot, daemon refused while disabled, local console enable/start, remote tamper
+    # refusal, live disable) plus the same 24 developer-day steps over two `ssh -tt`
+    # sessions, exec and sftp, ending with host `git fsck --strict`.
+    name: CLI dev day (x86_64, default-off sshd + ssh + sftp)
+    if: ${{ vars.CI_SELF_HOSTED == 'true' || inputs.heavy }}
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
+        with:
+          toolchain: nightly-2026-11-21
+          components: rust-src
+          targets: x86_64-unknown-none
+
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+          key: cli-dev-day-x86
+
+      - name: Install dependencies
+        timeout-minutes: 15
+        uses: ./.github/actions/apt-install
+        with:
+          packages: qemu-system-x86 xorriso libclang-dev openssh-client git
+
+      - name: Install Python cryptography (cell signing)
+        timeout-minutes: 5
+        run: python3 scripts/ensure-ci-python-deps.py
+
+      - name: Fetch Monty at the pin and apply the Cellos patches
+        run: bash scripts/fetch-monty.sh
+
+      - name: Cache the python cell build (std overlay + Monty, x86_64)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cells/runtimes/python/target
+          key: python-cell-x86_64-nightly-2026-11-21-${{ hashFiles('patches/rust-std-cellos.patch', 'cells/runtimes/python/Cargo.lock', 'third_party/monty/**') }}
+
+      - name: Build the x86_64 dev image and drive default-off sshd + developer day
+        env:
+          CELLOS_PYTHON: require
+        run: bash scripts/x86/qemu-cli-dev-day.sh
+
+      - name: Upload the serial log on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cli-dev-day-x86-serial
+          path: /tmp/cli-dev-day-qemu.log
+          if-no-files-found: ignore
+
   unit-tests:
     name: Host unit tests (types + api)
     runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
@@ -2432,7 +2452,7 @@ jobs:
           cargo test -p abi -p wire -p display-proto --target x86_64-unknown-linux-gnu
           cargo test -p text-engine --target x86_64-unknown-linux-gnu
           cargo test -p ai-proto -p ai-sdk -p hypha-llm-gateway -p hypha-core \
-            -p hypha-tool-fs -p hypha-tool-spawn --target x86_64-unknown-linux-gnu
+            -p hypha-tool-fs -p hypha-tool-spec -p hypha-tool-spawn --target x86_64-unknown-linux-gnu
           cargo test -p tensor-math -p ai-engine --target x86_64-unknown-linux-gnu
           cargo bench -p ai-engine --target x86_64-unknown-linux-gnu --no-run
           # cellos-kernel's own `#[cfg(test)]` modules: the launch-profile pins,
@@ -2478,33 +2498,12 @@ jobs:
             -p service-platform --target x86_64-unknown-linux-gnu
           cargo test -p driver-i2c-bcm -p driver-spi-bcm \
             -p service-hypervisor --target x86_64-unknown-linux-gnu
-          # The graphical stack's own workspace (gui/Cargo.toml).
-          cargo test --manifest-path gui/Cargo.toml --target-dir target \
-            -p lipos -p lipos-raster -p lipos-text -p lipos-fonts -p lipos-macros -p lipos-cellos -p lipos-designs \
-            -p service-compositor -p service-activator \
+          cargo test -p service-hypervisor --features guest-c2c-bridge-dev \
             --target x86_64-unknown-linux-gnu
-          # Lipos is platform-neutral: no Cellos crate may enter its build graph
-          # (Cellos glue lives in lipos-cellos).
-          lipos_tree="$(cargo tree --manifest-path gui/Cargo.toml -p lipos -e normal --prefix none)"
-          if grep -E '^(ostd|wire|display-proto|abi) ' <<<"$lipos_tree"; then
-            echo "lipos depends on a Cellos crate" >&2
-            exit 1
-          fi
-          # `.lipos` → builder codegen, the build.rs helper, and the compiler's
-          # snapshots compiled and rendered against lipos (lipos-eject-tests).
-          for m in gui/tools/lipos-compiler gui/tools/lipos-build gui/tools/lipos-eject-tests; do
-            cargo test --manifest-path "$m/Cargo.toml" --target-dir target \
-              --target x86_64-unknown-linux-gnu
-          done
-          # Lipos's desktop adapter (std, its own workspace): headless tests, then a
-          # type check for the other desktop targets (no window, no SDK needed).
-          cargo test --locked --manifest-path gui/libs/lipos-winit/Cargo.toml --target-dir target \
+          cargo test -p vm-runner --features c2c-diag-responder \
             --target x86_64-unknown-linux-gnu
-          rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin
-          for t in x86_64-pc-windows-gnu aarch64-apple-darwin; do
-            cargo check --locked --manifest-path gui/libs/lipos-winit/Cargo.toml --target-dir target \
-              --all-targets --target "$t"
-          done
+          cargo test --manifest-path tools/cellos-guest-bridge/Cargo.toml \
+            --target x86_64-unknown-linux-gnu
           # Phase 10 S10-3c: the NVMe driver's time budgets and init's block-driver wait.
           # Plan 261103-2218 phase 08: the e1000e cell's register/PHY/ring/IVAR tests;
           # phase 09: vmxnet3 layout/ring/command and PVSCSI layout/LUN/completion tests.
@@ -2530,6 +2529,8 @@ jobs:
           # target and the other fifteen tests run here. Guest `.text`+`.rodata` are
           # byte-identical before and after (only a metadata byte moves).
           cargo test -p service-httpd --target x86_64-unknown-linux-gnu
+          cargo test -p service-sshd --target x86_64-unknown-linux-gnu
+          cargo test -p service-sshd --features dev-sshd-sftp --target x86_64-unknown-linux-gnu
           cargo test -p service-silo -p driver-dwc2-usb -p driver-bcm-display \
             --lib --target x86_64-unknown-linux-gnu
           cargo test -p service-net-broker --lib --target x86_64-unknown-linux-gnu
@@ -2541,38 +2542,6 @@ jobs:
           # (see its build.rs); these tests pin the longjmp-safe push helpers
           # and the REPL's incomplete-chunk detection.
           cargo test -p lua --target x86_64-unknown-linux-gnu
-
-  lipos-standalone:
-    name: Lipos standalone (release checks outside the Cellos tree, stable + MSRV)
-    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          submodules: recursive
-
-      # The copy builds without Cellos' pinned nightly: stable for every check,
-      # and the declared MSRV (`rust-version` of gui/libs/lipos) for tests and
-      # the bare-metal build.
-      - name: Install the MSRV toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
-        with:
-          toolchain: "1.89"
-          targets: riscv64gc-unknown-none-elf
-
-      - name: Install the stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
-        with:
-          toolchain: stable
-          targets: riscv64gc-unknown-none-elf
-          components: rustfmt,clippy
-
-      - name: Check the Lipos crate set in a fresh workspace
-        # fmt, clippy (host + no_std), tests, rustdoc -D warnings and
-        # `cargo publish --dry-run --workspace` on stable; tests and the no_std
-        # build on the MSRV. Fails if any Lipos crate needs a path outside the
-        # copy or Cellos config.
-        run: scripts/check-lipos-standalone.sh "$RUNNER_TEMP/lipos-standalone"
 
   # KSSH (KMS SSH key custody): `ssh-dev-custody` and `ssh-dev-persist` are opt-in
   # DEV_POSTURE features that are OFF in every other job, so no other job compiles their
@@ -2728,6 +2697,12 @@ jobs:
       - name: Unit-test the gate itself
         run: python3 scripts/test_cellos_sign.py
 
+      - name: Unit-test CellProof anti-cheat, receipt, sign-gate, pkg-build and CPW1 daemon
+        run: |
+          python3 scripts/ensure-ci-python-deps.py
+          python3 scripts/test_cellproof_ci.py
+          python3 scripts/test_cellos_pkg_build.py
+
       # --strict here is the one place a ceiling above the tree, a stale or missing
       # Tier-1 root, or an unused tier exception fails; `--sign` only notes them.
       - name: Check F1 (forbid + no unsafe outside the allowlist), tier class, Tier-1 closure and F5 (toolchain pin)
@@ -2768,6 +2743,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           submodules: false
 
       # A self-hosted runner reuses one workspace, where another job's recursive
@@ -3219,12 +3195,7 @@ jobs:
         run: scripts/ensure-cargo-deny.sh
 
       - name: cargo-deny
-        run: |
-          cargo deny --all-features check
-          cargo deny --manifest-path gui/Cargo.toml --config deny.toml --all-features check
-          cargo deny --manifest-path gui/libs/lipos-winit/Cargo.toml --config deny.toml --all-features check
-          cargo deny --manifest-path gui/tools/lipos-compiler/Cargo.toml --config deny.toml --all-features check
-          cargo deny --manifest-path gui/tools/lipos-build/Cargo.toml --config deny.toml --all-features check
+        run: cargo deny --all-features check
 
       - name: cargo-deny advisories (silo-guest workspace)
         # Separate workspace holding long-term P-256 signing keys; its own

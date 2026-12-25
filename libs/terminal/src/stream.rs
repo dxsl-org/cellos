@@ -61,6 +61,18 @@ impl EndpointRights {
         self.0
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperationStopAck {
+    pub stop_seq: u64,
+    pub live: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperationStopState {
+    pub stopped: bool,
+    pub reason: u32,
+    pub stop_seq: u64,
+    pub live: u32,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Operation {
     reference: OperationRef,
@@ -121,6 +133,79 @@ impl Operation {
             &mut [0u8; 24],
         )
         .map(|_| ())
+    }
+    pub fn stop(self, reason: u32) -> Result<OperationStopAck, Status> {
+        let mut body = [0u8; 24];
+        let mut w = Writer::new(&mut body);
+        w.reference(self.reference.0)?;
+        w.u32(reason)?;
+        w.u32(0)?;
+        let mut reply = [0u8; 40];
+        let n = call(
+            self.reference,
+            KernelOp::StopOperation,
+            true,
+            &body,
+            &mut reply,
+        )?;
+        let mut r = Reader::new(&reply[24..n]);
+        let stop_seq = r.u64()?;
+        let live = r.u32()?;
+        if r.u32()? != 0 {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        Ok(OperationStopAck { stop_seq, live })
+    }
+    pub fn resume(self) -> Result<u32, Status> {
+        let mut body = [0u8; 24];
+        let mut w = Writer::new(&mut body);
+        w.reference(self.reference.0)?;
+        w.u64(0)?;
+        let mut reply = [0u8; 32];
+        let n = call(
+            self.reference,
+            KernelOp::ContinueOperation,
+            true,
+            &body,
+            &mut reply,
+        )?;
+        let mut r = Reader::new(&reply[24..n]);
+        let resumed = r.u32()?;
+        if r.u32()? != 0 {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        Ok(resumed)
+    }
+    pub fn query_stop(self) -> Result<OperationStopState, Status> {
+        let mut body = [0u8; 24];
+        let mut w = Writer::new(&mut body);
+        w.reference(self.reference.0)?;
+        w.u64(0)?;
+        let mut reply = [0u8; 48];
+        let n = call(
+            self.reference,
+            KernelOp::QueryOperationStop,
+            false,
+            &body,
+            &mut reply,
+        )?;
+        let mut r = Reader::new(&reply[24..n]);
+        let stopped = r.u32()?;
+        let reason = r.u32()?;
+        let stop_seq = r.u64()?;
+        let live = r.u32()?;
+        if r.u32()? != 0 || stopped > 1 {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        Ok(OperationStopState {
+            stopped: stopped != 0,
+            reason,
+            stop_seq,
+            live,
+        })
     }
     pub fn close(self) -> Result<(), Status> {
         call(

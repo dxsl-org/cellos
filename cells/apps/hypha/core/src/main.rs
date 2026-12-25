@@ -56,6 +56,8 @@ const GATEWAY_PATH: &str = "/bin/llm-gateway";
 const TOOL_FS_PATH: &str = "/bin/tool-fs";
 const TOOL_SYS_PATH: &str = "/bin/tool-sys";
 const TOOL_SPAWN_PATH: &str = "/bin/tool-spawn";
+const TOOL_SPEC_PATH: &str = "/bin/tool-spec";
+const TOOL_SPEC_FALLBACK_PATH: &str = "/bin/hypha-tool-spec";
 // Prompt must fit one IPC message (os-gap G5: Grant for large prompts later).
 const PROMPT_MAX: usize = 3500;
 // Tool call agentic loop guard — prevents infinite tool chains.
@@ -70,6 +72,7 @@ struct Tools {
     fs: usize,
     sys: usize,
     spawn: usize,
+    spec: usize,
 }
 
 impl Tools {
@@ -80,6 +83,7 @@ impl Tools {
             "read_file" | "write_file" | "list_dir" => self.fs,
             "list_cells" | "sys_info" | "lookup_service" => self.sys,
             "spawn_cell" | "kill_cell" => self.spawn,
+            "pin_spec" => self.spec,
             _ => 0,
         }
     }
@@ -106,14 +110,19 @@ fn cell_main() {
         .flatten()
         .and_then(|reply| tool_owner::parse_caller_tid(&reply))
         .map(|tid| alloc::vec![tool_owner::owner_arg(tid)]);
-    let (tool_fs, tool_spawn) = match &owner_argv {
-        Some(argv) => (
-            spawn_tool(TOOL_FS_PATH, "tool-fs", argv),
-            spawn_tool(TOOL_SPAWN_PATH, "tool-spawn", argv),
-        ),
+    let (tool_fs, tool_spawn, tool_spec) = match &owner_argv {
+        Some(argv) => {
+            let fs = spawn_tool(TOOL_FS_PATH, "tool-fs", argv);
+            let spawn = spawn_tool(TOOL_SPAWN_PATH, "tool-spawn", argv);
+            let mut spec = spawn_tool(TOOL_SPEC_PATH, "tool-spec", argv);
+            if spec == 0 {
+                spec = spawn_tool(TOOL_SPEC_FALLBACK_PATH, "hypha-tool-spec", argv);
+            }
+            (fs, spawn, spec)
+        }
         None => {
-            println("[hypha] WARN: own tid unknown; tool-fs and tool-spawn not started");
-            (0, 0)
+            println("[hypha] WARN: own tid unknown; tool-fs, tool-spawn and tool-spec not started");
+            (0, 0, 0)
         }
     };
 
@@ -121,6 +130,7 @@ fn cell_main() {
         fs: tool_fs,
         sys: tool_sys,
         spawn: tool_spawn,
+        spec: tool_spec,
     };
     let preamble = system_preamble();
     let mut conversation: Vec<(&'static str, String)> = Vec::new();
@@ -240,6 +250,11 @@ fn dispatch_tool(tools: &Tools, call: &ToolCall) -> Result<String, String> {
             "tool call '{}' denied by operator",
             call.name
         ));
+    }
+    if call.name == "pin_spec" {
+        let stamped =
+            tool_gate::stamp_operator_confirmed(&call.args_json, true).map_err(String::from)?;
+        return invoke(cell_tid, &call.name, &stamped);
     }
     invoke(cell_tid, &call.name, &call.args_json)
 }

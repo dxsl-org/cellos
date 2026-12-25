@@ -1,0 +1,9 @@
+target_name = "hypha_workspace"
+language = "rust"
+assurance_level = "V3"
+function = "verify_confine_bytes"
+requires = "path_len >= 11 && path_len <= 192"
+ensures = "spec_confined_to_hypha(path[0..eff_len])"
+
+[params]
+path_len = "usize"

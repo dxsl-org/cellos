@@ -94,7 +94,10 @@ pub mod fake {
                 23 => 64,
                 24 => 56,
                 26 => 80,
-                30 => 24,
+                30 | 35 => 24,
+                31 => 16,
+                32 => 8,
+                33 | 34 => 0,
                 _ => 0,
             }
     }
@@ -162,6 +165,8 @@ struct Receipt {
     frontend: Ref,
     state: u32,
     writers: [Ref; 2],
+    suspended: bool,
+    restored: bool,
 }
 /// The slice of kernel CellSessionV1 behavior input relies on, with kind-6 receipts.
 #[derive(Default)]
@@ -176,6 +181,10 @@ pub struct Model {
     acknowledged: Vec<Ref>,
     /// Endpoints whose ring is gone: WriteStream answers Revoked.
     broken: Vec<Ref>,
+    /// Recorded `(operation, reason)` stop calls from input.
+    stopped: Vec<(Ref, u32)>,
+    /// Recorded `CancelOperation` calls from input.
+    cancelled: Vec<Ref>,
 }
 fn endpoint(boot: Ref, n: u64) -> Ref {
     Ref {
@@ -371,6 +380,8 @@ impl Model {
                     frontend: if kind == 1 { ZERO } else { object },
                     state: 0,
                     writers,
+                    suspended: false,
+                    restored: false,
                 });
                 w.reference(reference)?;
             }
@@ -420,11 +431,96 @@ impl Model {
                 let terminal = r.u64()?;
                 r.u64()?;
                 r.finish()?;
-                if terminal == 0 || !self.receipts.iter().any(|x| x.reference == reference) {
+                let Some(rr) = self.receipts.iter_mut().find(|x| x.reference == reference) else {
+                    return Err(Status::InvalidChild);
+                };
+                if terminal == 0 {
                     return Err(Status::InvalidChild);
                 }
+                rr.restored = true;
+                rr.suspended = false;
                 w.reference(endpoint(BOOT, 0))?;
                 w.reference(endpoint(BOOT, 3))?;
+            }
+            KernelOp::CancelOperation => {
+                let op = r.reference()?;
+                r.u32()?;
+                r.u32()?;
+                r.finish()?;
+                self.cancelled.push(op);
+            }
+            KernelOp::StopOperation => {
+                let op = r.reference()?;
+                let reason = r.u32()?;
+                if r.u32()? != 0 || !(1..=3).contains(&reason) {
+                    return Err(Status::Malformed);
+                }
+                r.finish()?;
+                let live = self
+                    .prepared
+                    .iter()
+                    .filter(|p| p.operation == op && p.committed && !p.exited)
+                    .count() as u32;
+                if live == 0 {
+                    return Err(Status::Stale);
+                }
+                self.stopped.push((op, reason));
+                self.next += 1;
+                w.u64(self.next)?;
+                w.u32(live)?;
+                w.u32(0)?;
+            }
+            KernelOp::ContinueOperation => {
+                let op = r.reference()?;
+                if r.u64()? != 0 {
+                    return Err(Status::Malformed);
+                }
+                r.finish()?;
+                self.stopped.retain(|(o, _)| *o != op);
+                w.u32(1)?;
+                w.u32(0)?;
+            }
+            KernelOp::SuspendSessionInput => {
+                let receipt = r.reference()?;
+                let _session = r.reference()?;
+                if r.u64()? != 0 {
+                    return Err(Status::Malformed);
+                }
+                r.finish()?;
+                let rr = self
+                    .receipts
+                    .iter_mut()
+                    .find(|x| x.reference == receipt && x.state == 1 && !x.restored && !x.suspended)
+                    .ok_or(Status::Denied)?;
+                rr.suspended = true;
+            }
+            KernelOp::ResumeSessionInput => {
+                let receipt = r.reference()?;
+                let _session = r.reference()?;
+                if r.u64()? != 0 {
+                    return Err(Status::Malformed);
+                }
+                r.finish()?;
+                let rr = self
+                    .receipts
+                    .iter_mut()
+                    .find(|x| x.reference == receipt && x.state == 1 && !x.restored && x.suspended)
+                    .ok_or(Status::Denied)?;
+                rr.suspended = false;
+            }
+            KernelOp::QueryOperationStop => {
+                let op = r.reference()?;
+                if r.u64()? != 0 {
+                    return Err(Status::Malformed);
+                }
+                r.finish()?;
+                let last = self.stopped.iter().rev().find(|(o, _)| *o == op).copied();
+                let (stopped, reason) = last.map_or((0, 0), |(_, r)| (1, r));
+                w.u32(stopped)?;
+                w.u32(reason)?;
+                w.u64(u64::from(stopped))?;
+                w.u32(1)?;
+                w.u32(0)?;
             }
             KernelOp::WriteStream => {
                 let target = r.reference()?;
@@ -1016,9 +1112,9 @@ fn serial_kind_needs_no_registration_and_create_admits_no_gui_kind() {
     w.u16(80).unwrap();
     w.u16(0).unwrap();
     assert_eq!(h.status(SHELL, S_OP, 1, &create), Status::Unsupported);
-    // Selectors past 31 (the trust selectors) stay unknown.
+    // Selectors past 33 (SuspendForeground/ResumeForeground, ABI §42) stay unknown.
     assert_eq!(
-        h.status(HOLDER, H_OP, 32, &H_OP.to_bytes()),
+        h.status(HOLDER, H_OP, 34, &H_OP.to_bytes()),
         Status::UnknownOperation
     );
     assert!(h.sessions.frontends.is_empty());
@@ -1417,6 +1513,287 @@ fn unbound_frontends_expire_with_the_holder_operation_and_release_revokes_an_unu
     model(|m| m.set_operation(H_OP, 1));
     h.sessions.maintain();
     assert!(h.sessions.frontends.iter().all(|f| f.reference != pending));
+}
+
+#[test]
+fn suspend_resume_foreground_multi_cycle_ttin_cap8_and_ssh_isolation() {
+    let mut h = Harness::new();
+    let a = h.attach();
+    let mut next_id = 500u64;
+
+    let spawn_fg = |h: &mut Harness,
+                    session: Ref,
+                    expected_epoch: u64,
+                    id: u64|
+     -> (ChildRefV1, Ref, Ref, Ref, u64) {
+        let child = ChildRefV1 {
+            principal: Principal {
+                cell_id: id,
+                generation: 1,
+            },
+            root_tid: id,
+            publication_generation: 1,
+        };
+        let op = Ref {
+            id: 4000 + id,
+            generation: 1,
+        };
+        model(|m| {
+            m.set_operation(op, 0);
+            m.prepared.push(Prep {
+                child,
+                operation: op,
+                preparer: SHELL,
+                owner: SHELL,
+                frontend: ZERO,
+                committed: false,
+                aborted: false,
+                exited: false,
+            });
+        });
+        let mut body = [0u8; 152];
+        let mut w = Writer::new(&mut body);
+        w.reference(session).unwrap();
+        w.u64(expected_epoch).unwrap();
+        w.child(child).unwrap();
+        for slot in 0..4u64 {
+            w.reference(child_endpoint(child, slot)).unwrap();
+        }
+        w.reference(child_endpoint(child, 10)).unwrap();
+        w.reference(child_endpoint(child, 11)).unwrap();
+        let rep = h.ok(SHELL, S_OP, 3, &body);
+        let mut r = Reader::new(&rep);
+        let lease = r.reference().unwrap();
+        let receipt = r.reference().unwrap();
+        let bound_epoch = r.u64().unwrap();
+        model(|m| m.commit(child));
+        let mut commit = [0u8; 80];
+        let mut w = Writer::new(&mut commit);
+        w.reference(session).unwrap();
+        w.reference(lease).unwrap();
+        w.child(child).unwrap();
+        w.reference(receipt).unwrap();
+        let _ = h.ok(SHELL, S_OP, 4, &commit);
+        (child, op, lease, receipt, bound_epoch)
+    };
+
+    let submit_ctrl_z =
+        |h: &mut Harness, session: Ref, attachment: Ref, sender: Principal, lane: Ref| {
+            let mut frame = [0u8; 40];
+            frame[16..18].copy_from_slice(&1u16.to_le_bytes());
+            frame[18..20].copy_from_slice(&16u16.to_le_bytes());
+            frame[24..28].copy_from_slice(&(b'z' as u32).to_le_bytes());
+            frame[28..32].copy_from_slice(&2u32.to_le_bytes());
+            frame[32] = 1;
+            let mut body = Vec::new();
+            body.extend_from_slice(&session.to_bytes());
+            body.extend_from_slice(&attachment.to_bytes());
+            body.extend_from_slice(&0u64.to_le_bytes());
+            body.extend_from_slice(&1u16.to_le_bytes());
+            body.extend_from_slice(&0u16.to_le_bytes());
+            body.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            body.extend_from_slice(&frame);
+            assert_eq!(h.status(sender, lane, 13, &body), Status::Ok);
+        };
+
+    let suspend_fg = |h: &mut Harness, session: Ref, epoch: u64, op: Ref| -> (Status, u64, u32) {
+        let mut body = [0u8; 48];
+        let mut w = Writer::new(&mut body);
+        w.reference(session).unwrap();
+        w.u64(epoch).unwrap();
+        w.reference(op).unwrap();
+        w.u64(0).unwrap();
+        let (st, rep) = h.call(SHELL, S_OP, 32, &body);
+        if st != Status::Ok {
+            return (st, 0, 0);
+        }
+        let mut r = Reader::new(&rep);
+        (st, r.u64().unwrap(), r.u32().unwrap())
+    };
+
+    let resume_fg = |h: &mut Harness, session: Ref, epoch: u64, op: Ref| -> (Status, u64, u32) {
+        let mut body = [0u8; 48];
+        let mut w = Writer::new(&mut body);
+        w.reference(session).unwrap();
+        w.u64(epoch).unwrap();
+        w.reference(op).unwrap();
+        w.u64(0).unwrap();
+        let (st, rep) = h.call(SHELL, S_OP, 33, &body);
+        if st != Status::Ok {
+            return (st, 0, 0);
+        }
+        let mut r = Reader::new(&rep);
+        (st, r.u64().unwrap(), r.u32().unwrap())
+    };
+
+    let poll_events = |h: &mut Harness,
+                       caller: Principal,
+                       lane: Ref,
+                       session: Ref,
+                       lease: Ref,
+                       cursor: u64|
+     -> (Status, Vec<u8>) {
+        let mut body = [0u8; 56];
+        let mut w = Writer::new(&mut body);
+        w.reference(session).unwrap();
+        w.reference(lease).unwrap();
+        w.u64(cursor).unwrap();
+        w.u16(8).unwrap();
+        w.u16(0).unwrap();
+        w.u32(0).unwrap();
+        w.u64(0).unwrap();
+        h.call(caller, lane, 9, &body)
+    };
+
+    // 1. Ctrl-Z with no foreground child delivers event_kind::SUSPEND (11) to controller controls.
+    submit_ctrl_z(&mut h, a.session, a.attachment, HOLDER, H_OP);
+    assert!(h
+        .session(a.session)
+        .controls
+        .iter()
+        .any(|e| u16::from_le_bytes([e.bytes[16], e.bytes[17]])
+            == wire::session::event_kind::SUSPEND));
+
+    // 2. Spawn Child A, advance its delivered_cursor, set a mode (echo off), then Ctrl-Z & suspend.
+    let (child_a, op_a, lease_a, _rec_a, bound_a) = spawn_fg(&mut h, a.session, 1, next_id);
+    next_id += 1;
+    // Child A polls one typed key and acknowledges it so its cursor advances cleanly.
+    assert_eq!(
+        h.submit(HOLDER, H_OP, a.session, a.attachment, 0),
+        Status::Ok
+    );
+    let (st, rep) = poll_events(&mut h, child_a.principal, op_a, a.session, lease_a, 0);
+    assert_eq!(st, Status::Ok);
+    let cursor_a = u64::from_le_bytes(rep[..8].try_into().unwrap());
+    assert!(cursor_a > 0);
+    let mut ack = [0u8; 24];
+    {
+        let mut w = Writer::new(&mut ack);
+        w.reference(op_a).unwrap();
+        w.u64(1).unwrap();
+    }
+    assert_eq!(h.status(child_a.principal, op_a, 18, &ack), Status::Ok);
+    // Child A sets mode (mask=2, value=0 -> echo off, raw still 0).
+    let mut mode_body = [0u8; 48];
+    {
+        let mut w = Writer::new(&mut mode_body);
+        w.reference(a.session).unwrap();
+        w.reference(lease_a).unwrap();
+        w.u64(bound_a).unwrap();
+        w.u32(2).unwrap();
+        w.u32(0).unwrap();
+    }
+    assert_eq!(h.status(child_a.principal, op_a, 7, &mode_body), Status::Ok);
+
+    // Ctrl-Z on active Child A stops op_a with STOP_REASON_TSTP (2).
+    submit_ctrl_z(&mut h, a.session, a.attachment, HOLDER, H_OP);
+    assert!(model(|m| m
+        .stopped
+        .contains(&(op_a, abi::cell_session::STOP_REASON_TSTP))));
+
+    // Unauthorized caller & wrong epoch refused.
+    assert_eq!(h.status(OTHER, O_OP, 32, &[0; 48]), Status::Stale);
+    assert_eq!(
+        suspend_fg(&mut h, a.session, bound_a + 99, op_a).0,
+        Status::WrongEpoch
+    );
+
+    // Suspend Child A: controller epoch advances, mode restored to 2.
+    let (st, epoch_after_susp, saved_mode) = suspend_fg(&mut h, a.session, bound_a, op_a);
+    assert_eq!((st, saved_mode), (Status::Ok, 0));
+    assert_eq!(h.session(a.session).mode, 2);
+
+    // 3. Backgrounded Child A calling PollEvents triggers STOP_REASON_TTIN (3) and returns WouldBlock.
+    model(|m| m.stopped.clear());
+    let (st, _) = poll_events(
+        &mut h,
+        child_a.principal,
+        op_a,
+        a.session,
+        lease_a,
+        cursor_a,
+    );
+    assert_eq!(st, Status::WouldBlock);
+    assert!(model(|m| m
+        .stopped
+        .contains(&(op_a, abi::cell_session::STOP_REASON_TTIN))));
+
+    // 4. Run intermediate Child B to completion while Child A stays suspended.
+    let (child_b, _op_b, lease_b, _rec_b, bound_b) =
+        spawn_fg(&mut h, a.session, epoch_after_susp, next_id);
+    next_id += 1;
+    model(|m| m.exit(child_b));
+    let mut restore_b = [0u8; 72];
+    {
+        let mut w = Writer::new(&mut restore_b);
+        w.reference(a.session).unwrap();
+        w.reference(lease_b).unwrap();
+        w.u64(bound_b).unwrap();
+        w.child(child_b).unwrap();
+    }
+    let rep_b = h.ok(SHELL, S_OP, 5, &restore_b);
+    let epoch_after_b = u64::from_le_bytes(rep_b[..8].try_into().unwrap());
+    assert!(epoch_after_b > bound_b);
+
+    // 5. Resume Child A (`fg`): controller epoch advances, reader_epoch stays pinned to `bound_a`,
+    // saved_mode (0) and saved_cursor (`cursor_a`) are restored, and RESIZE is queued with `bound_a`.
+    let (st, epoch_after_resume, restored_mode) = resume_fg(&mut h, a.session, epoch_after_b, op_a);
+    assert_eq!((st, restored_mode), (Status::Ok, 0));
+    assert!(epoch_after_resume > epoch_after_b);
+    assert_eq!(h.session(a.session).reader_epoch, bound_a);
+    assert_eq!(h.session(a.session).delivered_cursor, cursor_a);
+    assert!(h.session(a.session).controls.iter().any(|e| {
+        u16::from_le_bytes([e.bytes[16], e.bytes[17]]) == 5
+            && u64::from_le_bytes(e.bytes[8..16].try_into().unwrap()) == bound_a
+    }));
+    // Child A polls fresh input using its original `cursor_a` and receives events stamped `bound_a` (no WrongEpoch!).
+    assert_eq!(
+        h.submit(HOLDER, H_OP, a.session, a.attachment, 0),
+        Status::Ok
+    );
+    let (st, rep) = poll_events(
+        &mut h,
+        child_a.principal,
+        op_a,
+        a.session,
+        lease_a,
+        cursor_a,
+    );
+    assert_eq!(st, Status::Ok);
+    let ev_epoch = u64::from_le_bytes(rep[16 + 8..16 + 16].try_into().unwrap());
+    assert_eq!(ev_epoch, bound_a);
+
+    // 6. Suspend Child A a 2nd time, then let it exit in background and reap via RestoreForeground
+    // without disturbing controller epoch/cursor!
+    let (st, epoch_2, _) = suspend_fg(&mut h, a.session, epoch_after_resume, op_a);
+    assert_eq!(st, Status::Ok);
+    model(|m| m.exit(child_a));
+    let mut restore_a = [0u8; 72];
+    {
+        let mut w = Writer::new(&mut restore_a);
+        w.reference(a.session).unwrap();
+        w.reference(lease_a).unwrap();
+        w.u64(bound_a).unwrap();
+        w.child(child_a).unwrap();
+    }
+    let rep_a = h.ok(SHELL, S_OP, 5, &restore_a);
+    assert_eq!(u64::from_le_bytes(rep_a[..8].try_into().unwrap()), epoch_2);
+    assert!(h.session(a.session).suspended.is_empty());
+
+    // 7. Cap 8 suspended foregrounds: 9th SuspendForeground returns WouldBlock.
+    let mut cur_epoch = epoch_2;
+    for _ in 0..8 {
+        let (_c, op, _l, _r, be) = spawn_fg(&mut h, a.session, cur_epoch, next_id);
+        next_id += 1;
+        let (st, ne, _) = suspend_fg(&mut h, a.session, be, op);
+        assert_eq!(st, Status::Ok);
+        cur_epoch = ne;
+    }
+    let (_c9, op9, _l9, _r9, be9) = spawn_fg(&mut h, a.session, cur_epoch, next_id);
+    assert_eq!(
+        suspend_fg(&mut h, a.session, be9, op9).0,
+        Status::WouldBlock
+    );
 }
 
 #[path = "session_trust_tests.rs"]

@@ -37,6 +37,10 @@ pub const DEFAULT_QUOTA_BYTES: usize = 16 * 1024 * 1024;
 // Cold boot may lower the default for subsequently spawned cells only.
 static RUNTIME_DEFAULT_QUOTA_BYTES: AtomicUsize = AtomicUsize::new(DEFAULT_QUOTA_BYTES);
 
+/// Default Tier-2 anonymous-memory limit (bytes) when no verified `POLICY.BIN`
+/// v9 row governs the Cell (CP1 D-M4). Zero = `AnonMemory` refused.
+static RUNTIME_DEFAULT_ANON_BYTES: AtomicUsize = AtomicUsize::new(0);
+
 pub fn default_quota_bytes() -> usize {
     RUNTIME_DEFAULT_QUOTA_BYTES.load(Ordering::Acquire)
 }
@@ -44,6 +48,14 @@ pub fn default_quota_bytes() -> usize {
 pub(crate) fn set_default_quota_bytes(bytes: usize) {
     assert!((1024 * 1024..=DEFAULT_QUOTA_BYTES).contains(&bytes));
     RUNTIME_DEFAULT_QUOTA_BYTES.store(bytes, Ordering::Release);
+}
+
+pub fn default_anon_bytes() -> usize {
+    RUNTIME_DEFAULT_ANON_BYTES.load(Ordering::Acquire)
+}
+
+pub(crate) fn set_default_anon_bytes(bytes: usize) {
+    RUNTIME_DEFAULT_ANON_BYTES.store(bytes.min(BYTES_MASK), Ordering::Release);
 }
 
 /// A quota owner: one Cell incarnation, or the kernel (cell 0).
@@ -112,6 +124,9 @@ pub(crate) enum Account {
     /// A VM's guest RAM, nested or Stage-2 tables and control structures;
     /// bounded by the guest limit.
     Guest,
+    /// Tier-2 large anonymous memory (`AnonMemory = 440`) leaves and page tables;
+    /// bounded by the per-Cell anonymous budget (CP1 D-M5).
+    Anon,
 }
 
 impl Account {
@@ -120,6 +135,7 @@ impl Account {
             Self::Memory => &IN_USE,
             Self::Dma => &DMA_IN_USE,
             Self::Guest => &GUEST_IN_USE,
+            Self::Anon => &ANON_IN_USE,
         }
     }
 }
@@ -170,6 +186,12 @@ static GUEST_LIMITS: [AtomicUsize; MAX_CELLS] = [const { AtomicUsize::new(0) }; 
 
 /// Live guest bytes per CellId slot, packed as `IN_USE`.
 static GUEST_IN_USE: [AtomicUsize; MAX_CELLS] = [const { AtomicUsize::new(0) }; MAX_CELLS];
+
+/// Anonymous-memory limit per CellId slot (CP1 D-M4/D-M5); 0 refuses `AnonMemory`.
+static ANON_LIMITS: [AtomicUsize; MAX_CELLS] = [const { AtomicUsize::new(0) }; MAX_CELLS];
+
+/// Live anonymous-memory bytes per CellId slot, packed as `IN_USE`.
+static ANON_IN_USE: [AtomicUsize; MAX_CELLS] = [const { AtomicUsize::new(0) }; MAX_CELLS];
 
 /// Low bits of a counter word: live bytes, at most 4 GiB - 1 per account.
 /// Every account's bound fits: the memory and DMA limits default to
@@ -291,6 +313,32 @@ fn reset_counters(cell_id: CellId, tag: usize) {
     IN_USE[id].store(tag, Ordering::Release);
     DMA_IN_USE[id].store(tag, Ordering::Release);
     GUEST_IN_USE[id].store(tag, Ordering::Release);
+    ANON_IN_USE[id].store(tag, Ordering::Release);
+    ANON_LIMITS[id].store(0, Ordering::Release);
+}
+
+/// Bind the per-Cell Tier-2 anonymous memory budget (CP1 D-M4) at publication.
+pub(crate) fn set_anon_limit(cell_id: CellId, bytes: usize) {
+    let Some(id) = Charge::new(cell_id, 0).slot() else {
+        return;
+    };
+    ANON_LIMITS[id].store(bytes.min(BYTES_MASK), Ordering::Release);
+}
+
+/// Admitted Tier-2 anonymous memory limit for `charge`, or 0 when unregistered
+/// or belonging to a different incarnation.
+#[allow(dead_code)]
+pub(crate) fn anon_limit_of(charge: Charge) -> usize {
+    let Some(id) = charge.slot() else {
+        return 0;
+    };
+    if QUOTA_LIMITS[id].load(Ordering::Acquire) == UNREGISTERED {
+        return 0;
+    }
+    if (ANON_IN_USE[id].load(Ordering::Acquire) & !BYTES_MASK) != charge.tag() {
+        return 0;
+    }
+    ANON_LIMITS[id].load(Ordering::Acquire)
 }
 
 /// Register incarnation `generation` of `cell_id` with `limits`, replacing
@@ -322,7 +370,8 @@ pub(crate) fn deregister(cell_id: CellId) {
     }
     QUOTA_LIMITS[id].store(UNREGISTERED, Ordering::Release);
     GUEST_LIMITS[id].store(0, Ordering::Release);
-    for counters in [&IN_USE, &DMA_IN_USE, &GUEST_IN_USE] {
+    ANON_LIMITS[id].store(0, Ordering::Release);
+    for counters in [&IN_USE, &DMA_IN_USE, &GUEST_IN_USE, &ANON_IN_USE] {
         let _ = counters[id].try_update(Ordering::AcqRel, Ordering::Acquire, |word| {
             Some(word & !BYTES_MASK)
         });
@@ -418,6 +467,7 @@ fn add(charge: Charge, account: Account, bytes: usize) -> Result<bool, QuotaExce
     let limit = match account {
         Account::Memory | Account::Dma => registered,
         Account::Guest => GUEST_LIMITS[id].load(Ordering::Acquire),
+        Account::Anon => ANON_LIMITS[id].load(Ordering::Acquire),
     };
     let tag = charge.tag();
     #[cfg(feature = "p01-trace")]

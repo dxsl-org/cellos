@@ -23,6 +23,16 @@ fn system_defaults_and_explicit_logging_are_distinct() {
     let memory_only = parse_system(b"version = 1\n[memory]\ndefault_cell_heap_mib = 1").unwrap();
     assert!(!memory_only.logging_explicit);
     assert_eq!(memory_only.memory.default_cell_heap_mib, 1);
+    assert_eq!(memory_only.memory.tier2_anon_default_mib, 0);
+    let anon_set = parse_system(
+        b"version = 1\n[memory]\ndefault_cell_heap_mib = 16\ntier2_anon_default_mib = 256",
+    )
+    .unwrap();
+    assert_eq!(anon_set.memory.tier2_anon_default_mib, 256);
+    assert_eq!(
+        parse_system(b"version = 1\n[memory]\ntier2_anon_default_mib = 16385"),
+        Err(ConfigError::AnonOutOfRange)
+    );
 }
 
 #[test]

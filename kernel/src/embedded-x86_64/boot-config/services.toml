@@ -63,6 +63,10 @@ service_id = 2
 required = true
 restart = "always"
 
+# Inbound SSH (port 22): dev images only. The generator selects this row only with the
+# packaging feature `dev-sshd` and a packaged /bin/sshd (scripts/build-dev-sshd-image.sh);
+# canonical and release images never carry either (docs/security-model.md, KL5).
+
 [[cells]]
 name = "kms"
 path = "/bin/kms"
@@ -78,4 +82,4 @@ restart = "always"
 # Test images only: the fixture launcher starts the test fixtures init used to start
 # (Phase 13). The generator selects it only when an image packages /bin/fixture-launcher;
 # it starts its fixtures and exits.
-# cellos-generated sha256=6141daef97ab17b8d5dbcf646dc7a966150cb975250d82232f0dc7d5299a5aa1
+# cellos-generated sha256=629fd7e65d7cb13a9a7e776390ef86949ebb90ca41a40bf0a40e1c6aecb7516f

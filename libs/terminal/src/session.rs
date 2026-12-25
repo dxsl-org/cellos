@@ -938,9 +938,12 @@ pub struct ForegroundChild {
     epoch: u64,
     baseline_mode: u32,
     restored: bool,
+    suspended: bool,
     cwd: Option<CwdLease>,
     activation_error: Option<Status>,
     completion: Option<Endpoint>,
+    stdout: Option<Endpoint>,
+    stderr: Option<Endpoint>,
 }
 impl ForegroundChild {
     pub fn child(&self) -> ChildRefV1 {
@@ -954,6 +957,41 @@ impl ForegroundChild {
     }
     pub fn activation_error(&self) -> Option<Status> {
         self.activation_error
+    }
+    pub fn is_suspended(&self) -> bool {
+        self.suspended
+    }
+    pub fn drain_stdout(&self, out: &mut [u8]) -> Result<usize, Status> {
+        let Some(reader) = self.stdout else {
+            return Ok(0);
+        };
+        match reader.read(out, 0) {
+            Ok(n) => Ok(n),
+            Err(Status::WouldBlock | Status::Eof) => Ok(0),
+            Err(e) => Err(e),
+        }
+    }
+    pub fn drain_stderr(&self, out: &mut [u8]) -> Result<usize, Status> {
+        let Some(reader) = self.stderr else {
+            return Ok(0);
+        };
+        match reader.read(out, 0) {
+            Ok(n) => Ok(n),
+            Err(Status::WouldBlock | Status::Eof) => Ok(0),
+            Err(e) => Err(e),
+        }
+    }
+    pub fn query(&self) -> Result<crate::pipe_child::ChildStatus, Status> {
+        crate::pipe_child::query_child(self.operation, self.child)
+    }
+    pub fn stop(&self, reason: u32) -> Result<crate::stream::OperationStopAck, Status> {
+        Operation::from_ref(self.operation).stop(reason)
+    }
+    pub fn resume(&self) -> Result<u32, Status> {
+        Operation::from_ref(self.operation).resume()
+    }
+    pub fn query_stop(&self) -> Result<crate::stream::OperationStopState, Status> {
+        Operation::from_ref(self.operation).query_stop()
     }
     /// Nonblocking drain of the child's completion stream (see
     /// [`TerminalSession::spawn_foreground_with_completion`]): copies everything currently
@@ -1001,7 +1039,7 @@ impl TerminalSession {
         environment: &[(&str, &str)],
         cwd_source: Option<ObjectRefV1>,
     ) -> Result<ForegroundChild, Status> {
-        self.launch_foreground(path, argv, cwd, environment, cwd_source, false)
+        self.launch_foreground(path, argv, cwd, environment, cwd_source, false, false)
     }
     /// [`Self::spawn_foreground`] plus a 4096-byte kernel completion stream created under
     /// the child operation: its writer end is delegated write-only into context slot 5
@@ -1016,9 +1054,14 @@ impl TerminalSession {
         environment: &[(&str, &str)],
         cwd_source: Option<ObjectRefV1>,
     ) -> Result<ForegroundChild, Status> {
-        self.launch_foreground(path, argv, cwd, environment, cwd_source, true)
+        self.launch_foreground(path, argv, cwd, environment, cwd_source, true, false)
     }
-    fn launch_foreground(
+    /// Like [`Self::spawn_foreground`] / [`Self::spawn_foreground_with_completion`],
+    /// but gives the child dedicated `stdout` and `stderr` kernel streams under
+    /// `self.operation` so the controller can pump child output without holding the
+    /// session lock across waits, relay background jobs during foreground execution,
+    /// and seamlessly continue draining a `Ctrl-Z` / `bg` child.
+    pub fn spawn_foreground_isolated(
         &mut self,
         path: &str,
         argv: &[&str],
@@ -1027,24 +1070,80 @@ impl TerminalSession {
         cwd_source: Option<ObjectRefV1>,
         with_completion: bool,
     ) -> Result<ForegroundChild, Status> {
-        // The completion stream lives under the session's own operation, not the child's:
-        // cancelling the child (Ctrl-C) cancels its operation and every endpoint in it,
-        // and the record written before that must stay readable.
+        self.launch_foreground(
+            path,
+            argv,
+            cwd,
+            environment,
+            cwd_source,
+            with_completion,
+            true,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn launch_foreground(
+        &mut self,
+        path: &str,
+        argv: &[&str],
+        cwd: &[u8],
+        environment: &[(&str, &str)],
+        cwd_source: Option<ObjectRefV1>,
+        with_completion: bool,
+        isolated_output: bool,
+    ) -> Result<ForegroundChild, Status> {
         let completion = if with_completion {
             Some(Operation::from_ref(self.operation).create_stream(4096)?)
         } else {
             None
         };
-        let release = |completion: Option<(Endpoint, Endpoint)>| {
-            if let Some((reader, writer)) = completion {
-                let _ = reader.close();
-                let _ = writer.close();
-            }
+        let isolated = if isolated_output {
+            let out_pair = match Operation::from_ref(self.operation).create_stream(4096) {
+                Ok(pair) => pair,
+                Err(status) => {
+                    if let Some((r, w)) = completion {
+                        let _ = w.close();
+                        let _ = r.close();
+                    }
+                    return Err(status);
+                }
+            };
+            let err_pair = match Operation::from_ref(self.operation).create_stream(4096) {
+                Ok(pair) => pair,
+                Err(status) => {
+                    let _ = out_pair.1.close();
+                    let _ = out_pair.0.close();
+                    if let Some((r, w)) = completion {
+                        let _ = w.close();
+                        let _ = r.close();
+                    }
+                    return Err(status);
+                }
+            };
+            Some((out_pair, err_pair))
+        } else {
+            None
         };
+        // Close writers before readers: closing the last reader of a stream
+        // created under `self.operation` while a writer is still open triggers
+        // broken-pipe cancellation of the shell's own session operation.
+        let release =
+            |completion: Option<(Endpoint, Endpoint)>,
+             isolated: Option<((Endpoint, Endpoint), (Endpoint, Endpoint))>| {
+                if let Some((reader, writer)) = completion {
+                    let _ = writer.close();
+                    let _ = reader.close();
+                }
+                if let Some(((or, ow), (er, ew))) = isolated {
+                    let _ = ow.close();
+                    let _ = or.close();
+                    let _ = ew.close();
+                    let _ = er.close();
+                }
+            };
         let operation = match Operation::create(Some(self.operation)) {
             Ok(operation) => operation,
             Err(status) => {
-                release(completion);
+                release(completion, isolated);
                 return Err(status);
             }
         };
@@ -1055,26 +1154,22 @@ impl TerminalSession {
             environment,
             cwd_source,
         };
-        let result = self.prepare_foreground(operation, launch, completion);
+        let result = self.prepare_foreground(operation, launch, completion, isolated);
         if result.is_err() {
-            // Every failure path (including a late one after publication) cancels,
-            // then releases the child operation so the session's child quota and the
-            // SDK correlation lanes cannot leak; the completion stream goes with it.
             let _ = operation.cancel(5);
             let _ = close_operation_bounded(operation.reference());
-            release(completion);
+            release(completion, isolated);
         }
         result
     }
-    /// Release a reaped, restored foreground's child operation. Input acknowledges its
-    /// receipt asynchronously and VFS settles its cwd receipt when [`Self::finish_foreground`]
-    /// drops the cwd lease, so CloseOperation answers WouldBlock until then; retry for a
-    /// bounded number of yields. Correlation lanes for the operation are dropped on
-    /// success and on giving up. The completion reader (an endpoint of the session's
-    /// operation) is closed first: read the record before this.
     pub fn close_foreground(&mut self, child: &ForegroundChild) -> Result<(), Status> {
-        // A repeated close finds the reader already gone; the operation close decides.
         if let Some(reader) = child.completion {
+            let _ = reader.close();
+        }
+        if let Some(reader) = child.stdout {
+            let _ = reader.close();
+        }
+        if let Some(reader) = child.stderr {
             let _ = reader.close();
         }
         close_operation_bounded(child.operation)
@@ -1084,6 +1179,7 @@ impl TerminalSession {
         operation: Operation,
         launch: ForegroundLaunch<'_>,
         completion: Option<(Endpoint, Endpoint)>,
+        isolated: Option<((Endpoint, Endpoint), (Endpoint, Endpoint))>,
     ) -> Result<ForegroundChild, Status> {
         let ForegroundLaunch {
             path,
@@ -1099,12 +1195,12 @@ impl TerminalSession {
         let (control_source, control_writer) = operation.create_stream(4096)?;
         let stdin = stdin_source.delegate(&prepared, EndpointRights::READ_ONLY)?;
         let control = control_source.delegate(&prepared, EndpointRights::READ_ONLY)?;
-        let stdout = self
-            .stdout
-            .delegate(&prepared, EndpointRights::WRITE_DELEGATE)?;
-        let stderr = self
-            .stderr
-            .delegate(&prepared, EndpointRights::WRITE_DELEGATE)?;
+        let (stdout_source, stderr_source) = match isolated {
+            Some(((_, out_w), (_, err_w))) => (out_w, err_w),
+            None => (self.stdout, self.stderr),
+        };
+        let stdout = stdout_source.delegate(&prepared, EndpointRights::WRITE_DELEGATE)?;
+        let stderr = stderr_source.delegate(&prepared, EndpointRights::WRITE_DELEGATE)?;
         // Completion stream: reader kept by this preparer, writer delegated write-only.
         let completion = match completion {
             Some((reader, writer)) => Some((
@@ -1128,8 +1224,8 @@ impl TerminalSession {
                 Some(s) => s,
                 None => {
                     let path = core::str::from_utf8(cwd).map_err(|_| Status::UnsupportedInput)?;
-                    let mut send = [0u8; 4096];
-                    let mut recv = [0u8; 4096];
+                    let mut send = alloc::vec![0u8; 4096];
+                    let mut recv = alloc::vec![0u8; 4096];
                     let req = wire::ipc::VfsRequest::OpenRootDir { path };
                     let response = ostd::ipc::service_call_typed_bounded::<
                         _,
@@ -1237,6 +1333,10 @@ impl TerminalSession {
         if let Some((_, writer, _)) = completion {
             let _ = writer.close();
         }
+        if let Some(((_, out_w), (_, err_w))) = isolated {
+            let _ = out_w.close();
+            let _ = err_w.close();
+        }
         let mut body = [0u8; 80];
         let mut w = Writer::new(&mut body);
         w.reference(self.reference.0)?;
@@ -1259,10 +1359,66 @@ impl TerminalSession {
             epoch,
             baseline_mode: self.mode,
             restored: false,
+            suspended: false,
             cwd: cwd_lease,
             activation_error,
             completion: completion.map(|(reader, _, _)| reader),
+            stdout: isolated.map(|((out_r, _), _)| out_r),
+            stderr: isolated.map(|(_, (err_r, _))| err_r),
         })
+    }
+    /// Park the active foreground child into `input`'s suspended list
+    /// (`InputOp::SuspendForeground`, ABI §42) and reclaim keyboard focus for the
+    /// controller without closing the child's input producers.
+    pub fn suspend_foreground(&mut self, child: &mut ForegroundChild) -> Result<u32, Status> {
+        let mut body = [0u8; 48];
+        let mut w = Writer::new(&mut body);
+        w.reference(self.reference.0)?;
+        w.u64(self.epoch)?;
+        w.reference(child.operation.raw())?;
+        w.u64(0)?;
+        let mut reply = [0u8; 40];
+        let n = self.request(InputOp::SuspendForeground, true, &body, &mut reply)?;
+        let mut r = Reader::new(&reply[24..n]);
+        let next_epoch = r.u64()?;
+        let saved_mode = r.u32()?;
+        if r.u32()? != 0 || next_epoch <= self.epoch {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        self.epoch = next_epoch;
+        self.mode = child.baseline_mode;
+        self.cursor = 0;
+        self.delivered = 0;
+        self.scrub_events();
+        self.decoder.clear();
+        child.suspended = true;
+        Ok(saved_mode)
+    }
+    /// Restore keyboard focus and terminal modes to a previously suspended
+    /// foreground child (`InputOp::ResumeForeground`, ABI §42).
+    pub fn resume_foreground(&mut self, child: &mut ForegroundChild) -> Result<u32, Status> {
+        let mut body = [0u8; 48];
+        let mut w = Writer::new(&mut body);
+        w.reference(self.reference.0)?;
+        w.u64(self.epoch)?;
+        w.reference(child.operation.raw())?;
+        w.u64(0)?;
+        let mut reply = [0u8; 40];
+        let n = self.request(InputOp::ResumeForeground, true, &body, &mut reply)?;
+        let mut r = Reader::new(&reply[24..n]);
+        let next_epoch = r.u64()?;
+        let restored_mode = r.u32()?;
+        if r.u32()? != 0 || next_epoch <= self.epoch {
+            return Err(Status::Malformed);
+        }
+        r.finish()?;
+        child.baseline_mode = self.mode;
+        self.epoch = next_epoch;
+        self.scrub_events();
+        self.decoder.clear();
+        child.suspended = false;
+        Ok(restored_mode)
     }
     /// Returns WouldBlock while the canonical child is live. No caller completion
     /// boolean/TID establishes restoration authority; input queries its receipt.
@@ -1286,6 +1442,12 @@ impl TerminalSession {
         r.finish()?;
         if reader != self.controller || epoch <= child.epoch {
             return Err(Status::WrongEpoch);
+        }
+        if child.suspended {
+            child.suspended = false;
+            child.restored = true;
+            child.cwd.take();
+            return Ok(());
         }
         self.epoch = epoch;
         self.mode = child.baseline_mode;

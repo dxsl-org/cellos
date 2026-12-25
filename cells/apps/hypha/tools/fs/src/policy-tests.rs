@@ -1,5 +1,8 @@
 use crate::tool_owner::{admits, owner_arg, parse_owner};
-use crate::workspace::{confine, PathRefusal, MAX_PATH_BYTES, WORKSPACE_ROOT};
+use crate::workspace::{
+    confine, confine_for_mutation, PathRefusal, MAX_PATH_BYTES, PROTECTED_SPECS_ROOT,
+    WORKSPACE_ROOT,
+};
 use alloc::string::String;
 
 #[test]
@@ -78,4 +81,44 @@ fn overlong_paths_are_refused() {
         long.push('a');
     }
     assert_eq!(confine(&long), Err(PathRefusal::TooLong));
+}
+
+#[test]
+fn specs_subtree_is_readable_but_refused_for_mutation() {
+    // AI coder/prover may read pinned specs...
+    assert_eq!(confine(PROTECTED_SPECS_ROOT), Ok(PROTECTED_SPECS_ROOT));
+    assert_eq!(
+        confine("/data/hypha/specs/spec.lock"),
+        Ok("/data/hypha/specs/spec.lock")
+    );
+    // ...but cannot mutate `/data/hypha/specs` or anything underneath it!
+    assert_eq!(
+        confine_for_mutation("/data/hypha/specs"),
+        Err(PathRefusal::ProtectedSpecNamespace)
+    );
+    assert_eq!(
+        confine_for_mutation("/data/hypha/specs/"),
+        Err(PathRefusal::ProtectedSpecNamespace)
+    );
+    assert_eq!(
+        confine_for_mutation("/data/hypha/specs/spec.lock"),
+        Err(PathRefusal::ProtectedSpecNamespace)
+    );
+    assert_eq!(
+        confine_for_mutation("/data/hypha/specs/cspace.spec.toml"),
+        Err(PathRefusal::ProtectedSpecNamespace)
+    );
+    // Sibling implementation & proof paths remain writable.
+    assert_eq!(
+        confine_for_mutation("/data/hypha/src/lib.rs"),
+        Ok("/data/hypha/src/lib.rs")
+    );
+    assert_eq!(
+        confine_for_mutation("/data/hypha/proofs/lemma.lean"),
+        Ok("/data/hypha/proofs/lemma.lean")
+    );
+    assert_eq!(
+        confine_for_mutation("/data/hypha/specs_notes.md"),
+        Ok("/data/hypha/specs_notes.md")
+    );
 }

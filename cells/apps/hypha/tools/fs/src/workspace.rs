@@ -13,6 +13,8 @@
 
 /// The only directory tree `tool-fs` reads, lists or writes.
 pub const WORKSPACE_ROOT: &str = "/data/hypha";
+/// Protected specification subtree: readable by `tool-fs`, writable ONLY by `hypha-tool-spec`.
+pub const PROTECTED_SPECS_ROOT: &str = "/data/hypha/specs";
 /// Generous for a workspace-relative name, far below one IPC message.
 pub const MAX_PATH_BYTES: usize = 192;
 
@@ -28,6 +30,8 @@ pub enum PathRefusal {
     /// Empty, `.` or `..` component.
     BadComponent,
     OutsideWorkspace,
+    /// Mutation attempted under `/data/hypha/specs` (reserved for `hypha-tool-spec`).
+    ProtectedSpecNamespace,
 }
 
 /// Accept `path` only if it names [`WORKSPACE_ROOT`] or something beneath it.
@@ -66,5 +70,21 @@ pub fn confine(path: &str) -> Result<&str, PathRefusal> {
         Ok(path)
     } else {
         Err(PathRefusal::OutsideWorkspace)
+    }
+}
+
+/// Accept `path` for mutating operations (`write_file`) only if it lies inside
+/// [`WORKSPACE_ROOT`] AND outside [`PROTECTED_SPECS_ROOT`]. Prevents the AI coder/prover
+/// from weakening specifications or tampering with `spec.lock`.
+pub fn confine_for_mutation(path: &str) -> Result<&str, PathRefusal> {
+    let clean = confine(path)?;
+    let in_specs = clean == PROTECTED_SPECS_ROOT
+        || clean
+            .strip_prefix(PROTECTED_SPECS_ROOT)
+            .is_some_and(|rest| rest.starts_with('/'));
+    if in_specs {
+        Err(PathRefusal::ProtectedSpecNamespace)
+    } else {
+        Ok(clean)
     }
 }

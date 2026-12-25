@@ -1,4 +1,4 @@
-# Generate disk images for ViCell.
+﻿# Generate disk images for ViCell.
 #
 # Two separate images are produced:
 #
@@ -639,6 +639,7 @@ if (Test-Path $curl_bin)            { $kfs_args += @($curl_bin,            "/bin
 if (Test-Path $wget_bin)            { $kfs_args += @($wget_bin,            "/bin/wget") }
 if (Test-Path $mqtt_bin)            { $kfs_args += @($mqtt_bin,            "/bin/mqtt") }
 if (Test-Path $httpd_bin)           { $kfs_args += @($httpd_bin,           "/bin/httpd") }
+if (Test-Path $shell_bin)           { $kfs_args += @($shell_bin,           "/bin/cellbox-ssh") }
 if (Test-Path $tier2_smoke_bin)     { $kfs_args += @($tier2_smoke_bin,     "/bin/tier2-smoke") }
 if (Test-Path $tier2_exploit_bin)   { $kfs_args += @($tier2_exploit_bin,   "/bin/tier2-exploit") }
 # `/bin/lua-net` is the same signed file as `/bin/lua` at a second path: its

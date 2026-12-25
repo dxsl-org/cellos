@@ -28,6 +28,9 @@ pub const INPUT_BACKLOG: usize = 256;
 pub const RAW_BACKLOG: usize = 8 * 1024;
 /// Launch environment entry telling the shell its session input is the command's stdin.
 const STDIN_STREAM: (&str, &str) = ("CELLBOX_STDIN", "stream");
+/// Launch environment entry marking a shell hosted by sshd: local-only controls
+/// (such as invoking `/bin/sshd`) are refused for remote SSH sessions.
+const REMOTE_SSH: (&str, &str) = ("CELLBOX_REMOTE", "ssh");
 
 pub struct Remote {
     host: FrontendHost,
@@ -52,7 +55,11 @@ impl Remote {
         let mut host = FrontendHost::open_ssh(rows, cols)?;
         let mut pending = VecDeque::new();
         let stdin_stream = command.is_some() && !pty;
-        let environment: &[(&str, &str)] = if stdin_stream { &[STDIN_STREAM] } else { &[] };
+        let environment: &[(&str, &str)] = if stdin_stream {
+            &[REMOTE_SSH, STDIN_STREAM]
+        } else {
+            &[REMOTE_SSH]
+        };
         let launched = match command {
             Some(line) if line.len() <= crate::connection::ARGV_COMMAND => {
                 host.launch(SHELL, &["sh", "-c", line], environment)
@@ -63,7 +70,7 @@ impl Remote {
                 pending.push_back(KeyAction::Paste(alloc::string::String::from(line)));
                 host.launch(SHELL, &["sh", "-s"], environment)
             }
-            None => host.launch(SHELL, &["sh"], &[]),
+            None => host.launch(SHELL, &["sh"], &[REMOTE_SSH]),
         };
         launched?;
         match host.wait_attached(ATTACH_MS) {

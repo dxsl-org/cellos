@@ -174,11 +174,15 @@ const _: HandleUartIrq = vi_handle_uart_irq;
 #[cfg(not(target_arch = "riscv32"))]
 unsafe extern "Rust" {
     pub safe fn ViCell_syscall_dispatch(frame: &mut ViTrapFrame);
+    /// Safe stop point on return to User Mode (syscall exit or user-origin IRQ/IPI).
+    pub safe fn vi_park_if_stopped_from_user();
 }
 
 #[cfg(target_arch = "riscv32")]
 unsafe extern "Rust" {
     pub safe fn ViCell_syscall_dispatch(frame: &mut ViTrapFrame32);
+    /// Safe stop point on return to User Mode (syscall exit or user-origin IRQ/IPI).
+    pub safe fn vi_park_if_stopped_from_user();
 }
 
 const _: SyscallDispatch = ViCell_syscall_dispatch;

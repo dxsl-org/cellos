@@ -8,6 +8,7 @@ exclude = [
     # (scripts/check-gui-boundary.py).
     "gui",
     "tools/cellos-fs-provision", # offline std host tool; never a bare-metal cell
+    "tools/cellos-guest-bridge", # Tier-3 Linux guest Varlink <-> C2CB bridge daemon
     "tools/mutable-globals",     # offline std host tool: writable-global inventory (Phase 02)
     "third_party/redoxfs",   # vendored fork — own resolver; unused since the CellosFS Native switch
     "third_party/mlibc",     # mlibc vendored copy — built with Meson, not Cargo
@@ -48,6 +49,7 @@ members = [
     "libs/ai-sdk",
     "libs/attestation",
     "libs/http-core",
+    "libs/opentick-core",
     "libs/render-core",
     "libs/text-engine",
     "libs/mlibc-shim",
@@ -158,9 +160,11 @@ members = [
     "cells/apps/hypha/llm-gateway",   # Hypha P0 — LLM network gateway
     "cells/apps/hypha/core",          # Hypha P1 — agent brain (chat loop)
     "cells/apps/hypha/tools/fs",      # Hypha P2 — filesystem tool cell
+    "cells/apps/hypha/tools/spec",    # Hypha P5 — CellProof Spec-Guard tool cell
     "cells/apps/hypha/tools/sys",     # Hypha P3 — system introspection tool cell
     "cells/apps/hypha/tools/spawn",   # Hypha P3 — cell lifecycle tool cell
     "cells/apps/haily-agent",
+    "cells/apps/opentick",
     "cells/apps/vm-runner",
 
     # Cells - Demos (hardware/feature demos + games)

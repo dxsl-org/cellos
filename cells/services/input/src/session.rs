@@ -135,7 +135,11 @@ struct Foreground {
     restored: bool,
     acknowledged: bool,
     cancelled: bool,
+    saved_modes: Vec<Mode>,
+    saved_mode: u32,
+    saved_cursor: u64,
 }
+const MAX_SUSPENDED_FOREGROUNDS: usize = 8;
 struct Paste {
     reference: Ref,
     frontend: Principal,
@@ -201,11 +205,17 @@ struct Session {
     lease: Ref,
     reader: Principal,
     epoch: u64,
+    /// Epoch stamped onto events delivered to the active reader and accepted on
+    /// reader calls (`SetMode`, `ReleaseMode`, `AcknowledgeControl`,
+    /// `BeginTrustConfirmation`). Equals `epoch` except after `ResumeForeground`,
+    /// when `reader_epoch` stays pinned to the resumed child's immutable `f.next`.
+    reader_epoch: u64,
     sequence: u64,
     rows: u16,
     cols: u16,
     attachment: Option<Attachment>,
     foreground: Option<Foreground>,
+    suspended: Vec<Foreground>,
     modes: Vec<Mode>,
     mode: u32,
     typed: VecDeque<Event>,
@@ -398,6 +408,7 @@ impl Sessions {
                 | KernelOp::InspectEndpoint
                 | KernelOp::QueryReceiptChild
                 | KernelOp::QueryOperation
+                | KernelOp::QueryOperationStop
         ) || (matches!(
             op,
             KernelOp::ResolveBindReceipt | KernelOp::ResolveBootstrap
@@ -531,6 +542,13 @@ impl Sessions {
             Err(Status::WrongEpoch)
         }
     }
+    fn reader_epoch(&self, index: usize, epoch: u64) -> Result<(), Status> {
+        if self.sessions[index].reader_epoch == epoch {
+            Ok(())
+        } else {
+            Err(Status::WrongEpoch)
+        }
+    }
     fn operation_for(&self, selector: u16, body: &[u8], caller: Principal) -> Result<Ref, Status> {
         let mut r = Reader::new(body);
         let reference = r.reference()?;
@@ -562,6 +580,12 @@ impl Sessions {
             .as_ref()
             .filter(|f| f.child.principal == caller && !f.restored)
             .map(|f| f.operation)
+            .or_else(|| {
+                s.suspended
+                    .iter()
+                    .find(|f| f.child.principal == caller && !f.restored)
+                    .map(|f| f.operation)
+            })
             .unwrap_or(s.operation))
     }
     fn participant(&self, index: usize, p: Principal) -> bool {
@@ -573,6 +597,9 @@ impl Sessions {
             || s.foreground
                 .as_ref()
                 .is_some_and(|f| f.child.principal == p)
+            || s.suspended
+                .iter()
+                .any(|f| f.child.principal == p || f.saved_modes.iter().any(|m| m.holder == p))
             || s.modes
                 .iter()
                 .chain(s.baseline_modes.iter())
@@ -665,7 +692,10 @@ impl Sessions {
                         || (s.holder.is_some() && !s.orphaned && s.holder_operation == f.operation)
                         || s.foreground
                             .as_ref()
-                            .is_some_and(|g| !g.restored && g.operation == f.operation))
+                            .is_some_and(|g| !g.restored && g.operation == f.operation)
+                        || s.suspended
+                            .iter()
+                            .any(|g| !g.restored && g.operation == f.operation))
             }) || frontends.iter().any(|x| x.operation == f.operation)
                 || trust::challenge_lane(challenges, f.caller, f.operation)
                 || outcomes.iter().any(|o| {
@@ -694,6 +724,9 @@ impl Sessions {
                         && (s.operation == operation
                             || s.foreground.as_ref().is_some_and(|f| {
                                 !(f.restored && f.acknowledged) && f.operation == operation
+                            })
+                            || s.suspended.iter().any(|f| {
+                                !(f.restored && f.acknowledged) && f.operation == operation
                             }))
                 })
             {
@@ -719,7 +752,10 @@ impl Sessions {
                     && (s.operation == operation
                         || s.foreground.as_ref().is_some_and(|f| {
                             !(f.restored && f.acknowledged) && f.operation == operation
-                        }))
+                        })
+                        || s.suspended
+                            .iter()
+                            .any(|f| !(f.restored && f.acknowledged) && f.operation == operation))
             });
         if !busy {
             ostd::session::retire_operation(operation);
@@ -927,7 +963,7 @@ impl Sessions {
                 return;
             }
         };
-        if !(1..=31).contains(&header.selector) {
+        if !(1..=33).contains(&header.selector) {
             Self::error(header, Status::UnknownOperation, sender, token);
             return;
         }
@@ -1241,15 +1277,35 @@ impl Sessions {
                 let child = r.child()?;
                 r.finish()?;
                 self.controller(i, p)?;
-                let f = self.sessions[i].foreground.as_ref().ok_or(Status::Stale)?;
-                if f.lease != lease || f.child != child || f.next != expected {
-                    return Err(Status::WrongEpoch);
+                if let Some(f) = self.sessions[i].foreground.as_ref() {
+                    if f.lease == lease && f.child == child && f.next == expected {
+                        if !f.restored {
+                            self.restore(i)?;
+                        }
+                        w.u64(self.sessions[i].epoch)?;
+                        w.principal(self.sessions[i].reader)?;
+                        return Ok(Some(w.position()));
+                    }
                 }
-                if !f.restored {
-                    self.restore(i)?;
+                if let Some(idx) = self.sessions[i]
+                    .suspended
+                    .iter()
+                    .position(|f| f.lease == lease && f.child == child && f.next == expected)
+                {
+                    self.restore_suspended(i, idx)?;
+                    w.u64(self.sessions[i].epoch)?;
+                    w.principal(self.sessions[i].controller)?;
+                    return Ok(Some(w.position()));
                 }
-                w.u64(self.sessions[i].epoch)?;
-                w.principal(self.sessions[i].reader)?;
+                return Err(
+                    if self.sessions[i].foreground.is_some()
+                        || !self.sessions[i].suspended.is_empty()
+                    {
+                        Status::WrongEpoch
+                    } else {
+                        Status::Stale
+                    },
+                );
             }
             6 => {
                 let attachment = r.reference()?;
@@ -1274,7 +1330,7 @@ impl Sessions {
                 let value = r.u32()?;
                 r.finish()?;
                 self.reader(i, p, lease)?;
-                self.epoch(i, epoch)?;
+                self.reader_epoch(i, epoch)?;
                 if mask & !31 != 0 || value & !mask != 0 {
                     return Err(Status::InvalidFlags);
                 }
@@ -1323,7 +1379,7 @@ impl Sessions {
                         if s.modes[mode].holder != p && s.controller != p {
                             return Err(Status::Denied);
                         }
-                        if s.modes[mode].epoch != s.epoch {
+                        if s.modes[mode].epoch != s.reader_epoch {
                             return Err(Status::WrongEpoch);
                         }
                         s.modes.remove(mode);
@@ -1335,6 +1391,26 @@ impl Sessions {
                             return Err(Status::Denied);
                         }
                         s.baseline_modes.remove(mode);
+                    } else if let Some((si, mi)) =
+                        s.suspended.iter().enumerate().find_map(|(si, f)| {
+                            f.saved_modes
+                                .iter()
+                                .position(|m| m.reference == lease)
+                                .map(|mi| (si, mi))
+                        })
+                    {
+                        if s.suspended[si].saved_modes[mi].holder != p && s.controller != p {
+                            return Err(Status::Denied);
+                        }
+                        s.suspended[si].saved_modes.remove(mi);
+                        let mut saved = 2u32;
+                        let target_epoch = s.suspended[si].next;
+                        for m in &s.suspended[si].saved_modes {
+                            if m.epoch == target_epoch {
+                                saved = (saved & !m.mask) | m.value;
+                            }
+                        }
+                        s.suspended[si].saved_mode = saved;
                     } else {
                         return Err(Status::Stale);
                     }
@@ -1358,10 +1434,25 @@ impl Sessions {
                 reserved(r.u32()?)?;
                 let deadline = r.u64()?;
                 r.finish()?;
-                self.reader(i, p, lease)?;
                 if maximum == 0 || maximum > 64 {
                     return Err(Status::Malformed);
                 }
+                // Auto-stop STOP_TTIN (ABI §42): if a backgrounded foreground-born
+                // child polls terminal events while its lease is suspended, stop
+                // its Operation subtree with STOP_REASON_TTIN and return WouldBlock
+                // so a subsequent `fg` retries cleanly.
+                if !self.sessions[i].frozen {
+                    if let Some(op) = self.sessions[i]
+                        .suspended
+                        .iter()
+                        .find(|f| !f.restored && f.child.principal == p && f.lease == lease)
+                        .map(|f| f.operation)
+                    {
+                        let _ = self.stop_child_operation(op, abi::cell_session::STOP_REASON_TTIN);
+                        return Err(Status::WouldBlock);
+                    }
+                }
+                self.reader(i, p, lease)?;
                 if self.sessions[i].mode & 1 != 0 {
                     return Err(Status::WrongDirection);
                 }
@@ -1598,7 +1689,7 @@ impl Sessions {
                     return Ok(Some(w.position()));
                 }
                 self.reader(i, p, lease)?;
-                self.epoch(i, epoch)?;
+                self.reader_epoch(i, epoch)?;
                 let s = &mut self.sessions[i];
                 if s.controls
                     .iter()
@@ -1611,6 +1702,30 @@ impl Sessions {
                     s.controls.pop_front();
                 }
             }
+            32 => {
+                let epoch = r.u64()?;
+                let child_op = r.reference()?;
+                if r.u64()? != 0 {
+                    return Err(Status::Malformed);
+                }
+                r.finish()?;
+                let (next_epoch, saved_mode) = self.suspend_foreground(i, p, epoch, child_op)?;
+                w.u64(next_epoch)?;
+                w.u32(saved_mode)?;
+                w.u32(0)?;
+            }
+            33 => {
+                let epoch = r.u64()?;
+                let child_op = r.reference()?;
+                if r.u64()? != 0 {
+                    return Err(Status::Malformed);
+                }
+                r.finish()?;
+                let (next_epoch, restored_mode) = self.resume_foreground(i, p, epoch, child_op)?;
+                w.u64(next_epoch)?;
+                w.u32(restored_mode)?;
+                w.u32(0)?;
+            }
             _ => return Err(Status::UnknownOperation),
         }
         Ok(Some(w.position()))
@@ -1618,7 +1733,7 @@ impl Sessions {
     fn recompute_mode(s: &mut Session) {
         s.mode = 2;
         for m in &s.modes {
-            if m.epoch == s.epoch {
+            if m.epoch == s.reader_epoch {
                 s.mode = (s.mode & !m.mask) | m.value;
             }
         }
@@ -1692,11 +1807,13 @@ impl Sessions {
             lease,
             reader: p,
             epoch: 1,
+            reader_epoch: 1,
             sequence: 0,
             rows,
             cols,
             attachment,
             foreground: None,
+            suspended: Vec::new(),
             modes,
             baseline_modes,
             mode: 2,
@@ -2250,6 +2367,9 @@ impl Sessions {
             restored: false,
             acknowledged: false,
             cancelled: false,
+            saved_modes: Vec::new(),
+            saved_mode: 2,
+            saved_cursor: 0,
         });
         w.reference(lease)?;
         w.reference(receipt)?;
@@ -2269,7 +2389,7 @@ impl Sessions {
         if let Some(f) = self
             .sessions
             .iter()
-            .filter_map(|s| s.foreground.as_ref())
+            .flat_map(|s| s.foreground.iter().chain(s.suspended.iter()))
             .find(|f| f.receipt == receipt)
         {
             self.kernel_operation = f.operation;
@@ -2339,6 +2459,7 @@ impl Sessions {
                 s.reader = f.child.principal;
                 s.lease = f.lease;
                 s.epoch = f.next;
+                s.reader_epoch = f.next;
                 s.endpoints = f.endpoints;
                 s.writers = writers;
                 f.writers = writers;
@@ -2396,10 +2517,13 @@ impl Sessions {
         if actual != child || terminal == 0 || !(3..=5).contains(&state) {
             return Err(Status::WouldBlock);
         }
-        if self.sessions[i].epoch != expected {
+        if self.sessions[i].reader_epoch != expected {
             return Err(Status::WrongEpoch);
         }
-        let epoch = expected.checked_add(1).ok_or(Status::QuotaExceeded)?;
+        let epoch = self.sessions[i]
+            .epoch
+            .checked_add(1)
+            .ok_or(Status::QuotaExceeded)?;
         let mut body = [0; 32];
         let mut b = Writer::new(&mut body);
         b.reference(receipt)?;
@@ -2435,6 +2559,7 @@ impl Sessions {
         s.draining = s.baseline_eof;
         s.eof = s.baseline_eof;
         s.epoch = epoch;
+        s.reader_epoch = epoch;
         s.reader = s.controller;
         s.lease = s.baseline_lease;
         s.endpoints = s.baseline;
@@ -2460,13 +2585,227 @@ impl Sessions {
         self.retire_foreground(i);
         Ok(())
     }
+
+    fn stop_child_operation(&mut self, operation: Ref, reason: u32) -> Result<(), Status> {
+        self.kernel_operation = operation;
+        let mut body = [0u8; 24];
+        let mut b = Writer::new(&mut body);
+        b.reference(operation)?;
+        b.u32(reason)?;
+        b.u32(0)?;
+        let mut reply = [0u8; 40];
+        self.kernel(KernelOp::StopOperation, &body, &mut reply)
+            .map(|_| ())
+    }
+
+    fn suspend_foreground(
+        &mut self,
+        i: usize,
+        p: Principal,
+        epoch: u64,
+        child_op: Ref,
+    ) -> Result<(u64, u32), Status> {
+        self.controller(i, p)?;
+        self.epoch(i, epoch)?;
+        let s = &self.sessions[i];
+        if s.frozen
+            || s.paste.is_some()
+            || s.physical_paste.is_some()
+            || s.suspended.len() >= MAX_SUSPENDED_FOREGROUNDS
+        {
+            return Err(Status::WouldBlock);
+        }
+        let f = s.foreground.as_ref().ok_or(Status::InvalidChild)?;
+        if !f.committed || f.restored || f.operation != child_op {
+            return Err(Status::InvalidChild);
+        }
+        let receipt = f.receipt;
+        let session_ref = s.reference;
+        // Ensure child_op is stopped before suspending input binding.
+        self.stop_child_operation(child_op, abi::cell_session::STOP_REASON_TSTP)?;
+        self.end_capture(
+            i,
+            abi::cell_session::trust::DECISION_CANCELLED,
+            trust::End::Silent,
+        );
+        self.sessions[i].notices.clear();
+        self.invalidate_poll(i, Status::WouldBlock);
+        // SuspendSessionInput flushes baseline rings while keeping child producers open.
+        self.kernel_operation = child_op;
+        let mut body = [0u8; 40];
+        let mut b = Writer::new(&mut body);
+        b.reference(receipt)?;
+        b.reference(session_ref)?;
+        b.u64(0)?;
+        self.kernel(KernelOp::SuspendSessionInput, &body, &mut [0u8; 24])?;
+        let s = &mut self.sessions[i];
+        let next_epoch = s.epoch.checked_add(1).ok_or(Status::QuotaExceeded)?;
+        let mut f = s.foreground.take().ok_or(Status::Stale)?;
+        f.saved_modes = core::mem::take(&mut s.modes);
+        f.saved_mode = s.mode;
+        f.saved_cursor = s.delivered_cursor;
+        let saved_mode = f.saved_mode;
+        s.typed.clear();
+        s.controls.clear();
+        zeroize_deque(&mut s.raw);
+        s.paste = None;
+        s.physical_paste = None;
+        s.decoder = wire::session::SerialDecoder::new();
+        s.delivered_cursor = 0;
+        s.draining = s.baseline_eof;
+        s.eof = s.baseline_eof;
+        s.epoch = next_epoch;
+        s.reader_epoch = next_epoch;
+        s.reader = s.controller;
+        s.lease = s.baseline_lease;
+        s.endpoints = s.baseline;
+        s.writers = s.baseline_writers;
+        s.input_failure = None;
+        s.physical_paste_complete = false;
+        s.physical_paste_discard = false;
+        s.modes = core::mem::take(&mut s.baseline_modes);
+        for mode in &mut s.modes {
+            mode.epoch = next_epoch;
+        }
+        Self::recompute_mode(s);
+        s.suspended.push(f);
+        Ok((next_epoch, saved_mode))
+    }
+
+    fn resume_foreground(
+        &mut self,
+        i: usize,
+        p: Principal,
+        epoch: u64,
+        child_op: Ref,
+    ) -> Result<(u64, u32), Status> {
+        self.controller(i, p)?;
+        self.epoch(i, epoch)?;
+        let s = &self.sessions[i];
+        if s.frozen
+            || s.foreground
+                .as_ref()
+                .is_some_and(|f| !f.restored || !f.acknowledged)
+            || s.paste.is_some()
+            || s.physical_paste.is_some()
+        {
+            return Err(Status::WouldBlock);
+        }
+        let idx = s
+            .suspended
+            .iter()
+            .position(|f| !f.restored && f.operation == child_op)
+            .ok_or(Status::InvalidChild)?;
+        let receipt = s.suspended[idx].receipt;
+        let session_ref = s.reference;
+        self.kernel_operation = child_op;
+        let mut body = [0u8; 40];
+        let mut b = Writer::new(&mut body);
+        b.reference(receipt)?;
+        b.reference(session_ref)?;
+        b.u64(0)?;
+        self.kernel(KernelOp::ResumeSessionInput, &body, &mut [0u8; 24])?;
+        self.invalidate_poll(i, Status::WouldBlock);
+        let (next_epoch, restored_mode, rows, cols) = {
+            let s = &mut self.sessions[i];
+            let next_epoch = s.epoch.checked_add(1).ok_or(Status::QuotaExceeded)?;
+            let mut f = s.suspended.remove(idx);
+            s.typed.clear();
+            s.controls.clear();
+            zeroize_deque(&mut s.raw);
+            s.paste = None;
+            s.physical_paste = None;
+            s.decoder = wire::session::SerialDecoder::new();
+            s.physical_paste_complete = false;
+            s.physical_paste_discard = false;
+            s.baseline_modes = core::mem::take(&mut s.modes);
+            s.modes = core::mem::take(&mut f.saved_modes);
+            s.delivered_cursor = f.saved_cursor;
+            s.draining = s.baseline_eof;
+            s.eof = false;
+            s.input_failure = None;
+            s.epoch = next_epoch;
+            s.reader_epoch = f.next;
+            s.reader = f.child.principal;
+            s.lease = f.lease;
+            s.endpoints = f.endpoints;
+            s.writers = f.writers;
+            Self::recompute_mode(s);
+            let restored_mode = s.mode;
+            let (rows, cols) = (s.rows, s.cols);
+            s.foreground = Some(f);
+            (next_epoch, restored_mode, rows, cols)
+        };
+        // Deliver current terminal dimensions to the resumed child (stamped with
+        // `s.reader_epoch == f.next` so the child accepts it without WrongEpoch).
+        let mut payload = [0u8; 4];
+        payload[..2].copy_from_slice(&rows.to_le_bytes());
+        payload[2..].copy_from_slice(&cols.to_le_bytes());
+        let _ = self.control(i, 5, &payload);
+        self.drain(i);
+        Ok((next_epoch, restored_mode))
+    }
+
+    fn restore_suspended(&mut self, i: usize, idx: usize) -> Result<(), Status> {
+        let f = &self.sessions[i].suspended[idx];
+        let receipt = f.receipt;
+        let child = f.child;
+        let expected = f.next;
+        let principal = f.child.principal;
+        let operation = f.operation;
+        self.kernel_operation = operation;
+        let mut result = [0; 88];
+        let len = self.kernel(
+            KernelOp::QueryReceiptChild,
+            &receipt.to_bytes(),
+            &mut result,
+        )?;
+        let mut r = Reader::new(&result[HEADER_LEN..len]);
+        let actual = r.child()?;
+        let state = r.u32()?;
+        r.u32()?;
+        r.i32()?;
+        reserved(r.u32()?)?;
+        let terminal = r.u64()?;
+        r.finish()?;
+        if actual != child || terminal == 0 || !(3..=5).contains(&state) {
+            return Err(Status::WouldBlock);
+        }
+        let mut body = [0; 32];
+        let mut b = Writer::new(&mut body);
+        b.reference(receipt)?;
+        b.u64(terminal)?;
+        b.u64(expected)?;
+        let mut result = [0; 56];
+        let len = self.kernel(KernelOp::RestoreSessionInput, &body, &mut result)?;
+        let mut r = Reader::new(&result[HEADER_LEN..len]);
+        let _readers = [r.reference()?, r.reference()?];
+        r.finish()?;
+        self.receipt(receipt, 2)?;
+        self.sessions[i].suspended.remove(idx);
+        for o in self
+            .outcomes
+            .iter_mut()
+            .filter(|o| o.caller == principal && o.operation == operation)
+        {
+            o.scrub();
+            o.pending = false;
+        }
+        self.prune();
+        self.retire_lane(operation);
+        Ok(())
+    }
     /// Explicit close: tear the session down, then release its retained outcomes (but not the
     /// close request's own, `keep`).
     fn close_session(&mut self, i: usize, keep: usize) -> Result<(), Status> {
-        let sop = self.sessions[i].operation;
-        let fop = self.sessions[i].foreground.as_ref().map(|f| f.operation);
+        let mut ops: Vec<Option<Ref>> = Vec::new();
+        ops.push(Some(self.sessions[i].operation));
+        ops.push(self.sessions[i].foreground.as_ref().map(|f| f.operation));
+        for f in &self.sessions[i].suspended {
+            ops.push(Some(f.operation));
+        }
         self.close(i)?;
-        self.release_closed(&[Some(sop), fop], keep);
+        self.release_closed(&ops, keep);
         Ok(())
     }
     fn close(&mut self, i: usize) -> Result<(), Status> {
@@ -2477,6 +2816,15 @@ impl Sessions {
             if !f.restored {
                 let _ = self.receipt(receipt, 1);
             }
+        }
+        let suspended_receipts: Vec<Ref> = self.sessions[i]
+            .suspended
+            .iter()
+            .filter(|f| !f.restored)
+            .map(|f| f.receipt)
+            .collect();
+        for receipt in suspended_receipts {
+            let _ = self.receipt(receipt, 1);
         }
         self.kernel_operation = self.sessions[i].operation;
         match self.resolve_bootstrap(bootstrap, 2, ZERO) {
@@ -2519,13 +2867,27 @@ impl Sessions {
             self.sessions[i].operation,
             self.sessions[i].foreground.as_ref().map(|f| f.operation),
         );
+        let suspended_ops: Vec<Ref> = self.sessions[i]
+            .suspended
+            .drain(..)
+            .map(|f| f.operation)
+            .collect();
         self.retire_lane(sop);
         if let Some(fop) = fop {
             self.retire_lane(fop);
         }
+        for op in suspended_ops {
+            self.retire_lane(op);
+        }
         Ok(())
     }
-    fn event(&mut self, i: usize, kind: u16, payload: &[u8]) -> Result<Event, Status> {
+    fn event_with_epoch(
+        &mut self,
+        i: usize,
+        epoch: u64,
+        kind: u16,
+        payload: &[u8],
+    ) -> Result<Event, Status> {
         let sequence = self.sessions[i]
             .sequence
             .checked_add(1)
@@ -2534,7 +2896,7 @@ impl Sessions {
         reserve(&mut bytes, 24 + payload.len())?;
         bytes.resize(24, 0);
         bytes[..8].copy_from_slice(&sequence.to_le_bytes());
-        bytes[8..16].copy_from_slice(&self.sessions[i].epoch.to_le_bytes());
+        bytes[8..16].copy_from_slice(&epoch.to_le_bytes());
         bytes[16..18].copy_from_slice(&kind.to_le_bytes());
         bytes[18..20].copy_from_slice(&(payload.len() as u16).to_le_bytes());
         bytes.extend_from_slice(payload);
@@ -2543,6 +2905,16 @@ impl Sessions {
             bytes,
             sent: 0,
         })
+    }
+    fn event(&mut self, i: usize, kind: u16, payload: &[u8]) -> Result<Event, Status> {
+        let epoch = self.sessions[i].reader_epoch;
+        self.event_with_epoch(i, epoch, kind, payload)
+    }
+    /// Owner notice event for the session controller (always stamped with `s.epoch`,
+    /// even while a resumed foreground child holds `s.reader_epoch != s.epoch`).
+    fn controller_event(&mut self, i: usize, kind: u16, payload: &[u8]) -> Result<Event, Status> {
+        let epoch = self.sessions[i].epoch;
+        self.event_with_epoch(i, epoch, kind, payload)
     }
     fn control(&mut self, i: usize, kind: u16, payload: &[u8]) -> Result<u64, Status> {
         if kind == 5 {
@@ -2626,7 +2998,8 @@ impl Sessions {
         let mut raw_len = 0;
         let mut offset = 0;
         let mut interrupts = 0;
-        let mut interrupt_frames = 0;
+        let mut suspends = 0;
+        let mut control_frames = 0;
         let child_op = self.sessions[i]
             .foreground
             .as_ref()
@@ -2653,12 +3026,20 @@ impl Sessions {
                     67 | 99
                 )
                 && !raw_mode;
-            // Canonical Ctrl-C is one cancellation per press; release/repeat are consumed without bytes.
-            if ctrl_c && payload[8] != 1 {
+            let ctrl_z = kind == 1
+                && payload[4..8] == 2u32.to_le_bytes()
+                && matches!(
+                    u32::from_le_bytes(payload[..4].try_into().map_err(|_| Status::Malformed)?),
+                    90 | 122
+                )
+                && !raw_mode;
+            // Canonical Ctrl-C / Ctrl-Z act once per press; release/repeat are consumed silently.
+            if (ctrl_c || ctrl_z) && payload[8] != 1 {
                 offset += 24 + length;
                 continue;
             }
             let interrupt = ctrl_c;
+            let suspend = ctrl_z;
             let mut encoded = Scrub::<512>::new();
             let encoded_len = if kind == 1 {
                 wire::session::encode_key(
@@ -2674,8 +3055,14 @@ impl Sessions {
             if interrupt {
                 interrupts += 1;
                 if child_op.is_none() {
-                    interrupt_frames += 1;
+                    control_frames += 1;
                     prepared.push(self.event(i, 6, &[])?);
+                }
+            } else if suspend {
+                suspends += 1;
+                if child_op.is_none() {
+                    control_frames += 1;
+                    prepared.push(self.event(i, wire::session::event_kind::SUSPEND, &[])?);
                 }
             } else if raw_mode {
                 if raw_len + encoded_len > raw.len() {
@@ -2695,8 +3082,8 @@ impl Sessions {
         s.sequence
             .checked_add(count as u64)
             .ok_or(Status::QuotaExceeded)?;
-        if s.controls.len() + interrupt_frames > CONTROL_LIMIT - 1
-            || s.typed.len() + prepared.len() - interrupt_frames > INPUT_LIMIT
+        if s.controls.len() + control_frames > CONTROL_LIMIT - 1
+            || s.typed.len() + prepared.len() - control_frames > INPUT_LIMIT
             || s.raw.len() + raw_len > RAW_LIMIT
         {
             return Err(Status::QuotaExceeded);
@@ -2725,12 +3112,30 @@ impl Sessions {
                 Err(status) => return Err(status),
             }
         }
+        // Canonical Ctrl-Z on an active foreground child: stop its Operation
+        // subtree with STOP_REASON_TSTP and release any blocked PollEvents.
+        if let (true, Some((operation, false))) = (suspends != 0 && interrupts == 0, child_op) {
+            match self.stop_child_operation(operation, abi::cell_session::STOP_REASON_TSTP) {
+                Ok(()) => {
+                    self.invalidate_poll(i, Status::WouldBlock);
+                }
+                Err(
+                    Status::WrongOwner
+                    | Status::Stale
+                    | Status::InvalidChild
+                    | Status::Revoked
+                    | Status::Cancelled,
+                ) => {}
+                Err(status) => return Err(status),
+            }
+        }
         let s = &mut self.sessions[i];
         for mut event in prepared {
             s.sequence += 1;
             event.sequence = s.sequence;
             event.bytes[..8].copy_from_slice(&s.sequence.to_le_bytes());
-            if event.bytes[16..18] == 6u16.to_le_bytes() {
+            let k = u16::from_le_bytes([event.bytes[16], event.bytes[17]]);
+            if matches!(k, 6 | wire::session::event_kind::SUSPEND) {
                 s.controls.push_back(event);
             } else {
                 s.typed.push_back(event);
@@ -2907,6 +3312,7 @@ impl Sessions {
     }
     fn invalidate_poll(&mut self, i: usize, status: Status) {
         if let Some(poll) = self.sessions[i].poll.take() {
+            self.outcomes[poll.outcome].poll_session = ZERO;
             self.finish(poll.outcome, status, &[]);
             let o = &mut self.outcomes[poll.outcome];
             o.observed |= Self::send(&o.result, 0, poll.token);
@@ -3022,10 +3428,18 @@ impl Sessions {
                 | Err(Status::Stale | Status::Revoked | Status::Cancelled | Status::NotFound) => {
                     let sop = self.sessions[i].operation;
                     let fop = self.sessions[i].foreground.as_ref().map(|f| f.operation);
+                    let suspended_ops: Vec<Ref> = self.sessions[i]
+                        .suspended
+                        .iter()
+                        .map(|f| f.operation)
+                        .collect();
                     if self.close(i).is_ok() {
                         self.drop_outcomes(sop);
                         if let Some(fop) = fop {
                             self.drop_outcomes(fop);
+                        }
+                        for op in suspended_ops {
+                            self.drop_outcomes(op);
                         }
                         self.prune();
                     }

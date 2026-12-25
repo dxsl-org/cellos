@@ -234,8 +234,18 @@ pub fn completion(
     }
 }
 
+/// Authentication choice for `git` over SSH inside `/bin/cellbox-ssh`.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub(crate) enum GitSshAuth<'a> {
+    PublicKey(&'a str),
+    Password,
+}
+
 #[cfg(all(not(test), not(feature = "shell_test")))]
 pub use child::run as run_child;
+
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub(crate) use child::exec_git_ssh;
 
 /// The `~.` / `~~` local escape at line start (command-contracts §4.2), over raw PTY
 /// input bytes. `feed` returns the bytes to forward and whether `~.` was typed.
@@ -1564,6 +1574,303 @@ mod child {
                 status
             }
             None => status,
+        }
+    }
+
+    type GitStepFn<'f> = dyn FnMut(&[u8], &mut Vec<u8>) -> Result<bool, String> + 'f;
+
+    /// Run one non-PTY remote git command (`git-upload-pack` / `git-receive-pack`) over
+    /// SSH using KMS host-key trust and KMS publickey signing (or interactive password).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn exec_git_ssh(
+        session: Option<&mut TerminalSession>,
+        user: &str,
+        host_str: &str,
+        port: u16,
+        remote_cmd: &str,
+        auth_mode: GitSshAuth<'_>,
+        on_stderr: &mut dyn FnMut(&[u8]),
+        step_io: &mut GitStepFn<'_>,
+    ) -> Result<(), String> {
+        let host = args::parse_host(host_str)
+            .map_err(|e| format!("fatal: invalid SSH host '{host_str}': {e}"))?;
+        let (auth, identity) = match auth_mode {
+            GitSshAuth::PublicKey(key_id) => {
+                if !validate_ssh_username(user.as_bytes()) {
+                    return Err(String::from(
+                        "fatal: SSH publickey user must be 1..=31 chars from [A-Za-z0-9._-]",
+                    ));
+                }
+                let staged = session.is_none();
+                let id = preflight(key_id, staged).map_err(|cred| {
+                    if cred == Credential::UnknownIdentity {
+                        format!(
+                            "fatal: SSH key '{key_id}' not found in KMS (import one with 'kms-ssh-admin import {key_id}', or set GIT_SSH_IDENTITY / GIT_SSH_AUTH=password)"
+                        )
+                    } else {
+                        format!("fatal: ssh: {}", credential_message(cred, Some(key_id)))
+                    }
+                })?;
+                (AuthKind::PublicKey, Some(id))
+            }
+            GitSshAuth::Password => {
+                if session.is_none() {
+                    return Err(String::from(
+                        "fatal: SSH password authentication requires an interactive terminal",
+                    ));
+                }
+                (AuthKind::Password, None)
+            }
+        };
+
+        let _ = vissh::install_entropy(kernel_entropy);
+        let start = now_ms();
+        let deadline = Deadline {
+            phase: Cell::new(start.saturating_add(30_000)),
+            overall: start.saturating_add(300_000),
+        };
+        let mut net = NetClient::new();
+        let addr = match &host {
+            Host::V4(a) => a.octets(),
+            Host::V6(_) => {
+                return Err(String::from(
+                    "fatal: IPv6 is not supported by the network service",
+                ));
+            }
+            Host::Name(name) => net.dns_lookup(name).map_err(|e| match e {
+                ViError::PermissionDenied => {
+                    String::from("fatal: DNS resolution denied (no network right)")
+                }
+                _ => format!("fatal: could not resolve host '{name}': {e:?}"),
+            })?,
+        };
+        let socket = net.tcp_connect(addr, port).map_err(|e| match e {
+            ViError::PermissionDenied => {
+                String::from("fatal: network connection denied (no network right)")
+            }
+            _ => format!("fatal: unable to connect to {host_str}:{port}: {e:?}"),
+        })?;
+        let mut transport = NetTransport {
+            net,
+            socket,
+            deadline: &deadline,
+        };
+
+        struct GitLocal<'a, 's1, 's2, 'f, 'd> {
+            session: Option<&'a mut TerminalSession>,
+            host: String,
+            port: u16,
+            user: String,
+            deadline: &'d Deadline,
+            identity: Option<Identity>,
+            on_stderr: &'s1 mut dyn FnMut(&[u8]),
+            step_io: &'s2 mut GitStepFn<'f>,
+            pending_in: Vec<u8>,
+            in_off: usize,
+            want_eof: bool,
+            eof_sent: bool,
+            io_err: Option<String>,
+            phase: sc::Phase,
+        }
+
+        impl GitLocal<'_, '_, '_, '_, '_> {
+            fn ask_secret_opt(&mut self, prompt: &str, secret: &mut String) -> Secret {
+                let Some(sess) = self.session.as_deref_mut() else {
+                    return Secret::Cancelled;
+                };
+                let _ = sess.write_stderr(prompt.as_bytes(), FOREVER);
+                let got = match sess.set_mode(2, 0) {
+                    Ok(mut guard) => {
+                        let res = read_secret(guard.session(), secret, self.deadline);
+                        if guard.release().is_ok() {
+                            res
+                        } else {
+                            Secret::Cancelled
+                        }
+                    }
+                    Err(_) => Secret::Cancelled,
+                };
+                let _ = sess.write_stderr(b"\n", FOREVER);
+                if got != Secret::Given {
+                    secret.zeroize();
+                }
+                got
+            }
+        }
+
+        impl Local for GitLocal<'_, '_, '_, '_, '_> {
+            fn trust(&mut self, key: &HostKey) -> Trust {
+                lookup_trust(&self.host, self.port, key)
+            }
+
+            fn confirm_unknown(&mut self, key: &HostKey) -> Trust {
+                let Some(sess) = self.session.as_deref_mut() else {
+                    return Trust::NoConfirmation;
+                };
+                let started = now_ms();
+                let (sess_ref, epoch) = (sess.reference().raw(), sess.epoch());
+                let Ok(kms) = KmsClient::connect() else {
+                    return Trust::Unavailable;
+                };
+                let challenge = match kms.trust_challenge(
+                    &self.host,
+                    self.port,
+                    key.algorithm,
+                    &key.blob(),
+                    sess_ref,
+                    epoch,
+                ) {
+                    Ok(Ok((confirmation, challenge))) => {
+                        match sess.begin_trust_confirmation(confirmation) {
+                            Ok(()) => challenge,
+                            Err(abi::cell_session::Status::Unsupported) => {
+                                return Trust::NoConfirmation;
+                            }
+                            Err(_) => return Trust::Unavailable,
+                        }
+                    }
+                    Ok(Err(code)) => return commit_trust(code),
+                    Err(_) => return Trust::Unavailable,
+                };
+                let give_up = now_ms().saturating_add(CONFIRM_MS);
+                let (trust, stored) = loop {
+                    match kms.trust_commit(challenge) {
+                        Ok(wire::ipc::ssh_trust::PENDING) if now_ms() < give_up => {
+                            let _ = ostd::syscall::sys_set_timer(CONFIRM_POLL_TICKS);
+                        }
+                        Ok(code) => {
+                            break (
+                                commit_trust(code),
+                                code == wire::ipc::ssh_trust::KNOWN_EXACT,
+                            );
+                        }
+                        Err(_) => break (Trust::Unavailable, false),
+                    }
+                };
+                let decided = now_ms().saturating_sub(started);
+                self.deadline
+                    .phase
+                    .set(self.deadline.phase.get().saturating_add(decided));
+                if trust == Trust::KnownExact && stored {
+                    let added = trust_added(&self.host, self.port);
+                    let _ = sess.write_stderr(format!("{added}\n").as_bytes(), FOREVER);
+                }
+                trust
+            }
+
+            fn password(&mut self, secret: &mut String) -> bool {
+                let prompt = format!("{}@{}'s password: ", self.user, self.host);
+                self.ask_secret_opt(&prompt, secret) == Secret::Given
+            }
+
+            fn identity(&mut self) -> Result<[u8; 32], Credential> {
+                self.identity
+                    .as_ref()
+                    .map(|id| id.public_key)
+                    .ok_or(Credential::Unavailable)
+            }
+
+            fn sign(&mut self, request: &SignRequest<'_>) -> Result<Signed, Credential> {
+                let id = self.identity.take().ok_or(Credential::Unavailable)?;
+                id.sign(request, |key_id| {
+                    let mut secret = String::new();
+                    match self.ask_secret_opt(
+                        &format!("Enter passphrase for key '{key_id}': "),
+                        &mut secret,
+                    ) {
+                        Secret::Given => Ok(secret),
+                        Secret::Cancelled | Secret::TimedOut => Err(Credential::UnlockCancelled),
+                    }
+                })
+            }
+
+            fn input(&mut self, buf: &mut [u8]) -> Input {
+                if self.io_err.is_some() {
+                    return Input::Disconnect;
+                }
+                if self.in_off < self.pending_in.len() {
+                    let take = (self.pending_in.len() - self.in_off).min(buf.len());
+                    buf[..take].copy_from_slice(&self.pending_in[self.in_off..self.in_off + take]);
+                    self.in_off += take;
+                    if self.in_off == self.pending_in.len() {
+                        self.pending_in.clear();
+                        self.in_off = 0;
+                    }
+                    return Input::Data(take);
+                }
+                if self.want_eof && !self.eof_sent {
+                    self.eof_sent = true;
+                    return Input::Eof;
+                }
+                Input::Idle
+            }
+
+            fn stdout(&mut self, data: &[u8]) {
+                if self.io_err.is_some() {
+                    return;
+                }
+                match (self.step_io)(data, &mut self.pending_in) {
+                    Ok(eof) => {
+                        if eof {
+                            self.want_eof = true;
+                        }
+                    }
+                    Err(e) => {
+                        self.io_err = Some(e);
+                    }
+                }
+            }
+
+            fn stderr(&mut self, data: &[u8]) {
+                (self.on_stderr)(data);
+            }
+
+            fn resized(&mut self) -> Option<(u16, u16)> {
+                None
+            }
+
+            fn progress(&mut self, phase: Phase, dispatch: Dispatch) {
+                advance(
+                    self.deadline,
+                    None,
+                    sc::Mode::Exec,
+                    &mut self.phase,
+                    phase,
+                    dispatch,
+                );
+            }
+        }
+
+        let mut local = GitLocal {
+            session,
+            host: format!("{host}"),
+            port,
+            user: String::from(user),
+            deadline: &deadline,
+            identity,
+            on_stderr,
+            step_io,
+            pending_in: Vec::new(),
+            in_off: 0,
+            want_eof: false,
+            eof_sent: false,
+            io_err: None,
+            phase: sc::Phase::Connect,
+        };
+        let mode = Mode::Exec(String::from(remote_cmd));
+        let policy = rekey_policy();
+        let outcome = session::run(&mut transport, &mut local, user, auth, &mode, &policy);
+        let _ = transport.net.tcp_close_graceful(socket);
+        if let Some(err) = local.io_err {
+            return Err(err);
+        }
+        let (code, message) = report(&outcome, &host, port);
+        if code == 0 {
+            Ok(())
+        } else {
+            let why =
+                message.unwrap_or_else(|| format!("remote command exited with status {code}"));
+            Err(format!("fatal: ssh: {why}"))
         }
     }
 

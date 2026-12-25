@@ -56,6 +56,7 @@ pub enum Class {
 pub const TABLE: &[(&str, Class)] = &[
     ("awk", Class::Run),
     ("blktest", Class::Run),
+    ("c2c", Class::Run),
     ("cat", Class::Run),
     ("cp", Class::Run),
     ("date", Class::Run),
@@ -97,6 +98,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("uptime", Class::Run),
     ("vappend", Class::Run),
     ("vcat", Class::Run),
+    ("verify", Class::Run),
     ("vwrite", Class::Run),
     ("wc", Class::Run),
     ("basename", Class::Run),
@@ -207,6 +209,7 @@ pub fn class_of(name: &str) -> Option<Class> {
 /// Run rows that read stdin when the command itself asks for it (it got no file operand).
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const STDIN_CONSUMERS: &[&str] = &[
+    "c2c",
     "cat",
     "grep",
     "wc",
@@ -604,7 +607,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 133);
+        assert_eq!(TABLE.len(), 135);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -615,7 +618,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [97, 20, 1, 8, 1, 6]
+            [99, 20, 1, 8, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));
@@ -768,6 +771,7 @@ mod tests {
             .map(|(name, _)| *name)
             .collect();
         let expected: BTreeSet<&str> = [
+            "c2c",
             "cat",
             "grep",
             "wc",

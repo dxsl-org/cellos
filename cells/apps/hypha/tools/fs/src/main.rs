@@ -82,24 +82,38 @@ fn handle(ctx: &AppContext, sender: usize, data: &[u8]) {
 }
 
 /// The confined `path` argument, or the refusal to report.
-fn workspace_path<'a>(tool: &str, args_json: &'a str) -> Result<&'a str, AgentToolResponse> {
+fn workspace_path<'a>(
+    tool: &str,
+    args_json: &'a str,
+    mutating: bool,
+) -> Result<&'a str, AgentToolResponse> {
     let raw = args_extract_str(args_json, "path").ok_or_else(|| AgentToolResponse::Err {
         message: alloc::format!("{}: missing 'path' arg", tool),
     })?;
-    workspace::confine(raw).map_err(|why| AgentToolResponse::Err {
+    let checked = if mutating {
+        workspace::confine_for_mutation(raw)
+    } else {
+        workspace::confine(raw)
+    };
+    checked.map_err(|why| AgentToolResponse::Err {
         message: alloc::format!(
-            "{} {}: refused ({:?}); paths must be under {}",
+            "{} {}: refused ({:?}); paths must be under {} (and mutations outside {})",
             tool,
             raw,
             why,
-            workspace::WORKSPACE_ROOT
+            workspace::WORKSPACE_ROOT,
+            workspace::PROTECTED_SPECS_ROOT
         ),
     })
 }
 
 fn dispatch(name: &str, args_json: &str) -> AgentToolResponse {
     let path = match name {
-        "read_file" | "write_file" | "list_dir" => match workspace_path(name, args_json) {
+        "read_file" | "list_dir" => match workspace_path(name, args_json, false) {
+            Ok(path) => path,
+            Err(refusal) => return refusal,
+        },
+        "write_file" => match workspace_path(name, args_json, true) {
             Ok(path) => path,
             Err(refusal) => return refusal,
         },

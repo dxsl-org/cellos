@@ -8,6 +8,7 @@ Cargo.lock
 !/tests/integration/Cargo.lock
 # The Monty cells are their own workspace; its lock pins Monty's dependency graph.
 !/cells/runtimes/python/Cargo.lock
+!/tools/cellos-guest-bridge/Cargo.lock
 
 # Fetched Linux VM guest artifacts (scripts/fetch-alpine*.sh cache dirs)
 .alpine-cache/
@@ -242,3 +243,13 @@ perf-results-*/
 /limine/**/*.a
 /limine/**/*.d
 /limine/*.deb
+
+# CellProof Lean 4 / pytest caches and local QEMU build staging dirs
+/tools/proofs/**/.lake/
+.pytest_cache/
+/build/chrome-guest/
+/build/x86-c2c-varlink/
+/build/x86-dev-sshd-iso-root/
+/build/x86-edu-export-iso-root/
+/build/x86-monty-smoke-iso-root/
+/build/*.cellosfs-receipts.*/

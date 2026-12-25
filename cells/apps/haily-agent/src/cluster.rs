@@ -56,6 +56,7 @@ pub enum TaskKind {
     CodeAnalysis,
     ResearchSynthesis,
     ModelInference,
+    FormalVerify,
 }
 
 /// Distributed task lifecycle outcome.
@@ -100,6 +101,29 @@ pub struct HailyClusterCoordinator {
 }
 
 impl HailyClusterCoordinator {
+    fn role_supports(role: NodeRole, kind: TaskKind) -> bool {
+        match kind {
+            TaskKind::CodeAnalysis => {
+                matches!(
+                    role,
+                    NodeRole::Worker | NodeRole::SandboxExecutor | NodeRole::Coordinator
+                )
+            }
+            TaskKind::ResearchSynthesis => {
+                matches!(role, NodeRole::Worker | NodeRole::Coordinator)
+            }
+            TaskKind::ModelInference => {
+                matches!(
+                    role,
+                    NodeRole::ModelInference | NodeRole::Worker | NodeRole::Coordinator
+                )
+            }
+            TaskKind::FormalVerify => {
+                matches!(role, NodeRole::SandboxExecutor | NodeRole::Worker)
+            }
+        }
+    }
+
     /// Initialize cluster coordinator with local node identity.
     pub fn new(local_node_id: NodeId) -> Self {
         let local_node = HailyNode {
@@ -154,13 +178,13 @@ impl HailyClusterCoordinator {
             outcome: None,
         };
 
-        // 1. Check Session Affinity
+        // 1. Check Session Affinity (only when pinned node supports the requested TaskKind)
         if let Some(&preferred_id) = self.session_affinity.get(session_id) {
-            if let Some(node) = self
-                .nodes
-                .iter_mut()
-                .find(|n| n.id == preferred_id && n.state == NodeState::Active)
-            {
+            if let Some(node) = self.nodes.iter_mut().find(|n| {
+                n.id == preferred_id
+                    && n.state == NodeState::Active
+                    && Self::role_supports(n.role, kind)
+            }) {
                 if node.active_tasks < node.capacity_weight * 2 {
                     node.active_tasks += 1;
                     task.assigned_node = Some(node.id);
@@ -180,22 +204,7 @@ impl HailyClusterCoordinator {
             .nodes
             .iter()
             .enumerate()
-            .filter(|(_, n)| {
-                n.state == NodeState::Active
-                    && match kind {
-                        TaskKind::CodeAnalysis => matches!(
-                            n.role,
-                            NodeRole::Worker | NodeRole::SandboxExecutor | NodeRole::Coordinator
-                        ),
-                        TaskKind::ResearchSynthesis => {
-                            matches!(n.role, NodeRole::Worker | NodeRole::Coordinator)
-                        }
-                        TaskKind::ModelInference => matches!(
-                            n.role,
-                            NodeRole::ModelInference | NodeRole::Worker | NodeRole::Coordinator
-                        ),
-                    }
-            })
+            .filter(|(_, n)| n.state == NodeState::Active && Self::role_supports(n.role, kind))
             .map(|(idx, _)| idx)
             .collect();
 
@@ -361,6 +370,34 @@ mod tests {
         assert_eq!(
             coord.nodes.iter().find(|n| n.id == 2002).unwrap().state,
             NodeState::Disconnected
+        );
+    }
+
+    #[test]
+    fn test_formal_verify_routes_exclusively_to_worker_or_sandbox_nodes() {
+        let mut coord = HailyClusterCoordinator::new(1001);
+        // Without a Worker or SandboxExecutor, Coordinator alone refuses FormalVerify
+        let (_t0, s0) = coord.dispatch_task("verify-sess", TaskKind::FormalVerify, "job-0");
+        assert_eq!(s0, DispatchStatus::RefusedNoEligibleNode);
+
+        coord
+            .enroll_node(HailyNode {
+                id: 3003,
+                name: String::from("Node-03-Verifier"),
+                role: NodeRole::SandboxExecutor,
+                state: NodeState::Active,
+                capacity_weight: 16,
+                active_tasks: 0,
+            })
+            .unwrap();
+        let (t1, s1) = coord.dispatch_task("verify-sess", TaskKind::FormalVerify, "job-1");
+        assert_eq!(t1.assigned_node, Some(3003));
+        assert_eq!(
+            s1,
+            DispatchStatus::Routed {
+                task_id: t1.task_id,
+                target_node: 3003,
+            }
         );
     }
 }

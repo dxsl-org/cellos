@@ -93,6 +93,10 @@ pub fn run(
         p9_vmio: VirtioMmio::default(),
         snd: SndDev::new(),
         snd_vmio: VirtioMmio::default(),
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        c2c_bridge: crate::c2c_bridge_port::C2cBridgeDevice::new(),
+        #[cfg(feature = "guest-c2c-bridge-dev")]
+        c2c_bridge_vmio: VirtioMmio::default(),
         uart: Uart16550::new(),
         lines: x86_irq_dispatch::IsaLines::new(),
         pit: Pit8253::new(),
@@ -119,6 +123,8 @@ pub fn run(
     let mut exit = ViVmExit::Unknown { ec: 0, iss: 0 };
     let mut counts = ExitCounts::new();
     let mut audio = AudioClient::new();
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    let mut c2c_bridge_rt = crate::c2c_bridge_gate::GuestBridgeRuntime::from_host_policy();
     #[cfg(feature = "hostile-backend-recovery")]
     let mut hostile_preemption_armed = false;
 
@@ -156,6 +162,13 @@ pub fn run(
         {
             if !running {
                 break;
+            }
+            #[cfg(feature = "guest-c2c-bridge-dev")]
+            let pump_c2c = m.c2c_bridge.has_pending_work() || c2c_bridge_rt.has_inflight();
+            drop(guard);
+            #[cfg(feature = "guest-c2c-bridge-dev")]
+            if pump_c2c {
+                step_c2c_bridge_outside_lock(&machine, &mut c2c_bridge_rt, vm_id);
             }
             continue;
         }
@@ -199,8 +212,10 @@ pub fn run(
                 } else {
                     m.eager_polls.saturating_sub(1)
                 };
+                drop(guard);
+                #[cfg(feature = "guest-c2c-bridge-dev")]
+                step_c2c_bridge_outside_lock(&machine, &mut c2c_bridge_rt, vm_id);
                 if preempted {
-                    drop(guard);
                     ostd::task::yield_now();
                 }
             }
@@ -241,6 +256,8 @@ pub fn run(
         }
     }
     STOPPED.store(true, Ordering::Release);
+    #[cfg(feature = "guest-c2c-bridge-dev")]
+    c2c_bridge_rt.teardown_on_vm_exit();
     counts.report();
     // Files the guest left open are synced and closed with the guest.
     let (requests, errors) = yield_lock::lock(&machine).p9.end_session();
@@ -319,6 +336,35 @@ struct Served {
     terminate: bool,
     /// Host input or clipboard text went into the guest.
     input: bool,
+}
+
+#[cfg(feature = "guest-c2c-bridge-dev")]
+fn step_c2c_bridge_outside_lock(
+    machine: &Mutex<Machine>,
+    rt: &mut crate::c2c_bridge_gate::GuestBridgeRuntime,
+    vm_id: usize,
+) {
+    let (was_reset, to_submit) = {
+        let mut m = yield_lock::lock(machine);
+        if m.c2c_bridge.is_tx_backlogged() {
+            let q1 = m.c2c_bridge_vmio.queue_cfg(1);
+            if m.c2c_bridge.drain_tx(&q1, vm_id) {
+                m.c2c_bridge_vmio.signal_used();
+            }
+        }
+        rt.collect_from_port(&mut m.c2c_bridge)
+    };
+    // Strictly unlocked across all kernel `LookupServiceBound`, `IpcSubmit`, and `IpcTake` calls!
+    let (cancelled, replies, refusals) = rt.drive_ipc_unlocked(was_reset, to_submit);
+    let mut m = yield_lock::lock(machine);
+    rt.apply_to_port(&mut m.c2c_bridge, cancelled, replies, refusals);
+    let q0 = m.c2c_bridge_vmio.queue_cfg(0);
+    if m.c2c_bridge.flush_rx(&q0, vm_id) {
+        m.c2c_bridge_vmio.signal_used();
+    }
+    if rt.has_inflight() || m.c2c_bridge.has_pending_work() {
+        m.eager_polls = EAGER_POLLS;
+    }
 }
 
 /// The short poll interval: what an inbound frame or a pointer move waits at

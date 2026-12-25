@@ -1,0 +1,23 @@
+pub mod lipos_compiler
+#[non_exhaustive] pub struct lipos_compiler::Compiled
+pub lipos_compiler::Compiled::path: std::path::PathBuf
+pub lipos_compiler::Compiled::relative: alloc::string::String
+pub lipos_compiler::Compiled::rust: alloc::string::String
+pub struct lipos_compiler::Diagnostic
+pub lipos_compiler::Diagnostic::column: usize
+pub lipos_compiler::Diagnostic::file: core::option::Option<alloc::string::String>
+pub lipos_compiler::Diagnostic::line: usize
+pub lipos_compiler::Diagnostic::message: alloc::string::String
+pub lipos_compiler::Diagnostic::source_line: alloc::string::String
+pub lipos_compiler::Diagnostic::span: core::ops::range::Range<usize>
+impl core::error::Error for lipos_compiler::Diagnostic
+impl core::fmt::Display for lipos_compiler::Diagnostic
+pub fn lipos_compiler::Diagnostic::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct lipos_compiler::Options
+pub lipos_compiler::Options::file: core::option::Option<alloc::string::String>
+impl lipos_compiler::Options
+pub fn lipos_compiler::Options::file(impl core::convert::Into<alloc::string::String>) -> Self
+#[non_exhaustive] pub struct lipos_compiler::Output
+pub lipos_compiler::Output::rust: alloc::string::String
+pub fn lipos_compiler::compile(&str, &lipos_compiler::Options) -> core::result::Result<lipos_compiler::Output, alloc::vec::Vec<lipos_compiler::Diagnostic>>
+pub fn lipos_compiler::compile_files(&std::path::Path, &[std::path::PathBuf]) -> core::result::Result<alloc::vec::Vec<lipos_compiler::Compiled>, alloc::vec::Vec<lipos_compiler::Diagnostic>>

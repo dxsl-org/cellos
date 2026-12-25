@@ -16,6 +16,7 @@ pub struct ToolRouter {
     pub fs_cell: usize,
     pub sys_cell: usize,
     pub spawn_cell: usize,
+    pub spec_cell: usize,
 }
 
 impl ToolRouter {
@@ -25,13 +26,17 @@ impl ToolRouter {
             "read_file" | "write_file" | "list_dir" => self.fs_cell,
             "list_cells" | "sys_info" | "lookup_service" => self.sys_cell,
             "spawn_cell" | "kill_cell" => self.spawn_cell,
+            "pin_spec" => self.spec_cell,
             _ => 0,
         }
     }
 
     /// Check if this tool performs mutating side effects requiring approval.
     pub fn requires_approval(tool_name: &str) -> bool {
-        matches!(tool_name, "write_file" | "spawn_cell" | "kill_cell")
+        matches!(
+            tool_name,
+            "write_file" | "spawn_cell" | "kill_cell" | "pin_spec"
+        )
     }
 
     /// Execute a tool invocation as one exact request/reply operation with the target tool cell.

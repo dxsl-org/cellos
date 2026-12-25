@@ -50,4 +50,19 @@ Generic `test-hooks` keeps its existing non-terminal harnesses and does not
 compile or invoke this fixture. The production ELF/ISO also excludes its
 symbols, module namespaces, markers, dispatch shim, and terminal task hook.
 
+## Inbound SSH (`sshd`, off by default)
+
+Canonical `x86_64` images and the isolated dev image package `/bin/sshd` (`dev-sshd-sftp`)
+with the `dev-sshd-shell` launch edge, **off by default** at boot (never in `services.toml`
+or `autoload.toml`). To build an isolated dev ISO + provisioned disk and verify the full
+local opt-in lifecycle and 24-step developer day over SSH/SFTP:
+
+```sh
+bash scripts/build-dev-sshd-image.sh --arch x86_64 --pubkey ~/.ssh/id_ed25519.pub
+CELLOS_PYTHON=require bash scripts/x86/qemu-cli-dev-day.sh
+```
+
+See [docs/guides/inbound-sshd.md](../../../docs/guides/inbound-sshd.md) for local enable/disable
+commands, QEMU port-forwarding flags, key management, and troubleshooting.
+
 QEMU is an integration witness only. Physical PC support remains hardware-gated.

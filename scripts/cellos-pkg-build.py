@@ -35,9 +35,24 @@ import shlex
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from cellproof.receipt import (  # noqa: E402
+    ASSURANCE_ORDER,
+    ProofReceipt,
+    ReceiptVerificationError,
+    pack_elf_note,
+    unpack_elf_note,
+    verify_receipt_freshness,
+)
+
+PROOF_NOTE_SECTION = b".note.cellproof"
 
 # --- mirrors cells/tools/cellbox/src/pkg.rs and libs/abi/src/manifest*.rs -------------
 PKG_MAX = 2 * 1024 * 1024
@@ -159,6 +174,43 @@ def inspect(elf: bytes, machine: int) -> bool:
     return bool(_section(elf, b"__ViCell_sig"))
 
 
+def inspect_proof_note(elf: bytes) -> dict | None:
+    """Decode `.note.cellproof` if present; raise `Refused` if malformed."""
+    raw = _section(elf, PROOF_NOTE_SECTION)
+    if raw is None:
+        return None
+    try:
+        return unpack_elf_note(raw)
+    except ReceiptVerificationError as exc:
+        raise Refused(f"invalid .note.cellproof section: {exc.detail}") from exc
+
+
+def enforce_proof_policy(
+    elf: bytes,
+    require_proof: str | None = None,
+    allow_partial: bool = False,
+) -> dict | None:
+    """Validate optional/required `.note.cellproof` assurance ceiling."""
+    note = inspect_proof_note(elf)
+    if require_proof is None:
+        return note
+    if require_proof not in ASSURANCE_ORDER:
+        raise Refused(f"unknown required proof level {require_proof!r}")
+    if note is None:
+        raise Refused(
+            f"missing .note.cellproof section (required >= {require_proof})"
+        )
+    level = note["assurance_level"]
+    if level == "PartialVerified" and not allow_partial:
+        raise Refused(
+            f"package carries PartialVerified proof ({note['proved_count']}/"
+            f"{note['total_count']} proved); pass --allow-partial to admit human residuals"
+        )
+    if ASSURANCE_ORDER[level] < ASSURANCE_ORDER[require_proof]:
+        raise Refused(
+            f"proof level {level} is below required {require_proof}"
+        )
+    return note
 # --- commands ---------------------------------------------------------------------------
 def _run(argv: list[str], env: dict[str, str] | None = None) -> None:
     print("+ " + " ".join(shlex.quote(a) for a in argv), flush=True)
@@ -176,17 +228,49 @@ def _objcopy(arch: str) -> str:
     raise SystemExit(f"no objcopy for {arch} (tried {', '.join(OBJCOPY[arch])}); set OBJCOPY")
 
 
-def cmd_check(path: Path, arch: str) -> int:
+def cmd_check(
+    path: Path,
+    arch: str,
+    require_proof: str | None = None,
+    allow_partial: bool = False,
+) -> int:
     try:
-        signed = inspect(path.read_bytes(), ARCHES[arch][1])
+        raw = path.read_bytes()
+        signed = inspect(raw, ARCHES[arch][1])
+        note = enforce_proof_policy(raw, require_proof=require_proof, allow_partial=allow_partial)
     except OSError as why:
         print(f"check: {path}: {why.strerror}", file=sys.stderr)
         return 1
     except Refused as why:
         print(f"check: {path}: {why}", file=sys.stderr)
         return 1
-    print(f"check: {path}: ok ({arch}, {'signed' if signed else 'unsigned: dev posture only'})")
+    proof_tag = (
+        f", proof={note['assurance_level']}({note['proved_count']}/{note['total_count']})"
+        if note is not None
+        else ""
+    )
+    print(
+        f"check: {path}: ok ({arch}, "
+        f"{'signed' if signed else 'unsigned: dev posture only'}{proof_tag})"
+    )
     return 0
+
+
+def attach_proof_note_to_elf(elf_path: Path, receipt_path: Path, arch: str, allow_partial: bool = True) -> None:
+    """Verify `receipt_path` against ROOT and embed its 64B `.note.cellproof` before signing."""
+    receipt = ProofReceipt.load(receipt_path)
+    verify_receipt_freshness(receipt, ROOT, allow_partial=allow_partial)
+    note_bytes = pack_elf_note(receipt)
+    objcopy_bin = _objcopy(arch)
+    has_existing = _section(elf_path.read_bytes(), PROOF_NOTE_SECTION) is not None
+    with tempfile.NamedTemporaryFile(prefix="cellproof_note_", suffix=".bin", delete=False) as tmp:
+        tmp.write(note_bytes)
+        tmp_path = Path(tmp.name)
+    try:
+        flag = "--update-section" if has_existing else "--add-section"
+        _run([objcopy_bin, flag, f".note.cellproof={tmp_path}", str(elf_path)])
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -202,12 +286,28 @@ def cmd_build(args: argparse.Namespace) -> int:
         print(f"build: {out} not found (pass --bin for a crate whose binary has another name)",
               file=sys.stderr)
         return 1
+    if getattr(args, "attach_proof", None):
+        try:
+            attach_proof_note_to_elf(
+                out,
+                Path(args.attach_proof),
+                args.arch,
+                allow_partial=getattr(args, "allow_partial", False),
+            )
+        except ReceiptVerificationError as why:
+            print(f"build: proof receipt refused: {why}", file=sys.stderr)
+            return 1
     if args.sign:
         sign = [sys.executable, "scripts/cellos-sign", "--quiet", "--objcopy", _objcopy(args.arch)]
         if args.seed_hex:
             sign += ["--seed-hex", args.seed_hex]
         _run(sign + ["--sign", str(out)])
-    status = cmd_check(out, args.arch)
+    status = cmd_check(
+        out,
+        args.arch,
+        require_proof=getattr(args, "require_proof", None),
+        allow_partial=getattr(args, "allow_partial", False),
+    )
     if status == 0:
         print(out)
     return status
@@ -227,7 +327,12 @@ def _named(args: argparse.Namespace) -> tuple[Path, str] | int:
         print(f"{args.cmd}: invalid package name {name!r} ([a-z0-9._-], max {NAME_MAX}, "
               f"no {PREV_SUFFIX!r} suffix); pass --name", file=sys.stderr)
         return 2
-    if cmd_check(path, args.arch) != 0:
+    if cmd_check(
+        path,
+        args.arch,
+        require_proof=getattr(args, "require_proof", None),
+        allow_partial=getattr(args, "allow_partial", False),
+    ) != 0:
         return 1
     return path, name
 
@@ -277,19 +382,26 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("-p", "--package", required=True)
     build.add_argument("--bin", help="binary name when it differs from the package")
     build.add_argument("--arch", **arch)
+    build.add_argument("--attach-proof", help="embed 64B .note.cellproof from verified ProofReceipt JSON")
+    build.add_argument("--require-proof", choices=sorted(ASSURANCE_ORDER), help="minimum proof level")
+    build.add_argument("--allow-partial", action="store_true", help="admit PartialVerified residuals")
     build.add_argument("--sign", action="store_true", help="sign with scripts/cellos-sign")
     build.add_argument("--seed-hex", help="signing seed (default: the dev key)")
 
     check = sub.add_parser("check", help="refuse what `pkg install` would refuse")
     check.add_argument("file")
     check.add_argument("--arch", **arch)
+    check.add_argument("--require-proof", choices=sorted(ASSURANCE_ORDER), help="minimum proof level")
+    check.add_argument("--allow-partial", action="store_true", help="admit PartialVerified residuals")
 
     push = sub.add_parser("push", help="scp + `pkg install` over ssh")
     push.add_argument("file")
     push.add_argument("--name", help="package name (default: the file name)")
     push.add_argument("--arch", **arch)
+    push.add_argument("--require-proof", choices=sorted(ASSURANCE_ORDER), help="minimum proof level")
+    push.add_argument("--allow-partial", action="store_true", help="admit PartialVerified residuals")
     push.add_argument("--host", default="127.0.0.1")
-    push.add_argument("--port", type=int, default=2222, help="default 2222 (run-desktop.sh hostfwd)")
+    push.add_argument("--port", type=int, default=2222, help="default 2222 (gui/run-desktop.sh hostfwd)")
     push.add_argument("--user", default="dev", help="ignored by sshd (key-only); default dev")
     push.add_argument("-i", "--identity", help="ssh private key")
 
@@ -297,13 +409,20 @@ def main(argv: list[str] | None = None) -> int:
     stage.add_argument("file")
     stage.add_argument("--name", help="package name (default: the file name)")
     stage.add_argument("--arch", **arch)
+    stage.add_argument("--require-proof", choices=sorted(ASSURANCE_ORDER), help="minimum proof level")
+    stage.add_argument("--allow-partial", action="store_true", help="admit PartialVerified residuals")
     stage.add_argument("--disk", default="disk_v3.img", help="default disk_v3.img (run.ps1)")
 
     args = parser.parse_args(argv)
     if args.cmd == "build":
         return cmd_build(args)
     if args.cmd == "check":
-        return cmd_check(Path(args.file), args.arch)
+        return cmd_check(
+            Path(args.file),
+            args.arch,
+            require_proof=args.require_proof,
+            allow_partial=args.allow_partial,
+        )
     if args.cmd == "stage":
         return cmd_stage(args)
     return cmd_push(args)

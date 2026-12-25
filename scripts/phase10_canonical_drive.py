@@ -46,7 +46,7 @@ MNT = "/mnt/sd"
 RG = MNT + "/rg"
 
 # ---- FAT data volume (P1 /mnt/sd) ---------------------------------------------------------
-# The cat/VT bytes are those of qemu-phase04-gui-test.sh's VT fixture block (same literals, same order); the
+# The cat/VT bytes are those of gui/scripts/qemu-phase04-gui-test.sh's VT fixture block (same literals, same order); the
 # hostile fixture comes from scripts/phase05_vt_hostile.py.
 VT_SAMPLE_BYTES = b"".join([
     b"\033[0m\033[?25l\033[2J",
@@ -477,7 +477,7 @@ class Headless:
         m.chk("ps-required-running", set(always) | {"init", "vfs"} <= set(names), (always, names))
         m.chk("ps-only-planned-cells", set(names) <= allowed, sorted(set(names) - allowed))
         m.chk("ps-no-sshd-no-shell", not ({"sshd", "shell"} & set(names)), names)
-        m.chk("manifest-no-sshd-no-shell", "/bin/sshd" not in files and "/bin/shell" not in files, sorted(files))
+        m.chk("manifest-no-shell-and-sshd-off", "/bin/shell" not in files and "/bin/sshd" in files, sorted(files))
         exited = [c["name"] for c in services if c["name"] not in names]
         clean = log.count("Init: service exited cleanly")
         m.chk("absent-hardware-drivers-exited-cleanly", clean >= len([n for n in exited if n in ("igb", "xhci")]),

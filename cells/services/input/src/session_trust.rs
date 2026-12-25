@@ -161,7 +161,7 @@ fn key_item(payload: &[u8]) -> Typed<'static> {
         return Typed::Ignore;
     }
     match code {
-        67 | 99 if mods & modifiers::CONTROL != 0 => Typed::Refuse,
+        67 | 99 | 90 | 122 if mods & modifiers::CONTROL != 0 => Typed::Refuse,
         key_code::ENTER => Typed::Enter,
         key_code::BACKSPACE => Typed::Erase,
         key_code::ESCAPE => Typed::Refuse,
@@ -307,7 +307,7 @@ impl Sessions {
         if s.frozen {
             return Err(Status::WouldBlock);
         }
-        if s.epoch != request.epoch {
+        if s.reader_epoch != request.epoch {
             return Err(Status::WrongEpoch);
         }
         if now_ns() >= self.challenges[n].expiry {
@@ -350,7 +350,7 @@ impl Sessions {
             .notices
             .try_reserve(1)
             .map_err(|_| Status::QuotaExceeded)?;
-        let event = self.event(i, event_kind::TRUST_PROMPT, &payload[..len])?;
+        let event = self.controller_event(i, event_kind::TRUST_PROMPT, &payload[..len])?;
         // Nothing queued before Begin reaches the child while the prompt is up: its unread
         // input is discarded and an outstanding poll is answered empty, in this same step.
         self.invalidate_poll(i, Status::WouldBlock);
@@ -448,7 +448,7 @@ impl Sessions {
             .notices
             .try_reserve(1)
             .map_err(|_| Status::QuotaExceeded)?;
-        let event = self.event(i, kind, payload)?;
+        let event = self.controller_event(i, kind, payload)?;
         let sequence = event.sequence;
         let s = &mut self.sessions[i];
         s.sequence = sequence;

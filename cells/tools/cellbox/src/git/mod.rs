@@ -11,7 +11,7 @@
 //! Everything runs against [`Host`], so the commands are host-tested over a real
 //! directory next to the host's own `git` (`tests.rs`); the shell adapter is `vfs.rs`.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -19,15 +19,27 @@ use alloc::vec::Vec;
 mod cmd;
 mod diff;
 pub mod index;
+mod merge;
+mod merge3;
 pub mod object;
 mod pack;
+mod protocol;
+mod rebase;
+mod remote;
+mod transport;
 mod vfs;
 
 #[cfg(test)]
 mod tests;
 
 pub use cmd::run;
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub use cmd::run_with_net;
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub use remote::needs_network_worker;
 pub use vfs::cmd_git;
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub use vfs::run_net_child;
 
 use index::Entry;
 use object::{Kind, Oid, Snap, Store, MODE_FILE, MODE_LINK};
@@ -185,6 +197,42 @@ impl Repo {
         }
     }
 
+    /// Open either a worktree repository (`<path>/.git`) or a bare repository (`<path>/HEAD`).
+    pub fn open_any(host: &mut dyn Host, path: &str) -> Result<(Repo, bool), String> {
+        let dot_git = join(path, ".git");
+        if host.stat(&dot_git).is_some_and(|s| s.kind == FileKind::Dir)
+            && host.stat(&join(&dot_git, "HEAD")).is_some()
+        {
+            return Ok((
+                Repo {
+                    store: Store::new(&dot_git),
+                    root: String::from(path),
+                    git: dot_git,
+                    prefix: String::new(),
+                },
+                false,
+            ));
+        }
+        if host.stat(&join(path, "HEAD")).is_some()
+            && host
+                .stat(&join(path, "objects"))
+                .is_some_and(|s| s.kind == FileKind::Dir)
+        {
+            return Ok((
+                Repo {
+                    store: Store::new(path),
+                    root: String::from(path),
+                    git: String::from(path),
+                    prefix: String::new(),
+                },
+                true,
+            ));
+        }
+        Err(format!(
+            "fatal: '{path}' does not appear to be a git repository"
+        ))
+    }
+
     pub fn path(&self, rel: &str) -> String {
         join(&self.root, rel)
     }
@@ -227,25 +275,66 @@ impl Repo {
 
     // ── index ──
 
-    pub fn read_index(&self, host: &mut dyn Host) -> Result<Vec<Entry>, String> {
+    /// Read `.git/index`, preserving conflict stages `1..=3`.
+    pub fn read_index_raw(&self, host: &mut dyn Host) -> Result<Vec<Entry>, String> {
         match host.read(&self.git_path("index"), 64 * 1024 * 1024)? {
-            Some(data) => {
-                let entries = index::parse(&data)?;
-                if entries.iter().any(|e| e.stage() != 0) {
-                    return Err(String::from(
-                        "fatal: the index holds an unresolved merge; finish it on the host",
-                    ));
-                }
-                Ok(entries)
-            }
+            Some(data) => index::parse(&data),
             None => Ok(Vec::new()),
         }
     }
 
+    /// Paths carrying any non-zero merge stage (`1..=3`).
+    pub fn unmerged_paths(entries: &[Entry]) -> BTreeSet<String> {
+        entries
+            .iter()
+            .filter(|e| e.stage() != 0)
+            .map(|e| e.path.clone())
+            .collect()
+    }
+
+    pub fn read_index(&self, host: &mut dyn Host) -> Result<Vec<Entry>, String> {
+        let entries = self.read_index_raw(host)?;
+        if entries.iter().any(|e| e.stage() != 0) {
+            return Err(String::from(
+                "error: you need to resolve your current index first",
+            ));
+        }
+        Ok(entries)
+    }
+
     pub fn write_index(&self, host: &mut dyn Host, entries: &mut Vec<Entry>) -> Result<(), String> {
-        entries.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
-        entries.dedup_by(|a, b| a.path == b.path);
+        entries.sort_by(|a, b| (a.path.as_bytes(), a.stage()).cmp(&(b.path.as_bytes(), b.stage())));
+        entries.dedup_by(|a, b| a.path == b.path && a.stage() == b.stage());
         host.write(&self.git_path("index"), &index::encode(entries))
+    }
+
+    // ── merge / rebase state ──
+
+    pub fn merge_heads(&self, host: &mut dyn Host) -> Result<Vec<Oid>, String> {
+        let Some(data) = host.read(&self.git_path("MERGE_HEAD"), 4096)? else {
+            return Ok(Vec::new());
+        };
+        let mut heads = Vec::new();
+        for line in String::from_utf8_lossy(&data).lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let oid =
+                Oid::from_hex(line).ok_or_else(|| String::from("fatal: corrupt MERGE_HEAD"))?;
+            heads.push(oid);
+        }
+        Ok(heads)
+    }
+
+    pub fn clear_merge_state(&self, host: &mut dyn Host) {
+        for name in ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "SQUASH_MSG"] {
+            let _ = host.remove(&self.git_path(name));
+        }
+    }
+
+    pub fn in_rebase(&self, host: &mut dyn Host) -> bool {
+        host.stat(&self.git_path("rebase-merge")).is_some()
     }
 
     // ── refs ──
@@ -298,7 +387,8 @@ impl Repo {
                     name = target.trim().to_string();
                     continue;
                 }
-                return Ok(Oid::from_hex(text));
+                let first = text.lines().next().unwrap_or("").trim();
+                return Ok(first.split_whitespace().next().and_then(Oid::from_hex));
             }
             return Ok(self
                 .packed_refs(host)?
@@ -466,10 +556,16 @@ impl Repo {
         for candidate in [
             format!("refs/heads/{base}"),
             format!("refs/tags/{base}"),
+            format!("refs/remotes/{base}"),
             format!("refs/{base}"),
             String::from(base),
         ] {
-            if candidate.starts_with("refs/") || candidate == "ORIG_HEAD" {
+            if candidate.starts_with("refs/")
+                || matches!(
+                    candidate.as_str(),
+                    "ORIG_HEAD" | "MERGE_HEAD" | "REBASE_HEAD" | "AUTO_MERGE" | "FETCH_HEAD"
+                )
+            {
                 if let Some(oid) = self.resolve_ref(host, &candidate)? {
                     return Ok(Some(oid));
                 }
@@ -511,6 +607,60 @@ impl Repo {
         Ok(host
             .read(GLOBAL_CONFIG, 1 << 20)?
             .and_then(|text| config_get(&String::from_utf8_lossy(&text), key)))
+    }
+
+    pub fn set_config(&self, host: &mut dyn Host, key: &str, value: &str) -> Result<(), String> {
+        let path = self.git_path("config");
+        let existing = host
+            .read(&path, 1 << 20)?
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        let next = config_set(&existing, key, value)
+            .ok_or_else(|| format!("error: invalid config key '{key}'"))?;
+        host.write(&path, next.as_bytes())
+    }
+
+    pub fn unset_config(&self, host: &mut dyn Host, key: &str) -> Result<(), String> {
+        let path = self.git_path("config");
+        let Some(existing) = host.read(&path, 1 << 20)? else {
+            return Ok(());
+        };
+        let next = config_unset(&String::from_utf8_lossy(&existing), key);
+        host.write(&path, next.as_bytes())
+    }
+
+    pub fn remove_config_section(
+        &self,
+        host: &mut dyn Host,
+        section_key: &str,
+    ) -> Result<bool, String> {
+        let path = self.git_path("config");
+        let Some(existing) = host.read(&path, 1 << 20)? else {
+            return Ok(false);
+        };
+        let (next, removed) =
+            config_remove_section(&String::from_utf8_lossy(&existing), section_key);
+        if removed {
+            host.write(&path, next.as_bytes())?;
+        }
+        Ok(removed)
+    }
+
+    /// Configured `(name, url)` remotes from `.git/config`, sorted by name.
+    pub fn remotes(&self, host: &mut dyn Host) -> Result<Vec<(String, String)>, String> {
+        let Some(data) = host.read(&self.git_path("config"), 1 << 20)? else {
+            return Ok(Vec::new());
+        };
+        let text = String::from_utf8_lossy(&data);
+        let mut map = BTreeMap::new();
+        for (k, v) in config_list(&text) {
+            if let Some(rest) = k.strip_prefix("remote.") {
+                if let Some(name) = rest.strip_suffix(".url") {
+                    map.insert(String::from(name), v);
+                }
+            }
+        }
+        Ok(map.into_iter().collect())
     }
 
     /// `Name <email> SECONDS TZ` for `who` (`AUTHOR` or `COMMITTER`).
@@ -904,4 +1054,65 @@ pub fn config_set(text: &str, key: &str, value: &str) -> Option<String> {
     let mut out = lines.join("\n");
     out.push('\n');
     Some(out)
+}
+
+/// Remove every setting matching `key` from a git config file text.
+pub fn config_unset(text: &str, key: &str) -> String {
+    let Some(key) = norm_key(key) else {
+        return String::from(text);
+    };
+    let mut section = String::new();
+    let mut kept = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(inner) = trimmed.strip_prefix('[').and_then(|l| l.split(']').next()) {
+            section = inner.to_string();
+            kept.push(line);
+            continue;
+        }
+        if !trimmed.is_empty() && !trimmed.starts_with('#') && !trimmed.starts_with(';') {
+            let (k, _) = trimmed.split_once('=').unwrap_or((trimmed, ""));
+            if config_key(&section, k) == key {
+                continue;
+            }
+        }
+        kept.push(line);
+    }
+    let mut out = kept.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+/// Remove `[section "sub"]` (where `section_key` is `"section.sub"`) and all its entries.
+pub fn config_remove_section(text: &str, section_key: &str) -> (String, bool) {
+    let target = match section_key.split_once('.') {
+        Some((head, sub)) => format!("{}.{}", head.to_ascii_lowercase(), sub),
+        None => section_key.to_ascii_lowercase(),
+    };
+    let mut skipping = false;
+    let mut removed = false;
+    let mut kept = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(inner) = trimmed.strip_prefix('[').and_then(|l| l.split(']').next()) {
+            let sec = config_key(inner, "x");
+            let sec = sec.trim_end_matches(".x");
+            if sec == target {
+                skipping = true;
+                removed = true;
+                continue;
+            }
+            skipping = false;
+        }
+        if !skipping {
+            kept.push(line);
+        }
+    }
+    let mut out = kept.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    (out, removed)
 }

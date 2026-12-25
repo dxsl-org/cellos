@@ -1,1 +1,7 @@
-{"artifactDir":".agents/261020-1750-cellbox-cli/reports/harness","planPath":".agents/261020-1750-cellbox-cli","skill":"hc-cook","mode":"auto","updatedAt":"2026-10-20T00:00:00Z"}
+{
+  "artifactDir": ".agents/261221-0825-varlink-inspired-c2c-evolution/reports/harness",
+  "planPath": ".agents/261221-0825-varlink-inspired-c2c-evolution",
+  "skill": "hc-cook",
+  "mode": "default",
+  "updatedAt": "2026-12-21T04:14:30.000Z"
+}

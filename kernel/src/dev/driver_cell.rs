@@ -591,6 +591,36 @@ pub fn clear_input_cell_if(tid: usize) {
         .ok();
 }
 
+/// Returns `true` if `tid` currently holds any registered driver or input service role.
+///
+/// Safe to call while holding `SCHEDULER` (rank 14): `BLOCK_ROUTES` (50) and
+/// `NIC_ROUTES` (48) are strictly higher-ranked leaf spinlocks.
+pub fn owns_any_role(tid: usize) -> bool {
+    if tid == 0 {
+        return false;
+    }
+    if INPUT_CELL_TID.load(Ordering::Acquire) == tid
+        || GPU_DRIVER_CELL.load(Ordering::Acquire) == tid
+        || USB_HID_PRODUCER_CELL.load(Ordering::Acquire) == tid
+    {
+        return true;
+    }
+    if BLOCK_ROUTES
+        .lock()
+        .iter()
+        .flatten()
+        .any(|slot| slot.provider.is_some_and(|(p_tid, _, _)| p_tid == tid))
+    {
+        return true;
+    }
+    NIC_ROUTES
+        .lock()
+        .slots
+        .iter()
+        .flatten()
+        .any(|slot| slot.provider.is_some_and(|(p_tid, _, _)| p_tid == tid))
+}
+
 /// Clear service routes, block and NIC route providers, and every Driver Cell
 /// role owned by an exact dead TID.
 ///

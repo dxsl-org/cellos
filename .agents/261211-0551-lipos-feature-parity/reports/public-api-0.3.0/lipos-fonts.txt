@@ -1,0 +1,7 @@
+pub mod lipos_fonts
+pub const lipos_fonts::INTER_ITALIC: &[u8]
+pub const lipos_fonts::INTER_REGULAR: &[u8]
+pub const lipos_fonts::INTER_SEMIBOLD: &[u8]
+pub const lipos_fonts::INTER_SEMIBOLD_ITALIC: &[u8]
+pub const lipos_fonts::JETBRAINS_MONO_BOLD: &[u8]
+pub const lipos_fonts::JETBRAINS_MONO_REGULAR: &[u8]

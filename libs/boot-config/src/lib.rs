@@ -44,12 +44,14 @@ pub struct LoggingConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct MemoryConfig {
     pub default_cell_heap_mib: usize,
+    pub tier2_anon_default_mib: usize,
 }
 
 impl Default for MemoryConfig {
     fn default() -> Self {
         Self {
             default_cell_heap_mib: 16,
+            tier2_anon_default_mib: 0,
         }
     }
 }
@@ -159,6 +161,7 @@ pub enum ConfigError {
     Toml(String),
     UnsupportedVersion(u32),
     HeapOutOfRange,
+    AnonOutOfRange,
     TooManyCells,
     InvalidCell {
         name: String,
@@ -187,6 +190,7 @@ impl fmt::Display for ConfigError {
                 write!(f, "unsupported configuration version {version}")
             }
             Self::HeapOutOfRange => f.write_str("default_cell_heap_mib must be in 1..=16"),
+            Self::AnonOutOfRange => f.write_str("tier2_anon_default_mib must be <= 16384"),
             Self::TooManyCells => write!(f, "configuration exceeds {MAX_CELLS} combined cells"),
             Self::InvalidCell { name, field } => write!(f, "cell {name:?}: invalid {field}"),
             Self::Duplicate { field, name } => write!(f, "cell {name:?}: duplicate {field}"),
@@ -216,6 +220,9 @@ pub fn parse_system(bytes: &[u8]) -> Result<SystemConfig, ConfigError> {
     check_version(document.version)?;
     if !(1..=16).contains(&document.memory.default_cell_heap_mib) {
         return Err(ConfigError::HeapOutOfRange);
+    }
+    if document.memory.tier2_anon_default_mib > 16_384 {
+        return Err(ConfigError::AnonOutOfRange);
     }
     Ok(SystemConfig {
         version: document.version,

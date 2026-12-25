@@ -84,6 +84,7 @@ ostd::declare_custom_heap!(HEAP_ARENA_BYTES);
 
 mod arith;
 mod bgjobs;
+mod cmd_c2c;
 mod cmd_cwd;
 mod cmd_disk;
 mod cmd_files;
@@ -95,6 +96,7 @@ mod cmd_sys;
 mod cmd_text;
 mod cmd_tools;
 mod cmd_util;
+mod cmd_verify;
 mod cmd_wrap;
 mod commands;
 mod context_session;
@@ -163,8 +165,23 @@ fn cellbox_main() {
     #[cfg(not(feature = "shell_test"))]
     match ostd::child_context::ChildContext::read_own() {
         Ok(context) => {
+            if context_session::is_remote_ssh(context.environment()) {
+                context_session::mark_remote_ssh();
+            }
             let argv: alloc::vec::Vec<alloc::string::String> =
                 context.argv().map(alloc::string::String::from).collect();
+            if context_session::is_git_net(context.environment())
+                && argv.first().map(alloc::string::String::as_str) == Some("git")
+            {
+                ostd::syscall::sys_exit(git::run_net_child(&context, &argv[1..]) as u32 as usize);
+            }
+            if context_session::is_verify_net(context.environment())
+                && argv.first().map(alloc::string::String::as_str) == Some("verify")
+            {
+                ostd::syscall::sys_exit(
+                    cmd_verify::run_net_child(&context, &argv[1..]) as u32 as usize
+                );
+            }
             match oneshot::classify(context.frontend_grant().is_some(), &argv) {
                 // The ssh client Cell, which the shell itself starts from
                 // `/bin/cellbox-ssh` with argv `["ssh", ...]`.

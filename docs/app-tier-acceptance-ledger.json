@@ -98,7 +98,7 @@
     },
     {
       "id": "B-AARCH64-SEMHOSTING",
-      "status": "PASS",
+      "status": "BLOCKED",
       "subject": "qemu-arm64",
       "scope": "AArch64 test-hooks semihosting execution and clean termination.",
       "evidence": [
@@ -109,34 +109,7 @@
           "kind": "source"
         }
       ],
-      "resolution": {
-        "event_id": "resolution-b-aarch64-semihosting-20261121",
-        "subject": "qemu-arm64",
-        "architecture": "aarch64",
-        "environment": "qemu",
-        "hardware": "QEMU TCG",
-        "firmware_sha256": "N/A",
-        "owner": "accountable-maintainer",
-        "runner": "independent-runner",
-        "command": "bash scripts/qemu-aarch64-test-hooks.sh",
-        "recorded_at": "2026-11-21T03:53:07Z",
-        "expires_at": "2026-12-21T03:53:07Z",
-        "ttl_seconds": 2592000,
-        "artifacts": [
-          {
-            "path": "docs/evidence/aarch64-semihosting-20261121-01-raw.txt",
-            "sha256": "990f4c411921120a093aef8bf2fb40b187a4b27504f5e90b3e0bf0caeb29b0f0",
-            "size_bytes": 115022,
-            "kind": "log"
-          },
-          {
-            "path": "docs/evidence/aarch64-semihosting-20261121-01-runner.txt",
-            "sha256": "e86a701b7bbd35b27ae00d3004b17f500aabedc4440285ef3be4a1f7f5ad37da",
-            "size_bytes": 23088,
-            "kind": "artifact"
-          }
-        ]
-      }
+      "resolution": null
     }
   ],
   "rows": [
@@ -1711,11 +1684,45 @@
       },
       "state_digest": "72797ce0f48848f27e9a19676fa7c722438d77f078dfacad3cb5ffe435e529ff",
       "hash": "6930ed740e691a8d1a57fd73a9e36b4c7db227412cb5bd8aa8b905bda6406b3f"
+    },
+    {
+      "sequence": 20,
+      "event_id": "correction-b-aarch64-semihosting-expired-20261225",
+      "previous_hash": "6930ed740e691a8d1a57fd73a9e36b4c7db227412cb5bd8aa8b905bda6406b3f",
+      "steward": "lungmat8",
+      "reviewer": "datgausaigon",
+      "recorded_at": "2026-12-25T07:15:00Z",
+      "action": {
+        "kind": "record_correction",
+        "changes": [
+          {
+            "section": "blockers",
+            "before_sha256": "d90b60ced2015453eebdd27216e7b5e14e71f52626e84460f708e874e706fe01",
+            "after_sha256": "978a1b28a4608eeb5244394943aaeb3ce48ba7e68196e09d2bcd8606fe2e83fc"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/evidence/aarch64-semihosting-20261121-01-raw.txt",
+            "sha256": "990f4c411921120a093aef8bf2fb40b187a4b27504f5e90b3e0bf0caeb29b0f0",
+            "size_bytes": 115022,
+            "kind": "log"
+          },
+          {
+            "path": "docs/evidence/aarch64-semihosting-20261121-01-runner.txt",
+            "sha256": "e86a701b7bbd35b27ae00d3004b17f500aabedc4440285ef3be4a1f7f5ad37da",
+            "size_bytes": 23088,
+            "kind": "artifact"
+          }
+        ]
+      },
+      "state_digest": "c0b9158240daffcaa701635b3ad101bb6f2ccb06e96f87811ecac1b863394320",
+      "hash": "f3f03ed6f39aae84729eeebdcf1786c6e545c65d8841752992947ae7db613123"
     }
   ],
   "baseline_prefix": {
-    "event_count": 19,
-    "tip_hash": "6930ed740e691a8d1a57fd73a9e36b4c7db227412cb5bd8aa8b905bda6406b3f"
+    "event_count": 20,
+    "tip_hash": "f3f03ed6f39aae84729eeebdcf1786c6e545c65d8841752992947ae7db613123"
   },
   "source_binding": {
     "path": "docs/specs/23-native-sdk-contract.md",

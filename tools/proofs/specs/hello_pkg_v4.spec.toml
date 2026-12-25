@@ -1,0 +1,7 @@
+function = "attenuate_rights_mask"
+requires = "parent_mask > 0"
+ensures = "(requested_mask & ~parent_mask != 0) ? (result == 0) : (result == requested_mask)"
+
+[params]
+parent_mask = "u64"
+requested_mask = "u64"

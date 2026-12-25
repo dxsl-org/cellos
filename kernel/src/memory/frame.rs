@@ -888,6 +888,42 @@ impl OwnedFrame {
         })
     }
 
+    /// One zeroed frame billed to `charge`'s Tier-2 anonymous-memory account
+    /// (`Account::Anon`, CP1 D-M5), enforcing the global free-frame floor
+    /// (`max(8 MiB, 2% of RAM)`) so Tier-2 anonymous allocations can never
+    /// starve the kernel or Tier-1 services.
+    #[allow(dead_code)]
+    pub(crate) fn allocate_anon(charge: super::cell_quota::Charge) -> Option<Self> {
+        let reservation = super::cell_quota::Reservation::take(
+            charge,
+            super::cell_quota::Account::Anon,
+            super::paging::PAGE_SIZE,
+        )
+        .ok()?;
+        let physical = with(|allocator| {
+            let floor = (allocator.total_frames() / 50).max(2048);
+            if allocator.free_frames() <= floor {
+                return None;
+            }
+            allocator.allocate_frame()
+        })
+        .flatten()?;
+        // SAFETY: newly allocated frame exclusively owned by this `OwnedFrame`.
+        unsafe {
+            core::ptr::write_bytes(
+                phys_to_virt(physical) as *mut u8,
+                0,
+                super::paging::PAGE_SIZE,
+            );
+        }
+        Some(Self {
+            physical,
+            charge: super::frame_run::RunCharge::of(reservation.into(), 1),
+            #[cfg(feature = "p01-trace")]
+            p01_retained: None,
+        })
+    }
+
     pub const fn physical_address(&self) -> PhysAddr {
         self.physical
     }

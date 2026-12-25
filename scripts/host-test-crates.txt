@@ -1,5 +1,5 @@
-# Workspace crates that contain #[test], and whether .github/workflows/ci.yml runs them.
-# status: ci (named with -p in ci.yml) | untested (reason required) | not-host-testable (reason required)
+# Workspace crates that contain #[test], and whether CI runs them.
+# status: ci (named with -p in ci.yml) | gui-ci (named with -p in gui/.github/workflows/ci.yml) | untested (reason required) | not-host-testable (reason required)
 # Checked by scripts/check-host-test-crates.py: a new crate with #[test] must get a row.
 # format: <crate> <status> [reason...]
 
@@ -63,6 +63,7 @@ http-core ci
 hypha-core ci
 hypha-llm-gateway ci
 hypha-tool-fs ci
+hypha-tool-spec ci
 hypha-tool-spawn ci
 intel-gpu-core untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 kms-codec ci
@@ -70,6 +71,8 @@ lua ci
 mesa-anv-shim untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 nic-driver ci
 ocel untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
+opentick-core untested host-tested via cargo test -p opentick-core (not yet wired into ci.yml)
+opentick-gui untested host-tested via cargo test --manifest-path gui/Cargo.toml -p opentick-gui (not yet wired into gui ci.yml)
 ocel-pdf-proto untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 ocel-quickjs untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 ocel-service-proto untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
@@ -79,8 +82,8 @@ recovery-demo untested no ci.yml step runs it as of 2026-11-10; host build not y
 render-core untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 robot-demo ci
 scsi-block untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-service-activator ci
-service-compositor ci
+service-activator gui-ci
+service-compositor gui-ci
 service-config ci
 service-httpd ci
 service-hypervisor ci
@@ -91,7 +94,7 @@ service-net ci
 service-net-broker ci
 service-platform ci
 service-silo ci
-service-sshd untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
+service-sshd ci
 service-vfs ci
 sunset untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 sunset-sshwire-derive untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
@@ -107,11 +110,11 @@ vipolling untested no ci.yml step runs it as of 2026-11-10; host build not yet t
 virtio-pci-transport untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vissh untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vitui untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-lipos ci
-lipos-cellos ci
-lipos-designs ci
-lipos-macros ci
-lipos-raster ci
-lipos-text ci
+lipos gui-ci
+lipos-cellos gui-ci
+lipos-designs gui-ci
+lipos-macros gui-ci
+lipos-raster gui-ci
+lipos-text gui-ci
 vm-runner untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 wire ci

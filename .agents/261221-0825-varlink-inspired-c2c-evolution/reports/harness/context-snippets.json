@@ -1,0 +1,46 @@
+{
+  "skill": "hc-cook",
+  "mode": "default",
+  "task": "Implement all 5 phases of Varlink-Inspired C2C Evolution (declarative c2c_interface! IDL & SCHEMA_DIGEST8, credit-bounded streaming/oneway/LocalPipe upgrade, locality-explicit C2cUri & cellbox c2c CLI, Tier-3 Linux guest cellos-guest-bridge daemon & C2CB v1 wire, and Host VMM AC-24 Slot-7 export gate + QEMU x86_64 E2E qualification)",
+  "evidence": true,
+  "acceptanceCriteria": [
+    "Declarative c2c_interface! macro, 16-byte C2cMethodHeader (0xC2, payload_len slicing 4064B attested window, FLAG_GUEST_PROXIED), const fn SHA-256 SCHEMA_DIGEST8, .varlink IDL emitter, and ContractServerDispatcher pass host & bare-metal tests",
+    "Bounded 8-slot OnewayReaper (PendingCall::submit + pre-handler ack), 1-op-1-reply credit-bounded streaming (BoundedStreamTable with lease_ticks + generation attestation, 50ms Drop cancel), and caller-allocated LocalPipe upgrade with 17-byte CRC32 sentinel trailer detect premature EOF as CallOutcome::Uncertain",
+    "C2cUri enforces leading-letter [A-Za-z][A-Za-z0-9_]* anti-flag-injection identifiers; cellbox c2c preserves CallOutcome exit codes (0/1/2/75/78) across typed pipelines, isolates oneshot to local:, and validates ssh:// stdio-rpc dual c2c_end + CompletionV1",
+    "cellos-guest-bridge discovers Slot-7 /dev/hvcN via sysfs + /sys/bus/virtio/devices (0x0003), sets raw termios2 (0x00..=0xFF verified on real PTY), serves /run/cellos/c2c.sock (0600) with org.varlink.service, 32-client multiplexing, credit-paced more, and 64 KiB upgrade (BulkCredit, SHUT_WR -> FIN_TX, SIGKILL -> BulkAbort)",
+    "service-hypervisor guest-c2c-bridge-dev is off by default, hard-denies service_id <= 31, enforces /etc/cellos/guest-c2c-bridge.cfg, stamps FLAG_GUEST_PROXIED, virtualizes GuestStreamTable IDs, reserves 16 static RX frames pre-submit, runs PendingCall outside Mutex<Machine>, and passes c2c-varlink-x86 QEMU E2E + 6 AC-24 negative controls with zero C2C edits to libs/abi, libs/types, or kernel"
+  ],
+  "touchpoints": [
+    "libs/wire/src/c2c_schema.rs",
+    "libs/wire/src/c2c_stream.rs",
+    "libs/wire/src/c2c_upgrade.rs",
+    "libs/wire/src/c2c_uri.rs",
+    "libs/wire/src/c2c_guest_bridge.rs",
+    "libs/wire/src/c2c_diag.rs",
+    "libs/ostd/src/c2c_contract.rs",
+    "libs/ostd/src/c2c_stream.rs",
+    "libs/ostd/src/c2c_upgrade.rs",
+    "cells/tools/cellbox/src/cmd_c2c.rs",
+    "tools/cellos-guest-bridge/src/main.rs",
+    "cells/apps/vm-runner/src/diag_responder.rs",
+    "cells/services/hypervisor/src/c2c_bridge_gate.rs",
+    "cells/services/hypervisor/src/c2c_bridge_port.rs",
+    "scripts/x86/qemu-c2c-varlink-smoke.py",
+    "tests/integration/tests/c2c-varlink-x86.rs"
+  ],
+  "publicContracts": [
+    "Spec 17 §3 byte-0 0xC2 (C2cMethodHeader, Class C boundary record §43)",
+    "LocalPipe 17-byte CRC-32 sentinel bulk trailer (Class C boundary record §43)",
+    "C2CB v1 36-byte guest-bridge framing on VirtIO-MMIO Slot 7 0xd000_0e00 (Class G boundary record §43, dev-only guest-c2c-bridge-dev)",
+    "/etc/cellos/guest-c2c-bridge.cfg version = 1 policy (Class S boundary record §43)",
+    "cellbox c2c command family (list, info, introspect, call)"
+  ],
+  "blastRadius": [
+    "libs/wire and libs/ostd userspace C2C SDK",
+    "cells/tools/cellbox command catalog, executor CompletionSlot, oneshot, ledger, man",
+    "tools/cellos-guest-bridge standalone Tier-3 guest daemon (workspace-excluded)",
+    "cells/apps/vm-runner (opt-in c2c-diag-responder) and cells/services/hypervisor (opt-in guest-c2c-bridge-dev)",
+    "scripts/lanes.toml and .github/workflows/ci.yml"
+  ],
+  "scoutSummary": "Userspace-only C2C evolution layered on Spec 17 attested 4064B IPC window, LookupServiceBound (429), PendingCall::submit/try_take, kernel LocalPipe, cellbox typed RowSource pipelines, and VirtIO-MMIO Slot 7 console model without touching frozen Law-1 kernel/abi/types."
+}

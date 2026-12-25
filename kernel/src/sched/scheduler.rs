@@ -294,6 +294,28 @@ pub struct Wake {
     pub hart: usize,
 }
 
+/// Job-control stop reason for a live Cell incarnation (ABI §42).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    User = abi::cell_session::STOP_REASON_USER,
+    Tstp = abi::cell_session::STOP_REASON_TSTP,
+    Ttin = abi::cell_session::STOP_REASON_TTIN,
+}
+
+impl TryFrom<u32> for StopReason {
+    type Error = ();
+
+    fn try_from(value: u32) -> Result<Self, ()> {
+        match value {
+            abi::cell_session::STOP_REASON_USER => Ok(Self::User),
+            abi::cell_session::STOP_REASON_TSTP => Ok(Self::Tstp),
+            abi::cell_session::STOP_REASON_TTIN => Ok(Self::Ttin),
+            _ => Err(()),
+        }
+    }
+}
+
 /// Scheduler-owned lifetime record for a bounded reusable CellId slot.
 ///
 /// Keyed by CellId, not a task-table lookup: CellIds are quota slots and task
@@ -301,7 +323,7 @@ pub struct Wake {
 #[derive(Clone, Copy)]
 enum CellOwnerSlot {
     Reserved(abi::cell_owner::CellOwner),
-    Live(abi::cell_owner::CellOwner),
+    Live(abi::cell_owner::CellOwner, Option<StopReason>),
     Retiring(abi::cell_owner::CellOwner),
 }
 
@@ -698,7 +720,7 @@ impl Scheduler {
     pub(crate) fn publish_session_owner(&mut self, owner: abi::cell_owner::CellOwner) {
         assert!(self.session_owner_reserved(owner));
         if let Some(slot) = self.cell_owners.get_mut(&owner.cell_id) {
-            *slot = CellOwnerSlot::Live(owner);
+            *slot = CellOwnerSlot::Live(owner, None);
         }
     }
 
@@ -709,7 +731,7 @@ impl Scheduler {
         generation: u64,
     ) -> Option<abi::cell_owner::CellOwner> {
         let slot = self.cell_owners.get(&cell_id.0)?;
-        let CellOwnerSlot::Live(owner) = slot else {
+        let CellOwnerSlot::Live(owner, _) = slot else {
             return None;
         };
         if owner.cell_id != cell_id.0 || owner.generation != generation || !owner.is_live() {
@@ -732,7 +754,7 @@ impl Scheduler {
         if !crate::cell::cspace::register_cell_authority(CellId(owner.cell_id), owner.generation) {
             return false;
         }
-        self.insert_cell_owner_slot(owner.cell_id, CellOwnerSlot::Live(owner));
+        self.insert_cell_owner_slot(owner.cell_id, CellOwnerSlot::Live(owner, None));
         true
     }
 
@@ -746,7 +768,7 @@ impl Scheduler {
         &self,
         cell_id: CellId,
     ) -> Option<abi::cell_owner::CellOwner> {
-        let CellOwnerSlot::Live(owner) = self.cell_owners.get(&cell_id.0)? else {
+        let CellOwnerSlot::Live(owner, _) = self.cell_owners.get(&cell_id.0)? else {
             return None;
         };
         self.resolve_live_cell_owner(cell_id, owner.generation)
@@ -764,9 +786,199 @@ impl Scheduler {
     fn generation_is_live(&self, cell_id: usize, generation: u64) -> bool {
         matches!(
             self.cell_owners.get(&(cell_id as u64)),
-            Some(CellOwnerSlot::Live(owner))
+            Some(CellOwnerSlot::Live(owner, _))
                 if owner.cell_id == cell_id as u64 && owner.generation == generation
         )
+    }
+
+    /// Critical Service Guard for job-control `StopOperation` (ABI §42).
+    ///
+    /// Refuses stopping `init`, critical cells, registered system services
+    /// (`vfs`, `net`, `input`, `kms`, ...), driver role holders, or any cell
+    /// carrying hardware/system authority.
+    pub(crate) fn is_critical_cell(&self, root_tid: usize) -> bool {
+        let Some(root) = self.tasks.get(&root_tid) else {
+            return true;
+        };
+        if root.is_critical || crate::task::syscall::is_trusted_init(root_tid) {
+            return true;
+        }
+        let rights = self.cell_rights(root_tid);
+        if rights.block_io
+            || rights.network
+            || rights.supervisor
+            || rights.platform
+            || rights.pcie_driver
+            || rights.usb_driver
+            || rights.serial_port
+            || rights.mmio_devices != 0
+        {
+            return true;
+        }
+        crate::cell::service_registry::is_registered_tid(root_tid)
+            || crate::dev::driver_cell::owns_any_role(root_tid)
+    }
+
+    /// Current job-control stop reason for a live Cell incarnation, if stopped.
+    #[cfg(test)]
+    pub(crate) fn cell_stop_reason(&self, cell_id: CellId, generation: u64) -> Option<StopReason> {
+        let Some(CellOwnerSlot::Live(owner, reason)) = self.cell_owners.get(&cell_id.0) else {
+            return None;
+        };
+        (owner.cell_id == cell_id.0 && owner.generation == generation)
+            .then_some(*reason)
+            .flatten()
+    }
+
+    /// Whether `tid`'s live Cell incarnation is currently stopped by job control.
+    pub(crate) fn is_task_cell_stopped(&self, tid: usize) -> bool {
+        let Some(task) = self.tasks.get(&tid) else {
+            return false;
+        };
+        let Some(CellOwnerSlot::Live(owner, Some(_))) = self.cell_owners.get(&task.cell_id.0)
+        else {
+            return false;
+        };
+        owner.cell_id == task.cell_id.0
+            && owner.generation == task.cell_generation
+            && owner.root_tid as usize == task.root_tid
+    }
+
+    /// Stop all threads of live Cell incarnation `owner` at safe stop points.
+    ///
+    /// - Freezes `heartbeat_deadline` into `paused_heartbeat_remaining`.
+    /// - `Ready` threads leave ready queues immediately into `TaskState::Stopped`.
+    /// - `Running` threads finish their in-kernel frame and park at the
+    ///   user-mode return boundary (`vi_park_if_stopped_from_user`); remote
+    ///   harts receive a preemption IPI.
+    /// - `Blocked` threads stay `Blocked` until woken, where `push_ready`
+    ///   intercepts them into `TaskState::Stopped`.
+    pub(crate) fn stop_cell_incarnation(
+        &mut self,
+        owner: abi::cell_owner::CellOwner,
+        reason: StopReason,
+        now_ticks: u64,
+    ) -> bool {
+        let Some(CellOwnerSlot::Live(current, stop_slot)) =
+            self.cell_owners.get_mut(&owner.cell_id)
+        else {
+            return false;
+        };
+        if *current != owner {
+            return false;
+        }
+        if stop_slot.is_none() {
+            *stop_slot = Some(reason);
+        }
+        let members = self.root_generation_member_tids(owner);
+        let current_hart = crate::sched::hart_local::current_hart_id();
+        let mut ipi_harts: [bool; crate::sched::smp::MAX_HARTS] =
+            [false; crate::sched::smp::MAX_HARTS];
+        for tid in members {
+            let Some(task) = self.tasks.get_mut(&tid) else {
+                continue;
+            };
+            if matches!(task.state, TaskState::Retiring | TaskState::Terminated) {
+                continue;
+            }
+            if let Some(deadline) = task.heartbeat_deadline.take() {
+                task.paused_heartbeat_remaining = Some(deadline.saturating_sub(now_ticks));
+            }
+            match task.state {
+                TaskState::Ready => {
+                    crate::sched::hart_local::ready::remove_from_all(tid);
+                    task.state = TaskState::Stopped;
+                    self.tasks.note_parked(tid, &TaskState::Stopped);
+                }
+                TaskState::Running => {
+                    for (h, send) in ipi_harts.iter_mut().enumerate() {
+                        if h != current_hart
+                            && (crate::sched::hart_local::ready::current_task_id_for(h) == tid
+                                || crate::sched::hart_local::ready::executing_task_id_for(h) == tid)
+                        {
+                            *send = true;
+                        }
+                    }
+                }
+                TaskState::Blocked { .. }
+                | TaskState::Stopped
+                | TaskState::Frozen { .. }
+                | TaskState::Retiring
+                | TaskState::Terminated => {}
+            }
+        }
+        for (h, send) in ipi_harts.iter().enumerate() {
+            if *send {
+                #[cfg(target_arch = "x86_64")]
+                crate::sched::smp::request_preemption(h);
+                #[cfg(not(target_arch = "x86_64"))]
+                crate::sched::smp::send_ipi(h);
+            }
+        }
+        true
+    }
+
+    /// Resume a stopped live Cell incarnation `owner`.
+    ///
+    /// Restores paused heartbeat budgets and re-queues every `TaskState::Stopped`
+    /// thread (`Blocked` threads continue waiting normally).
+    pub(crate) fn continue_cell_incarnation(
+        &mut self,
+        owner: abi::cell_owner::CellOwner,
+        now_ticks: u64,
+    ) -> u32 {
+        let Some(CellOwnerSlot::Live(current, stop_slot)) =
+            self.cell_owners.get_mut(&owner.cell_id)
+        else {
+            return 0;
+        };
+        if *current != owner {
+            return 0;
+        }
+        *stop_slot = None;
+        let members = self.root_generation_member_tids(owner);
+        let mut woken = 0u32;
+        for tid in members {
+            let mut wake_this = false;
+            if let Some(task) = self.tasks.get_mut(&tid) {
+                if matches!(task.state, TaskState::Retiring | TaskState::Terminated) {
+                    continue;
+                }
+                if let Some(rem) = task.paused_heartbeat_remaining.take() {
+                    task.heartbeat_deadline = Some(now_ticks.saturating_add(rem));
+                }
+                if task.state == TaskState::Stopped {
+                    task.state = TaskState::Ready;
+                    wake_this = true;
+                }
+            }
+            if wake_this {
+                let wake = self.push_ready(tid);
+                self.pend_preempt_if_needed(wake);
+                woken = woken.saturating_add(1);
+            }
+        }
+        woken
+    }
+
+    /// Transition currently-running `tid` into `TaskState::Stopped` at the
+    /// return-to-User-Mode boundary if its Cell incarnation is stopped.
+    pub(crate) fn park_running_if_cell_stopped(&mut self, tid: usize, now_ticks: u64) -> bool {
+        if !self.is_task_cell_stopped(tid) {
+            return false;
+        }
+        let Some(task) = self.tasks.get_mut(&tid) else {
+            return false;
+        };
+        if let Some(deadline) = task.heartbeat_deadline.take() {
+            task.paused_heartbeat_remaining = Some(deadline.saturating_sub(now_ticks));
+        }
+        if task.state != TaskState::Running {
+            return false;
+        }
+        task.state = TaskState::Stopped;
+        self.tasks.note_parked(tid, &TaskState::Stopped);
+        true
     }
 
     fn begin_root_retirement(&mut self, owner: abi::cell_owner::CellOwner) {
@@ -809,7 +1021,7 @@ impl Scheduler {
     #[cfg(not(cellos_posture = "release"))]
     pub(crate) fn clear_live_cell_owner_for_test(&mut self, owner: abi::cell_owner::CellOwner) {
         if matches!(self.cell_owners.get(&owner.cell_id),
-            Some(CellOwnerSlot::Live(current)) if *current == owner)
+            Some(CellOwnerSlot::Live(current, _)) if *current == owner)
         {
             self.cell_owners.remove(&owner.cell_id);
         }
@@ -821,7 +1033,7 @@ impl Scheduler {
         &self,
     ) -> impl Iterator<Item = (abi::cell_owner::CellOwner, bool)> + '_ {
         self.cell_owners.values().filter_map(|slot| match slot {
-            CellOwnerSlot::Live(owner) => Some((*owner, false)),
+            CellOwnerSlot::Live(owner, _) => Some((*owner, false)),
             CellOwnerSlot::Retiring(owner) => Some((*owner, true)),
             CellOwnerSlot::Reserved(_) => None,
         })
@@ -939,13 +1151,39 @@ impl Scheduler {
         )
     }
 
-    /// Push task `id` onto the CALLING hart's local ready queue.
+    /// Push task `id` onto the target hart's local ready queue.
     ///
-    /// Returns the priority level used so callers can optionally call
-    /// `pend_preempt_if_needed(priority)` to trigger zero-latency RT preemption.
+    /// Single wake chokepoint for job control (ABI §42): if `id`'s live Cell
+    /// incarnation is currently stopped, intercepts the wake into
+    /// `TaskState::Stopped` instead of enqueuing it onto a ready queue.
     ///
     /// Call while holding SCHEDULER (lock order: SCHEDULER → per-hart ready).
     pub fn push_ready(&mut self, id: usize) -> Wake {
+        if self.is_task_cell_stopped(id) {
+            let now_ticks = crate::task::system_ticks() as u64;
+            if let Some(task) = self.tasks.get_mut(&id) {
+                if !matches!(task.state, TaskState::Retiring | TaskState::Terminated) {
+                    if let Some(deadline) = task.heartbeat_deadline.take() {
+                        task.paused_heartbeat_remaining = Some(deadline.saturating_sub(now_ticks));
+                    }
+                    task.state = TaskState::Stopped;
+                    self.tasks.note_parked(id, &TaskState::Stopped);
+                }
+            }
+            crate::sched::hart_local::ready::remove_from_all(id);
+            return Wake {
+                priority: 0,
+                hart: 0,
+            };
+        }
+        self.requeue_running(id)
+    }
+
+    /// Enqueue `id` directly onto its ready queue without applying the
+    /// job-control stop gate. Used by `pick_next_local`'s `WdAction::Requeue`
+    /// so a thread preempted mid-kernel finishes its syscall frame and parks
+    /// cleanly at `vi_park_if_stopped_from_user()`.
+    fn requeue_running(&mut self, id: usize) -> Wake {
         let (priority, last_hart) = self
             .tasks
             .get(&id)
@@ -992,8 +1230,6 @@ impl Scheduler {
     /// if an RT hart came online or the committing hart differs).
     #[cfg(any(target_arch = "riscv64", target_arch = "x86_64"))]
     pub fn pend_preempt_on_hart(&self, target_hart: usize, new_priority: u8) {
-        #[cfg(target_arch = "riscv64")]
-        let hart_id = crate::sched::hart_local::current_hart_id();
         let target_tid = crate::sched::hart_local::ready::current_task_id_for(target_hart);
         let target_priority = if target_tid > 0 {
             self.tasks.get(&target_tid).map(|t| t.priority).unwrap_or(0)
@@ -1008,27 +1244,33 @@ impl Scheduler {
         #[cfg(target_arch = "x86_64")]
         crate::sched::smp::request_preemption(target_hart);
         #[cfg(target_arch = "riscv64")]
-        if target_hart == hart_id {
-            // The interrupt fires after sret restores sstatus.SIE.
-            crate::arch::irq::raise_local_resched();
-        } else {
-            // Cross-hart IPI: SSIP fires on the target hart's next interrupt check.
-            if let Some((mask, base)) = crate::sched::smp::logical_sbi_target(target_hart) {
-                let _ = hal::common::sbi::sbi_send_ipi(mask, base);
+        {
+            let hart_id = crate::sched::hart_local::current_hart_id();
+            if target_hart == hart_id {
+                // The interrupt fires after sret restores sstatus.SIE.
+                crate::arch::irq::raise_local_resched();
+            } else {
+                // Cross-hart IPI: SSIP fires on the target hart's next interrupt check.
+                if let Some((mask, base)) = crate::sched::smp::logical_sbi_target(target_hart) {
+                    let _ = hal::common::sbi::sbi_send_ipi(mask, base);
+                }
             }
         }
     }
+}
 
-    #[cfg(not(any(target_arch = "riscv64", target_arch = "x86_64")))]
+#[cfg(not(any(target_arch = "riscv64", target_arch = "x86_64")))]
+impl Scheduler {
     pub fn pend_preempt_if_needed(&self, _wake: Wake) {
         // These targets keep timer-driven selection.
     }
 
-    #[cfg(not(any(target_arch = "riscv64", target_arch = "x86_64")))]
     pub fn pend_preempt_on_hart(&self, _target_hart: usize, _new_priority: u8) {
         // These targets keep timer-driven selection.
     }
+}
 
+impl Scheduler {
     /// Allocate a stack pair and register a task around it.
     ///
     /// Prefer [`Self::spawn_with_stacks`] from the cell-spawn path, which already
@@ -1234,7 +1476,7 @@ impl Scheduler {
             .cell_owners
             .get(&cell_id.0)
             .and_then(|slot| match slot {
-                CellOwnerSlot::Live(owner) => {
+                CellOwnerSlot::Live(owner, _) => {
                     self.resolve_live_cell_owner(cell_id, owner.generation)
                 }
                 _ => None,
@@ -2548,11 +2790,20 @@ impl Scheduler {
             //     death flows through the normal path so the supervisor restarts it. Collect
             //     first, then `exit_task` outside the iteration (it mutates self.tasks).
             let mut hung: Vec<(usize, u64)> = Vec::new();
+            let mut freeze_hb: Vec<(usize, u64)> = Vec::new();
             for (id, task) in self.tasks.iter().filter(|_| time_advanced) {
                 if let Some(d) = task.heartbeat_deadline {
-                    if now as u64 >= d {
+                    if self.is_task_cell_stopped(*id) {
+                        freeze_hb.push((*id, d));
+                    } else if now as u64 >= d {
                         hung.push((*id, task.cell_id.0));
                     }
+                }
+            }
+            for (tid, d) in freeze_hb {
+                if let Some(task) = self.tasks.get_mut(&tid) {
+                    task.heartbeat_deadline = None;
+                    task.paused_heartbeat_remaining = Some(d.saturating_sub(now as u64));
                 }
             }
             for (tid, cell_raw) in hung {
@@ -2682,7 +2933,7 @@ impl Scheduler {
             }
             match action {
                 WdAction::Requeue => {
-                    self.push_ready(cid);
+                    self.requeue_running(cid);
                 }
                 WdAction::Kill(cell_raw) => {
                     log::error!(
@@ -2960,144 +3211,152 @@ impl Scheduler {
 #[cfg(test)]
 mod retirement_tests {
     use super::*;
-    #[cfg(not(target_arch = "riscv64"))]
-    #[test]
-    fn blocked_task_requeued_from_boot_is_selectable() {
-        let _guard = crate::TEST_STATE_LOCK.lock();
-        const TID: usize = 60_004;
-        const CELL_RAW: u64 = 61;
-        let hart = crate::sched::hart_local::current_hart_id();
-        let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
-        let old_cell = crate::sched::hart_local::current_cell_id();
-        let old_generation = crate::sched::hart_local::current_cell_generation();
-        let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
-        let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
-        let mut scheduler = Scheduler::new();
-        let mut blocked = Box::new(Task::new(
-            TID,
-            CellId(CELL_RAW),
-            "blocked-boot",
-            alloc::vec![],
-        ));
-        blocked.state = TaskState::Blocked {
-            wait: WaitKind::Join { target: 0 },
-            deadline: None,
-        };
-        scheduler.tasks.insert(TID, blocked);
-
-        crate::sched::hart_local::ready::set_current_task_id(hart, TID);
-        crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
-        let (_, boot) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("blocked task must switch to boot");
-        assert!(boot.is_null());
-        if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
-            assert_eq!(
-                crate::sched::hart_local::ready::current_task_id_for(hart),
-                TID
-            );
-            assert!(crate::sched::hart_local::ready::owned_by_another_hart(
-                1 - hart,
-                TID
-            ));
-            crate::task::vi_context_switch_complete();
-        }
-        assert_eq!(
-            crate::sched::hart_local::ready::current_task_id_for(hart),
-            0,
-            "completed task→boot must release the blocked task identity"
-        );
-        assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
-
-        scheduler.tasks.get_mut(&TID).expect("blocked task").state = TaskState::Ready;
-        crate::sched::hart_local::ready::push_on_hart(hart, TID, abi::TaskPriority::Normal as u8);
-        let (curr, next) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("woken task must be selectable from boot");
-        assert!(curr.is_null());
-        assert!(!next.is_null());
-
-        crate::sched::hart_local::ready::remove_from_all(TID);
-        crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
-        crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
-        crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
-        crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
-        crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
-    }
 
     #[cfg(not(target_arch = "riscv64"))]
-    #[test]
-    fn faulted_task_to_boot_allows_successor_selection() {
-        let _guard = crate::TEST_STATE_LOCK.lock();
-        const FAULTED_TID: usize = 60_005;
-        const SUCCESSOR_TID: usize = 60_006;
-        const CELL_RAW: u64 = 60;
-        let hart = crate::sched::hart_local::current_hart_id();
-        let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
-        let old_cell = crate::sched::hart_local::current_cell_id();
-        let old_generation = crate::sched::hart_local::current_cell_generation();
-        let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
-        let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
-        let mut scheduler = Scheduler::new();
-        let mut faulted = Box::new(Task::new(
-            FAULTED_TID,
-            CellId(CELL_RAW),
-            "faulted-boot",
-            alloc::vec![],
-        ));
-        faulted.state = TaskState::Terminated;
-        scheduler.zombies.push(faulted);
-        scheduler.tasks.insert(
-            SUCCESSOR_TID,
-            Box::new(Task::new(
-                SUCCESSOR_TID,
+    mod non_rv64_boot_retirement {
+        use super::*;
+
+        #[test]
+        fn blocked_task_requeued_from_boot_is_selectable() {
+            let _guard = crate::TEST_STATE_LOCK.lock();
+            const TID: usize = 60_004;
+            const CELL_RAW: u64 = 61;
+            let hart = crate::sched::hart_local::current_hart_id();
+            let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
+            let old_cell = crate::sched::hart_local::current_cell_id();
+            let old_generation = crate::sched::hart_local::current_cell_generation();
+            let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
+            let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
+            let mut scheduler = Scheduler::new();
+            let mut blocked = Box::new(Task::new(
+                TID,
                 CellId(CELL_RAW),
-                "boot-successor",
+                "blocked-boot",
                 alloc::vec![],
-            )),
-        );
+            ));
+            blocked.state = TaskState::Blocked {
+                wait: WaitKind::Join { target: 0 },
+                deadline: None,
+            };
+            scheduler.tasks.insert(TID, blocked);
 
-        crate::sched::hart_local::ready::set_current_task_id(hart, FAULTED_TID);
-        crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
-        let (_, boot) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("faulted task must switch to boot");
-        assert!(boot.is_null());
-        if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
+            crate::sched::hart_local::ready::set_current_task_id(hart, TID);
+            crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
+            let (_, boot) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("blocked task must switch to boot");
+            assert!(boot.is_null());
+            if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
+                assert_eq!(
+                    crate::sched::hart_local::ready::current_task_id_for(hart),
+                    TID
+                );
+                assert!(crate::sched::hart_local::ready::owned_by_another_hart(
+                    1 - hart,
+                    TID
+                ));
+                crate::task::vi_context_switch_complete();
+            }
             assert_eq!(
                 crate::sched::hart_local::ready::current_task_id_for(hart),
-                FAULTED_TID
+                0,
+                "completed task→boot must release the blocked task identity"
             );
-            assert!(crate::sched::hart_local::ready::owned_by_another_hart(
-                1 - hart,
-                FAULTED_TID
-            ));
-            crate::task::vi_context_switch_complete();
+            assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
+
+            scheduler.tasks.get_mut(&TID).expect("blocked task").state = TaskState::Ready;
+            crate::sched::hart_local::ready::push_on_hart(
+                hart,
+                TID,
+                abi::TaskPriority::Normal as u8,
+            );
+            let (curr, next) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("woken task must be selectable from boot");
+            assert!(curr.is_null());
+            assert!(!next.is_null());
+
+            crate::sched::hart_local::ready::remove_from_all(TID);
+            crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
+            crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
+            crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
+            crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
+            crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
         }
-        assert_eq!(
-            crate::sched::hart_local::ready::current_task_id_for(hart),
-            0,
-            "completed task→boot must release the faulted task identity"
-        );
-        assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
 
-        crate::sched::hart_local::ready::push_on_hart(
-            hart,
-            SUCCESSOR_TID,
-            abi::TaskPriority::Normal as u8,
-        );
-        let (curr, next) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("successor must be selectable from boot");
-        assert!(curr.is_null());
-        assert!(!next.is_null());
+        #[test]
+        fn faulted_task_to_boot_allows_successor_selection() {
+            let _guard = crate::TEST_STATE_LOCK.lock();
+            const FAULTED_TID: usize = 60_005;
+            const SUCCESSOR_TID: usize = 60_006;
+            const CELL_RAW: u64 = 60;
+            let hart = crate::sched::hart_local::current_hart_id();
+            let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
+            let old_cell = crate::sched::hart_local::current_cell_id();
+            let old_generation = crate::sched::hart_local::current_cell_generation();
+            let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
+            let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
+            let mut scheduler = Scheduler::new();
+            let mut faulted = Box::new(Task::new(
+                FAULTED_TID,
+                CellId(CELL_RAW),
+                "faulted-boot",
+                alloc::vec![],
+            ));
+            faulted.state = TaskState::Terminated;
+            scheduler.zombies.push(faulted);
+            scheduler.tasks.insert(
+                SUCCESSOR_TID,
+                Box::new(Task::new(
+                    SUCCESSOR_TID,
+                    CellId(CELL_RAW),
+                    "boot-successor",
+                    alloc::vec![],
+                )),
+            );
 
-        crate::sched::hart_local::ready::remove_from_all(SUCCESSOR_TID);
-        crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
-        crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
-        crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
-        crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
-        crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
+            crate::sched::hart_local::ready::set_current_task_id(hart, FAULTED_TID);
+            crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
+            let (_, boot) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("faulted task must switch to boot");
+            assert!(boot.is_null());
+            if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
+                assert_eq!(
+                    crate::sched::hart_local::ready::current_task_id_for(hart),
+                    FAULTED_TID
+                );
+                assert!(crate::sched::hart_local::ready::owned_by_another_hart(
+                    1 - hart,
+                    FAULTED_TID
+                ));
+                crate::task::vi_context_switch_complete();
+            }
+            assert_eq!(
+                crate::sched::hart_local::ready::current_task_id_for(hart),
+                0,
+                "completed task→boot must release the faulted task identity"
+            );
+            assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
+
+            crate::sched::hart_local::ready::push_on_hart(
+                hart,
+                SUCCESSOR_TID,
+                abi::TaskPriority::Normal as u8,
+            );
+            let (curr, next) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("successor must be selectable from boot");
+            assert!(curr.is_null());
+            assert!(!next.is_null());
+
+            crate::sched::hart_local::ready::remove_from_all(SUCCESSOR_TID);
+            crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
+            crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
+            crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
+            crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
+            crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
+        }
     }
 
     #[test]
@@ -3329,6 +3588,106 @@ mod retirement_tests {
         );
         assert_eq!(task.caller.current, None);
         assert!(drops.is_empty(), "no VFS lease was held");
+    }
+
+    #[test]
+    fn stop_continue_multi_thread_heartbeat_and_telemetry_v1() {
+        let _lock = crate::TEST_STATE_LOCK.lock();
+        let mut sched = Scheduler::new();
+        let owner = abi::cell_owner::CellOwner::new(50, 1, 950);
+
+        let mut t_ready = Task::of_incarnation(950, CellId(50), 1, "mt-root", Vec::new());
+        t_ready.state = TaskState::Ready;
+        t_ready.heartbeat_deadline = Some(150);
+
+        let mut t_blocked = Task::of_incarnation(951, CellId(50), 1, "mt-worker-b", Vec::new());
+        t_blocked.root_tid = 950;
+        t_blocked.state = TaskState::Blocked {
+            wait: WaitKind::Sleep,
+            deadline: Some(500),
+        };
+        t_blocked.heartbeat_deadline = Some(200);
+
+        let mut t_running = Task::of_incarnation(952, CellId(50), 1, "mt-worker-r", Vec::new());
+        t_running.root_tid = 950;
+        t_running.state = TaskState::Running;
+        t_running.heartbeat_deadline = Some(180);
+
+        sched.tasks.insert(950, Box::new(t_ready));
+        sched.tasks.insert(951, Box::new(t_blocked));
+        sched.tasks.insert(952, Box::new(t_running));
+        assert!(sched.publish_live_cell_owner(owner));
+        let _ = sched.push_ready(950);
+
+        // Stop at tick 100: Ready -> Stopped, Blocked stays Blocked, Running waits for user-return.
+        assert!(sched.stop_cell_incarnation(owner, StopReason::Tstp, 100));
+        assert_eq!(
+            sched.cell_stop_reason(CellId(50), 1),
+            Some(StopReason::Tstp)
+        );
+        assert_eq!(sched.tasks.get(&950).unwrap().state, TaskState::Stopped);
+        assert_eq!(sched.tasks.get(&950).unwrap().heartbeat_deadline, None);
+        assert_eq!(
+            sched.tasks.get(&950).unwrap().paused_heartbeat_remaining,
+            Some(50)
+        );
+        assert!(matches!(
+            sched.tasks.get(&951).unwrap().state,
+            TaskState::Blocked { .. }
+        ));
+        assert_eq!(
+            sched.tasks.get(&951).unwrap().paused_heartbeat_remaining,
+            Some(100)
+        );
+        assert_eq!(sched.tasks.get(&952).unwrap().state, TaskState::Running);
+        assert_eq!(
+            sched.tasks.get(&952).unwrap().paused_heartbeat_remaining,
+            Some(80)
+        );
+
+        // TelemetryTaskV1 compatibility: TaskState::Stopped maps to "stopped" in
+        // diagnostics (and WAITING = 2 in encode_task_state, verified in task tests).
+        assert_eq!(
+            crate::task::tcb::task_state_name(&TaskState::Stopped),
+            "stopped"
+        );
+
+        // Waking Blocked worker 951 while stopped intercepts at push_ready into Stopped.
+        sched.tasks.get_mut(&951).unwrap().state = TaskState::Ready;
+        let wake = sched.push_ready(951);
+        assert_eq!(wake.priority, 0);
+        assert_eq!(sched.tasks.get(&951).unwrap().state, TaskState::Stopped);
+
+        // Running worker 952 parks cleanly at user-mode return boundary.
+        assert!(sched.park_running_if_cell_stopped(952, 120));
+        assert_eq!(sched.tasks.get(&952).unwrap().state, TaskState::Stopped);
+
+        // Long stop (10_000 ticks > original heartbeat deadline 150): continue restores budgets.
+        let woken = sched.continue_cell_incarnation(owner, 10_100);
+        assert_eq!(woken, 3);
+        assert_eq!(sched.cell_stop_reason(CellId(50), 1), None);
+        assert_eq!(sched.tasks.get(&950).unwrap().state, TaskState::Ready);
+        assert_eq!(
+            sched.tasks.get(&950).unwrap().heartbeat_deadline,
+            Some(10_150)
+        );
+        assert_eq!(
+            sched.tasks.get(&951).unwrap().heartbeat_deadline,
+            Some(10_200)
+        );
+        assert_eq!(
+            sched.tasks.get(&952).unwrap().heartbeat_deadline,
+            Some(10_180)
+        );
+
+        // Stopping again and calling exit_task cleans up all Stopped threads cleanly.
+        assert!(sched.stop_cell_incarnation(owner, StopReason::User, 10_200));
+        sched.exit_task(950, usize::MAX);
+        assert_eq!(sched.cell_stop_reason(CellId(50), 1), None);
+
+        for tid in [950, 951, 952] {
+            crate::sched::hart_local::ready::remove_from_all(tid);
+        }
     }
 }
 

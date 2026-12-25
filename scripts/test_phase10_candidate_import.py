@@ -36,8 +36,14 @@ def load(name: str, path: Path):
 
 
 imp = load("phase10_candidate_import", REPO / "scripts" / "phase10_candidate_import.py")
-RUNNERS = ["qemu-phase02-session-test.sh", "qemu-phase03-pipeline-test.sh", "qemu-phase04-terminal-test.sh",
-           "qemu-phase04-gui-test.sh", "qemu-phase09-ssh-test.sh"]
+CORE_RUNNERS = [
+    REPO / "scripts" / "qemu-phase02-session-test.sh",
+    REPO / "scripts" / "qemu-phase03-pipeline-test.sh",
+    REPO / "scripts" / "qemu-phase04-terminal-test.sh",
+    REPO / "scripts" / "qemu-phase09-ssh-test.sh",
+]
+GUI_RUNNER = REPO / "gui" / "scripts" / "qemu-phase04-gui-test.sh"
+RUNNERS = CORE_RUNNERS + ([GUI_RUNNER] if GUI_RUNNER.is_file() else [])
 
 
 def sha(data: bytes) -> str:
@@ -336,9 +342,9 @@ class RunnerWiring(unittest.TestCase):
     """Every runner verifies the payloads before it builds the kernel, i.e. before boot."""
 
     def test_verify_precedes_kernel_build_and_boot(self):
-        for name in RUNNERS:
-            text = (REPO / "scripts" / name).read_text()
-            with self.subTest(runner=name):
+        for runner_path in RUNNERS:
+            text = runner_path.read_text()
+            with self.subTest(runner=runner_path.name):
                 imp_at = text.index("phase10_candidate_import.py import")
                 verify_at = text.index("phase10_candidate_import.py verify")
                 kernel_at = text.index("-p cellos-kernel")
@@ -350,9 +356,9 @@ class RunnerWiring(unittest.TestCase):
                 self.assertLess(kernel_at, boot_at)
 
     def test_import_is_opt_in(self):
-        for name in RUNNERS:
-            text = (REPO / "scripts" / name).read_text()
-            with self.subTest(runner=name):
+        for runner_path in RUNNERS:
+            text = runner_path.read_text()
+            with self.subTest(runner=runner_path.name):
                 self.assertIn('CANDIDATE=""', text)
                 for match in re.finditer(r"phase10_candidate_import\.py (import|verify|annotate)", text):
                     guard = text.rfind("if [[", 0, match.start())

@@ -34,6 +34,7 @@ tier1_roots = [
     "app-init",
     "app-kms-ssh-admin",
     "app-net-tools",
+    "app-opentick",
     "app-phase02-session-child",
     "app-phase02-session-parent",
     "app-phase03-filter",
@@ -104,10 +105,12 @@ tier1_roots = [
     "hypha-llm-gateway",
     "hypha-tool-fs",
     "hypha-tool-spawn",
+    "hypha-tool-spec",
     "hypha-tool-sys",
     "input-test",
     "mesa-anv-shim",
     "ocel",
+    "opentick-gui",
     "periph-demo",
     "periph-test",
     "pwm-demo",
@@ -273,6 +276,10 @@ path = "gui/libs/ocel-pdf-proto"
 [[package]]
 name = "ocel-service-proto"
 path = "gui/libs/ocel-service-proto"
+
+[[package]]
+name = "opentick-core"
+path = "libs/opentick-core"
 
 [[package]]
 name = "ostd"
@@ -2060,10 +2067,22 @@ dir = "cells/apps/hypha/tools/spawn"
 src = "cells/apps/hypha/tools/spawn/src/main.rs"
 
 [[bin]]
+name = "hypha-tool-spec"
+package = "hypha-tool-spec"
+dir = "cells/apps/hypha/tools/spec"
+src = "cells/apps/hypha/tools/spec/src/main.rs"
+
+[[bin]]
 name = "hypha-tool-sys"
 package = "hypha-tool-sys"
 dir = "cells/apps/hypha/tools/sys"
 src = "cells/apps/hypha/tools/sys/src/main.rs"
+
+[[bin]]
+name = "opentick"
+package = "app-opentick"
+dir = "cells/apps/opentick"
+src = "cells/apps/opentick/src/main.rs"
 
 [[bin]]
 name = "vm-runner"
@@ -2874,6 +2893,12 @@ name = "ocel"
 package = "ocel"
 dir = "gui/cells/apps/ocel"
 src = "gui/cells/apps/ocel/src/main.rs"
+
+[[bin]]
+name = "opentick-gui"
+package = "opentick-gui"
+dir = "gui/cells/apps/opentick-gui"
+src = "gui/cells/apps/opentick-gui/src/main.rs"
 
 [[bin]]
 name = "robot-dashboard"

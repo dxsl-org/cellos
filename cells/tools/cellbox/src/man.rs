@@ -50,13 +50,20 @@ pub const PAGES: &[Page] = &[
         "Runs a bounded awk program over one UTF-8 file or stdin. Status 0, 2 on error.",
     ]),
     p("basename", "strip directory and suffix from a path", "basename PATH [SUFFIX]", &[]),
-    p("bg", "resume a job in the background (not supported)", "bg [%JOB]", &[
-        "Cellos has no suspend/resume: a job started with & is never stopped. Status 2.",
+    p("bg", "resume a stopped job in the background", "bg [%JOB]", &[
+        "Resumes a stopped job (default: %+) without keyboard focus via ContinueOperation.",
+        "If a foreground-born job reads terminal input while in the background, the kernel",
+        "auto-stops it with Stopped (tty input) until resumed with fg. Status 1 if no job.",
     ]),
     p("blktest", "check that raw block access is denied", "blktest", &[
         "Attempts a raw sector read and reports `denied` (expected) or `ALLOWED (BUG)`.",
     ]),
     p("break", "leave the innermost loop", "break", &[]),
+    p("c2c", "introspect and call declarative Cell-to-Cell interfaces", "c2c list | c2c info URI | c2c introspect URI [--varlink] | c2c call [FLAGS] URI METHOD [KEY=VAL... | --json JSON]", &[
+        "URIs are locality-explicit: local:<service>, node:<peer>/<service>, ssh://<user>@<host>[:port]/<service>, guest:<vm>/<service>.",
+        "c2c list, info and call emit typed rows directly into Cellos pipelines (| where ... | take N).",
+        "Exit status: 0 Reply(Ok), 1 AppError, 2 usage/schema error, 75 Refused (never ran), 78 Uncertain (may have run).",
+    ]),
     p("cat", "print files", "cat [FILE...]", &[
         "Prints each FILE (or stdin, or `-`) exactly, at most 1 MiB per file.",
     ]),
@@ -126,9 +133,10 @@ pub const PAGES: &[Page] = &[
         "Operators | & < <= = != >= > + - * / % and STRING : REGEX (basic regex anchored at the start: the first \\(group\\) or the matched length); length, substr, index, match. Status 1 when the value is null or 0, 2 on an error.",
     ]),
     p("false", "do nothing, unsuccessfully", "false", &[]),
-    p("fg", "wait for a background job in the foreground", "fg [%JOB]", &[
-        "Relays the job's output and waits for it (default: the newest running job); its",
-        "status becomes fg's. Ctrl-C cancels it (130). The job never reads the keyboard.",
+    p("fg", "bring a background or stopped job to the foreground", "fg [%JOB]", &[
+        "Resumes and waits for %JOB (default: %+; accepts %N, %+, %%, %-). For a job",
+        "suspended from the foreground via Ctrl-Z, restores keyboard focus, terminal modes,",
+        "DECSET screen state, and RESIZE. Ctrl-C cancels (130); Ctrl-Z suspends (148).",
         "Status 1 when there is no such job.",
     ]),
     p("file", "determine file type", "file [-b] FILE...", &[
@@ -147,11 +155,13 @@ pub const PAGES: &[Page] = &[
     ]),
     p("free", "show physical memory", "free", &[]),
     p("from", "typed stage: parse JSON input into records", "... | from json|jsonl [--typed]", &[]),
-    p("git", "local version control (git's own repository format)", "git COMMAND [ARGS]", &[
-        "Commands: init config add rm mv restore status diff log show commit branch switch checkout reset tag stash rev-parse cat-file ls-files hash-object.",
-        "Local only: no clone/fetch/push. Move a repository with scp -r or sftp; the host's git reads it and Cellos reads packs the host wrote.",
-        "No editor starts: commit and tag -a need -m MESSAGE (or commit -F FILE). Identity: GIT_AUTHOR_NAME/EMAIL or git config [--global] user.name/user.email (global file /data/.gitconfig).",
-        "Cellos keeps no execute bit: a file committed as 100755 stays 100755, new files are 100644. No merge, rebase or hooks.",
+    p("git", "version control (local and network, git repository format)", "git COMMAND [ARGS]", &[
+        "Commands: init [--bare] clone config remote fetch pull push add rm mv restore status diff log show commit branch [-r|-a] switch checkout merge rebase reset tag stash rev-parse cat-file ls-files hash-object.",
+        "Transports: ssh://, user@host:path (via /bin/cellbox-ssh + KMS), http://, https:// (service-net TLS), git:// (read-only), file:// and local paths. Received packs are indexed as .git/objects/pack/*.{pack,idx}.",
+        "Auth env/config: GIT_SSH_IDENTITY / ssh.identity (KMS key name, default 'default'), GIT_SSH_AUTH=password, GIT_HTTP_TOKEN / GIT_HTTP_USER+GIT_HTTP_PASSWORD / http.extraHeader.",
+        "No editor starts: commit and tag -a need -m MESSAGE (or commit -F FILE; commit --no-edit uses MERGE_MSG/SQUASH_MSG). Identity: GIT_AUTHOR_NAME/EMAIL or git config [--global] user.name/user.email (global file /data/.gitconfig).",
+        "merge supports --ff/--no-ff/--ff-only/--squash/--continue/--abort and 3-way conflicts (stages 1..3, checkout/restore --ours|--theirs). rebase supports [--onto BASE] UPSTREAM [BRANCH] and --continue/--skip/--abort (non-interactive). pull supports --ff-only, --no-ff and --rebase.",
+        "Cellos keeps no execute bit: a file committed as 100755 stays 100755, new files are 100644. No interactive rebase, submodules or hooks.",
     ]),
     p("grep", "print lines that match a pattern", "grep [-E|-F] [-ivnwxcqloLhH] [-A N] [-B N] [-C N] [-m N] [-r [--include=GLOB] [--exclude=GLOB] [--exclude-dir=GLOB]] [-e PAT | -f FILE] PATTERN [FILE...]", &[
         "-A/-B/-C print N lines of context (groups split by --), -o only the matched",
@@ -184,13 +194,18 @@ pub const PAGES: &[Page] = &[
     ]),
     p("ifconfig", "show the network address", "ifconfig", &["Same as ip."]),
     p("ip", "show the network address", "ip", &[]),
-    p("jobs", "list background jobs", "jobs", &[]),
+    p("jobs", "list background and stopped jobs", "jobs [-l|-p]", &[
+        "Lists active jobs with + (current) and - (previous) markers and state",
+        "(Running, Stopped, Stopped (tty input)). -l adds root TIDs; -p prints TIDs only.",
+    ]),
     p("join", "join lines of two files on a common field", "join [-t CHAR] [-1 FIELD] [-2 FIELD] [-a 1|2] [-v 1|2] FILE1 FILE2", &[
         "Both files must be sorted on the join field. -a also prints unpaired lines",
         "of that file, -v only those.",
     ]),
-    p("kill", "stop background jobs", "kill %JOB...", &[
-        "Only the shell's own background jobs; other Cells need lifecycle authority.",
+    p("kill", "signal or stop background jobs", "kill [-s SIG | -SIG] %JOB...", &[
+        "Supports -STOP/-19, -TSTP/-20, -CONT/-18, -TERM/-15, -KILL/-9, -INT/-2 on the",
+        "shell's own jobs (%N, %+, %%, %-, or active job root TIDs). Other Cells require",
+        "lifecycle authority and are refused without IPC.",
     ]),
     p("less", "page through text", "less [FILE...]", &[
         "Shows FILE (or piped input) full screen: q quit, Space/b page, j/k line,",
@@ -359,6 +374,12 @@ pub const PAGES: &[Page] = &[
     p("uptime", "show how long the system has run", "uptime", &[]),
     p("vappend", "append text to a file", "vappend PATH TEXT...", &[]),
     p("vcat", "print a file through the VFS", "vcat PATH", &[]),
+    p("verify", "CellProof formal verification & proof-receipt tools", "verify init|lock-spec|scan|pack-job|check|submit|inspect-reply|receipt ...", &[
+        "Locks specification digests, runs anti-cheat/subset preflight, packs and submits",
+        "CPW1 C2C verification requests (verify check/submit delegate TCP to /bin/cellbox-ssh),",
+        "emits typed pipeline rows (--records) or JSON (--json), and inspects .note.cellproof",
+        "ELF sections, CPW1 replies, or *.proof.json receipts (V1..V4, <100% PartialVerified + residuals).",
+    ]),
     p("vwrite", "write text to a file", "vwrite PATH TEXT...", &[]),
     p("watch", "run a command repeatedly, full screen", "watch [-n SECONDS] [-t] COMMAND", &[
         "Redraws the command's output every 2 seconds (-n) until Ctrl-C. -t hides the title line. Needs the interactive terminal.",

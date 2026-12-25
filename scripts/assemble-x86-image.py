@@ -60,10 +60,11 @@ REPO = Path(__file__).resolve().parent.parent
 TARGET = "x86_64-unknown-none"
 CELL_RUSTFLAGS = "-C relocation-model=pic"
 # The canonical kernel profile (Phase 10 S10-3a, decision b): the fleet profile, i.e. the
-# default features plus `policy-required`, so Tier 2 admission is DISABLED. The kernel is
-# built outside this script (CI x86 kernel and PC steps, the S10-3 candidate builder, S10-5)
-# with `--features <these>`; the manifest records them so every builder reads one source.
-CANONICAL_KERNEL_FEATURES = ("policy-required",)
+# default features plus `policy-required` (Tier 2 admission DISABLED) and `dev-sshd-shell`
+# (the `sshd -> /bin/cellbox` launch edge; `/bin/sshd` ships disabled by default and is never
+# autostarted). The kernel is built outside this script with `--features <these>`; the
+# manifest records them so every builder reads one source.
+CANONICAL_KERNEL_FEATURES = ("policy-required", "dev-sshd-shell")
 
 sys.path.insert(0, str(REPO / "scripts"))
 from cellos_sign import cli as signing_cli, signing  # noqa: E402  (the blocked set is imported, never copied)
@@ -74,7 +75,8 @@ CONFIG_PATHS = frozenset(
 POLICY_PATH = "/POLICY.BIN"
 CELLBOX_PATH = "/bin/cellbox"
 ALIAS_PATH = "/bin/cellbox-ssh"
-FORBIDDEN_PATHS = frozenset({"/bin/shell", "/bin/sshd"})
+SSHD_PATH = "/bin/sshd"
+FORBIDDEN_PATHS = frozenset({"/bin/shell"})
 INIT_PACKAGE = "app-init"
 GUI_MANIFEST = "gui/Cargo.toml"
 INIT_BINARY = "app-init"
@@ -134,6 +136,10 @@ HEADLESS_CELLS = (
     Cell("service-config", "service-config", ("/bin/config",)),
     Cell("service-input", "service-input", ("/bin/input",)),
     Cell("service-net", "service-net", ("/bin/net",)),
+    # Inbound SSH server: packaged in x86 images with full shell/SFTP support, but
+    # disabled by default (never autostarted in services.toml/autoload.toml; gated
+    # by `/srv/sshd/enabled` + `/srv/sshd/authorized_keys` from a local terminal).
+    Cell("service-sshd", "service-sshd", (SSHD_PATH,), features=("dev-sshd-sftp",)),
     Cell("service-platform", "platform", ("/bin/platform",)),
     # S2 phase 06 (grant 2026-11-05): `/bin/shutdown` and the ACPI power button
     # ask the supervisor, so every x86 image runs it.
@@ -334,9 +340,9 @@ def check_image(files: dict[str, bytes], expected: dict[str, bytes], profile: Pr
         raise AssemblyError(
             f"autoload must start exactly one {CELLBOX_PATH} with args [\"sh\"]: {shells}")
     for row in autoload:
-        if row.get("path") in FORBIDDEN_PATHS | {ALIAS_PATH}:
+        if row.get("path") in FORBIDDEN_PATHS | {ALIAS_PATH, SSHD_PATH}:
             raise AssemblyError(f"autoload starts a refused path: {row.get('path')}")
-    # The inbound sshd (CBX-25) first, then /bin/config, which stays `ai`-only (D10-4 A).
+    # The inbound sshd must never autostart on default boot, and /bin/config stays `ai`-only (D10-4 A).
     for refused in (("sshd", "/bin/sshd"), ("shell", "/bin/shell"), ("config", "/bin/config")):
         for row in services:
             if row.get("name") == refused[0] or row.get("path") == refused[1]:

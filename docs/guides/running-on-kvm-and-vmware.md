@@ -163,3 +163,25 @@ vtd.enable = "TRUE"
 - **Network**: `vmxnet3` (`15AD:07B0`), `e1000` (`8086:100F`), and `e1000e` (`8086:10D3`) are fully supported.
 - **Storage**: `pvscsi` (`15AD:07C0`), `ahci` (SATA), and `nvme` are verified for two-boot persistence across both BIOS and EFI.
 - **Power Management**: Soft power-off from Cellos operator CLI commands (`poweroff`, `reboot`) issues ACPI S5 transitions recognized by VMware Workstation.
+
+---
+
+## 4. Inbound SSH (`sshd` — Off by Default)
+
+Cellos `x86_64` images package `/bin/sshd` **disabled by default** — port 22 stays closed at boot until a developer explicitly enables and starts it from the local serial console or GUI Terminal.
+
+- **QEMU / KVM user networking:** add `hostfwd=tcp:127.0.0.1:2222-:22` to `-netdev user,id=net0,...` (for example `-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22`) and attach a provisioned Cellos disk containing `/srv` and `/data`.
+- **Libvirt / VMware NAT or bridged networking:** connect directly to port 22 on the guest IP reported by `[net] IP address:` in the boot log.
+
+From the local serial console or GUI Terminal inside Cellos:
+
+```sh
+sshd enable --key "ssh-ed25519 AAAA... dev@host"   # or: sshd enable /mnt/sd/id_ed25519.pub
+sshd &
+# From the host (QEMU hostfwd example):
+# ssh -p 2222 -i ~/.ssh/id_ed25519 dev@127.0.0.1
+# Turn off from the local console when finished:
+sshd disable
+```
+
+Remote SSH sessions are refused `sshd` administration (exit `126`). See [inbound-sshd.md](inbound-sshd.md) for the complete command reference, SFTP/SCP usage, key management, and troubleshooting.

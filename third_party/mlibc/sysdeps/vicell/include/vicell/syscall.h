@@ -25,9 +25,13 @@
 #define VI_SYS_CLOSE 103
 #define VI_SYS_SEEK 106
 #define VI_SYS_FILEOP 107
+#define VI_SYS_CHDIR 252
+#define VI_SYS_GETCWD 253
 #define VI_SYS_WRITE 109
 #define VI_SYS_GETTIME 120
 #define VI_SYS_FSTAT 254
+#define VI_SYS_RENAME 255
+#define VI_SYS_ANON_MEMORY 440
 // END generated syscall numbers
 
 // GetTime op-selectors (kernel/src/task/syscall.rs handler)
@@ -94,3 +98,17 @@ static inline long vicell_syscall(long id, long a0, long a1, long a2, long a3) {
 
 // Sentinel for failed syscalls (matches usize::MAX from Rust side)
 #define VI_SYSCALL_ERR  ((long)-1L)
+
+// AnonMemory (440) ops, flags, commit cap, and error sentinels (libs/abi/src/anon_memory.rs)
+#define VI_ANON_MAP        1UL
+#define VI_ANON_UNMAP      2UL
+#define VI_ANON_PROTECT    3UL
+#define VI_ANON_PROT_READ  (1UL << 0)
+#define VI_ANON_PROT_WRITE (1UL << 1)
+#define VI_ANON_FIXED      (1UL << 8)
+#define VI_ANON_COMMIT_MAX (64UL * 1024UL * 1024UL)
+#define VI_ANON_ERR_PERM   ((unsigned long)-1L)
+#define VI_ANON_ERR_AGAIN  ((unsigned long)-2L)
+#define VI_ANON_ERR_INVAL  ((unsigned long)-4L)
+#define VI_ANON_ERR_NOTSUP ((unsigned long)-6L)
+#define VI_ANON_ERR_NOMEM  ((unsigned long)-7L)

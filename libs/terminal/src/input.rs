@@ -37,6 +37,9 @@ pub enum EventKind {
     TrustPromptEnd {
         accepted: bool,
     },
+    /// Owner control notice to the controller: Ctrl-Z arrived while no foreground
+    /// child was active (`!raw_mode`, `!in_paste`).
+    Suspend,
 }
 // Keystrokes and typed text can be secrets: Debug names the variant (and the
 // non-secret structural fields) but NEVER the Key code/modifiers or Text bytes.
@@ -71,6 +74,7 @@ impl core::fmt::Debug for EventKind {
                 .debug_struct("TrustPromptEnd")
                 .field("accepted", accepted)
                 .finish(),
+            Self::Suspend => f.write_str("Suspend"),
         }
     }
 }
@@ -139,6 +143,7 @@ impl Event {
             10 => EventKind::TrustPromptEnd {
                 accepted: abi::cell_session::trust::decode_prompt_end(payload)?,
             },
+            11 => EventKind::Suspend,
             _ => return Err(Status::UnsupportedInput),
         };
         Ok(Self {
@@ -156,6 +161,7 @@ impl Event {
                 | EventKind::Lost(_)
                 | EventKind::TrustPrompt { .. }
                 | EventKind::TrustPromptEnd { .. }
+                | EventKind::Suspend
         )
     }
     /// An input-owner notice for the session controller (rides the control ring, is never

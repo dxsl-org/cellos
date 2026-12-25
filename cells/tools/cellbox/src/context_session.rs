@@ -82,6 +82,69 @@ pub const STDIN_KEY: &str = "CELLBOX_STDIN";
 #[cfg(any(test, not(feature = "shell_test")))]
 pub const STDIN_STREAM: &str = "stream";
 
+/// Launch-context environment entry sshd sets on every remote shell or `exec` it starts.
+/// Read once from `ChildContext` at startup and latched into an immutable flag so
+/// remote SSH sessions cannot run local-only `/bin/sshd` administration commands.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub const REMOTE_KEY: &str = "CELLBOX_REMOTE";
+
+/// The only value of [`REMOTE_KEY`] that marks an SSH-hosted remote shell.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub const REMOTE_SSH: &str = "ssh";
+
+/// Launch-context environment entry telling `/bin/cellbox-ssh` to run a networked `git`
+/// command (`clone`/`fetch`/`pull`/`push`) using its reviewed outbound client ceiling.
+pub const GIT_NET_KEY: &str = "CELLBOX_GIT_NET";
+
+/// The only value of [`GIT_NET_KEY`] that selects the networked `git` worker entry.
+pub const GIT_NET_VAL: &str = "1";
+
+/// Launch-context environment entry telling `/bin/cellbox-ssh` to submit a `CPW1`
+/// formal verification request over TCP (`verify submit HOST:PORT ...`) using its
+/// reviewed outbound client ceiling while keeping `/bin/cellbox` zero-network.
+pub const VERIFY_NET_KEY: &str = "CELLBOX_VERIFY_NET";
+
+/// The only value of [`VERIFY_NET_KEY`] that selects the networked `verify` worker entry.
+pub const VERIFY_NET_VAL: &str = "1";
+
+/// True when the launch context's environment marks a remote SSH-hosted shell.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn is_remote_ssh<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    environment
+        .into_iter()
+        .any(|(key, value)| key == REMOTE_KEY && value == REMOTE_SSH)
+}
+
+/// True when the launch context selects the networked `git` child entry.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn is_git_net<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    environment
+        .into_iter()
+        .any(|(key, value)| key == GIT_NET_KEY && value == GIT_NET_VAL)
+}
+
+/// True when the launch context selects the networked `verify` child entry.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn is_verify_net<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    environment
+        .into_iter()
+        .any(|(key, value)| key == VERIFY_NET_KEY && value == VERIFY_NET_VAL)
+}
+
+static REMOTE_SSH_SESSION: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// Latch that this `cellbox` incarnation was launched by `sshd` for a remote session.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn mark_remote_ssh() {
+    REMOTE_SSH_SESSION.store(true, core::sync::atomic::Ordering::Release);
+}
+
+/// Whether this `cellbox` incarnation is serving a remote SSH session.
+pub fn remote_ssh_session() -> bool {
+    REMOTE_SSH_SESSION.load(core::sync::atomic::Ordering::Acquire)
+}
+
 /// True when the launch context's environment carries the exact stdin-stream entry.
 #[cfg(any(test, not(feature = "shell_test")))]
 pub fn stdin_stream<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
@@ -244,6 +307,16 @@ mod tests {
         assert!(!stdin_stream([("CELLBOX_STDIN", "Stream")]));
         assert!(!stdin_stream([("CELLBOX_STDIN", "")]));
         assert!(!stdin_stream([("CELLBOX_STREAMS", "stream")]));
+    }
+
+    #[test]
+    fn only_the_exact_remote_entry_marks_an_ssh_session() {
+        assert!(is_remote_ssh([("CELLBOX_REMOTE", "ssh")]));
+        assert!(is_remote_ssh([("A", "1"), ("CELLBOX_REMOTE", "ssh")]));
+        assert!(!is_remote_ssh([]));
+        assert!(!is_remote_ssh([("CELLBOX_REMOTE", "SSH")]));
+        assert!(!is_remote_ssh([("CELLBOX_REMOTE", "")]));
+        assert!(!is_remote_ssh([("CELLBOX_STDIN", "ssh")]));
     }
 
     #[test]

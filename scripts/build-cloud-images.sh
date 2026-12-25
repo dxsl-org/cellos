@@ -108,7 +108,7 @@ if [[ -n "$OCEL_PROFILE" ]]; then
         --no-default-features "${OCEL_FEATURE_ARGS[@]}" \
         --target x86_64-unknown-none -Z build-std=core,alloc
     python3 scripts/cellos-sign --sign target/x86_64-unknown-none/release/ocel
-    python3 scripts/package-ocel-profile.py kernel/src/embedded-x86_64/kernel_fs.img \
+    python3 gui/scripts/package-ocel-profile.py kernel/src/embedded-x86_64/kernel_fs.img \
         target/x86_64-unknown-none/release/ocel
 fi
 

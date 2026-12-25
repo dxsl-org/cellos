@@ -12,8 +12,11 @@
 /// match. Each entry must declare no VFS-mutate, network, device or spawn
 /// authority, and must run without argv (tool-spawn passes none).
 pub const SPAWN_ALLOWLIST: &[&str] = &[
-    // Self-contained game; manifest is block_io/network/spawn = false.
-    "/bin/tetris",
+    // Capability-free CLI tool present on both CLI-only and desktop images
+    // (VIFS1 + P2/P6 cell-store): manifest is block_io/network/spawn = false,
+    // 3-syscall allowlist [Log, MemInfo, GetTime] (no IPC, no input focus),
+    // runs without argv and exits 0.
+    "/bin/free",
 ];
 
 /// Most cells one session may have alive through `spawn_cell` at once. Bounds

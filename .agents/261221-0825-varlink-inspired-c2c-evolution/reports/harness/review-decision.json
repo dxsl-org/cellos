@@ -1,0 +1,82 @@
+{
+  "decision": "PASS",
+  "verdict": "APPROVE",
+  "reviewerConversationIds": [
+    "ffa25e4a-de12-4596-b88f-945058035228",
+    "d131e7e9-ee37-4edc-8f14-a84651f3eaea",
+    "eb780c9e-831a-4ad1-8b9a-255bb5f5bffc"
+  ],
+  "criticalCount": 0,
+  "importantCount": 0,
+  "minorCount": 0,
+  "knownArchitecturalResiduals": [
+    {
+      "id": "H-2-RESIDUAL",
+      "severity": "Documented-Tradeoff",
+      "summary": "Under Law 1 freeze (no kernel PipeShare sender provenance), rejecting a pre-shared LocalPipe handle before admit_local_pipe never calls sys_pipe_close on unproven handles; documented in libs/ostd/src/c2c_upgrade.rs until a future Law-1 boundary record adds sender-attested pipe transfer."
+    }
+  ],
+  "remediatedFindings": [
+    {
+      "id": "C-1+H-6",
+      "severity": "Critical/High",
+      "status": "resolved",
+      "summary": "Initialized submitted_at_ticks across all InflightSlot constructors, enforced is_slot_expired guest deadlines in GuestBridgeRuntime::drive_ipc_unlocked, rebuilt both x86_64 witness ISOs, and re-verified QEMU KVM E2E smoke."
+    },
+    {
+      "id": "C-2",
+      "severity": "Critical",
+      "status": "resolved",
+      "summary": "Gated raw sys_log syscall in libs/ostd/src/syscall.rs on target_os none/cellos, eliminating SIGSEGV in service-hypervisor host virtio_mmio tests (73/73 pass)."
+    },
+    {
+      "id": "H-1",
+      "severity": "High",
+      "status": "resolved",
+      "summary": "Stripped caller.flags = 0 on FLAG_GUEST_PROXIED calls and introduced CallPrincipal::{Native, GuestBridge { proxy, proxy_tid }} across c2c_contract, BoundedStreamTable, and diag_responder."
+    },
+    {
+      "id": "H-2",
+      "severity": "High",
+      "status": "resolved",
+      "summary": "Validated pipe watermark (arm_pipe_watermark), protected/active/recent pipe IDs, direction bit, and quotas before constructing OwnedPipeEnd; verified UpgradeAccepted accepted_bytes + expected_crc32 in cellbox cmd_c2c."
+    },
+    {
+      "id": "H-3+H-4",
+      "severity": "High",
+      "status": "resolved",
+      "summary": "Reaped dead clients unconditionally with bounded closing_stall_steps; added C2CB magic resync preserving 3 tail bytes without mid-frame truncation."
+    },
+    {
+      "id": "H-5+H-7",
+      "severity": "High",
+      "status": "resolved",
+      "summary": "Refused --auth password and enforced typed::is_ssh_stage in both parse_call_plan and executor::run_ssh_stdio_rpc; enforced exact (method.mode, more, oneway) and credit 1..=8 in --stdio-rpc."
+    },
+    {
+      "id": "H-8",
+      "severity": "High",
+      "status": "resolved",
+      "summary": "Enabled service-hypervisor --features guest-c2c-bridge-dev, vm-runner --features c2c-diag-responder, tools/cellos-guest-bridge tests, x86_64-unknown-linux-musl target, and c2c-varlink-x86 E2E evidence archiving in .github/workflows/ci.yml."
+    },
+    {
+      "id": "R2-A-I1+M1..M3",
+      "severity": "Important/Minor",
+      "status": "resolved",
+      "summary": "Fixed ssh:// Oneway zero-row verification and refused BulkUpgrade over ssh://; tightened StreamError upper bound to <= 4; verified oneway ack outcome via OnewayReaper::submit_and_flush_checked; rejected non-object --stdio-rpc args and fixed effective max_allowed + USAGE."
+    },
+    {
+      "id": "R2-B-I1..I4+M1..M5",
+      "severity": "High/Medium/Minor",
+      "status": "resolved",
+      "summary": "Checked free inflight slots before submit_raw_bound and accounted for deferred_teardowns; rejected single VirtIO TX chains > 32 KiB under Mutex<Machine>; reaped UpgradedBulk clients with unsent upload bytes at credit=0; capped gate-deny logs to 32; rejected unary oneway in guest bridge; checked C2CB_MAX_PAYLOAD_LEN on BulkPull; closed ViDirHandles on VFS IPC error; tracked tools/cellos-guest-bridge/Cargo.lock."
+    },
+    {
+      "id": "M-SCHEMA+QUAL+LOW",
+      "severity": "Medium/Low",
+      "status": "resolved",
+      "summary": "Added compile-time Named-type declaration checks in assert_valid_interface, removed ghost verify descriptor from BUILTIN_INTERFACES, pinned golden SHA-256 + 112B FIPS vector, rejected duplicate keys and non-finite floats symmetrically, replaced mux_empty placeholders, proved static musl binary < 1 MiB (537 KB), and tightened E2E Layer-1 gate-deny, vCPU heartbeat, and JSON/CRC32 checks."
+    }
+  ],
+  "timestamp": "2026-12-25T02:40:00.000Z"
+}

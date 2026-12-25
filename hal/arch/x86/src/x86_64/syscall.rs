@@ -379,6 +379,7 @@ syscall_entry:
     movq %rsp, %r13
     movq %r12, %rdi
     call ViCell_syscall_dispatch
+    call vi_park_if_stopped_from_user
     cli
     fxrstor64 (%r13)
     movq %r12, %rsp

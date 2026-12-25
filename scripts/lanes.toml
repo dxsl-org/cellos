@@ -158,6 +158,12 @@ tier = "manual"
 reason = "not named by any workflow as of 2026-11-10; current pass/fail unknown"
 
 [[lane]]
+path = "scripts/qemu-cellproof-dev-day.sh"
+arch = "x86_64"
+tier = "manual"
+reason = "requires external formal-verification toolchains (Lean 4.37.1, Verus, ESBMC, Zig 0.13, CrossHair/Z3) from scripts/install-verifiers-host.sh plus ~90 s isolated x86_64 dev-sshd image build"
+
+[[lane]]
 path = "scripts/qemu-cli-dev-day.sh"
 arch = "riscv64"
 tier = "pr"
@@ -236,12 +242,6 @@ tier = "manual"
 reason = "not named by any workflow as of 2026-11-10; current pass/fail unknown"
 
 [[lane]]
-path = "scripts/qemu-phase04-gui-test.sh"
-arch = "default"
-tier = "manual"
-reason = "not named by any workflow as of 2026-11-10; current pass/fail unknown"
-
-[[lane]]
 path = "scripts/qemu-phase04-terminal-test.sh"
 arch = "default"
 tier = "manual"
@@ -288,12 +288,6 @@ path = "scripts/qemu-stack-tile-test.sh"
 arch = "x86_64"
 tier = "manual"
 reason = "Stack & Tile desktop proof (ADR-0027 amendment); needs KVM for a usable run time, run at desktop checkpoints"
-
-[[lane]]
-path = "scripts/qemu-tetris-c-port.sh"
-arch = "default"
-tier = "manual"
-reason = "not named by any workflow as of 2026-11-10; current pass/fail unknown"
 
 [[lane]]
 path = "scripts/qemu-tier3-chrome-bench-x86.sh"
@@ -434,6 +428,16 @@ tier = "manual"
 reason = "drives the desktop Terminal over QMP (GUI, ~15 min ISO build); run before enabling python in the desktop image"
 
 [[lane]]
+path = "scripts/x86/qemu-c2c-varlink-smoke.py"
+arch = "x86_64"
+tier = "pr"
+
+[[lane]]
+path = "scripts/x86/qemu-cli-dev-day.sh"
+arch = "x86_64"
+tier = "pr"
+
+[[lane]]
 path = "scripts/x86/qemu-release-posture-test.sh"
 arch = "x86_64"
 tier = "pr"
@@ -538,6 +542,11 @@ name = "c2c-broker-oracle"
 arch = "default"
 tier = "manual"
 reason = "not named by any workflow as of 2026-11-10; current pass/fail unknown"
+
+[[test]]
+name = "c2c-varlink-x86"
+arch = "x86_64"
+tier = "pr"
 
 [[test]]
 name = "capacity-observability"

@@ -1,0 +1,10 @@
+pub mod lipos_build
+#[non_exhaustive] pub enum lipos_build::Error
+pub lipos_build::Error::Io(std::path::PathBuf, core::io::error::Error)
+pub lipos_build::Error::Lps(alloc::vec::Vec<lipos_compiler::diagnostic::Diagnostic>)
+pub lipos_build::Error::Pattern(alloc::string::String)
+impl core::error::Error for lipos_build::Error
+impl core::fmt::Display for lipos_build::Error
+pub fn lipos_build::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub fn lipos_build::compile(&str)
+pub fn lipos_build::try_compile(&str) -> core::result::Result<alloc::vec::Vec<std::path::PathBuf>, lipos_build::Error>

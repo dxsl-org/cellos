@@ -2,6 +2,8 @@
 
 #[cfg(all(feature = "native-domains", cellos_wide))]
 pub mod address_space;
+#[cfg(all(feature = "native-domains", cellos_wide))]
+pub(crate) mod anon_extent;
 pub mod cell_quota;
 /// A cell image's segment frames and VA slot, released as one operation.
 pub mod cell_segments;

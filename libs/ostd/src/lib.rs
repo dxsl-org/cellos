@@ -127,6 +127,15 @@ pub mod app;
 /// Typed local/remote endpoint descriptors with explicit locality.
 pub mod cluster_endpoint;
 
+/// Declarative C2C contract client, `CallerOrigin`, and `ContractServerDispatcher`.
+pub mod c2c_contract;
+
+/// Credit-bounded C2C server streaming (`BoundedStreamTable`, `C2cStreamReader`).
+pub mod c2c_stream;
+
+/// Caller-allocated `LocalPipe` C2C bulk upgrade (`CallerPipeUpgrade`, `BoundedUpgradeTable`).
+pub mod c2c_upgrade;
+
 /// Actor runtime — typed mailbox loop (`implements Actor`) plus a supervisor
 /// [`actor::Tree`] with restart policy, intensity, backoff, and strategies.
 /// See ADR-0021; userspace-only, no ABI change.

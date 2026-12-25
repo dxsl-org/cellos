@@ -31,7 +31,21 @@ ostd::cell_main!(cell_main);
 /// Budget of one stream write.
 const WRITE_TIMEOUT_NS: u64 = 30_000_000_000;
 
+/// Bit-exact capability rights attenuation gate verified at `V4` directly from compiled
+/// Intel x86-64 ELF `.text` machine instructions in Lean 4 (`tools/proofs/specs/hello_pkg_v4.lean`).
+#[inline(never)]
+pub extern "C" fn attenuate_rights_mask(parent_mask: u64, requested_mask: u64) -> u64 {
+    if (requested_mask & !parent_mask) != 0 {
+        0
+    } else {
+        requested_mask
+    }
+}
+
 fn cell_main() {
+    if attenuate_rights_mask(core::hint::black_box(1), core::hint::black_box(1)) != 1 {
+        sys_exit(1);
+    }
     let Ok(output) = ProcessOutput::read_own() else {
         sys_exit(1);
     };

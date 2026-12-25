@@ -23,7 +23,8 @@ abi::declare_manifest!(
     tier = abi::manifest::PROTECTION_CLASS_UNTRUSTED
 );
 abi::declare_syscalls![
-    Write, Log, Exit, GetTime, Yield, Spawn, FutexWait, FutexWake, Open, Close, GetRandom
+    Write, Log, Exit, GetTime, Yield, Spawn, FutexWait, FutexWake, Open, Read, Close, Seek, Fstat,
+    GetRandom, MemInfo
 ];
 
 #[cfg(mlibc_witness)]

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Every workspace crate that contains `#[test]` must be listed in
 scripts/host-test-crates.txt; `ci` rows must be named with `-p <crate>` in
-.github/workflows/ci.yml, other rows need a reason. Stops new test suites from
-silently never running (architecture review: 46+ crates had unrun tests).
-Exit 0 when consistent, 1 otherwise.
+.github/workflows/ci.yml, `gui-ci` rows in gui/.github/workflows/ci.yml (when
+the gui/ submodule is checked out), and other rows need a reason. Stops new
+test suites from silently never running (architecture review: 46+ crates had
+unrun tests). Exit 0 when consistent, 1 otherwise.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STATUSES = {"ci", "untested", "not-host-testable"}
+STATUSES = {"ci", "gui-ci", "untested", "not-host-testable"}
 # The core workspace and the graphical stack's (gui/Cargo.toml, the gui/ git
 # submodule; absent from a CLI-only checkout).
 WORKSPACES = ("Cargo.toml", "gui/Cargo.toml")
@@ -56,6 +57,12 @@ def main() -> int:
         rows[name] = (status, " ".join(reason))
 
     ci_named = set(re.findall(r"-p\s+([\w-]+)", (ROOT / ".github/workflows/ci.yml").read_text()))
+    gui_ci_path = ROOT / "gui/.github/workflows/ci.yml"
+    gui_ci_named = (
+        set(re.findall(r"-p\s+([\w-]+)", gui_ci_path.read_text()))
+        if present("gui/Cargo.toml") and gui_ci_path.is_file()
+        else set()
+    )
     present_crates = crates_with_tests()
     partial = not all(map(present, WORKSPACES))
     unseen: list[str] = []
@@ -68,7 +75,9 @@ def main() -> int:
                 f"{name}: listed but no workspace crate with #[test] has that name")
         elif status == "ci" and name not in ci_named:
             errors.append(f"{name}: status ci but ci.yml never runs `-p {name}`")
-        elif status != "ci" and not reason:
+        elif status == "gui-ci" and name not in gui_ci_named:
+            errors.append(f"{name}: status gui-ci but gui/.github/workflows/ci.yml never runs `-p {name}`")
+        elif status not in {"ci", "gui-ci"} and not reason:
             errors.append(f"{name}: status {status} needs a reason")
 
     for error in errors:
@@ -78,8 +87,10 @@ def main() -> int:
     if unseen:
         print(f"NOTE: gui/ is not checked out; {len(unseen)} row(s) not checked "
               f"({', '.join(line.split(':', 1)[0] for line in unseen)})")
-    run = sum(1 for status, _ in rows.values() if status == "ci")
-    print(f"host test crates: OK ({run} run by ci.yml, {len(rows) - run} listed with a reason)")
+    run_core = sum(1 for status, _ in rows.values() if status == "ci")
+    run_gui = sum(1 for status, _ in rows.values() if status == "gui-ci")
+    print(f"host test crates: OK ({run_core} run by ci.yml, {run_gui} run by gui CI, "
+          f"{len(rows) - run_core - run_gui} listed with a reason)")
     return 0
 
 

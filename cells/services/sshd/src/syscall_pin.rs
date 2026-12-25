@@ -5,8 +5,8 @@
 
 use abi::syscall::{ViSyscall, VFS_MUTATE_DECLARATION_MASK};
 
-/// Every build: TCP/IPC, timing, entropy, its own store, the shell host.
-const BASE: [ViSyscall; 13] = [
+/// Every build: TCP/IPC, timing, entropy, its own store, CLI args, the shell host.
+const BASE: [ViSyscall; 14] = [
     ViSyscall::Send,
     ViSyscall::SendGather,
     ViSyscall::Recv,
@@ -19,6 +19,7 @@ const BASE: [ViSyscall; 13] = [
     ViSyscall::GetTime,
     ViSyscall::SetTimer,
     ViSyscall::GetRandom,
+    ViSyscall::StateRestore,
     ViSyscall::SpawnFromPath,
 ];
 

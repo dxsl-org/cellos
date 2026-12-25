@@ -2125,34 +2125,33 @@ pub(super) fn anon_memory(
     len: usize,
     flags: usize,
 ) -> SyscallResult {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", feature = "native-domains", cellos_wide))]
     {
-        let is_domain = {
+        let domain = {
             let guard = crate::task::SCHEDULER.lock();
             guard
                 .as_ref()
                 .and_then(|sched| sched.tasks.get(&caller_id))
-                .map(|t| {
-                    matches!(
-                        t.address_space,
-                        crate::task::tcb::TaskAddressSpace::Domain(_)
-                    )
+                .and_then(|t| match &t.address_space {
+                    crate::task::tcb::TaskAddressSpace::Domain(space) => Some(space.clone()),
+                    _ => None,
                 })
-                .unwrap_or(false)
         };
-        if !is_domain {
+        let Some(domain) = domain else {
             return Ok(abi::anon_memory::ERR_NOT_SUPPORTED);
-        }
-        // No anonymous page can exist yet (no budget source, CP1 D-M4
-        // default 0 = `NotSupported`), so every valid op is refused:
-        // a 0 from UNMAP or PROTECT would claim a release or a guard
-        // page that never took effect.
+        };
         match abi::anon_memory::decode_anon_request(op, addr, len, flags) {
-            Ok(_) => Ok(abi::anon_memory::ERR_NOT_SUPPORTED),
+            Ok(abi::anon_memory::AnonOp::Map { fixed, read, write }) => {
+                Ok(domain.anon_map(addr, len, fixed, read, write))
+            }
+            Ok(abi::anon_memory::AnonOp::Unmap) => Ok(domain.anon_unmap(addr, len)),
+            Ok(abi::anon_memory::AnonOp::Protect { read, write }) => {
+                Ok(domain.anon_protect(addr, len, read, write))
+            }
             Err(err) => Ok(err),
         }
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(all(target_arch = "x86_64", feature = "native-domains", cellos_wide)))]
     {
         let _ = (caller_id, op, addr, len, flags);
         Ok(abi::anon_memory::ERR_NOT_SUPPORTED)

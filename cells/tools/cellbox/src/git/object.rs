@@ -2,7 +2,7 @@
 //! loose objects are read and written here, packs a host wrote are read through
 //! [`super::pack`] and never written.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -175,10 +175,20 @@ impl Kind {
             _ => None,
         }
     }
+
+    /// Packfile v2 type code for this object kind.
+    pub fn pack_code(self) -> u8 {
+        match self {
+            Kind::Commit => 1,
+            Kind::Tree => 2,
+            Kind::Blob => 3,
+            Kind::Tag => 4,
+        }
+    }
 }
 
 /// `"<kind> <len>\0" + data`, the bytes an object name hashes.
-fn encode(kind: Kind, data: &[u8]) -> Vec<u8> {
+pub(super) fn encode(kind: Kind, data: &[u8]) -> Vec<u8> {
     let mut out = format!("{} {}\0", kind.name(), data.len()).into_bytes();
     out.extend_from_slice(data);
     out
@@ -376,6 +386,16 @@ impl Store {
         }
     }
 
+    /// Directory holding `.pack` and `.idx` files.
+    pub fn pack_dir(&self) -> String {
+        format!("{}/pack", self.dir)
+    }
+
+    /// Drop the cached pack list so newly written `.pack`/`.idx` files are visible.
+    pub fn reload_packs(&mut self) {
+        self.packs = None;
+    }
+
     fn loose(&self, oid: &Oid) -> String {
         let hex = oid.hex();
         format!("{}/{}/{}", self.dir, &hex[..2], &hex[2..])
@@ -451,6 +471,122 @@ impl Store {
             return Ok(true);
         }
         Ok(self.packs(host)?.iter().any(|p| p.find(oid).is_some()))
+    }
+
+    /// Objects reachable from `tips` that are not reachable from `haves`.
+    pub fn reachable_missing(
+        &mut self,
+        host: &mut dyn Host,
+        tips: &[Oid],
+        haves: &[Oid],
+    ) -> Result<Vec<Oid>, String> {
+        let mut known_commits = BTreeSet::new();
+        let mut known_objects = BTreeSet::new();
+        let mut have_stack = Vec::new();
+        for &have in haves {
+            if self.contains(host, &have)? {
+                have_stack.push(have);
+            }
+        }
+        while let Some(oid) = have_stack.pop() {
+            if !known_objects.insert(oid) {
+                continue;
+            }
+            let (kind, data) = self.read(host, &oid)?;
+            match kind {
+                Kind::Tag => {
+                    if let Some(target) = tag_target(&data) {
+                        if self.contains(host, &target)? {
+                            have_stack.push(target);
+                        }
+                    }
+                }
+                Kind::Commit => {
+                    if known_commits.len() < super::cmd::HISTORY_MAX && known_commits.insert(oid) {
+                        let commit = parse_commit(&data)?;
+                        self.mark_tree_known(host, commit.tree, &mut known_objects, 0)?;
+                        for parent in commit.parents {
+                            if !known_commits.contains(&parent) && self.contains(host, &parent)? {
+                                have_stack.push(parent);
+                            }
+                        }
+                    }
+                }
+                Kind::Tree => {
+                    self.mark_tree_known(host, oid, &mut known_objects, 0)?;
+                }
+                Kind::Blob => {}
+            }
+        }
+
+        let mut emitted = BTreeSet::new();
+        let mut out = Vec::new();
+        let mut work: Vec<Oid> = tips.to_vec();
+        while let Some(oid) = work.pop() {
+            if known_objects.contains(&oid) || !emitted.insert(oid) {
+                continue;
+            }
+            let (kind, data) = self.read(host, &oid)?;
+            out.push(oid);
+            match kind {
+                Kind::Tag => {
+                    if let Some(target) = tag_target(&data) {
+                        work.push(target);
+                    }
+                }
+                Kind::Commit => {
+                    let commit = parse_commit(&data)?;
+                    work.push(commit.tree);
+                    for parent in commit.parents {
+                        if !known_commits.contains(&parent) && !known_objects.contains(&parent) {
+                            work.push(parent);
+                        }
+                    }
+                }
+                Kind::Tree => {
+                    for entry in parse_tree(&data)? {
+                        if entry.mode == MODE_GITLINK {
+                            continue;
+                        }
+                        if !known_objects.contains(&entry.oid) && !emitted.contains(&entry.oid) {
+                            work.push(entry.oid);
+                        }
+                    }
+                }
+                Kind::Blob => {}
+            }
+        }
+        Ok(out)
+    }
+
+    fn mark_tree_known(
+        &mut self,
+        host: &mut dyn Host,
+        tree: Oid,
+        known: &mut BTreeSet<Oid>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > TREE_DEPTH {
+            return Err(String::from("fatal: tree nested too deeply"));
+        }
+        if !known.insert(tree) {
+            return Ok(());
+        }
+        let (kind, data) = self.read(host, &tree)?;
+        if kind != Kind::Tree {
+            return Ok(());
+        }
+        for entry in parse_tree(&data)? {
+            if entry.mode == MODE_GITLINK {
+                continue;
+            }
+            if entry.mode == MODE_DIR {
+                self.mark_tree_known(host, entry.oid, known, depth + 1)?;
+            } else {
+                known.insert(entry.oid);
+            }
+        }
+        Ok(())
     }
 
     /// Store `data` as a loose object of `kind` (nothing when it is already stored).
@@ -538,6 +674,15 @@ impl Store {
         let items: Vec<(&str, u32, Oid)> = entries
             .iter()
             .map(|e| (e.path.as_str(), e.mode, e.oid))
+            .collect();
+        self.write_level(host, &items)
+    }
+
+    /// Write the trees of a flattened [`Snap`]; returns the root tree.
+    pub fn write_snap(&mut self, host: &mut dyn Host, snap: &Snap) -> Result<Oid, String> {
+        let items: Vec<(&str, u32, Oid)> = snap
+            .iter()
+            .map(|(path, &(mode, oid))| (path.as_str(), mode, oid))
             .collect();
         self.write_level(host, &items)
     }

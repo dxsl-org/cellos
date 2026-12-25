@@ -27,6 +27,9 @@ board-rpi3 = []
 # status) instead of the first one only, so the guest's network path can be
 # placed from one board log.
 l2-trace = []
+# Dev-only Tier-3 Linux guest C2C Varlink bridge on VirtIO-MMIO Slot 7
+# (`0xd000_0e00`, `Spec 25 AC-24` dev preview). Off by default in canonical/release builds.
+guest-c2c-bridge-dev = []
 [dependencies]
 types  = { path = "../../../libs/types", version = "0.1.0" }
 abi    = { path = "../../../libs/abi", version = "0.1.0" }

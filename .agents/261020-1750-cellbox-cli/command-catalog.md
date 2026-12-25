@@ -163,6 +163,7 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `bg` | InSuite |
 | builtin | `blktest` | InSuiteEffectDenied |
 | builtin | `break` | InSuite |
+| builtin | `c2c` | InSuite |
 | builtin | `cat` | InSuite |
 | builtin | `cd` | InSuite |
 | builtin | `clear` | InSuite |
@@ -219,6 +220,7 @@ Source of truth: `cells/tools/cellbox/src/ledger.rs` (compiled in the production
 | builtin | `uptime` | InSuite |
 | builtin | `vappend` | InSuite |
 | builtin | `vcat` | InSuite |
+| builtin | `verify` | InSuite |
 | builtin | `vwrite` | InSuite |
 | builtin | `wc` | InSuite |
 | builtin | `basename` | InSuite |
@@ -328,6 +330,7 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 |---|---|
 | `awk` | Run (reads stdin) |
 | `blktest` | Run |
+| `c2c` | Run (reads stdin) |
 | `cat` | Run (reads stdin) |
 | `cp` | Run |
 | `date` | Run |
@@ -369,6 +372,7 @@ Source of truth: `cells/tools/cellbox/src/oneshot.rs` `TABLE` (host-tested: ever
 | `uptime` | Run |
 | `vappend` | Run |
 | `vcat` | Run |
+| `verify` | Run |
 | `vwrite` | Run |
 | `wc` | Run (reads stdin) |
 | `basename` | Run |
