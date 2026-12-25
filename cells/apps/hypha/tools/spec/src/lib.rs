@@ -44,11 +44,17 @@ pub fn confine_spec_file(path: &str) -> Result<&str, SpecGateError> {
     if !path.starts_with('/') {
         return Err(SpecGateError::NotAbsolute);
     }
-    if path.bytes().any(|b| !(0x20..0x7f).contains(&b) || b == b'\\') {
+    if path
+        .bytes()
+        .any(|b| !(0x20..0x7f).contains(&b) || b == b'\\')
+    {
         return Err(SpecGateError::BadByte);
     }
     let clean = path.strip_suffix('/').unwrap_or(path);
-    if clean[1..].split('/').any(|c| c.is_empty() || c == "." || c == "..") {
+    if clean[1..]
+        .split('/')
+        .any(|c| c.is_empty() || c == "." || c == "..")
+    {
         return Err(SpecGateError::BadComponent);
     }
     let Some(rest) = clean.strip_prefix(SPECS_ROOT) else {
@@ -150,7 +156,8 @@ fn parse_json_string(s: &str, i: &mut usize) -> Result<String, SpecGateError> {
                 b'u' => {
                     let code = parse_hex4(bytes, *i + 1).ok_or(SpecGateError::MalformedArgsJson)?;
                     *i += 4;
-                    let ch = char::from_u32(u32::from(code)).ok_or(SpecGateError::MalformedArgsJson)?;
+                    let ch =
+                        char::from_u32(u32::from(code)).ok_or(SpecGateError::MalformedArgsJson)?;
                     out.push(ch);
                 }
                 _ => return Err(SpecGateError::MalformedArgsJson),
@@ -161,7 +168,10 @@ fn parse_json_string(s: &str, i: &mut usize) -> Result<String, SpecGateError> {
         if b < 0x20 {
             return Err(SpecGateError::MalformedArgsJson);
         }
-        let ch = s[*i..].chars().next().ok_or(SpecGateError::MalformedArgsJson)?;
+        let ch = s[*i..]
+            .chars()
+            .next()
+            .ok_or(SpecGateError::MalformedArgsJson)?;
         out.push(ch);
         *i += ch.len_utf8();
     }
@@ -205,7 +215,9 @@ fn skip_json_value(s: &str, i: &mut usize) -> Result<(), SpecGateError> {
         }
         _ => {
             let start = *i;
-            while *i < bytes.len() && !matches!(bytes[*i], b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n') {
+            while *i < bytes.len()
+                && !matches!(bytes[*i], b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n')
+            {
                 *i += 1;
             }
             if *i == start {
@@ -299,7 +311,11 @@ pub fn parse_pin_spec_args(args_json: &str) -> Result<(String, String, bool), Sp
         return Err(SpecGateError::MalformedArgsJson);
     }
     let path = path.ok_or(SpecGateError::EmptyPath)?;
-    Ok((path, content.unwrap_or_default(), confirmed.unwrap_or(false)))
+    Ok((
+        path,
+        content.unwrap_or_default(),
+        confirmed.unwrap_or(false),
+    ))
 }
 
 #[cfg(test)]
@@ -352,6 +368,9 @@ mod tests {
 
         // Duplicate operator_confirmed key is rejected
         let dup = r#"{"path":"/data/hypha/specs/a.toml","content":"x","operator_confirmed":false,"operator_confirmed":true}"#;
-        assert_eq!(parse_pin_spec_args(dup), Err(SpecGateError::MalformedArgsJson));
+        assert_eq!(
+            parse_pin_spec_args(dup),
+            Err(SpecGateError::MalformedArgsJson)
+        );
     }
 }

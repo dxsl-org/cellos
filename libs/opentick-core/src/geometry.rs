@@ -2,9 +2,9 @@
 // Ported from https://github.com/RitOnchain/opentick (MIT License, Copyright (c) 2026 RitOnchain).
 //! Drawing geometry, chart tools, OHLC magnet snapping, and line-cross price alerts with cooldown.
 
-use alloc::{string::String, vec::Vec};
 use crate::math::{f64_abs, f64_sqrt};
 use crate::types::Candle;
+use alloc::{string::String, vec::Vec};
 
 /// Seconds an alert waits before firing again.
 pub const ALERT_COOLDOWN_SEC: u64 = 30;
@@ -156,6 +156,7 @@ impl AlertLine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn trendline(
         id: u64,
         symbol_id: u32,
@@ -275,8 +276,7 @@ pub fn evaluate_line_alerts(
             if let Some(lp) = line_price_at(line, now_sec) {
                 let crossed = (prev < lp) != (price < lp);
                 let last = line.last_alert_sec;
-                let cooled =
-                    last == 0 || (now_sec >= last && now_sec - last >= ALERT_COOLDOWN_SEC);
+                let cooled = last == 0 || (now_sec >= last && now_sec - last >= ALERT_COOLDOWN_SEC);
                 if crossed && cooled {
                     line.last_alert_sec = now_sec;
                     fired.push(FiredAlert {

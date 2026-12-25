@@ -352,9 +352,7 @@ fn parse_call_plan(args: &[String]) -> Result<ParsedCallPlan, i32> {
                         return Err(2);
                     }
                     _ => {
-                        crate::executor::shell_stderrln(
-                            "c2c call: --auth must be publickey",
-                        );
+                        crate::executor::shell_stderrln("c2c call: --auth must be publickey");
                         return Err(2);
                     }
                 }
@@ -445,8 +443,7 @@ fn parse_call_plan(args: &[String]) -> Result<ParsedCallPlan, i32> {
             );
             return Err(2);
         }
-        let ssh_argv =
-            ssh_rpc::build_ssh_rpc_argv(user, host, *port, &auth, &identity, timeout_ms);
+        let ssh_argv = ssh_rpc::build_ssh_rpc_argv(user, host, *port, &auth, &identity, timeout_ms);
         if !crate::typed::is_ssh_stage(&ssh_argv) {
             crate::executor::shell_stderrln(
                 "c2c call: ssh:// parameters rejected by vissh (refusing fallback)",
@@ -1051,16 +1048,17 @@ pub(crate) fn execute_local_collect(
                 Ok(rep_bytes) => {
                     // Decode `UpgradeAccepted<Resp>` (`C2cWireReply`) before reading pipe so we can
                     // cross-check `accepted_bytes` and `expected_crc32` against the pipe trailer (H-2).
-                    let accepted_fields = match decode_upgrade_accepted_fields(iface, method, rep_bytes) {
-                        Ok(fields) => fields,
-                        Err((code, msg)) => {
-                            return CollectedLocalCall {
-                                rows: Vec::new(),
-                                exit_code: code,
-                                error_message: Some(msg),
-                            };
-                        }
-                    };
+                    let accepted_fields =
+                        match decode_upgrade_accepted_fields(iface, method, rep_bytes) {
+                            Ok(fields) => fields,
+                            Err((code, msg)) => {
+                                return CollectedLocalCall {
+                                    rows: Vec::new(),
+                                    exit_code: code,
+                                    error_message: Some(msg),
+                                };
+                            }
+                        };
                     match read_bulk_pipe_verified(
                         iface.service_id,
                         binding,
@@ -1175,9 +1173,7 @@ pub(crate) fn execute_local_collect(
                 CallOutcome::Uncertain(u) => CollectedLocalCall {
                     rows: Vec::new(),
                     exit_code: EXIT_UNCERTAIN,
-                    error_message: Some(format!(
-                        "c2c oneway dispatch ack uncertain ({u:?})"
-                    )),
+                    error_message: Some(format!("c2c oneway dispatch ack uncertain ({u:?})")),
                 },
             };
         }
@@ -1551,14 +1547,8 @@ mod tests {
             eval_line("c2c call --auth password ssh://dmin@10.0.2.2/diag Ping nonce=1");
         assert_eq!(pw_code, 2);
         // H-5: Defense-in-depth in `run_ssh_stdio_rpc`: password or malformed argv refuses before spawn.
-        let pw_argv = ssh_rpc::build_ssh_rpc_argv(
-            "dmin",
-            "10.0.2.2",
-            None,
-            "password",
-            "default",
-            5_000,
-        );
+        let pw_argv =
+            ssh_rpc::build_ssh_rpc_argv("dmin", "10.0.2.2", None, "password", "default", 5_000);
         assert!(!crate::typed::is_ssh_stage(&pw_argv));
         let latch = InterruptLatch::new(alloc::boxed::Box::new(|| false));
         assert_eq!(
@@ -1608,7 +1598,10 @@ mod tests {
                 5_000,
                 &[
                     (String::from("count"), C2cDynamicValue::UInt(2)),
-                    (String::from("prefix"), C2cDynamicValue::String(String::from("x"))),
+                    (
+                        String::from("prefix"),
+                        C2cDynamicValue::String(String::from("x")),
+                    ),
                 ],
             )
             .unwrap(),
@@ -1643,7 +1636,10 @@ mod tests {
                 false,
                 5_000,
                 &[
-                    (String::from("tag"), C2cDynamicValue::String(String::from("t"))),
+                    (
+                        String::from("tag"),
+                        C2cDynamicValue::String(String::from("t")),
+                    ),
                     (String::from("code"), C2cDynamicValue::UInt(1)),
                 ],
             )
@@ -1658,14 +1654,20 @@ mod tests {
                 5_000,
                 &[
                     (String::from("count"), C2cDynamicValue::UInt(2)),
-                    (String::from("prefix"), C2cDynamicValue::String(String::from("x"))),
+                    (
+                        String::from("prefix"),
+                        C2cDynamicValue::String(String::from("x")),
+                    ),
                 ],
             )
             .unwrap(),
         ];
         for bad_req in bad_cases {
             let (bad_stdout, bad_status) = ssh_rpc::execute_stdio_rpc_request(&bad_req);
-            assert_eq!(bad_status, 2, "H-7 must reject mismatched mode: {bad_stdout}");
+            assert_eq!(
+                bad_status, 2,
+                "H-7 must reject mismatched mode: {bad_stdout}"
+            );
             assert!(bad_stdout.contains("\"c2c_end\":true"));
         }
 
@@ -1679,12 +1681,18 @@ mod tests {
             5_000,
             &[
                 (String::from("count"), C2cDynamicValue::UInt(2)),
-                (String::from("prefix"), C2cDynamicValue::String(String::from("s"))),
+                (
+                    String::from("prefix"),
+                    C2cDynamicValue::String(String::from("s")),
+                ),
             ],
         )
         .unwrap();
         let (stream_stdout, stream_status) = ssh_rpc::execute_stdio_rpc_request(&ok_stream_req);
-        assert_eq!(stream_status, 0, "valid stream stdio-rpc failed: {stream_stdout}");
+        assert_eq!(
+            stream_status, 0,
+            "valid stream stdio-rpc failed: {stream_stdout}"
+        );
         let stream_method = iface.find_method_by_name("StreamSeq").unwrap();
         let verified_stream = ssh_rpc::verify_ssh_rpc_output(
             iface,
@@ -1703,7 +1711,10 @@ mod tests {
             true,
             5_000,
             &[
-                (String::from("tag"), C2cDynamicValue::String(String::from("ssh-ow"))),
+                (
+                    String::from("tag"),
+                    C2cDynamicValue::String(String::from("ssh-ow")),
+                ),
                 (String::from("code"), C2cDynamicValue::UInt(9)),
             ],
         )

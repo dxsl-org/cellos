@@ -4,7 +4,6 @@
 //! Shared across both `cells/apps/opentick` (Cellos cooperative IPC HTTP+SSE server) and
 //! `gui/cells/apps/opentick-gui` (Native Lipos Desktop GUI).
 
-use alloc::{format, string::{String, ToString}, vec::Vec};
 use crate::adapters::{MarketDataProvider, SeedProvider};
 use crate::dom::OrderBook;
 use crate::engine::PaperEngine;
@@ -16,6 +15,11 @@ use crate::math::f64_round;
 use crate::replay::{ReplayController, ReplayState};
 use crate::series::{find_bar_index, resample, tail, CandleSeries};
 use crate::types::{Candle, Instrument, OrderKind, OrderStatus, Side, Timeframe, PRICE_SCALE};
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 
 /// Default one-minute history retained in memory: 30 days (`43,200` bars/market).
 pub const HISTORY_MINUTES: usize = 30 * 1_440;
@@ -216,7 +220,10 @@ impl AppState {
             let from = n.saturating_sub(fresh);
             for r in from..n {
                 let ord = self.engine.rejected[r];
-                let ev = format!("{{\"type\":\"rejected\",\"order\":{}}}", json::encode_order(&ord));
+                let ev = format!(
+                    "{{\"type\":\"rejected\",\"order\":{}}}",
+                    json::encode_order(&ord)
+                );
                 self.push_event(ev);
             }
             self.seen_rejected = total;
@@ -488,7 +495,11 @@ impl AppState {
         )
     }
 
-    fn api_place_order(&mut self, query: &str, now_ms: u64) -> Result<String, (&'static str, String)> {
+    fn api_place_order(
+        &mut self,
+        query: &str,
+        now_ms: u64,
+    ) -> Result<String, (&'static str, String)> {
         let sym = symbol_param(query).map_err(bad)?;
         let side = parse_side(query).map_err(bad)?;
         let kind = parse_kind(query).map_err(bad)?;
@@ -508,7 +519,8 @@ impl AppState {
             .market_index(sym)
             .ok_or(("404 Not Found", String::from("Unknown symbol")))?;
         let tick = self.markets[idx].instrument.tick_size_micro;
-        if !on_tick(price, tick) || !on_tick(stop, tick) || !on_tick(sl, tick) || !on_tick(tp, tick) {
+        if !on_tick(price, tick) || !on_tick(stop, tick) || !on_tick(sl, tick) || !on_tick(tp, tick)
+        {
             return Err(bad(tick_error(tick)));
         }
         match self
@@ -708,7 +720,9 @@ impl AppState {
                     }
                     m.replay.step();
                 }
-                "speed" => m.replay.set_speed(if value > 10 { 0 } else { value as u32 }),
+                "speed" => m
+                    .replay
+                    .set_speed(if value > 10 { 0 } else { value as u32 }),
                 "seek" => m.replay.seek(index.map_or(0, |i| i as usize)),
                 "stop" => {
                     let len = bars_for(m, m.replay_tf, None).len();

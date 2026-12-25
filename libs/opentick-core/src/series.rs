@@ -2,8 +2,8 @@
 // Ported from https://github.com/RitOnchain/opentick (MIT License, Copyright (c) 2026 RitOnchain).
 //! Candle storage: live tick ingestion, binary search by timestamp, and timeframe resampling.
 
-use alloc::vec::Vec;
 use crate::types::{Candle, Timeframe};
+use alloc::vec::Vec;
 
 #[derive(Clone, Debug)]
 pub struct CandleSeries {
@@ -108,7 +108,11 @@ pub fn find_bar_index(bars: &[Candle], target_time: u64) -> Option<usize> {
             hi = mid;
         }
     }
-    if lo == 0 { None } else { Some(lo - 1) }
+    if lo == 0 {
+        None
+    } else {
+        Some(lo - 1)
+    }
 }
 
 /// Aggregates time-ordered candles into a higher timeframe bucket grid.

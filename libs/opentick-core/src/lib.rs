@@ -25,7 +25,6 @@ pub mod types;
 
 #[cfg(test)]
 mod conformance_tests {
-    use alloc::{string::String, vec, vec::Vec};
     use crate::adapters::{MarketDataProvider, SeedProvider};
     use crate::dom::OrderBook;
     use crate::engine::{EngineError, PaperEngine};
@@ -40,6 +39,7 @@ mod conformance_tests {
         clamp_non_negative, opentick_clamp_non_negative_v4, Candle, CloseReason, OrderKind,
         OrderStatus, Side, Timeframe, PRICE_SCALE,
     };
+    use alloc::{string::String, vec, vec::Vec};
 
     fn ramp(count: u64) -> Vec<Candle> {
         let mut bars = Vec::new();
@@ -62,10 +62,22 @@ mod conformance_tests {
         for &v in &[0.0, 0.25, 2.0, 3.0, 96_500.123456, 1e-308, 1e18] {
             let got = f64_sqrt(v);
             let want = v.sqrt();
-            assert!((got - want).abs() <= want.abs() * 1e-15 + 1e-320, "sqrt({v})");
+            assert!(
+                (got - want).abs() <= want.abs() * 1e-15 + 1e-320,
+                "sqrt({v})"
+            );
         }
         assert!(f64_sqrt(-1.0).is_nan());
-        for &v in &[-3.5, -3.49, -0.5, 0.0, 0.49, 0.5, 96_500_123_456.6, 1e16 + 0.0] {
+        for &v in &[
+            -3.5,
+            -3.49,
+            -0.5,
+            0.0,
+            0.49,
+            0.5,
+            96_500_123_456.6,
+            1e16 + 0.0,
+        ] {
             assert_eq!(f64_round(v), v.round(), "round({v})");
             assert_eq!(f64_abs(v), v.abs(), "abs({v})");
         }
@@ -106,7 +118,17 @@ mod conformance_tests {
         let mut eng = PaperEngine::new();
         eng.set_last_price(1, 50_000 * PRICE_SCALE);
         let ord = eng
-            .place_order(1, Side::Long, OrderKind::Market, PRICE_SCALE, 0, 0, 0, 0, 1000)
+            .place_order(
+                1,
+                Side::Long,
+                OrderKind::Market,
+                PRICE_SCALE,
+                0,
+                0,
+                0,
+                0,
+                1000,
+            )
             .unwrap();
         assert_eq!(ord.id, 1);
         assert_eq!(eng.positions.len(), 1);
@@ -372,9 +394,9 @@ mod conformance_tests {
         let cfg = Config::new(String::new());
 
         // DNS rebinding guard rejects arbitrary domain names without OPENTICK_TOKEN.
-        let ParseOutcome::Request { req: evil_host, .. } = parse_http_request(
-            b"GET /api/account HTTP/1.1\r\nHost: attacker.evil.com\r\n\r\n",
-        ) else {
+        let ParseOutcome::Request { req: evil_host, .. } =
+            parse_http_request(b"GET /api/account HTTP/1.1\r\nHost: attacker.evil.com\r\n\r\n")
+        else {
             panic!("parse");
         };
         assert!(matches!(

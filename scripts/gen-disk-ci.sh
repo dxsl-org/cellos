@@ -392,6 +392,7 @@ kfs_args=(
     "$KFS"
     "$REL/app-init"       "/bin/init"
     "$REL/cellbox"      "/bin/cellbox"
+    "$REL/cellbox"      "/bin/cellbox-ssh"
     "$REL/service-vfs"    "/bin/vfs"
     "$REL/service-config" "/bin/config"
     "$KFS_TMP/hostname"   "/etc/hostname"
@@ -485,6 +486,7 @@ table_args=(
     "/bin/vfs=$REL/service-vfs"
     "/bin/config=$REL/service-config"
     "/bin/cellbox=$REL/cellbox"
+    "/bin/cellbox-ssh=$REL/cellbox"
 )
 add_row() { [[ -f $1 ]] && table_args+=("$2=$1"); return 0; }
 

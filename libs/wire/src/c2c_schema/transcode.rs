@@ -730,11 +730,7 @@ mod tests {
             Err(TranscodeError::NonFiniteFloat)
         );
         assert_eq!(
-            decode_fields_postcard(
-                &c2c_diag::DESCRIPTOR,
-                &f64_fields,
-                &f64::NAN.to_le_bytes()
-            ),
+            decode_fields_postcard(&c2c_diag::DESCRIPTOR, &f64_fields, &f64::NAN.to_le_bytes()),
             Err(TranscodeError::NonFiniteFloat)
         );
         assert_eq!(

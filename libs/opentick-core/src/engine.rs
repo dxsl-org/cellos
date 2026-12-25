@@ -2,11 +2,11 @@
 // Ported from https://github.com/RitOnchain/opentick (MIT License, Copyright (c) 2026 RitOnchain).
 //! Fixed-point paper-trading engine ($100,000 account, 10x leverage, 4 bps fee, SL/TP, liquidation).
 
-use alloc::vec::Vec;
 use crate::types::{
     clamp_non_negative, AccountSnapshot, CloseReason, ClosedPosition, Fill, Order, OrderKind,
     OrderStatus, Position, Side, INITIAL_EQUITY_MICRO, PRICE_SCALE,
 };
+use alloc::vec::Vec;
 
 /// Taker fee in basis points: 4 = 0.04%, charged on entry and exit.
 pub const DEFAULT_FEE_BPS: i64 = 4;
@@ -170,7 +170,11 @@ impl PaperEngine {
     }
 
     pub fn set_last_price(&mut self, symbol_id: u32, price_micro: i64) {
-        if let Some(slot) = self.last_prices.iter_mut().find(|(sym, _)| *sym == symbol_id) {
+        if let Some(slot) = self
+            .last_prices
+            .iter_mut()
+            .find(|(sym, _)| *sym == symbol_id)
+        {
             slot.1 = price_micro;
         } else {
             self.last_prices.push((symbol_id, price_micro));
@@ -199,6 +203,7 @@ impl PaperEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn place_order(
         &mut self,
         symbol_id: u32,
@@ -238,8 +243,7 @@ impl PaperEngine {
             return Err(EngineError::InvalidPrice);
         }
 
-        let raw_notional =
-            (reference as i128) * (qty_micro as i128) / (PRICE_SCALE as i128);
+        let raw_notional = (reference as i128) * (qty_micro as i128) / (PRICE_SCALE as i128);
         if raw_notional > MAX_NOTIONAL_MICRO {
             return Err(EngineError::InsufficientMargin);
         }
@@ -500,11 +504,7 @@ impl PaperEngine {
                 }
                 OrderKind::StopLimit => {
                     current.triggered
-                        && Self::limit_reached(
-                            current.side,
-                            current.limit_price_micro,
-                            price_micro,
-                        )
+                        && Self::limit_reached(current.side, current.limit_price_micro, price_micro)
                 }
                 OrderKind::Market => false,
             };

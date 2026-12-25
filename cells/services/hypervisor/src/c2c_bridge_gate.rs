@@ -1583,7 +1583,8 @@ impl GuestBridgeGate {
             {
                 if let Some(entry) = slot.take() {
                     if let (Some(binding), Some(host_id)) = (entry.binding, entry.host_stream_id) {
-                        cancel_info = Some((entry.service_id, binding, entry.schema_digest8, host_id));
+                        cancel_info =
+                            Some((entry.service_id, binding, entry.schema_digest8, host_id));
                     }
                 }
             }
@@ -1992,9 +1993,10 @@ impl GuestBridgeRuntime {
                     {
                         match active.submission.kind {
                             SubmissionKind::StreamOpen => {
-                                if let Ok(Some((host_id, rewritten))) =
-                                    virtualize_stream_reply_id(bytes, active.submission.guest_request_id)
-                                {
+                                if let Ok(Some((host_id, rewritten))) = virtualize_stream_reply_id(
+                                    bytes,
+                                    active.submission.guest_request_id,
+                                ) {
                                     if inspect_stream_continues(
                                         active.submission.service_id,
                                         active.submission.export_id,
@@ -2557,7 +2559,8 @@ mod tests {
 
         // 2) Non-builtin stream schema MUST be refused fail-closed before submit (no host stream leak)
         let custom_cfg = "version = 1\nallow = 0x0222:1:0x1122334455667788:stream:4:5000\n";
-        let mut custom_gate = GuestBridgeGate::new(BridgePolicy::parse(custom_cfg.as_bytes()).unwrap());
+        let mut custom_gate =
+            GuestBridgeGate::new(BridgePolicy::parse(custom_cfg.as_bytes()).unwrap());
         let mut sbuf = [0u8; 64];
         let slen = encode_framed_request(
             1,
@@ -2692,7 +2695,10 @@ mod tests {
         let mut port = C2cBridgeDevice::new();
         assert!(!port.has_pending_work());
         port.reset();
-        assert!(port.has_pending_work(), "reset must wake BSP C2C bridge pump");
+        assert!(
+            port.has_pending_work(),
+            "reset must wake BSP C2C bridge pump"
+        );
         assert!(port.take_reset_triggered());
         assert!(!port.has_pending_work());
     }

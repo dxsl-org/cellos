@@ -248,11 +248,19 @@ pub struct AccountSnapshot {
 /// Clamps a signed micro-dollar amount at zero (`result >= 0`).
 #[inline]
 pub const fn clamp_non_negative(x: i64) -> i64 {
-    if x < 0 { 0 } else { x }
+    if x < 0 {
+        0
+    } else {
+        x
+    }
 }
 
 /// ABI-exported symbol for CellProof V4 x86-64 ELF `.text` machine-code equivalence proof.
 #[inline(never)]
 pub extern "C" fn opentick_clamp_non_negative_v4(x: i64) -> i64 {
-    if x < 0 { 0 } else { x }
+    if x < 0 {
+        0
+    } else {
+        x
+    }
 }

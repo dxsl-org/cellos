@@ -2,9 +2,9 @@
 // Ported from https://github.com/RitOnchain/opentick (MIT License, Copyright (c) 2026 RitOnchain).
 //! Eight technical indicators: SMA, EMA, RSI, MACD, Bollinger Bands, ATR, Stochastic, and VWAP.
 
-use alloc::vec::Vec;
 use crate::math::{f64_abs, f64_sqrt};
 use crate::types::Candle;
+use alloc::vec::Vec;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct IndicatorPoint {
@@ -88,7 +88,11 @@ pub fn ema(candles: &[Candle], period: usize) -> Vec<IndicatorPoint> {
 #[inline]
 fn rsi_value(avg_gain: f64, avg_loss: f64) -> f64 {
     if avg_loss == 0.0 {
-        if avg_gain == 0.0 { 50.0 } else { 100.0 }
+        if avg_gain == 0.0 {
+            50.0
+        } else {
+            100.0
+        }
     } else {
         100.0 - (100.0 / (1.0 + avg_gain / avg_loss))
     }
@@ -342,8 +346,7 @@ pub fn vwap(candles: &[Candle], session_secs: u64) -> Vec<IndicatorPoint> {
     let mut cum_vol = 0.0;
     let mut session = 0u64;
     for (i, &c) in candles.iter().enumerate() {
-        if session_secs > 0 {
-            let this_session = c.time / session_secs;
+        if let Some(this_session) = c.time.checked_div(session_secs) {
             if i == 0 || this_session != session {
                 cum_pv = 0.0;
                 cum_vol = 0.0;

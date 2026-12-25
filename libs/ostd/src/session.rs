@@ -484,7 +484,7 @@ pub fn service_call(
         if n > MAX_SERVICE_RECORD_LEN {
             return Err(Status::Malformed);
         }
-        let mut record = Scrub::<MAX_SERVICE_RECORD_LEN>::new();
+        let mut record = ScrubVec::new(MAX_SERVICE_RECORD_LEN);
         RequestHeaderV1 {
             selector,
             total_len: n as u32,
@@ -492,8 +492,8 @@ pub fn service_call(
         }
         .encode(&mut record[..HEADER_LEN])?;
         record[HEADER_LEN..n].copy_from_slice(body);
-        let mut send = Scrub::<{ wire::ipc::IPC_BUF_SIZE }>::new();
-        let mut recv = Scrub::<{ wire::ipc::IPC_BUF_SIZE }>::new();
+        let mut send = ScrubVec::new(wire::ipc::IPC_BUF_SIZE);
+        let mut recv = ScrubVec::new(wire::ipc::IPC_BUF_SIZE);
         let inner =
             if service == abi::syscall::service::INPUT {
                 let req = wire::ipc::InputRequest::SessionV1(&record[..n]);
@@ -708,6 +708,31 @@ impl<const N: usize> core::ops::DerefMut for Scrub<N> {
     }
 }
 impl<const N: usize> Drop for Scrub<N> {
+    fn drop(&mut self) {
+        zeroize(&mut self.0);
+    }
+}
+
+/// Heap-backed buffer wiped (volatile) on drop, keeping large IPC frames off
+/// constrained cell user stacks (e.g. 64 KiB `MEASURED_STACK_PAGES` on x86_64).
+struct ScrubVec(alloc::vec::Vec<u8>);
+impl ScrubVec {
+    fn new(len: usize) -> Self {
+        Self(alloc::vec![0u8; len])
+    }
+}
+impl core::ops::Deref for ScrubVec {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+impl core::ops::DerefMut for ScrubVec {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+impl Drop for ScrubVec {
     fn drop(&mut self) {
         zeroize(&mut self.0);
     }

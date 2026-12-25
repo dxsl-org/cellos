@@ -229,7 +229,10 @@ pub fn format_http_header(status: &str, content_type: &str, content_len: usize) 
 }
 
 pub fn format_error_json(message: &str) -> String {
-    format!("{{\"ok\":false,\"error\":\"{}\"}}", crate::json::escape(message))
+    format!(
+        "{{\"ok\":false,\"error\":\"{}\"}}",
+        crate::json::escape(message)
+    )
 }
 
 pub const SSE_STREAM_HEADER: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\n";

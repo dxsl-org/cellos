@@ -544,8 +544,8 @@ impl Pipeline {
                     // The dynamically opened directory is granted under the caller's
                     // own principal generation (held by every endpoint it owns).
                     let generation = stderr.inspect()?.holder.generation;
-                    let mut send = [0u8; 4096];
-                    let mut recv = [0u8; 4096];
+                    let mut send = alloc::vec![0u8; 4096];
+                    let mut recv = alloc::vec![0u8; 4096];
                     let request = wire::ipc::VfsRequest::OpenRootDir { path };
                     let response = ostd::ipc::service_call_typed_bounded::<
                         _,
@@ -784,8 +784,8 @@ impl Drop for CwdLease {
             return;
         }
         if let Some(dir) = self.dir {
-            let mut send = [0u8; 4096];
-            let mut recv = [0u8; 4096];
+            let mut send = alloc::vec![0u8; 4096];
+            let mut recv = alloc::vec![0u8; 4096];
             let _ = ostd::ipc::service_call_typed_bounded::<_, wire::ipc::VfsResponse<'_>>(
                 self.owner.tid as usize,
                 &wire::ipc::VfsRequest::CloseDir { dir },

@@ -179,7 +179,7 @@ fn cellbox_main() {
                 && argv.first().map(alloc::string::String::as_str) == Some("verify")
             {
                 ostd::syscall::sys_exit(
-                    cmd_verify::run_net_child(&context, &argv[1..]) as u32 as usize,
+                    cmd_verify::run_net_child(&context, &argv[1..]) as u32 as usize
                 );
             }
             match oneshot::classify(context.frontend_grant().is_some(), &argv) {

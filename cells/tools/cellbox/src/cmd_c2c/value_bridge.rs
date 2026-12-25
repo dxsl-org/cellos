@@ -115,7 +115,10 @@ pub fn parse_cli_arguments(
         };
         let mut out = Vec::with_capacity(fields.len());
         for (k, v) in &fields {
-            if out.iter().any(|(existing, _): &(String, C2cDynamicValue)| existing == k) {
+            if out
+                .iter()
+                .any(|(existing, _): &(String, C2cDynamicValue)| existing == k)
+            {
                 return Err(format!("duplicate JSON argument '{k}'"));
             }
             out.push((k.clone(), value_to_dynamic(v)?));

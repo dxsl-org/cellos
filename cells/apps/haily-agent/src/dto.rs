@@ -2,7 +2,7 @@
 
 extern crate alloc;
 
-pub use agent_proto::{VerifyObligationDto, VerifyReportDto};
+pub use agent_proto::VerifyReportDto;
 use alloc::string::String;
 use serde::{Deserialize, Serialize};
 

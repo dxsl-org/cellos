@@ -695,20 +695,18 @@ impl OnewayReaper {
         loop {
             if let Some(outcome) = pending.try_take(&mut scratch) {
                 return match outcome {
-                    CallOutcome::Reply(bytes) => {
-                        match ipc_decode::<C2cWireReply<(), ()>>(bytes) {
-                            Ok(C2cWireReply::Ok(())) => CallOutcome::Reply(()),
-                            Ok(C2cWireReply::ContractRejected(ContractRejectReason::Busy)) => {
-                                CallOutcome::Refused(Refusal::Busy)
-                            }
-                            Ok(C2cWireReply::ContractRejected(_)) => {
-                                CallOutcome::Refused(Refusal::Rejected)
-                            }
-                            Ok(C2cWireReply::AppError(())) | Err(_) => {
-                                CallOutcome::Uncertain(Uncertainty::Malformed)
-                            }
+                    CallOutcome::Reply(bytes) => match ipc_decode::<C2cWireReply<(), ()>>(bytes) {
+                        Ok(C2cWireReply::Ok(())) => CallOutcome::Reply(()),
+                        Ok(C2cWireReply::ContractRejected(ContractRejectReason::Busy)) => {
+                            CallOutcome::Refused(Refusal::Busy)
                         }
-                    }
+                        Ok(C2cWireReply::ContractRejected(_)) => {
+                            CallOutcome::Refused(Refusal::Rejected)
+                        }
+                        Ok(C2cWireReply::AppError(())) | Err(_) => {
+                            CallOutcome::Uncertain(Uncertainty::Malformed)
+                        }
+                    },
                     CallOutcome::Refused(r) => CallOutcome::Refused(r),
                     CallOutcome::Uncertain(u) => CallOutcome::Uncertain(u),
                 };

@@ -305,7 +305,10 @@ pub fn verify_ssh_rpc_output(
     }
     if method.mode == CallMode::Oneway && normalized_code == 0 {
         rows.push(Value::Record(alloc::vec![
-            (String::from("status"), Value::String(String::from("dispatched"))),
+            (
+                String::from("status"),
+                Value::String(String::from("dispatched"))
+            ),
             (String::from("oneway"), Value::Bool(true)),
         ]));
     }

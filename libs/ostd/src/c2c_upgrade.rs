@@ -815,7 +815,10 @@ mod tests {
             Ok(0)
         });
         assert_eq!(probed.len(), 2);
-        assert_ne!(probed[0], probed[1], "round-robin cursor must rotate to next slot");
+        assert_ne!(
+            probed[0], probed[1],
+            "round-robin cursor must rotate to next slot"
+        );
         assert_eq!(table.reap_expired(300), 2);
 
         // Partial writes through `pump_outgoing_turn_with` advance caller cursor without re-sending!

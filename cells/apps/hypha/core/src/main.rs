@@ -252,8 +252,8 @@ fn dispatch_tool(tools: &Tools, call: &ToolCall) -> Result<String, String> {
         ));
     }
     if call.name == "pin_spec" {
-        let stamped = tool_gate::stamp_operator_confirmed(&call.args_json, true)
-            .map_err(String::from)?;
+        let stamped =
+            tool_gate::stamp_operator_confirmed(&call.args_json, true).map_err(String::from)?;
         return invoke(cell_tid, &call.name, &stamped);
     }
     invoke(cell_tid, &call.name, &call.args_json)

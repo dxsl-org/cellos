@@ -6721,7 +6721,7 @@ fn wait_foreground_child(
         }
         let record = completion
             .then(|| {
-                let mut frames = [0u8; 4096];
+                let mut frames = alloc::vec![0u8; 4096];
                 let n = child.read_completion(&mut frames).unwrap_or(0);
                 wire::ssh_completion::last_frame(&frames[..n])
             })
@@ -7780,7 +7780,7 @@ impl ExtRun {
                         // The ssh Cell's lifecycle record: whatever it wrote before it ended
                         // (read before the pipeline operation is closed; a torn trailing
                         // frame is ignored). The newest ssh stage's record is the shell's.
-                        let mut frames = [0u8; 4096];
+                        let mut frames = alloc::vec![0u8; 4096];
                         let n = child.read_completion(&mut frames).unwrap_or(0);
                         let record = wire::ssh_completion::last_frame(&frames[..n]);
                         set_ssh_completion(crate::ssh::settle(

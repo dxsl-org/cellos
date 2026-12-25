@@ -104,13 +104,19 @@ impl HailyClusterCoordinator {
     fn role_supports(role: NodeRole, kind: TaskKind) -> bool {
         match kind {
             TaskKind::CodeAnalysis => {
-                matches!(role, NodeRole::Worker | NodeRole::SandboxExecutor | NodeRole::Coordinator)
+                matches!(
+                    role,
+                    NodeRole::Worker | NodeRole::SandboxExecutor | NodeRole::Coordinator
+                )
             }
             TaskKind::ResearchSynthesis => {
                 matches!(role, NodeRole::Worker | NodeRole::Coordinator)
             }
             TaskKind::ModelInference => {
-                matches!(role, NodeRole::ModelInference | NodeRole::Worker | NodeRole::Coordinator)
+                matches!(
+                    role,
+                    NodeRole::ModelInference | NodeRole::Worker | NodeRole::Coordinator
+                )
             }
             TaskKind::FormalVerify => {
                 matches!(role, NodeRole::SandboxExecutor | NodeRole::Worker)

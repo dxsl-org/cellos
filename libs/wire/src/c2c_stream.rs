@@ -339,15 +339,9 @@ mod tests {
         assert_eq!(chunk1.tail, StreamTail::Continues);
         assert!(peek.is_some());
 
-        let (chunk2, len2) = pack_stream_batch::<Vec<u8>, Vec<u8>, _>(
-            9,
-            2,
-            4,
-            &mut peek,
-            || None,
-            &mut buf,
-        )
-        .expect("second pull delivers deferred AppErr");
+        let (chunk2, len2) =
+            pack_stream_batch::<Vec<u8>, Vec<u8>, _>(9, 2, 4, &mut peek, || None, &mut buf)
+                .expect("second pull delivers deferred AppErr");
         assert!(len2 <= 256);
         assert!(chunk2.items.is_empty());
         assert_eq!(chunk2.tail, StreamTail::AppErr(alloc::vec![0xEEu8; 120]));

@@ -1230,8 +1230,6 @@ impl Scheduler {
     /// if an RT hart came online or the committing hart differs).
     #[cfg(any(target_arch = "riscv64", target_arch = "x86_64"))]
     pub fn pend_preempt_on_hart(&self, target_hart: usize, new_priority: u8) {
-        #[cfg(target_arch = "riscv64")]
-        let hart_id = crate::sched::hart_local::current_hart_id();
         let target_tid = crate::sched::hart_local::ready::current_task_id_for(target_hart);
         let target_priority = if target_tid > 0 {
             self.tasks.get(&target_tid).map(|t| t.priority).unwrap_or(0)
@@ -1246,27 +1244,33 @@ impl Scheduler {
         #[cfg(target_arch = "x86_64")]
         crate::sched::smp::request_preemption(target_hart);
         #[cfg(target_arch = "riscv64")]
-        if target_hart == hart_id {
-            // The interrupt fires after sret restores sstatus.SIE.
-            crate::arch::irq::raise_local_resched();
-        } else {
-            // Cross-hart IPI: SSIP fires on the target hart's next interrupt check.
-            if let Some((mask, base)) = crate::sched::smp::logical_sbi_target(target_hart) {
-                let _ = hal::common::sbi::sbi_send_ipi(mask, base);
+        {
+            let hart_id = crate::sched::hart_local::current_hart_id();
+            if target_hart == hart_id {
+                // The interrupt fires after sret restores sstatus.SIE.
+                crate::arch::irq::raise_local_resched();
+            } else {
+                // Cross-hart IPI: SSIP fires on the target hart's next interrupt check.
+                if let Some((mask, base)) = crate::sched::smp::logical_sbi_target(target_hart) {
+                    let _ = hal::common::sbi::sbi_send_ipi(mask, base);
+                }
             }
         }
     }
+}
 
-    #[cfg(not(any(target_arch = "riscv64", target_arch = "x86_64")))]
+#[cfg(not(any(target_arch = "riscv64", target_arch = "x86_64")))]
+impl Scheduler {
     pub fn pend_preempt_if_needed(&self, _wake: Wake) {
         // These targets keep timer-driven selection.
     }
 
-    #[cfg(not(any(target_arch = "riscv64", target_arch = "x86_64")))]
     pub fn pend_preempt_on_hart(&self, _target_hart: usize, _new_priority: u8) {
         // These targets keep timer-driven selection.
     }
+}
 
+impl Scheduler {
     /// Allocate a stack pair and register a task around it.
     ///
     /// Prefer [`Self::spawn_with_stacks`] from the cell-spawn path, which already
@@ -3207,144 +3211,152 @@ impl Scheduler {
 #[cfg(test)]
 mod retirement_tests {
     use super::*;
-    #[cfg(not(target_arch = "riscv64"))]
-    #[test]
-    fn blocked_task_requeued_from_boot_is_selectable() {
-        let _guard = crate::TEST_STATE_LOCK.lock();
-        const TID: usize = 60_004;
-        const CELL_RAW: u64 = 61;
-        let hart = crate::sched::hart_local::current_hart_id();
-        let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
-        let old_cell = crate::sched::hart_local::current_cell_id();
-        let old_generation = crate::sched::hart_local::current_cell_generation();
-        let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
-        let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
-        let mut scheduler = Scheduler::new();
-        let mut blocked = Box::new(Task::new(
-            TID,
-            CellId(CELL_RAW),
-            "blocked-boot",
-            alloc::vec![],
-        ));
-        blocked.state = TaskState::Blocked {
-            wait: WaitKind::Join { target: 0 },
-            deadline: None,
-        };
-        scheduler.tasks.insert(TID, blocked);
-
-        crate::sched::hart_local::ready::set_current_task_id(hart, TID);
-        crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
-        let (_, boot) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("blocked task must switch to boot");
-        assert!(boot.is_null());
-        if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
-            assert_eq!(
-                crate::sched::hart_local::ready::current_task_id_for(hart),
-                TID
-            );
-            assert!(crate::sched::hart_local::ready::owned_by_another_hart(
-                1 - hart,
-                TID
-            ));
-            crate::task::vi_context_switch_complete();
-        }
-        assert_eq!(
-            crate::sched::hart_local::ready::current_task_id_for(hart),
-            0,
-            "completed task→boot must release the blocked task identity"
-        );
-        assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
-
-        scheduler.tasks.get_mut(&TID).expect("blocked task").state = TaskState::Ready;
-        crate::sched::hart_local::ready::push_on_hart(hart, TID, abi::TaskPriority::Normal as u8);
-        let (curr, next) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("woken task must be selectable from boot");
-        assert!(curr.is_null());
-        assert!(!next.is_null());
-
-        crate::sched::hart_local::ready::remove_from_all(TID);
-        crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
-        crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
-        crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
-        crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
-        crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
-    }
 
     #[cfg(not(target_arch = "riscv64"))]
-    #[test]
-    fn faulted_task_to_boot_allows_successor_selection() {
-        let _guard = crate::TEST_STATE_LOCK.lock();
-        const FAULTED_TID: usize = 60_005;
-        const SUCCESSOR_TID: usize = 60_006;
-        const CELL_RAW: u64 = 60;
-        let hart = crate::sched::hart_local::current_hart_id();
-        let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
-        let old_cell = crate::sched::hart_local::current_cell_id();
-        let old_generation = crate::sched::hart_local::current_cell_generation();
-        let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
-        let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
-        let mut scheduler = Scheduler::new();
-        let mut faulted = Box::new(Task::new(
-            FAULTED_TID,
-            CellId(CELL_RAW),
-            "faulted-boot",
-            alloc::vec![],
-        ));
-        faulted.state = TaskState::Terminated;
-        scheduler.zombies.push(faulted);
-        scheduler.tasks.insert(
-            SUCCESSOR_TID,
-            Box::new(Task::new(
-                SUCCESSOR_TID,
+    mod non_rv64_boot_retirement {
+        use super::*;
+
+        #[test]
+        fn blocked_task_requeued_from_boot_is_selectable() {
+            let _guard = crate::TEST_STATE_LOCK.lock();
+            const TID: usize = 60_004;
+            const CELL_RAW: u64 = 61;
+            let hart = crate::sched::hart_local::current_hart_id();
+            let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
+            let old_cell = crate::sched::hart_local::current_cell_id();
+            let old_generation = crate::sched::hart_local::current_cell_generation();
+            let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
+            let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
+            let mut scheduler = Scheduler::new();
+            let mut blocked = Box::new(Task::new(
+                TID,
                 CellId(CELL_RAW),
-                "boot-successor",
+                "blocked-boot",
                 alloc::vec![],
-            )),
-        );
+            ));
+            blocked.state = TaskState::Blocked {
+                wait: WaitKind::Join { target: 0 },
+                deadline: None,
+            };
+            scheduler.tasks.insert(TID, blocked);
 
-        crate::sched::hart_local::ready::set_current_task_id(hart, FAULTED_TID);
-        crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
-        let (_, boot) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("faulted task must switch to boot");
-        assert!(boot.is_null());
-        if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
+            crate::sched::hart_local::ready::set_current_task_id(hart, TID);
+            crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
+            let (_, boot) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("blocked task must switch to boot");
+            assert!(boot.is_null());
+            if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
+                assert_eq!(
+                    crate::sched::hart_local::ready::current_task_id_for(hart),
+                    TID
+                );
+                assert!(crate::sched::hart_local::ready::owned_by_another_hart(
+                    1 - hart,
+                    TID
+                ));
+                crate::task::vi_context_switch_complete();
+            }
             assert_eq!(
                 crate::sched::hart_local::ready::current_task_id_for(hart),
-                FAULTED_TID
+                0,
+                "completed task→boot must release the blocked task identity"
             );
-            assert!(crate::sched::hart_local::ready::owned_by_another_hart(
-                1 - hart,
-                FAULTED_TID
-            ));
-            crate::task::vi_context_switch_complete();
+            assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
+
+            scheduler.tasks.get_mut(&TID).expect("blocked task").state = TaskState::Ready;
+            crate::sched::hart_local::ready::push_on_hart(
+                hart,
+                TID,
+                abi::TaskPriority::Normal as u8,
+            );
+            let (curr, next) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("woken task must be selectable from boot");
+            assert!(curr.is_null());
+            assert!(!next.is_null());
+
+            crate::sched::hart_local::ready::remove_from_all(TID);
+            crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
+            crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
+            crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
+            crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
+            crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
         }
-        assert_eq!(
-            crate::sched::hart_local::ready::current_task_id_for(hart),
-            0,
-            "completed task→boot must release the faulted task identity"
-        );
-        assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
 
-        crate::sched::hart_local::ready::push_on_hart(
-            hart,
-            SUCCESSOR_TID,
-            abi::TaskPriority::Normal as u8,
-        );
-        let (curr, next) = scheduler
-            .pick_next_local(hart, 0)
-            .expect("successor must be selectable from boot");
-        assert!(curr.is_null());
-        assert!(!next.is_null());
+        #[test]
+        fn faulted_task_to_boot_allows_successor_selection() {
+            let _guard = crate::TEST_STATE_LOCK.lock();
+            const FAULTED_TID: usize = 60_005;
+            const SUCCESSOR_TID: usize = 60_006;
+            const CELL_RAW: u64 = 60;
+            let hart = crate::sched::hart_local::current_hart_id();
+            let old_tid = crate::sched::hart_local::ready::current_task_id_for(hart);
+            let old_cell = crate::sched::hart_local::current_cell_id();
+            let old_generation = crate::sched::hart_local::current_cell_generation();
+            let old_executing = crate::sched::hart_local::ready::executing_task_id_for(hart);
+            let old_selected = crate::sched::hart_local::ready::selected_task_id_for(hart);
+            let mut scheduler = Scheduler::new();
+            let mut faulted = Box::new(Task::new(
+                FAULTED_TID,
+                CellId(CELL_RAW),
+                "faulted-boot",
+                alloc::vec![],
+            ));
+            faulted.state = TaskState::Terminated;
+            scheduler.zombies.push(faulted);
+            scheduler.tasks.insert(
+                SUCCESSOR_TID,
+                Box::new(Task::new(
+                    SUCCESSOR_TID,
+                    CellId(CELL_RAW),
+                    "boot-successor",
+                    alloc::vec![],
+                )),
+            );
 
-        crate::sched::hart_local::ready::remove_from_all(SUCCESSOR_TID);
-        crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
-        crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
-        crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
-        crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
-        crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
+            crate::sched::hart_local::ready::set_current_task_id(hart, FAULTED_TID);
+            crate::sched::hart_local::set_current_cell_context(CELL_RAW as usize, 1);
+            let (_, boot) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("faulted task must switch to boot");
+            assert!(boot.is_null());
+            if crate::sched::hart_local::ready::HAS_INCOMING_SWITCH_COMPLETION_HOOK {
+                assert_eq!(
+                    crate::sched::hart_local::ready::current_task_id_for(hart),
+                    FAULTED_TID
+                );
+                assert!(crate::sched::hart_local::ready::owned_by_another_hart(
+                    1 - hart,
+                    FAULTED_TID
+                ));
+                crate::task::vi_context_switch_complete();
+            }
+            assert_eq!(
+                crate::sched::hart_local::ready::current_task_id_for(hart),
+                0,
+                "completed task→boot must release the faulted task identity"
+            );
+            assert_eq!(crate::sched::hart_local::current_cell_id(), 0);
+
+            crate::sched::hart_local::ready::push_on_hart(
+                hart,
+                SUCCESSOR_TID,
+                abi::TaskPriority::Normal as u8,
+            );
+            let (curr, next) = scheduler
+                .pick_next_local(hart, 0)
+                .expect("successor must be selectable from boot");
+            assert!(curr.is_null());
+            assert!(!next.is_null());
+
+            crate::sched::hart_local::ready::remove_from_all(SUCCESSOR_TID);
+            crate::sched::hart_local::ready::set_current_task_id(hart, old_tid);
+            crate::sched::hart_local::ready::set_executing_task_id(hart, old_executing);
+            crate::sched::hart_local::ready::set_selected_task_id(hart, old_selected);
+            crate::sched::hart_local::ready::complete_outgoing_context_save(hart);
+            crate::sched::hart_local::set_current_cell_context(old_cell, old_generation);
+        }
     }
 
     #[test]

@@ -2,14 +2,12 @@
 // Ported from https://github.com/RitOnchain/opentick (MIT License, Copyright (c) 2026 RitOnchain).
 //! Zero-dependency `#![no_std]` JSON encoders matching upstream OpenTick's exact wire schema.
 
-use alloc::{format, string::String};
-use core::fmt::Write;
 use crate::dom::OrderBook;
 use crate::geometry::AlertLine;
 use crate::indicators::IndicatorPoint;
-use crate::types::{
-    AccountSnapshot, Candle, ClosedPosition, Fill, Instrument, Order, Position,
-};
+use crate::types::{AccountSnapshot, Candle, ClosedPosition, Fill, Instrument, Order, Position};
+use alloc::{format, string::String};
+use core::fmt::Write;
 
 #[inline]
 pub fn micro(v: i64) -> f64 {
@@ -18,7 +16,11 @@ pub fn micro(v: i64) -> f64 {
 
 #[inline]
 pub fn safe(v: f64) -> f64 {
-    if v.is_finite() { v } else { 0.0 }
+    if v.is_finite() {
+        v
+    } else {
+        0.0
+    }
 }
 
 #[inline]

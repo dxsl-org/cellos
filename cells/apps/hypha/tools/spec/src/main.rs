@@ -85,15 +85,14 @@ fn dispatch(name: &str, args_json: &str) -> AgentToolResponse {
     };
     let digest = ostd::session::sha256(content.as_bytes());
 
-    let (clean_path, lock_line) =
-        match authorize_and_format_lock(&raw_path, &digest, confirmed) {
-            Ok(ok) => ok,
-            Err(why) => {
-                return AgentToolResponse::Err {
-                    message: format!("pin_spec refused: {why:?}"),
-                }
+    let (clean_path, lock_line) = match authorize_and_format_lock(&raw_path, &digest, confirmed) {
+        Ok(ok) => ok,
+        Err(why) => {
+            return AgentToolResponse::Err {
+                message: format!("pin_spec refused: {why:?}"),
             }
-        };
+        }
+    };
 
     let mut vfs = VfsClient::new();
     if let Err(e) = vfs.write_file(clean_path, content.as_bytes()) {

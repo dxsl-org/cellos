@@ -117,7 +117,13 @@ impl<S> BoundedStreamTable<S> {
         lease_ticks: u64,
         state: S,
     ) -> Result<u64, StreamError> {
-        self.open_for(CallPrincipal::from(caller), export_id, now_ticks, lease_ticks, state)
+        self.open_for(
+            CallPrincipal::from(caller),
+            export_id,
+            now_ticks,
+            lease_ticks,
+            state,
+        )
     }
 
     /// Open a new stream bound to a verified [`CallPrincipal`] (segregating native
@@ -167,7 +173,12 @@ impl<S> BoundedStreamTable<S> {
         now_ticks: u64,
         lease_ticks: u64,
     ) -> Result<(u16, &mut u32, &mut S), StreamError> {
-        self.authorize_pull_for(CallPrincipal::from(caller), stream_id, now_ticks, lease_ticks)
+        self.authorize_pull_for(
+            CallPrincipal::from(caller),
+            stream_id,
+            now_ticks,
+            lease_ticks,
+        )
     }
 
     /// Authorize a `StreamPull` against a verified [`CallPrincipal`] + `stream_id`,
@@ -275,8 +286,11 @@ impl<M: C2cMethodSpec> C2cStreamReader<M> {
             request,
             initial_credit,
             default_cancel_hook,
-            |framed, recv_buf| match endpoint.call_raw_bytes_bounded(framed, recv_buf, timeout_ticks)
-            {
+            |framed, recv_buf| match endpoint.call_raw_bytes_bounded(
+                framed,
+                recv_buf,
+                timeout_ticks,
+            ) {
                 CallOutcome::Reply(slice) => CallOutcome::Reply(slice.len()),
                 CallOutcome::Refused(r) => CallOutcome::Refused(r),
                 CallOutcome::Uncertain(u) => CallOutcome::Uncertain(u),

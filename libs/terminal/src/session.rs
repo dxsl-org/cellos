@@ -1101,8 +1101,8 @@ impl TerminalSession {
                 Ok(pair) => pair,
                 Err(status) => {
                     if let Some((r, w)) = completion {
-                        let _ = r.close();
                         let _ = w.close();
+                        let _ = r.close();
                     }
                     return Err(status);
                 }
@@ -1110,11 +1110,11 @@ impl TerminalSession {
             let err_pair = match Operation::from_ref(self.operation).create_stream(4096) {
                 Ok(pair) => pair,
                 Err(status) => {
-                    let _ = out_pair.0.close();
                     let _ = out_pair.1.close();
+                    let _ = out_pair.0.close();
                     if let Some((r, w)) = completion {
-                        let _ = r.close();
                         let _ = w.close();
+                        let _ = r.close();
                     }
                     return Err(status);
                 }
@@ -1123,18 +1123,21 @@ impl TerminalSession {
         } else {
             None
         };
+        // Close writers before readers: closing the last reader of a stream
+        // created under `self.operation` while a writer is still open triggers
+        // broken-pipe cancellation of the shell's own session operation.
         let release =
             |completion: Option<(Endpoint, Endpoint)>,
              isolated: Option<((Endpoint, Endpoint), (Endpoint, Endpoint))>| {
                 if let Some((reader, writer)) = completion {
-                    let _ = reader.close();
                     let _ = writer.close();
+                    let _ = reader.close();
                 }
                 if let Some(((or, ow), (er, ew))) = isolated {
-                    let _ = or.close();
                     let _ = ow.close();
-                    let _ = er.close();
+                    let _ = or.close();
                     let _ = ew.close();
+                    let _ = er.close();
                 }
             };
         let operation = match Operation::create(Some(self.operation)) {
@@ -1221,8 +1224,8 @@ impl TerminalSession {
                 Some(s) => s,
                 None => {
                     let path = core::str::from_utf8(cwd).map_err(|_| Status::UnsupportedInput)?;
-                    let mut send = [0u8; 4096];
-                    let mut recv = [0u8; 4096];
+                    let mut send = alloc::vec![0u8; 4096];
+                    let mut recv = alloc::vec![0u8; 4096];
                     let req = wire::ipc::VfsRequest::OpenRootDir { path };
                     let response = ostd::ipc::service_call_typed_bounded::<
                         _,

@@ -63,21 +63,9 @@ pub enum MappingKind {
 }
 
 const ANON_CHUNK_PAGES: usize = 512;
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+#[allow(dead_code)]
 const ANON_CHUNK_BYTES: usize = ANON_CHUNK_PAGES * PAGE_SIZE;
 type AnonChunk = Box<[Option<OwnedFrame>; ANON_CHUNK_PAGES]>;
-
-#[cfg(target_arch = "x86_64")]
-fn new_anon_chunk() -> Result<AnonChunk, AddressSpaceError> {
-    let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
-    let mut vec = Vec::new();
-    vec.try_reserve_exact(ANON_CHUNK_PAGES)
-        .map_err(|_| AddressSpaceError::OutOfMemory)?;
-    vec.resize_with(ANON_CHUNK_PAGES, || None);
-    vec.into_boxed_slice()
-        .try_into()
-        .map_err(|_| AddressSpaceError::OutOfMemory)
-}
 
 fn anon_prot_flags(prot: AnonProt) -> Flags {
     let rw = match prot {
@@ -522,7 +510,7 @@ pub struct AddressSpace {
     /// Intermediate Sv39 page-table frames, separate from user mappings.
     table_frames: Spinlock<Vec<OwnedFrame>>,
     /// Serializes concurrent `AnonMemory` operations on this private root.
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+    #[allow(dead_code)]
     anon_op_lock: Spinlock<()>,
     /// Extent-indexed anonymous VA table for `[ANON_WINDOW_START, ANON_WINDOW_END)`.
     anon: Spinlock<AnonWindow>,
@@ -596,18 +584,21 @@ impl AddressSpace {
         if (ANON_WINDOW_START..ANON_WINDOW_END).contains(&virtual_address) {
             let prot = {
                 let anon = self.anon.lock();
-                anon.lookup_page(virtual_address)?
+                anon.lookup_page(virtual_address)
             };
-            if !prot.readable() {
-                return None;
+            if let Some(prot) = prot {
+                if !prot.readable() {
+                    return None;
+                }
+                // SAFETY: caller holds a CopyReader pinning this root and its tables live.
+                let leaf = unsafe {
+                    crate::hal::paging::leaf(self.root.physical_address(), virtual_address)
+                }?;
+                if !leaf.valid || !leaf.user || !leaf.read || (prot.writable() && !leaf.write) {
+                    return None;
+                }
+                return Some((anon_prot_flags(prot), leaf.pa));
             }
-            // SAFETY: caller holds a CopyReader pinning this root and its tables live.
-            let leaf =
-                unsafe { crate::hal::paging::leaf(self.root.physical_address(), virtual_address) }?;
-            if !leaf.valid || !leaf.user || !leaf.read || (prot.writable() && !leaf.write) {
-                return None;
-            }
-            return Some((anon_prot_flags(prot), leaf.pa));
         }
         let ledger = self.ledger.lock();
         let idx = ledger
@@ -1272,15 +1263,27 @@ impl AddressSpace {
         self.state
             .store(AddressSpaceState::Dying as u8, Ordering::Release);
     }
+}
 
-    #[cfg(target_arch = "x86_64")]
+#[cfg(target_arch = "x86_64")]
+impl AddressSpace {
+    fn new_anon_chunk() -> Result<AnonChunk, AddressSpaceError> {
+        let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+        let mut vec = Vec::new();
+        vec.try_reserve_exact(ANON_CHUNK_PAGES)
+            .map_err(|_| AddressSpaceError::OutOfMemory)?;
+        vec.resize_with(ANON_CHUNK_PAGES, || None);
+        vec.into_boxed_slice()
+            .try_into()
+            .map_err(|_| AddressSpaceError::OutOfMemory)
+    }
+
     fn refresh_anon_pending(&self) {
         if !crate::memory::deferred_release::tag_invalidation_unconfirmed(self.asid()) {
             self.anon.lock().clear_pending_invalidation();
         }
     }
 
-    #[cfg(target_arch = "x86_64")]
     fn anon_map_page_in_root(
         charge: Charge,
         root: PhysAddr,
@@ -1318,7 +1321,6 @@ impl AddressSpace {
         Ok(())
     }
 
-    #[cfg(target_arch = "x86_64")]
     fn drop_empty_anon_chunks(
         anon_chunks: &mut BTreeMap<usize, AnonChunk>,
         start: usize,
@@ -1342,7 +1344,6 @@ impl AddressSpace {
     }
 
     /// `AnonMemory` op `ANON_MAP` for x86_64 Tier-2 private roots.
-    #[cfg(target_arch = "x86_64")]
     pub(crate) fn anon_map(
         &self,
         addr: usize,
@@ -1475,11 +1476,13 @@ impl AddressSpace {
             let last_chunk = (end - 1) & !(ANON_CHUNK_BYTES - 1);
             let mut chunk_base = first_chunk;
             loop {
-                if !chunks.contains_key(&chunk_base) {
-                    let Ok(chunk) = new_anon_chunk() else {
+                if let alloc::collections::btree_map::Entry::Vacant(entry) =
+                    chunks.entry(chunk_base)
+                {
+                    let Ok(chunk) = Self::new_anon_chunk() else {
                         return ERR_OUT_OF_MEMORY;
                     };
-                    chunks.insert(chunk_base, chunk);
+                    entry.insert(chunk);
                 }
                 if chunk_base == last_chunk {
                     break;
@@ -1602,7 +1605,6 @@ impl AddressSpace {
     }
 
     /// `AnonMemory` op `ANON_UNMAP` for x86_64 Tier-2 private roots.
-    #[cfg(target_arch = "x86_64")]
     pub(crate) fn anon_unmap(&self, addr: usize, len: usize) -> usize {
         use abi::anon_memory::*;
         if !self.is_live() || crate::memory::cell_quota::anon_limit_of(self.charge) == 0 {
@@ -1689,7 +1691,6 @@ impl AddressSpace {
     }
 
     /// `AnonMemory` op `ANON_PROTECT` for x86_64 Tier-2 private roots.
-    #[cfg(target_arch = "x86_64")]
     pub(crate) fn anon_protect(&self, addr: usize, len: usize, read: bool, write: bool) -> usize {
         use abi::anon_memory::*;
         if !self.is_live() || crate::memory::cell_quota::anon_limit_of(self.charge) == 0 {
@@ -1791,11 +1792,13 @@ impl AddressSpace {
             let last_chunk = (end - 1) & !(ANON_CHUNK_BYTES - 1);
             let mut chunk_base = first_chunk;
             loop {
-                if !chunks.contains_key(&chunk_base) {
-                    let Ok(chunk) = new_anon_chunk() else {
+                if let alloc::collections::btree_map::Entry::Vacant(entry) =
+                    chunks.entry(chunk_base)
+                {
+                    let Ok(chunk) = Self::new_anon_chunk() else {
                         return ERR_OUT_OF_MEMORY;
                     };
-                    chunks.insert(chunk_base, chunk);
+                    entry.insert(chunk);
                 }
                 if chunk_base == last_chunk {
                     break;
@@ -2186,52 +2189,54 @@ fn release_private_tag(lease: TagLease, domain: u64) -> Result<(), TagLease> {
     feature = "test-hooks",
     any(target_arch = "aarch64", target_arch = "riscv64")
 ))]
-pub(crate) struct FixtureAsidLease {
-    lease: Option<TagLease>,
-    domain: u64,
-}
+mod fixture_asid_lease {
+    use super::*;
 
-#[cfg(all(
-    feature = "test-hooks",
-    any(target_arch = "aarch64", target_arch = "riscv64")
-))]
-impl FixtureAsidLease {
-    /// A tag for fixture root `domain`; `None` when the pool is exhausted.
-    pub(crate) fn acquire(domain: u64) -> Option<Self> {
-        Some(Self {
-            lease: Some(PRIVATE_ASIDS.acquire(Charge::KERNEL).ok()?),
-            domain,
-        })
+    pub(crate) struct FixtureAsidLease {
+        lease: Option<TagLease>,
+        domain: u64,
     }
 
-    pub(crate) fn value(&self) -> usize {
-        self.lease
-            .as_ref()
-            .map_or(0, |lease| lease.value() as usize)
-    }
-}
+    impl FixtureAsidLease {
+        /// A tag for fixture root `domain`; `None` when the pool is exhausted.
+        pub(crate) fn acquire(domain: u64) -> Option<Self> {
+            Some(Self {
+                lease: Some(PRIVATE_ASIDS.acquire(Charge::KERNEL).ok()?),
+                domain,
+            })
+        }
 
-#[cfg(all(
-    feature = "test-hooks",
-    any(target_arch = "aarch64", target_arch = "riscv64")
-))]
-impl Drop for FixtureAsidLease {
-    fn drop(&mut self) {
-        let Some(lease) = self.lease.take() else {
-            return;
-        };
-        if let Err(lease) = release_private_tag(lease, self.domain) {
-            // The tag stays reserved, so it cannot alias a new root. A
-            // standalone lease has no frames: the entry carries only the lease.
-            crate::memory::deferred_release::defer_frames_and_tag(
-                lease,
-                self.domain,
-                Vec::new(),
-                "asid lease release invalidation unacknowledged",
-            );
+        pub(crate) fn value(&self) -> usize {
+            self.lease
+                .as_ref()
+                .map_or(0, |lease| lease.value() as usize)
+        }
+    }
+
+    impl Drop for FixtureAsidLease {
+        fn drop(&mut self) {
+            let Some(lease) = self.lease.take() else {
+                return;
+            };
+            if let Err(lease) = release_private_tag(lease, self.domain) {
+                // The tag stays reserved, so it cannot alias a new root. A
+                // standalone lease has no frames: the entry carries only the lease.
+                crate::memory::deferred_release::defer_frames_and_tag(
+                    lease,
+                    self.domain,
+                    Vec::new(),
+                    "asid lease release invalidation unacknowledged",
+                );
+            }
         }
     }
 }
+
+#[cfg(all(
+    feature = "test-hooks",
+    any(target_arch = "aarch64", target_arch = "riscv64")
+))]
+pub(crate) use fixture_asid_lease::FixtureAsidLease;
 
 fn validate_user_mapping(virtual_address: VAddr, flags: Flags) -> Result<(), AddressSpaceError> {
     if virtual_address >= USER_LIMIT || !virtual_address.is_multiple_of(PAGE_SIZE) {

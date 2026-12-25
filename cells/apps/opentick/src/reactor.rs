@@ -74,7 +74,12 @@ impl Outbound {
     }
 
     fn json(body: String, head_only: bool) -> Self {
-        Self::http("200 OK", "application/json", Payload::Owned(body.into_bytes()), head_only)
+        Self::http(
+            "200 OK",
+            "application/json",
+            Payload::Owned(body.into_bytes()),
+            head_only,
+        )
     }
 
     fn error(status: &str, message: &str, head_only: bool) -> Self {
@@ -176,7 +181,10 @@ impl Connection {
             return;
         }
         self.request = Vec::new();
-        self.outbound = Some(Outbound::sse_frame(SSE_STREAM_HEADER.as_bytes(), first_frame));
+        self.outbound = Some(Outbound::sse_frame(
+            SSE_STREAM_HEADER.as_bytes(),
+            first_frame,
+        ));
         self.phase = Phase::Streaming {
             last_seq: initial_last_seq,
         };
@@ -688,7 +696,12 @@ impl Reactor {
         }
     }
 
-    fn dispatch_http(&mut self, conn: &mut Connection, req: &opentick_core::http::HttpRequest, now_ticks: u64) {
+    fn dispatch_http(
+        &mut self,
+        conn: &mut Connection,
+        req: &opentick_core::http::HttpRequest,
+        now_ticks: u64,
+    ) {
         let now_ms = wall_ms();
         match self.state.dispatch_http(req, &self.cfg, now_ms) {
             HttpAction::ServeHtml { head_only } => {

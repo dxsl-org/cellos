@@ -2,7 +2,7 @@
 //! Extent-indexed anonymous virtual-memory window for Tier-2 private roots
 //! (`AnonMemory = 440`, CP1 D-M13/D-M14).
 
-#![cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+#![allow(dead_code)]
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;

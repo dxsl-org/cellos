@@ -33,7 +33,10 @@ impl ToolRouter {
 
     /// Check if this tool performs mutating side effects requiring approval.
     pub fn requires_approval(tool_name: &str) -> bool {
-        matches!(tool_name, "write_file" | "spawn_cell" | "kill_cell" | "pin_spec")
+        matches!(
+            tool_name,
+            "write_file" | "spawn_cell" | "kill_cell" | "pin_spec"
+        )
     }
 
     /// Execute a tool invocation as one exact request/reply operation with the target tool cell.

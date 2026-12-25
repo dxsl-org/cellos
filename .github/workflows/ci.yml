@@ -2743,6 +2743,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           submodules: false
 
       # A self-hosted runner reuses one workspace, where another job's recursive

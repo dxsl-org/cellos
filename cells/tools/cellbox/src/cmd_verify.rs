@@ -329,7 +329,13 @@ fn j_parse_residual_obj(s: &str, i: &mut usize) -> Result<DecodedResidual, &'sta
             return Err("malformed residual object");
         }
     }
-    if id.is_empty() || file.is_empty() || reason.is_empty() || approver.is_empty() || line_start == 0 || line_end < line_start {
+    if id.is_empty()
+        || file.is_empty()
+        || reason.is_empty()
+        || approver.is_empty()
+        || line_start == 0
+        || line_end < line_start
+    {
         return Err("invalid residual_assumptions entry");
     }
     Ok(DecodedResidual {
@@ -385,12 +391,14 @@ pub fn decode_proof_json(raw: &[u8]) -> Result<DecodedProofReceipt, &'static str
                 assurance = Some(parse_assurance(&lvl_s).ok_or("unknown assurance_level")?);
             }
             "proved_count" => {
-                proved_count =
-                    Some(u16::try_from(j_parse_u64(s, &mut i)?).map_err(|_| "proved_count overflow")?);
+                proved_count = Some(
+                    u16::try_from(j_parse_u64(s, &mut i)?).map_err(|_| "proved_count overflow")?,
+                );
             }
             "total_count" => {
-                total_count =
-                    Some(u16::try_from(j_parse_u64(s, &mut i)?).map_err(|_| "total_count overflow")?);
+                total_count = Some(
+                    u16::try_from(j_parse_u64(s, &mut i)?).map_err(|_| "total_count overflow")?,
+                );
             }
             "anticheat_passed" => anticheat_passed = Some(j_parse_bool(s, &mut i)?),
             "vacuity_passed" => vacuity_passed = Some(j_parse_bool(s, &mut i)?),
@@ -464,7 +472,9 @@ pub fn decode_proof_json(raw: &[u8]) -> Result<DecodedProofReceipt, &'static str
                 || proved_count == 0
                 || proved_count >= total_count
             {
-                return Err("PartialVerified receipt must carry residuals and proved < total (<100%)");
+                return Err(
+                    "PartialVerified receipt must carry residuals and proved < total (<100%)",
+                );
             }
         }
         AssuranceLevelWire::V0 => {}
@@ -502,8 +512,10 @@ pub fn extract_elf_proof_note(elf: &[u8]) -> Result<Option<[u8; PROOF_NOTE_LEN]>
         return Err("malformed ELF64 section header table");
     }
     let str_hdr = shoff + shstrndx * shentsize;
-    let str_off = u64::from_le_bytes(elf[str_hdr + 0x18..str_hdr + 0x20].try_into().unwrap()) as usize;
-    let str_sz = u64::from_le_bytes(elf[str_hdr + 0x20..str_hdr + 0x28].try_into().unwrap()) as usize;
+    let str_off =
+        u64::from_le_bytes(elf[str_hdr + 0x18..str_hdr + 0x20].try_into().unwrap()) as usize;
+    let str_sz =
+        u64::from_le_bytes(elf[str_hdr + 0x20..str_hdr + 0x28].try_into().unwrap()) as usize;
     if str_off.saturating_add(str_sz) > elf.len() {
         return Err("malformed ELF64 .shstrtab bounds");
     }
@@ -784,7 +796,9 @@ pub fn format_reply_output(reply: &VerifyJobReply, as_json: bool) -> String {
         s.push_str(&format!("COUNTEREXAMPLE: {}\n", reply.counterexample));
     }
     if !reply.obligations.is_empty() {
-        s.push_str("FUNCTION                  KIND          STATUS          SOLVER            MS\n");
+        s.push_str(
+            "FUNCTION                  KIND          STATUS          SOLVER            MS\n",
+        );
         for ob in &reply.obligations {
             s.push_str(&format!(
                 "{:<25} {:<13} {:<15} {:<17} {}\n",
@@ -804,7 +818,10 @@ fn cmd_init(args: &[String]) -> i32 {
         return fail(USAGE, USAGE_CODE);
     }
     let Some(lang) = parse_lang(&args[0]) else {
-        return fail(&format!("verify init: unsupported language '{}'", args[0]), USAGE_CODE);
+        return fail(
+            &format!("verify init: unsupported language '{}'", args[0]),
+            USAGE_CODE,
+        );
     };
     let dir = args.get(1).map(String::as_str).unwrap_or(".");
     let spec_path = format!("{dir}/spec.toml");
@@ -882,7 +899,10 @@ fn cmd_lock_spec(args: &[String]) -> i32 {
     let target_lock = lock_out.unwrap_or(&default_lock);
     let line = format!("{digest}  {spec}\n");
     if !vfs_write_chunked(target_lock, line.as_bytes(), false) {
-        return fail(&format!("verify lock-spec: failed to write {target_lock}"), 1);
+        return fail(
+            &format!("verify lock-spec: failed to write {target_lock}"),
+            1,
+        );
     }
     out(line.as_bytes());
     0
@@ -914,7 +934,10 @@ fn cmd_scan(args: &[String]) -> i32 {
     let mut all_findings = Vec::new();
     for f in files {
         let Some(lang) = explicit_lang.or_else(|| infer_lang(f)) else {
-            return fail(&format!("verify scan: cannot infer language for '{f}'; pass --lang"), USAGE_CODE);
+            return fail(
+                &format!("verify scan: cannot infer language for '{f}'; pass --lang"),
+                USAGE_CODE,
+            );
         };
         let bytes = match read_operand("verify", f) {
             Ok(b) => b,
@@ -949,7 +972,11 @@ fn cmd_scan(args: &[String]) -> i32 {
             ));
         }
     }
-    if passed { 0 } else { 1 }
+    if passed {
+        0
+    } else {
+        1
+    }
 }
 
 /// Build a validated `CPW1` `VerifyJobRequest` frame from raw entry/spec/lock/extra bytes.
@@ -968,8 +995,7 @@ pub fn build_job_request_frame(
     allow_partial: bool,
     extras: &[(&str, &[u8])],
 ) -> Result<Vec<u8>, (String, i32)> {
-    let is_elf_v4 =
-        tier == VerifyTargetTier::V4BinaryX86 || entry_bytes.starts_with(b"\x7fELF");
+    let is_elf_v4 = tier == VerifyTargetTier::V4BinaryX86 || entry_bytes.starts_with(b"\x7fELF");
     let language = match lang_opt.or_else(|| infer_lang(entry_f)) {
         Some(l) => l,
         None if is_elf_v4 => VerifyLanguage::Rust,
@@ -1270,7 +1296,12 @@ fn cmd_inspect_reply(args: &[String]) -> i32 {
     };
     let reply = match VerifyJobReply::decode(payload) {
         Ok(r) => r,
-        Err(e) => return fail(&format!("verify inspect-reply: invalid CPW1 reply: {e:?}"), 1),
+        Err(e) => {
+            return fail(
+                &format!("verify inspect-reply: invalid CPW1 reply: {e:?}"),
+                1,
+            )
+        }
     };
     out(format_reply_output(&reply, as_json).as_bytes());
     match reply.verdict {
@@ -1287,8 +1318,7 @@ fn decode_any_receipt(target: &str, data: &[u8]) -> Result<DecodedProofReceipt, 
         .map(|pos| &data[pos..])
         .unwrap_or(&[]);
     if trimmed.starts_with(b"{") {
-        return decode_proof_json(data)
-            .map_err(|why| format!("verify receipt: {target}: {why}"));
+        return decode_proof_json(data).map_err(|why| format!("verify receipt: {target}: {why}"));
     }
 
     let note_bytes: [u8; PROOF_NOTE_LEN] =
@@ -1302,14 +1332,16 @@ fn decode_any_receipt(target: &str, data: &[u8]) -> Result<DecodedProofReceipt, 
             match extract_elf_proof_note(data) {
                 Ok(Some(n)) => n,
                 Ok(None) => {
-                    return Err(format!("verify receipt: {target}: no .note.cellproof present"))
+                    return Err(format!(
+                        "verify receipt: {target}: no .note.cellproof present"
+                    ))
                 }
                 Err(why) => return Err(format!("verify receipt: {target}: {why}")),
             }
         };
 
-    let note = decode_proof_note(&note_bytes)
-        .map_err(|why| format!("verify receipt: {target}: {why}"))?;
+    let note =
+        decode_proof_note(&note_bytes).map_err(|why| format!("verify receipt: {target}: {why}"))?;
     Ok(DecodedProofReceipt {
         target_name: String::from(target),
         language: String::new(),
@@ -1473,12 +1505,24 @@ pub fn reply_to_record_rows(reply: &VerifyJobReply) -> Vec<Value> {
         rows.push(Value::Record(alloc::vec![
             kv("function", Value::String(String::from("*"))),
             kv("kind", Value::String(String::from("summary"))),
-            kv("tier", Value::String(String::from(reply.assurance.as_str()))),
-            kv("verdict", Value::String(String::from(reply.verdict.as_str()))),
-            kv("status", Value::String(String::from(reply.verdict.as_str()))),
+            kv(
+                "tier",
+                Value::String(String::from(reply.assurance.as_str()))
+            ),
+            kv(
+                "verdict",
+                Value::String(String::from(reply.verdict.as_str()))
+            ),
+            kv(
+                "status",
+                Value::String(String::from(reply.verdict.as_str()))
+            ),
             kv("proved_ratio", Value::String(ratio)),
             kv("solver", Value::String(String::from("cellproof-daemon"))),
-            kv("counterexample", Value::String(reply.counterexample.clone())),
+            kv(
+                "counterexample",
+                Value::String(reply.counterexample.clone())
+            ),
             kv("time_ms", Value::Int(i64::from(reply.elapsed_ms))),
             kv("detail", Value::String(reply.summary.clone())),
         ]));
@@ -1488,12 +1532,21 @@ pub fn reply_to_record_rows(reply: &VerifyJobReply) -> Vec<Value> {
         rows.push(Value::Record(alloc::vec![
             kv("function", Value::String(ob.function.clone())),
             kv("kind", Value::String(String::from(ob.kind.as_str()))),
-            kv("tier", Value::String(String::from(reply.assurance.as_str()))),
-            kv("verdict", Value::String(String::from(reply.verdict.as_str()))),
+            kv(
+                "tier",
+                Value::String(String::from(reply.assurance.as_str()))
+            ),
+            kv(
+                "verdict",
+                Value::String(String::from(reply.verdict.as_str()))
+            ),
             kv("status", Value::String(String::from(ob.status.as_str()))),
             kv("proved_ratio", Value::String(ratio.clone())),
             kv("solver", Value::String(ob.solver.clone())),
-            kv("counterexample", Value::String(reply.counterexample.clone())),
+            kv(
+                "counterexample",
+                Value::String(reply.counterexample.clone())
+            ),
             kv("time_ms", Value::Int(i64::from(ob.elapsed_ms))),
             kv("detail", Value::String(ob.detail.clone())),
         ]));
@@ -1511,7 +1564,10 @@ pub fn receipt_to_record_rows(target: &str, rec: &DecodedProofReceipt) -> Vec<Va
         kv("proved_ratio", Value::String(ratio.clone())),
         kv("has_residuals", Value::Bool(rec.has_residuals)),
         kv("residual_count", Value::Int(rec.residuals.len() as i64)),
-        kv("receipt_sha256", Value::String(rec.receipt_sha256_hex.clone())),
+        kv(
+            "receipt_sha256",
+            Value::String(rec.receipt_sha256_hex.clone())
+        ),
         kv("detail", Value::String(String::from("receipt-summary"))),
     ])];
     for r in &rec.residuals {
@@ -1522,7 +1578,10 @@ pub fn receipt_to_record_rows(target: &str, rec: &DecodedProofReceipt) -> Vec<Va
             kv("proved_ratio", Value::String(ratio.clone())),
             kv("has_residuals", Value::Bool(true)),
             kv("residual_count", Value::Int(rec.residuals.len() as i64)),
-            kv("receipt_sha256", Value::String(rec.receipt_sha256_hex.clone())),
+            kv(
+                "receipt_sha256",
+                Value::String(rec.receipt_sha256_hex.clone())
+            ),
             kv(
                 "detail",
                 Value::String(format!(
@@ -1563,8 +1622,7 @@ impl RowSource for VerifyRecordSource {
                     path,
                     allow_partial,
                 } => {
-                    let raw = read_operand("verify", path)
-                        .map_err(|why| PipelineError::Source(why))?;
+                    let raw = read_operand("verify", path).map_err(PipelineError::Source)?;
                     let payload =
                         if raw.len() >= 8 && &raw[4..8] == b"CPW1" && &raw[0..4] != b"CPW1" {
                             &raw[4..]
@@ -1586,10 +1644,8 @@ impl RowSource for VerifyRecordSource {
                     req_level,
                     allow_partial,
                 } => {
-                    let data = read_operand("verify", path)
-                        .map_err(|why| PipelineError::Source(why))?;
-                    let rec = decode_any_receipt(path, &data)
-                        .map_err(PipelineError::Source)?;
+                    let data = read_operand("verify", path).map_err(PipelineError::Source)?;
+                    let rec = decode_any_receipt(path, &data).map_err(PipelineError::Source)?;
                     self.status = match check_receipt_admission(&rec, *req_level, *allow_partial) {
                         Ok(()) => 0,
                         Err(why) => {
@@ -1720,14 +1776,14 @@ pub fn cmd_verify(args: &[String]) -> i32 {
             }
             #[cfg(all(not(test), not(feature = "shell_test")))]
             {
-                return crate::executor::spawn_verify_net_foreground(args);
+                crate::executor::spawn_verify_net_foreground(args)
             }
             #[cfg(any(test, feature = "shell_test"))]
             {
-                return fail(
+                fail(
                     &format!("verify {sub}: unavailable in offline test harness"),
                     1,
-                );
+                )
             }
         }
         "inspect-reply" => cmd_inspect_reply(rest),
@@ -1948,10 +2004,18 @@ mod verify_net_child {
                 }
             };
             if let Err(e) = VerifyJobRequest::decode(&req_bytes) {
-                emit_err(&format!("verify submit: invalid CPW1 request in {req_abs}: {e:?}"));
+                emit_err(&format!(
+                    "verify submit: invalid CPW1 request in {req_abs}: {e:?}"
+                ));
                 return 1;
             }
-            (String::from(ep_s), req_bytes, out_reply, allow_partial, as_json)
+            (
+                String::from(ep_s),
+                req_bytes,
+                out_reply,
+                allow_partial,
+                as_json,
+            )
         } else if sub == "check" {
             let mut entry: Option<&str> = None;
             let mut spec_path: Option<&str> = None;
@@ -2115,7 +2179,9 @@ mod verify_net_child {
         let sock = match net.tcp_connect(addr, port) {
             Ok(s) => s,
             Err(e) => {
-                emit_err(&format!("verify submit: connect {host}:{port} failed: {e:?}"));
+                emit_err(&format!(
+                    "verify submit: connect {host}:{port} failed: {e:?}"
+                ));
                 return 1;
             }
         };
@@ -2125,8 +2191,7 @@ mod verify_net_child {
             .and_then(|()| tcp_send_all(&mut net, sock, &req_bytes))
             .and_then(|()| tcp_recv_exact(&mut net, sock, 4))
             .and_then(|hdr4| {
-                let rep_len =
-                    u32::from_le_bytes([hdr4[0], hdr4[1], hdr4[2], hdr4[3]]) as usize;
+                let rep_len = u32::from_le_bytes([hdr4[0], hdr4[1], hdr4[2], hdr4[3]]) as usize;
                 if rep_len == 0 || rep_len > MAX_WIRE_FRAME {
                     return Err(format!("verify submit: invalid reply length {rep_len}"));
                 }
@@ -2208,10 +2273,30 @@ mod tests {
 
     #[test]
     fn preflight_scanner_catches_cheats_across_languages() {
-        assert!(!preflight_scan_text("p.lean", VerifyLanguage::Lean4Manual, "theorem t : True := by sorry").is_empty());
-        assert!(!preflight_scan_text("q.py", VerifyLanguage::Python, "# crosshair: off\ndef f(x: int) -> int: return x").is_empty());
-        assert!(!preflight_scan_text("f.cpp", VerifyLanguage::Cpp, "extern \"C\" int bad(int x) { return x; }").is_empty());
-        assert!(preflight_scan_text("ok.cpp", VerifyLanguage::Cpp, "extern \"C\" int ok(int x) noexcept { return x; }").is_empty());
+        assert!(!preflight_scan_text(
+            "p.lean",
+            VerifyLanguage::Lean4Manual,
+            "theorem t : True := by sorry"
+        )
+        .is_empty());
+        assert!(!preflight_scan_text(
+            "q.py",
+            VerifyLanguage::Python,
+            "# crosshair: off\ndef f(x: int) -> int: return x"
+        )
+        .is_empty());
+        assert!(!preflight_scan_text(
+            "f.cpp",
+            VerifyLanguage::Cpp,
+            "extern \"C\" int bad(int x) { return x; }"
+        )
+        .is_empty());
+        assert!(preflight_scan_text(
+            "ok.cpp",
+            VerifyLanguage::Cpp,
+            "extern \"C\" int ok(int x) noexcept { return x; }"
+        )
+        .is_empty());
     }
 
     #[test]
@@ -2258,7 +2343,9 @@ mod tests {
         assert_eq!(dec.residuals.len(), 1);
         assert_eq!(dec.residuals[0].assumption_id, "res-1");
         let txt = format_receipt_output("p.proof.json", &dec, false);
-        assert!(txt.contains("RESIDUAL [res-1] safe_scale_ffi.cpp:12-18 (owner): C++ catch boundary"));
+        assert!(
+            txt.contains("RESIDUAL [res-1] safe_scale_ffi.cpp:12-18 (owner): C++ catch boundary")
+        );
         let js = format_receipt_output("p.proof.json", &dec, true);
         assert!(js.contains("\"residual_assumptions\":[{\"assumption_id\":\"res-1\""));
         assert!(check_receipt_admission(&dec, None, false).is_err());
@@ -2294,10 +2381,7 @@ mod tests {
             VerifyTargetTier::V4BinaryX86,
             None,
             false,
-            &[
-                ("hello.spec.lean", v4_spec),
-                ("hello.proof.lean", v4_proof),
-            ],
+            &[("hello.spec.lean", v4_spec), ("hello.proof.lean", v4_proof)],
         )
         .expect("V4 frame built");
         let req = VerifyJobRequest::decode(&frame).expect("valid CPW1 request");
@@ -2352,10 +2436,20 @@ mod tests {
         assert_eq!(rows.len(), 1);
         match &rows[0] {
             Value::Record(fields) => {
-                assert!(fields.iter().any(|(k, v)| k == "function" && *v == Value::String(String::from("clamp_py"))));
-                assert!(fields.iter().any(|(k, v)| k == "proved_ratio" && *v == Value::String(String::from("0/1"))));
-                assert!(fields.iter().any(|(k, v)| k == "counterexample" && *v == Value::String(String::from("x=5, hi=4"))));
-                assert!(fields.iter().any(|(k, v)| k == "time_ms" && *v == Value::Int(15)));
+                assert!(
+                    fields
+                        .iter()
+                        .any(|(k, v)| k == "function"
+                            && *v == Value::String(String::from("clamp_py")))
+                );
+                assert!(fields
+                    .iter()
+                    .any(|(k, v)| k == "proved_ratio" && *v == Value::String(String::from("0/1"))));
+                assert!(fields.iter().any(|(k, v)| k == "counterexample"
+                    && *v == Value::String(String::from("x=5, hi=4"))));
+                assert!(fields
+                    .iter()
+                    .any(|(k, v)| k == "time_ms" && *v == Value::Int(15)));
             }
             _ => panic!("expected Value::Record"),
         }

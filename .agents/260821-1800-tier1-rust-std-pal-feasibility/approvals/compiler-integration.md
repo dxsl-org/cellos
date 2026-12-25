@@ -2,12 +2,12 @@
 
 Artifact: `artifacts/compiler-strategy-decision.md`
 Canonical approval input: `artifacts/approval-input-manifest.json`
-Approval-input-manifest SHA-256: `24da5b106ca042f8a092d4aed4890d5bba9a907f94634e615de350801d11efbf`
+Approval-input-manifest SHA-256: `78d113a9f85e8debb9a6af4c49eae6ef3a05cdf6ca07ca5083fb08084b84ca29`
 
 | Named signer role | Decision | Approval-input-manifest digest | Date | Independence |
 |---|---|---|---|---|
-| Compiler/toolchain owner (maintainer: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `24da5b106ca042f8a092d4aed4890d5bba9a907f94634e615de350801d11efbf` | 2026-12-01 | implementation owner permitted |
-| Independent PAL reviewer (maintainer approval recorded: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `24da5b106ca042f8a092d4aed4890d5bba9a907f94634e615de350801d11efbf` | 2026-12-01 | ratified under solo-first governance over the independent reviewer report `PythonCellSecReview` (no blocking findings; the change's author did not review) |
+| Compiler/toolchain owner (maintainer: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `78d113a9f85e8debb9a6af4c49eae6ef3a05cdf6ca07ca5083fb08084b84ca29` | 2026-12-01 | implementation owner permitted |
+| Independent PAL reviewer (maintainer approval recorded: dmin) | APPROVED_FOR_LATER_IMPLEMENTATION_CHECKPOINT | `78d113a9f85e8debb9a6af4c49eae6ef3a05cdf6ca07ca5083fb08084b84ca29` | 2026-12-01 | ratified under solo-first governance over the independent reviewer report `PythonCellSecReview` (no blocking findings; the change's author did not review) |
 
 Re-decision signed 2026-11-22 by dmin for both roles: the base moves from nightly 2026-05-01 (rustc 1.97, commit f53b654a8) to nightly 2026-11-21 (rustc 1.102, commit c7d5ba59d), per [`../artifacts/compiler-strategy-decision.md`](../artifacts/compiler-strategy-decision.md) section "Re-decision 2026-11-22". This is a new signer decision, not a condition-6 re-bind: the original 2026-09-16 signatures covered the previous base, and the rows above now bind the re-pinned approval-input manifest.
 

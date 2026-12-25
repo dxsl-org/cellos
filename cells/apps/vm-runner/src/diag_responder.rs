@@ -426,7 +426,8 @@ impl C2cDiagService {
                     )
                     .map_err(|_| ContractRejectReason::Busy)?;
                 // Prime only this freshly-opened empty pipe so other stalled readers never block handshake!
-                self.pipe_upgrades.pump_single_session(session_id, now_ticks);
+                self.pipe_upgrades
+                    .pump_single_session(session_id, now_ticks);
 
                 let rep =
                     C2cWireReply::<UpgradeAccepted<BulkReadOut>, DiagError>::Ok(UpgradeAccepted {
@@ -837,7 +838,10 @@ mod tests {
         else {
             panic!("expected StreamChunk reply");
         };
-        assert_eq!(b_pull.tail, StreamTail::StreamErr(wire::c2c_stream::StreamError::WrongOwner));
+        assert_eq!(
+            b_pull.tail,
+            StreamTail::StreamErr(wire::c2c_stream::StreamError::WrongOwner)
+        );
 
         // Native hypervisor (without FLAG_GUEST_PROXIED) trying to cancel Guest A's stream -> false!
         let mut sc_win = [0u8; C2C_ATTESTED_WINDOW_LEN];

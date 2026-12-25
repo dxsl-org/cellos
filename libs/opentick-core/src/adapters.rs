@@ -2,8 +2,8 @@
 // Ported from https://github.com/RitOnchain/opentick (MIT License, Copyright (c) 2026 RitOnchain).
 //! Market data adapter trait and built-in reproducible `SeedProvider` (BTCUSD, ETHUSD, SOLUSD, XRPUSD).
 
-use alloc::{string::String, vec::Vec};
 use crate::types::{Candle, Instrument};
+use alloc::{string::String, vec::Vec};
 
 pub trait MarketDataProvider {
     fn instruments(&self) -> Vec<Instrument>;
