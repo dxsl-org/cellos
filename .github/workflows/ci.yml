@@ -3174,6 +3174,33 @@ jobs:
           overwrite: false
           retention-days: 90
 
+  cellproof-standalone:
+    name: CellProof Standalone Gate
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
+        with:
+          toolchain: nightly-2026-11-21
+          components: rustfmt,clippy
+          targets: x86_64-unknown-none,x86_64-pc-windows-gnu,aarch64-apple-darwin
+
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: cellproof -> target
+          cache-on-failure: true
+          key: cellproof-standalone
+
+      - name: Install cargo-deny
+        run: scripts/ensure-cargo-deny.sh
+
+      - name: Run out-of-tree CellProof standalone gate
+        run: bash scripts/check-cellproof-standalone.sh "${RUNNER_TEMP:-/tmp}/cellproof-standalone-ci"
+
   security:
     name: Security Scan
     runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}

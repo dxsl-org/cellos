@@ -1,0 +1,71 @@
+{
+  "anticheat_passed": true,
+  "artifact_path": null,
+  "artifact_sha256": null,
+  "assurance_level": "V3",
+  "language": "rust",
+  "obligations": [
+    {
+      "detail": "witness={'parent_live': True, 'parent_depth': 0, 'parent_idx': 0}",
+      "elapsed_ms": 2,
+      "function": "derive_attenuated_slot",
+      "kind": "vacuity_sat",
+      "obligation_id": "cspace_model::vacuity_sat",
+      "solver": "ast-boundary-search",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 206,
+      "function": "status_from_u32",
+      "kind": "theorem",
+      "obligation_id": "cspace_model::status_from_u32",
+      "solver": "verus+z3",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 206,
+      "function": "encode_principal_words",
+      "kind": "theorem",
+      "obligation_id": "cspace_model::encode_principal_words",
+      "solver": "verus+z3",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 206,
+      "function": "derive_attenuated_slot",
+      "kind": "theorem",
+      "obligation_id": "cspace_model::derive_attenuated_slot",
+      "solver": "verus+z3",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 206,
+      "function": "witness_cspace_derivation",
+      "kind": "theorem",
+      "obligation_id": "cspace_model::witness_cspace_derivation",
+      "solver": "verus+z3",
+      "status": "Proved"
+    }
+  ],
+  "proved_count": 5,
+  "residual_assumptions": [],
+  "schema_version": 1,
+  "smt_seed": 42,
+  "source_closure_sha256": "f119518950487274c717d2ec742714a343db88c364beb08c4caa8f494efba422",
+  "source_files": {
+    "kernel/src/cell/cspace.rs": "8f662368a6685b2861484b83854c9308f63b8019c5dd1e92f380a002f866ab03",
+    "tools/proofs/rust-core/src/cspace_model_proofs.rs": "67af7549957d834778c81b7874afbfbf542503716641fbc0d088469068c5efb4"
+  },
+  "spec_path": "tools/proofs/specs/cspace_model.spec.toml",
+  "spec_sha256": "6d0d4d796e49d3a400d2fb2cd1aeb877db981dee16cec99bf02b3b7358f6715d",
+  "target_name": "cspace_model",
+  "total_count": 5,
+  "vacuity_passed": true,
+  "verified_ratio": 1.0,
+  "verifier_tool": "verus",
+  "verifier_version": "0.2026.12.13.c2ee748"
+}

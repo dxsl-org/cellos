@@ -1,0 +1,18 @@
+[package]
+name = "cellproof-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Tier-2 std verification engine for CellProof: cross-platform CommandRunner, SMT-LIB2 vacuity/mutation sanity, freshness, Lean kernel replay, and multi-language adapters"
+
+[dependencies]
+cellproof-core = { path = "../cellproof-core", features = ["receipt-json", "signing"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.9"
+sha2 = "0.11"
+hmac = "0.13"
+rustc-demangle = "0.1"
+tempfile = "3"

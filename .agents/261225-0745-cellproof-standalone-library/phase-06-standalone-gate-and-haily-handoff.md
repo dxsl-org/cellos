@@ -25,13 +25,13 @@ Khóa chặt tính độc lập của `cellproof/` bằng một **cổng CI out-
     3. Xóa sạch `RUSTFLAGS`, `CARGO_BUILD_TARGET`, và các biến `CARGO_TARGET_*` bare-metal của Cellos.
     4. Chạy `cargo metadata --no-deps --format-version 1` khẳng định 100% `manifest_path` của các package nằm gọn trong thư mục copy (bắt chết mọi đường dẫn lọt về `libs/wire`, `libs/abi`, `libs/types`).
     5. Chạy lần lượt:
-       - `cargo test --workspace --locked` (host)
-       - `cargo clippy --workspace --all-targets -- -D warnings`
-       - `cargo check -p cellproof-core --no-default-features --target x86_64-unknown-none`
-       - `cargo check --workspace --target x86_64-pc-windows-gnu` và `--target aarch64-apple-darwin`
+       - `cargo test --workspace --locked` và `cargo test --workspace --all-features --locked` (bao gồm `--features mcp` của `cellproof-cli` và `receipt-json`/`signing` của `cellproof-core`)
+       - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+       - `cargo check -p cellproof-core --no-default-features --target x86_64-unknown-none` và `cargo check -p cellproof-core --all-features --target x86_64-unknown-none`
+       - `cargo check --workspace --all-features --target x86_64-pc-windows-gnu` và `--target aarch64-apple-darwin` (sạch 100% vì không kéo OS `keyring` C/DBus bindings)
        - `cargo deny check licenses`
   - **Tài liệu & Licensing:**
-    - `cellproof/README.md`: Trình bày kiến trúc 3 tầng, bảng tương thích 6 ngôn ngữ & 3 nhóm consumer (Cellos / Haily / MCP Agents), hướng dẫn cài đặt 3 tầng tăng dần (Tầng 0: 0 MB built-in → Tầng 1: Z3/CrossHair → Tầng 2: WSL/Docker `cellproof-toolchains`), và nghĩa vụ giấy phép `Apache-2.0 OR MIT`.
+    - `cellproof/README.md`: Trình bày kiến trúc 3 tầng, bảng tương thích 6 ngôn ngữ & 3 nhóm consumer (Cellos / Haily nhúng trực tiếp không qua MCP; External AI Agents theo mô hình CLI-First + Independent Harness/Git Gates + optional host-pinned `--features mcp`), hướng dẫn cài đặt 3 tầng tăng dần (Tầng 0: 0 MB built-in → Tầng 1: Z3/CrossHair → Tầng 2: WSL/Docker `cellproof-toolchains`), và nghĩa vụ giấy phép `Apache-2.0 OR MIT`.
     - `LICENSE-APACHE` và `LICENSE-MIT` đầy đủ trong `cellproof/` và mỗi crate con.
   - **Quy trình tách repo độc lập (`git subtree split`):**
     - Ghi rõ các lệnh tách `git subtree split --prefix=cellproof -b cellproof-standalone` sang repo riêng (ví dụ `dxsl-org/cellproof`) và cách Cellos chuyển dependency từ `path = "../../cellproof/..."` sang git tag / crates.io version.
@@ -86,7 +86,7 @@ Sau khi `cellproof` được tách thành repo độc lập, kế hoạch tích 
 
 ## Risk Notes
 
-- Cross-check target `x86_64-pc-windows-gnu` và `aarch64-apple-darwin` trên Linux CI chỉ cần `cargo check` (không link) — nếu một dependency phụ (như `keyring`) không check được trên cross-target Linux, đặt nó sau feature mặc định có điều kiện theo `cfg(target_os = ...)` hoặc kiểm chứng bằng runner `windows-latest`/`macos-latest` trên CI.
+- Vì đã loại bỏ phụ thuộc OS `keyring` (thay bằng khóa Ed25519 mã hóa passphrase thuần Safe Rust + tùy chọn `ssh-keygen -Y sign`), toàn bộ `cargo check --workspace --all-features --target x86_64-pc-windows-gnu` và `--target aarch64-apple-darwin` trên Linux CI không còn vướng binding DBus/Security.framework/Win32 C nào. Nếu vẫn cần kiểm chứng link thực tế, chạy thêm runner `windows-latest`/`macos-latest` trên CI.
 
 ## Deviation Log
 

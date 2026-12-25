@@ -35,38 +35,25 @@ pub enum SpecGateError {
 
 /// Confine `path` strictly to a file inside `/data/hypha/specs/<name>` (never `spec.lock` directly).
 pub fn confine_spec_file(path: &str) -> Result<&str, SpecGateError> {
-    if path.is_empty() {
-        return Err(SpecGateError::EmptyPath);
-    }
-    if path.len() > MAX_PATH_BYTES {
-        return Err(SpecGateError::PathTooLong);
-    }
-    if !path.starts_with('/') {
-        return Err(SpecGateError::NotAbsolute);
-    }
-    if path
-        .bytes()
-        .any(|b| !(0x20..0x7f).contains(&b) || b == b'\\')
-    {
-        return Err(SpecGateError::BadByte);
-    }
-    let clean = path.strip_suffix('/').unwrap_or(path);
-    if clean[1..]
-        .split('/')
-        .any(|c| c.is_empty() || c == "." || c == "..")
-    {
-        return Err(SpecGateError::BadComponent);
-    }
-    let Some(rest) = clean.strip_prefix(SPECS_ROOT) else {
-        return Err(SpecGateError::OutsideSpecsNamespace);
-    };
-    if !rest.starts_with('/') || rest.len() <= 1 {
-        return Err(SpecGateError::OutsideSpecsNamespace);
-    }
-    if clean == SPEC_LOCK_PATH {
-        return Err(SpecGateError::CannotOverwriteLockDirectly);
-    }
-    Ok(clean)
+    cellproof_core::spec_guard::SpecRoot::new(SPECS_ROOT)
+        .confine_spec_file(path)
+        .map_err(|e| match e {
+            cellproof_core::spec_guard::SpecGateError::EmptyPath => SpecGateError::EmptyPath,
+            cellproof_core::spec_guard::SpecGateError::PathTooLong => SpecGateError::PathTooLong,
+            cellproof_core::spec_guard::SpecGateError::NotAbsolute => SpecGateError::NotAbsolute,
+            cellproof_core::spec_guard::SpecGateError::BadByte => SpecGateError::BadByte,
+            cellproof_core::spec_guard::SpecGateError::BadComponent => SpecGateError::BadComponent,
+            cellproof_core::spec_guard::SpecGateError::OutsideSpecsNamespace => {
+                SpecGateError::OutsideSpecsNamespace
+            }
+            cellproof_core::spec_guard::SpecGateError::CannotOverwriteLockDirectly => {
+                SpecGateError::CannotOverwriteLockDirectly
+            }
+            cellproof_core::spec_guard::SpecGateError::OperatorApprovalRequired => {
+                SpecGateError::OperatorApprovalRequired
+            }
+            _ => SpecGateError::MalformedArgsJson,
+        })
 }
 
 /// Authorize a spec-pinning mutation and build its canonical `spec.lock` line (`<sha256>  <path>\n`).
@@ -75,13 +62,25 @@ pub fn authorize_and_format_lock<'a>(
     spec_sha256: &[u8; 32],
     operator_confirmed: bool,
 ) -> Result<(&'a str, String), SpecGateError> {
-    if !operator_confirmed {
-        return Err(SpecGateError::OperatorApprovalRequired);
-    }
-    let clean = confine_spec_file(spec_path)?;
-    let hex_digest: String = spec_sha256.iter().map(|b| format!("{b:02x}")).collect();
-    let lock_record = format!("{hex_digest}  {clean}\n");
-    Ok((clean, lock_record))
+    cellproof_core::spec_guard::SpecRoot::new(SPECS_ROOT)
+        .authorize_and_format_lock(spec_path, spec_sha256, operator_confirmed)
+        .map_err(|e| match e {
+            cellproof_core::spec_guard::SpecGateError::EmptyPath => SpecGateError::EmptyPath,
+            cellproof_core::spec_guard::SpecGateError::PathTooLong => SpecGateError::PathTooLong,
+            cellproof_core::spec_guard::SpecGateError::NotAbsolute => SpecGateError::NotAbsolute,
+            cellproof_core::spec_guard::SpecGateError::BadByte => SpecGateError::BadByte,
+            cellproof_core::spec_guard::SpecGateError::BadComponent => SpecGateError::BadComponent,
+            cellproof_core::spec_guard::SpecGateError::OutsideSpecsNamespace => {
+                SpecGateError::OutsideSpecsNamespace
+            }
+            cellproof_core::spec_guard::SpecGateError::CannotOverwriteLockDirectly => {
+                SpecGateError::CannotOverwriteLockDirectly
+            }
+            cellproof_core::spec_guard::SpecGateError::OperatorApprovalRequired => {
+                SpecGateError::OperatorApprovalRequired
+            }
+            _ => SpecGateError::MalformedArgsJson,
+        })
 }
 
 /// Escape a string as a JSON string literal body (without surrounding quotes).

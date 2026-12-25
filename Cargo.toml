@@ -7,6 +7,7 @@ exclude = [
     # workspace: see gui/Cargo.toml. Core crates never depend on it
     # (scripts/check-gui-boundary.py).
     "gui",
+    "cellproof",                 # standalone 3-tier Rust formal verification workspace
     "tools/cellos-fs-provision", # offline std host tool; never a bare-metal cell
     "tools/cellos-guest-bridge", # Tier-3 Linux guest Varlink <-> C2CB bridge daemon
     "tools/mutable-globals",     # offline std host tool: writable-global inventory (Phase 02)
