@@ -66,12 +66,14 @@ index 66a2c3b..31598cb 100644
              let ptr = unsafe { alloc(layout) };
 diff --git a/library/std/src/sys/args/cellos.rs b/library/std/src/sys/args/cellos.rs
 new file mode 100644
-index 0000000..2c9e37e
+index 0000000..1111111
 --- /dev/null
 +++ b/library/std/src/sys/args/cellos.rs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,80 @@
 +// SPDX-License-Identifier: MPL-2.0
-+// CellOS Tier 1 Rust std command-line arguments implementation.
++// CellOS Rust std command-line arguments implementation.
++// Supports both structured NUL-framed argv (`\0arg0\0arg1\0`, preserving spaces
++// and empty strings) and legacy whitespace-delimited command lines.
 +pub use super::common::Args;
 +use crate::ffi::OsString;
 +use crate::vec::Vec;
@@ -80,7 +82,7 @@ index 0000000..2c9e37e
 +const ARGV_STASH_KEY: usize = 0x0061_7267_7600_0000;
 +
 +pub fn args() -> Args {
-+    let mut buf = [0u8; 1024];
++    let mut buf = [0u8; 4096];
 +    let ret: isize;
 +    #[cfg(target_arch = "riscv64")]
 +    unsafe {
@@ -123,8 +125,21 @@ index 0000000..2c9e37e
 +
 +    let mut args = Vec::new();
 +    if ret > 0 {
-+        let n = ret as usize;
-+        if let Ok(cmdline) = core::str::from_utf8(&buf[..n]) {
++        let n = (ret as usize).min(buf.len());
++        let payload = &buf[..n];
++        if payload[0] == 0 {
++            let mut body = &payload[1..];
++            if body.last() == Some(&0) {
++                body = &body[..body.len() - 1];
++            }
++            if !body.is_empty() {
++                for raw in body.split(|&b| b == 0) {
++                    if let Ok(s) = core::str::from_utf8(raw) {
++                        args.push(OsString::from(s));
++                    }
++                }
++            }
++        } else if let Ok(cmdline) = core::str::from_utf8(payload) {
 +            for part in cmdline.split_whitespace() {
 +                args.push(OsString::from(part));
 +            }
@@ -195,17 +210,20 @@ index a56030f..d722bfa 100644
      }
 diff --git a/library/std/src/sys/pal/cellos/alloc.rs b/library/std/src/sys/pal/cellos/alloc.rs
 new file mode 100644
-index 0000000..3d11787
+index 0000000..2222222
 --- /dev/null
 +++ b/library/std/src/sys/pal/cellos/alloc.rs
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,293 @@
 +// SPDX-License-Identifier: MPL-2.0
-+// CellOS rust-std PAL heap: a `HoleList` over the cell's linker-reserved heap.
-+//
-+// cell-build reserves `[__cellos_heap_start, __cellos_heap_end)` at the end of
-+// `.bss` (4 MiB unless the cell's build.rs calls `emit_linker_script_heap`), so
-+// the size is fixed in the image and the loader maps it with the rest of the
-+// cell. An allocation that does not fit returns null.
++// CellOS rust-std PAL heap:
++// - Primary `HoleList` over the linker-reserved `.bss` heap `[__cellos_heap_start, __cellos_heap_end)`.
++// - On x86_64 Tier-2 private roots with an `AnonMemory` (440) budget:
++//   * Allocations >= 64 KiB (align <= 4096) are served directly via `AnonMemory`
++//     (chunked at 64 MiB) and unmapped back to the kernel on `dealloc`.
++//   * Smaller allocations spill lazily into up to 32 secondary 4 MiB `HoleList`
++//     slabs backed by `AnonMemory` (128 MiB of small-object growth).
++// - Tier-1 SAS cells (or `anon_limit_mib == 0`) probe once, observe
++//   `ERR_NOT_SUPPORTED`, and stay strictly on the `.bss` `HoleList`.
 +use super::hole_list::HoleList;
 +use crate::alloc::Layout;
 +use crate::sync::atomic::{Atomic, AtomicBool, Ordering};
@@ -217,6 +235,8 @@ index 0000000..3d11787
 +
 +static mut HEAP: HoleList = HoleList::empty();
 +static mut INITIALIZED: bool = false;
++static mut PRIMARY_START: usize = 0;
++static mut PRIMARY_END: usize = 0;
 +
 +// Threads are concurrent kernel tasks, so the list is guarded; a contended
 +// caller yields its time slice instead of spinning it away.
@@ -242,7 +262,132 @@ index 0000000..3d11787
 +    }
 +}
 +
-+/// The heap, initialised on first use.
++#[cfg(target_arch = "x86_64")]
++mod anon {
++    use super::HoleList;
++    use crate::sync::atomic::{AtomicU8, Ordering};
++
++    pub const DIRECT_THRESHOLD: usize = 64 * 1024;
++    pub const ANON_WINDOW_START: usize = 0x30_0000_0000;
++    pub const ANON_WINDOW_END: usize = 0x40_0000_0000;
++    const SYS_ANON_MEMORY: usize = 440;
++    const ANON_MAP: usize = 1;
++    const ANON_UNMAP: usize = 2;
++    const PROT_RW: usize = 3;
++    const ANON_FIXED: usize = 1 << 8;
++    const ANON_COMMIT_MAX: usize = 64 * 1024 * 1024;
++    const ERR_NOT_SUPPORTED: usize = usize::MAX - 5;
++    const ERR_FLOOR: usize = usize::MAX - 15;
++
++    pub const SLAB_BYTES: usize = 4 * 1024 * 1024;
++    pub const MAX_SLABS: usize = 32;
++
++    // 0 = unknown, 1 = supported, 2 = unsupported
++    static ANON_STATE: AtomicU8 = AtomicU8::new(0);
++
++    pub struct Slab {
++        pub base: usize,
++        pub end: usize,
++        pub list: HoleList,
++    }
++
++    impl Slab {
++        pub const fn empty() -> Self {
++            Self {
++                base: 0,
++                end: 0,
++                list: HoleList::empty(),
++            }
++        }
++    }
++
++    pub static mut SLABS: [Slab; MAX_SLABS] = [const { Slab::empty() }; MAX_SLABS];
++    pub static mut SLAB_COUNT: usize = 0;
++
++    #[inline]
++    unsafe fn syscall_anon(op: usize, addr: usize, len: usize, flags: usize) -> usize {
++        let ret: usize;
++        unsafe {
++            core::arch::asm!(
++                "syscall",
++                inlateout("rax") SYS_ANON_MEMORY => ret,
++                in("rdi") op,
++                in("rsi") addr,
++                in("rdx") len,
++                in("r10") flags,
++                lateout("rcx") _,
++                lateout("r11") _,
++                options(nostack, preserves_flags),
++            );
++        }
++        ret
++    }
++
++    #[inline]
++    pub fn is_unsupported() -> bool {
++        ANON_STATE.load(Ordering::Relaxed) == 2
++    }
++
++    #[inline]
++    pub fn is_supported() -> bool {
++        ANON_STATE.load(Ordering::Relaxed) == 1
++    }
++
++    pub fn map_rw(size: usize) -> *mut u8 {
++        if is_unsupported() || size == 0 {
++            return core::ptr::null_mut();
++        }
++        let Some(page_len) = size.checked_add(4095).map(|v| v & !4095) else {
++            return core::ptr::null_mut();
++        };
++        if page_len <= ANON_COMMIT_MAX {
++            let ret = unsafe { syscall_anon(ANON_MAP, 0, page_len, PROT_RW) };
++            if ret == ERR_NOT_SUPPORTED {
++                ANON_STATE.store(2, Ordering::Relaxed);
++                return core::ptr::null_mut();
++            }
++            if ret >= ERR_FLOOR {
++                return core::ptr::null_mut();
++            }
++            ANON_STATE.store(1, Ordering::Relaxed);
++            return ret as *mut u8;
++        }
++
++        let base = unsafe { syscall_anon(ANON_MAP, 0, page_len, 0) };
++        if base == ERR_NOT_SUPPORTED {
++            ANON_STATE.store(2, Ordering::Relaxed);
++            return core::ptr::null_mut();
++        }
++        if base >= ERR_FLOOR {
++            return core::ptr::null_mut();
++        }
++        let mut off = 0usize;
++        while off < page_len {
++            let chunk = (page_len - off).min(ANON_COMMIT_MAX);
++            let r = unsafe { syscall_anon(ANON_MAP, base + off, chunk, ANON_FIXED | PROT_RW) };
++            if r >= ERR_FLOOR {
++                unsafe {
++                    let _ = syscall_anon(ANON_UNMAP, base, page_len, 0);
++                }
++                return core::ptr::null_mut();
++            }
++            off += chunk;
++        }
++        ANON_STATE.store(1, Ordering::Relaxed);
++        base as *mut u8
++    }
++
++    pub fn unmap(ptr: *mut u8, size: usize) {
++        let Some(page_len) = size.checked_add(4095).map(|v| v & !4095) else {
++            return;
++        };
++        unsafe {
++            let _ = syscall_anon(ANON_UNMAP, ptr as usize, page_len, 0);
++        }
++    }
++}
++
++/// The primary `.bss` heap, initialised on first use.
 +///
 +/// # Safety
 +/// The caller holds `HEAP_LOCK` for as long as it uses the returned reference.
@@ -252,7 +397,10 @@ index 0000000..3d11787
 +        if !INITIALIZED {
 +            let start = (&raw const __cellos_heap_start).cast_mut();
 +            let end = (&raw const __cellos_heap_end).addr();
-+            heap.init(start, end.saturating_sub(start.addr()));
++            let size = end.saturating_sub(start.addr());
++            heap.init(start, size);
++            PRIMARY_START = start.addr();
++            PRIMARY_END = start.addr().saturating_add(size);
 +            INITIALIZED = true;
 +        }
 +        heap
@@ -264,8 +412,51 @@ index 0000000..3d11787
 +    if layout.size() == 0 {
 +        return crate::ptr::without_provenance_mut(layout.align());
 +    }
++
++    #[cfg(target_arch = "x86_64")]
++    if layout.size() >= anon::DIRECT_THRESHOLD && layout.align() <= 4096 {
++        let ptr = anon::map_rw(layout.size());
++        if !ptr.is_null() {
++            return ptr;
++        }
++        // Only fall back to the primary `.bss` heap (never secondary anon slabs)
++        // so `dealloc` can unambiguously tell direct anon mappings from slabs.
++        let _guard = HeapGuard::acquire();
++        return unsafe { heap() }.allocate(layout);
++    }
++
 +    let _guard = HeapGuard::acquire();
-+    unsafe { heap() }.allocate(layout)
++    let ptr = unsafe { heap() }.allocate(layout);
++    if !ptr.is_null() {
++        return ptr;
++    }
++
++    #[cfg(target_arch = "x86_64")]
++    if !anon::is_unsupported() && layout.size() < anon::SLAB_BYTES {
++        unsafe {
++            let count = *(&raw const anon::SLAB_COUNT);
++            let slabs = &mut *(&raw mut anon::SLABS);
++            for slab in &mut slabs[..count] {
++                let p = slab.list.allocate(layout);
++                if !p.is_null() {
++                    return p;
++                }
++            }
++            if count < anon::MAX_SLABS {
++                let mem = anon::map_rw(anon::SLAB_BYTES);
++                if !mem.is_null() {
++                    let base = mem.addr();
++                    slabs[count].base = base;
++                    slabs[count].end = base + anon::SLAB_BYTES;
++                    slabs[count].list.init(mem, anon::SLAB_BYTES);
++                    *(&raw mut anon::SLAB_COUNT) = count + 1;
++                    return slabs[count].list.allocate(layout);
++                }
++            }
++        }
++    }
++
++    core::ptr::null_mut()
 +}
 +
 +#[inline]
@@ -273,12 +464,48 @@ index 0000000..3d11787
 +    if layout.size() == 0 || ptr.is_null() {
 +        return;
 +    }
++
++    #[cfg(target_arch = "x86_64")]
++    {
++        let addr = ptr.addr();
++        if layout.size() >= anon::DIRECT_THRESHOLD
++            && layout.align() <= 4096
++            && (anon::ANON_WINDOW_START..anon::ANON_WINDOW_END).contains(&addr)
++            && anon::is_supported()
++        {
++            anon::unmap(ptr, layout.size());
++            return;
++        }
++    }
++
 +    let _guard = HeapGuard::acquire();
++    let addr = ptr.addr();
++    let primary = unsafe { heap() };
++    let in_primary = unsafe { addr >= PRIMARY_START && addr < PRIMARY_END };
++    if in_primary {
++        if primary.deallocate(ptr, layout).is_err() {
++            super::abort_internal();
++        }
++        return;
++    }
++
++    #[cfg(target_arch = "x86_64")]
++    unsafe {
++        let count = *(&raw const anon::SLAB_COUNT);
++        let slabs = &mut *(&raw mut anon::SLABS);
++        for slab in &mut slabs[..count] {
++            if addr >= slab.base && addr < slab.end {
++                if slab.list.deallocate(ptr, layout).is_err() {
++                    super::abort_internal();
++                }
++                return;
++            }
++        }
++    }
++
 +    // A free the list refuses (foreign pointer, double or wrong-size free) means
 +    // the heap can no longer be trusted: stop the cell rather than corrupt it.
-+    if unsafe { heap().deallocate(ptr, layout) }.is_err() {
-+        super::abort_internal();
-+    }
++    super::abort_internal();
 +}
 diff --git a/library/std/src/sys/pal/cellos/common.rs b/library/std/src/sys/pal/cellos/common.rs
 new file mode 100644

@@ -31,6 +31,9 @@ pub fn load_from_vifs1() {
     crate::memory::cell_quota::set_default_quota_bytes(
         config.memory.default_cell_heap_mib * 1024 * 1024,
     );
+    crate::memory::cell_quota::set_default_anon_bytes(
+        config.memory.tier2_anon_default_mib * 1024 * 1024,
+    );
     LOGGING_EXPLICIT.store(config.logging_explicit, Ordering::Release);
     log::set_max_level(match config.logging.level {
         LogLevel::Off => log::LevelFilter::Off,
@@ -41,9 +44,10 @@ pub fn load_from_vifs1() {
         LogLevel::Trace => log::LevelFilter::Trace,
     });
     log::info!(
-        "[system-config] applied: logging={:?}, default_cell_heap_mib={}",
+        "[system-config] applied: logging={:?}, default_cell_heap_mib={}, tier2_anon_default_mib={}",
         config.logging.level,
-        config.memory.default_cell_heap_mib
+        config.memory.default_cell_heap_mib,
+        config.memory.tier2_anon_default_mib
     );
 }
 

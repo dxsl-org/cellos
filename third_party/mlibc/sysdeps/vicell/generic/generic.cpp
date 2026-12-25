@@ -17,6 +17,8 @@
 //   vicell_syscall(101, path_ptr, path_len, flags, mode)
 
 #include <abi-bits/fcntl.h>
+#include <abi-bits/seek-whence.h>
+#include <abi-bits/vm-flags.h>
 #include <mlibc/all-sysdeps.hpp>
 #include <mlibc/tcb.hpp>
 #include <vicell/fd_provider_core.h>
@@ -35,14 +37,75 @@ static void vi_memset(void *dst, int val, size_t n) {
     while (n--) *p++ = (unsigned char)val;
 }
 
-// ─── 16 MiB static bump arena (backs mlibc's slab allocator / AnonAllocate) ──
-// Interim until anonymous memory (runtime plan R3b, AnonMemory = 440). With the
-// `posix` option, start-up alone touches enough slab size classes (256 KiB
-// superblock each) to exhaust 4 MiB. The arena is .bss: every mlibc Cell pays
-// its 16 MiB at load.
-static constexpr size_t ARENA_SIZE = 16 * 1024 * 1024;
+// ─── 8 MiB fallback static bump arena ────────────────────────────────────────
+// Used only when AnonMemory (440) returns NotSupported (Tier-1 SAS, non-x86_64,
+// or Cells whose anon_limit_mib is 0). Tier-2 x86_64 Cells with an anon budget
+// bypass this arena completely via AnonMemory.
+static constexpr size_t ARENA_SIZE = 8 * 1024 * 1024;
 static unsigned char arena[ARENA_SIZE];
 static size_t arena_offset = 0;
+
+static bool vi_in_fallback_arena(const void *ptr) {
+    uintptr_t p = reinterpret_cast<uintptr_t>(ptr);
+    uintptr_t base = reinterpret_cast<uintptr_t>(arena);
+    return p >= base && p < base + ARENA_SIZE;
+}
+
+static int vi_anon_err(unsigned long ret) {
+    switch (ret) {
+    case VI_ANON_ERR_PERM:   return EACCES;
+    case VI_ANON_ERR_AGAIN:  return EAGAIN;
+    case VI_ANON_ERR_INVAL:  return EINVAL;
+    case VI_ANON_ERR_NOTSUP: return ENOSYS;
+    case VI_ANON_ERR_NOMEM:  return ENOMEM;
+    default:                 return EINVAL;
+    }
+}
+
+static bool vi_anon_is_err(unsigned long ret) {
+    return ret >= (unsigned long)-16L;
+}
+
+static int vi_anon_map_range(uintptr_t addr, size_t len, unsigned long prot_flags,
+                             bool fixed, void **out) {
+    if (len == 0 || (len & 4095UL) != 0) return EINVAL;
+    if ((prot_flags & VI_ANON_PROT_READ) == 0 || len <= VI_ANON_COMMIT_MAX) {
+        unsigned long flags = prot_flags | (fixed ? VI_ANON_FIXED : 0UL);
+        unsigned long ret = (unsigned long)vicell_syscall(
+            VI_SYS_ANON_MEMORY, (long)VI_ANON_MAP, (long)addr, (long)len, (long)flags);
+        if (vi_anon_is_err(ret)) return vi_anon_err(ret);
+        *out = reinterpret_cast<void *>(ret);
+        return 0;
+    }
+
+    uintptr_t base = addr;
+    if (!fixed) {
+        unsigned long r = (unsigned long)vicell_syscall(
+            VI_SYS_ANON_MEMORY, (long)VI_ANON_MAP, 0, (long)len, 0);
+        if (vi_anon_is_err(r)) return vi_anon_err(r);
+        base = (uintptr_t)r;
+    }
+
+    size_t offset = 0;
+    while (offset < len) {
+        size_t chunk = len - offset;
+        if (chunk > VI_ANON_COMMIT_MAX) chunk = VI_ANON_COMMIT_MAX;
+        unsigned long r = (unsigned long)vicell_syscall(
+            VI_SYS_ANON_MEMORY, (long)VI_ANON_MAP, (long)(base + offset), (long)chunk,
+            (long)(VI_ANON_FIXED | prot_flags));
+        if (vi_anon_is_err(r)) {
+            if (!fixed) {
+                vicell_syscall(VI_SYS_ANON_MEMORY, (long)VI_ANON_UNMAP, (long)base, (long)len, 0);
+            } else if (offset > 0) {
+                vicell_syscall(VI_SYS_ANON_MEMORY, (long)VI_ANON_UNMAP, (long)base, (long)offset, 0);
+            }
+            return vi_anon_err(r);
+        }
+        offset += chunk;
+    }
+    *out = reinterpret_cast<void *>(base);
+    return 0;
+}
 
 namespace mlibc {
 
@@ -156,14 +219,24 @@ int Sysdeps<ClockGet>::operator()(int clock, time_t *secs, long *nanos) {
     return 0;
 }
 
-// 16-byte aligned, zeroed memory from the static arena; never reclaimed.
-// Threads allocate concurrently, so the bump pointer advances by CAS.
+// Page-aligned zeroed anonymous memory via AnonMemory (440), falling back to
+// the 8 MiB static .bss arena when AnonMemory is unsupported (e.g. Tier-1 or
+// anon_limit_mib == 0).
 int Sysdeps<AnonAllocate>::operator()(size_t size, void **pointer) {
+    if (size == 0) size = 4096;
+    size_t page_len = (size + 4095UL) & ~4095UL;
+    if (page_len < size) return ENOMEM;
+
+    int anon_rc = vi_anon_map_range(0, page_len, VI_ANON_PROT_READ | VI_ANON_PROT_WRITE,
+                                    false, pointer);
+    if (anon_rc == 0) return 0;
+    if (anon_rc != ENOSYS) return anon_rc;
+
     size_t aligned = (size + 15) & ~(size_t)15;
     size_t offset = __atomic_load_n(&arena_offset, __ATOMIC_RELAXED);
     do {
         if (aligned > ARENA_SIZE - offset) {
-            sysdep<LibcLog>("mlibc: anon arena exhausted (16 MiB limit)");
+            sysdep<LibcLog>("mlibc: fallback anon arena exhausted (8 MiB limit)");
             return ENOMEM;
         }
     } while (!__atomic_compare_exchange_n(&arena_offset, &offset, offset + aligned, true,
@@ -174,18 +247,134 @@ int Sysdeps<AnonAllocate>::operator()(size_t size, void **pointer) {
     return 0;
 }
 
-int Sysdeps<AnonFree>::operator()(void *, size_t) {
+int Sysdeps<AnonFree>::operator()(void *pointer, size_t size) {
+    if (!pointer || size == 0 || vi_in_fallback_arena(pointer)) return 0;
+    uintptr_t start = reinterpret_cast<uintptr_t>(pointer) & ~4095UL;
+    uintptr_t end = (reinterpret_cast<uintptr_t>(pointer) + size + 4095UL) & ~4095UL;
+    if (end <= start) return EINVAL;
+    unsigned long ret = (unsigned long)vicell_syscall(
+        VI_SYS_ANON_MEMORY, (long)VI_ANON_UNMAP, (long)start, (long)(end - start), 0);
+    if (ret == 0) return 0;
+    int err = vi_anon_err(ret);
+    return (err == ENOSYS) ? 0 : err;
+}
+
+// MAP_PRIVATE anonymous and file-backed mappings (eager read into private anon
+// pages). Strict W^X: PROT_EXEC is refused with ENOTSUP.
+int Sysdeps<VmMap>::operator()(void *hint, size_t size, int prot, int flags, int fd,
+                               off_t offset, void **window) {
+    if (size == 0) return EINVAL;
+    if (prot & PROT_EXEC) return ENOTSUP;
+    if ((flags & MAP_SHARED) || !(flags & MAP_PRIVATE)) return EINVAL;
+
+    bool fixed = (flags & MAP_FIXED) != 0;
+    if (fixed && (reinterpret_cast<uintptr_t>(hint) & 4095UL) != 0) return EINVAL;
+
+    size_t map_len = (size + 4095UL) & ~4095UL;
+    if (map_len < size) return ENOMEM;
+
+    unsigned long vi_prot = 0;
+    if (prot & PROT_WRITE) {
+        vi_prot = VI_ANON_PROT_READ | VI_ANON_PROT_WRITE;
+    } else if (prot & PROT_READ) {
+        vi_prot = VI_ANON_PROT_READ;
+    }
+
+    if (flags & MAP_ANONYMOUS) {
+        int rc = vi_anon_map_range(fixed ? reinterpret_cast<uintptr_t>(hint) : 0,
+                                   map_len, vi_prot, fixed, window);
+        if (rc == ENOSYS && !fixed && vi_prot != 0) {
+            return sysdep<AnonAllocate>(map_len, window);
+        }
+        return rc;
+    }
+
+    // File-backed MAP_PRIVATE: eagerly read file contents into private anon pages
+    // without modifying the open file description's current offset.
+    if (fd < 0) return EBADF;
+    if (offset < 0 || (offset & 4095) != 0) return EINVAL;
+
+    struct stat st;
+    if (int e = sysdep<Stat>(fsfd_target::fd, fd, nullptr, 0, &st)) return e;
+    if (S_ISDIR(st.st_mode)) return EACCES;
+
+    off_t saved_off = 0;
+    if (sysdep<Seek>(fd, 0, SEEK_CUR, &saved_off) != 0) return ENODEV;
+
+    void *buf = nullptr;
+    int rc = vi_anon_map_range(fixed ? reinterpret_cast<uintptr_t>(hint) : 0, map_len,
+                               VI_ANON_PROT_READ | VI_ANON_PROT_WRITE, fixed, &buf);
+    if (rc == ENOSYS && !fixed) {
+        rc = sysdep<AnonAllocate>(map_len, &buf);
+    }
+    if (rc != 0) return rc;
+
+    off_t dummy = 0;
+    if (sysdep<Seek>(fd, offset, SEEK_SET, &dummy) != 0) {
+        sysdep<Seek>(fd, saved_off, SEEK_SET, &dummy);
+        sysdep<VmUnmap>(buf, map_len);
+        return EINVAL;
+    }
+
+    size_t total = 0;
+    while (total < size) {
+        ssize_t n = 0;
+        int rerr = sysdep<Read>(fd, static_cast<unsigned char *>(buf) + total, size - total, &n);
+        if (rerr != 0) {
+            sysdep<Seek>(fd, saved_off, SEEK_SET, &dummy);
+            sysdep<VmUnmap>(buf, map_len);
+            return rerr;
+        }
+        if (n == 0) break;
+        total += (size_t)n;
+    }
+    sysdep<Seek>(fd, saved_off, SEEK_SET, &dummy);
+
+    if (vi_prot != (VI_ANON_PROT_READ | VI_ANON_PROT_WRITE) && !vi_in_fallback_arena(buf)) {
+        int perr = sysdep<VmProtect>(buf, map_len, prot);
+        if (perr != 0) {
+            sysdep<VmUnmap>(buf, map_len);
+            return perr;
+        }
+    }
+    *window = buf;
     return 0;
 }
 
-// MAP_ANONYMOUS only, served by AnonAllocate; any other mapping is EINVAL.
-int Sysdeps<VmMap>::operator()(void *, size_t size, int, int flags, int, off_t, void **window) {
-    if (flags & MAP_ANONYMOUS) return sysdep<AnonAllocate>(size, window);
-    return EINVAL;
+int Sysdeps<VmUnmap>::operator()(void *pointer, size_t size) {
+    if (!pointer || size == 0) return EINVAL;
+    if (vi_in_fallback_arena(pointer)) return 0;
+    if ((reinterpret_cast<uintptr_t>(pointer) & 4095UL) != 0) return EINVAL;
+    return sysdep<AnonFree>(pointer, size);
 }
 
-int Sysdeps<VmUnmap>::operator()(void *pointer, size_t size) {
-    return sysdep<AnonFree>(pointer, size);
+int Sysdeps<VmProtect>::operator()(void *pointer, size_t size, int prot) {
+    if (!pointer || size == 0 || (reinterpret_cast<uintptr_t>(pointer) & 4095UL) != 0)
+        return EINVAL;
+    if (prot & PROT_EXEC) return EACCES;
+
+    size_t len = (size + 4095UL) & ~4095UL;
+    if (len < size) return ENOMEM;
+
+    unsigned long vi_prot = 0;
+    if (prot & PROT_WRITE) {
+        vi_prot = VI_ANON_PROT_READ | VI_ANON_PROT_WRITE;
+    } else if (prot & PROT_READ) {
+        vi_prot = VI_ANON_PROT_READ;
+    }
+
+    uintptr_t base = reinterpret_cast<uintptr_t>(pointer);
+    size_t offset = 0;
+    while (offset < len) {
+        size_t chunk = len - offset;
+        if (chunk > VI_ANON_COMMIT_MAX) chunk = VI_ANON_COMMIT_MAX;
+        unsigned long ret = (unsigned long)vicell_syscall(
+            VI_SYS_ANON_MEMORY, (long)VI_ANON_PROTECT, (long)(base + offset), (long)chunk,
+            (long)vi_prot);
+        if (ret != 0) return vi_anon_err(ret);
+        offset += chunk;
+    }
+    return 0;
 }
 
 // fds 0-2 are terminals (0), so stdio stays line-buffered; others ENOTTY.
@@ -229,6 +418,36 @@ int Sysdeps<Stat>::operator()(fsfd_target target, int fd, const char *path, int,
     int ret = cellos_fd_core_fstat(&vi_fd_registry, opened, st);
     sysdep<Close>(opened);
     return ret;
+}
+
+int Sysdeps<GetCwd>::operator()(char *buffer, size_t size) {
+    if (!buffer || size == 0) return EINVAL;
+    long n = vicell_syscall(VI_SYS_GETCWD, (long)buffer, (long)size, 0, 0);
+    if (n == VI_SYSCALL_ERR || n < 0) return ERANGE;
+    if ((size_t)n >= size) return ERANGE;
+    buffer[n] = '\0';
+    return 0;
+}
+
+int Sysdeps<Chdir>::operator()(const char *path) {
+    if (!path) return EINVAL;
+    long ret = vicell_syscall(VI_SYS_CHDIR, (long)path, (long)vi_strlen(path), 0, 0);
+    return ret == VI_SYSCALL_ERR ? ENOENT : 0;
+}
+
+int Sysdeps<Rename>::operator()(const char *path, const char *new_path) {
+    if (!path || !new_path) return EINVAL;
+    long ret = vicell_syscall(VI_SYS_RENAME, (long)path, (long)vi_strlen(path),
+                              (long)new_path, (long)vi_strlen(new_path));
+    return ret == VI_SYSCALL_ERR ? ENOENT : 0;
+}
+
+int Sysdeps<Unlinkat>::operator()(int dirfd, const char *path, int flags) {
+    (void)flags;
+    if (!path) return EINVAL;
+    if (dirfd != AT_FDCWD && path[0] != '/') return EBADF;
+    long ret = vicell_syscall(VI_SYS_FILEOP, 0, (long)path, (long)vi_strlen(path), 0);
+    return ret == VI_SYSCALL_ERR ? ENOENT : 0;
 }
 
 } // namespace mlibc

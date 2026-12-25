@@ -32,8 +32,13 @@ struct VicellSysdepTags :
 	AnonFree,
 	VmMap,
 	VmUnmap,
+	VmProtect,
 	Isatty,
 	Stat,
+	GetCwd,
+	Chdir,
+	Rename,
+	Unlinkat,
 	// generic/generic.cpp: fd providers (vicell/fd_provider.h); reached
 	// through posix_devctl, since `ioctl` itself is a glibc-option function
 	Ioctl,

@@ -2228,6 +2228,17 @@ rationale = "A boot-time Release store paired with Acquire loads of a plain valu
 review = "kernel/src/memory/cell_quota.rs:set_default_quota_bytes; kernel/src/system_config.rs:31; kernel/src/loader/governed_spawn.rs:212"
 
 [[global]]
+key = "kernel::memory::cell_quota::RUNTIME_DEFAULT_ANON_BYTES"
+lifetime = "boot"
+mutation = "atomic"
+owner = "memory::cell_quota: system_config::load_from_vifs1 sets the default Tier-2 anonymous budget; launch reads default_anon_bytes()"
+contexts = ["boot", "normal"]
+seal = "stored by set_default_anon_bytes during boot config loading before APs and before Tier-2 spawns"
+retirement = "never: lives for the whole run"
+rationale = "A boot-time Release store paired with Acquire loads of a plain value; only spawn paths read it, none from trap context."
+review = "kernel/src/memory/cell_quota.rs:set_default_anon_bytes; kernel/src/system_config.rs; kernel/src/task/launch.rs"
+
+[[global]]
 key = "kernel::memory::cell_quota::QUOTA_LIMITS"
 lifetime = "per-cell"
 mutation = "atomic"
@@ -2281,6 +2292,28 @@ seal = "none: counters move for the whole run"
 retirement = "byte count zeroed by deregister in the yield_cpu root-retirement funnel, after reap_vms_for returned the incarnation's VM frames; register stores the new incarnation's generation, so refunds carrying an older generation are no-ops"
 rationale = "Packed as IN_USE (generation bits above a 40-bit byte count), so a guest charge is bounded by GUEST_LIMITS in one AcqRel fetch_update and a refund for an earlier incarnation is a no-op. Refunds run wherever a VM frame run is freed, including the yield_cpu funnel reached from the timer/IPI ISR; atomics tolerate it and nothing locks."
 review = "kernel/src/memory/cell_quota.rs:add; kernel/src/memory/cell_quota.rs:refund; kernel/src/memory/cell_quota.rs:deregister; kernel/src/memory/frame_run.rs:FrameRun::free; tests stale_guest_refund_misses_the_next_incarnation, a_table_draws_every_frame_from_its_guest_budget"
+
+[[global]]
+key = "kernel::memory::cell_quota::ANON_LIMITS"
+lifetime = "per-cell"
+mutation = "atomic"
+owner = "memory::cell_quota: register/set_anon_limit stores the incarnation's Tier-2 anonymous memory limit, deregister stores 0; add reads it for Account::Anon"
+contexts = ["boot", "normal", "irq"]
+seal = "none: rows are claimed at spawn and released at retirement for the whole run"
+retirement = "deregister(cell) in the yield_cpu root-retirement funnel stores 0, or QuotaReservation::drop for an unpublished cell"
+rationale = "Read only while QUOTA_LIMITS holds the slot (add returns before reading it for an unregistered slot), so a Release store at register paired with the Acquire load in add gives an Account::Anon charge the limit of the incarnation it names; a slot with no incarnation reads 0 and refuses AnonMemory."
+review = "kernel/src/memory/cell_quota.rs:register; kernel/src/memory/cell_quota.rs:deregister; kernel/src/memory/cell_quota.rs:add"
+
+[[global]]
+key = "kernel::memory::cell_quota::ANON_IN_USE"
+lifetime = "per-cell"
+mutation = "atomic"
+owner = "memory::cell_quota: Reservation take/split/drop and frame refunds on Account::Anon per CellId slot (Tier-2 AnonMemory leaves and page tables)"
+contexts = ["boot", "normal", "irq", "exception"]
+seal = "none: counters move for the whole run"
+retirement = "byte count zeroed by deregister in the yield_cpu root-retirement funnel; register stores the new incarnation's generation, so refunds carrying an older generation are no-ops"
+rationale = "Packed as IN_USE (generation bits above a 40-bit byte count), so an Account::Anon charge is bounded by ANON_LIMITS in one AcqRel fetch_update and a refund for an earlier incarnation is a no-op. Refunds run from AnonMemory unmap and root-retirement teardown paths where atomics tolerate IRQ/exception contexts without locking."
+review = "kernel/src/memory/cell_quota.rs:add; kernel/src/memory/cell_quota.rs:refund; kernel/src/memory/cell_quota.rs:deregister"
 
 [[global]]
 key = "kernel::memory::address_space::NEXT_DOMAIN @cfg(all (feature = \"native-domains\" , cellos_wide))"

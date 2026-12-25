@@ -3,9 +3,10 @@
 #
 # Asserts, in order:
 #   * /bin/mlibc-smoke     — "MLIBC-SMOKE: 3/3 pass" (malloc, printf, clock)
-#   * /bin/mlibc-posix-x86 — "MLIBC-POSIX: 7/7 pass" (threads, once, TLS/errno
+#   * /bin/mlibc-posix-x86 — "MLIBC-POSIX: 11/11 pass" (threads, once, TLS/errno
 #     per thread, timed condvar, clock_nanosleep, errno after open,
-#     dl_iterate_phdr + build-id)
+#     dl_iterate_phdr + build-id, anon-mmap-128m, malloc-churn-192m,
+#     file-mmap-private, thread-stack-4m)
 # and that neither printed a FAIL marker, and that every posix run's Tier-2
 # domain is released (one DOMAIN-FRAME-RELEASE: PASS per run; test-hooks kernel).
 # Both run through mlibc's start-up (`__cellos_libc_start` on the kernel's
@@ -58,7 +59,7 @@ ACCEL_ARGS=()
 [[ -n "$X86_ACCEL" ]] && ACCEL_ARGS=(-accel "$X86_ACCEL")
 echo "[mlibc-witness] Booting $ISO (window ${BOOT_WINDOW}s, cpu=$X86_CPU_MODEL${X86_ACCEL:+, accel=$X86_ACCEL})"
 timeout "$BOOT_WINDOW" qemu-system-x86_64 \
-    -machine q35 "${ACCEL_ARGS[@]}" -cpu "$X86_CPU_MODEL" -smp 1 -m 256M \
+    -machine q35 "${ACCEL_ARGS[@]}" -cpu "$X86_CPU_MODEL" -smp 1 -m 512M \
     -nographic -cdrom "$ISO" -boot d -no-reboot \
     < "$FIFO" > "$RAW_LOG" 2>&1 &
 QEMU_PID=$!
@@ -118,7 +119,7 @@ run_witness mlibc-smoke "MLIBC-SMOKE: 3/3 pass" "MLIBC-SMOKE: .*FAIL"
 # frames and ~620 KiB of kernel heap per run).
 released_before="$(count "DOMAIN-FRAME-RELEASE: PASS")"
 for ((run = 1; run <= MLIBC_POSIX_RUNS; run++)); do
-    run_witness mlibc-posix-x86 "MLIBC-POSIX: 7/7 pass" "MLIBC-POSIX: .*(FAIL|NOT-BUILT)"
+    run_witness mlibc-posix-x86 "MLIBC-POSIX: 11/11 pass" "MLIBC-POSIX: .*(FAIL|NOT-BUILT)"
 done
 for ((i = 0; i < 20; i++)); do
     [[ "$(count "DOMAIN-FRAME-RELEASE: PASS")" -ge $((released_before + MLIBC_POSIX_RUNS)) ]] && break
@@ -129,5 +130,5 @@ released=$(($(count "DOMAIN-FRAME-RELEASE: PASS") - released_before))
     || fail "$released of $MLIBC_POSIX_RUNS posix domains released (DOMAIN-FRAME-RELEASE: PASS)"
 echo "[mlibc-witness] domains released: $released of $MLIBC_POSIX_RUNS posix runs"
 
-clean_log | grep -aE "MLIBC-SMOKE|MLIBC-POSIX: [0-9]+/7" | sort | uniq -c | sed 's/^/[mlibc-witness] /'
+clean_log | grep -aE "MLIBC-SMOKE|MLIBC-POSIX: [0-9]+/11" | sort | uniq -c | sed 's/^/[mlibc-witness] /'
 echo "MLIBC-WITNESS: PASS (posix runs: $MLIBC_POSIX_RUNS; log: $RAW_LOG)"

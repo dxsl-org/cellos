@@ -477,6 +477,9 @@ fn admit_and_bind_domain(
         return Err(crate::loader::domain_admission::drain_refusal());
     }
     task.bind_address_space(domain);
+    let anon_limit = crate::policy::anon_limit_bytes_for(path)
+        .unwrap_or_else(crate::memory::cell_quota::default_anon_bytes);
+    crate::memory::cell_quota::set_anon_limit(task.cell_id, anon_limit);
     Ok(lease)
 }
 

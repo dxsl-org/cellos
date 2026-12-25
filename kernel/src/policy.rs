@@ -53,6 +53,9 @@ const VERSION_V7: u8 = 7;
 /// `kms_ssh_admin`, each a literal 0|1 byte. A v1–v7 entry decodes both as
 /// `false` (fail-closed, O-11): the rights were never ambient.
 const VERSION_V8: u8 = 8;
+/// v9 appends `anon_limit_mib: u32` LE (CP1 D-M4): per-path Tier-2 anonymous
+/// memory budget in MiB (`0..=16384`). A v1–v8 entry decodes as `0`.
+const VERSION_V9: u8 = 9;
 const SIG_LEN: usize = 64;
 const HEADER_LEN: usize = 8; // magic(4) + version(1) + flags(1) + entry_count(2)
 const CAP_BYTES_V1: usize = 6; // block_io, network, spawn, hyp, mmio_devices, block_regions
@@ -63,6 +66,8 @@ const CAP_BYTES_V5: usize = 15; // + net_resolve, net_connect, net_listen, net_l
 const CAP_BYTES_V6: usize = 18; // + observe_tasks, observe_memory, vfs_mutate
 const CAP_BYTES_V7: usize = 19; // + config_write
 const CAP_BYTES_V8: usize = 21; // + kms_ssh_sign, kms_ssh_admin
+const CAP_BYTES_V9: usize = 25; // + anon_limit_mib (u32 LE)
+const MAX_ANON_LIMIT_MIB: u32 = 16_384;
 /// 8.3-safe, root-level path (VIFS1 uppercases + is FAT16 8.3).
 const POLICY_PATH: &str = "/POLICY.BIN";
 
@@ -82,6 +87,7 @@ const fn cap_bytes_for(version: u8) -> Option<usize> {
         VERSION_V6 => Some(CAP_BYTES_V6),
         VERSION_V7 => Some(CAP_BYTES_V7),
         VERSION_V8 => Some(CAP_BYTES_V8),
+        VERSION_V9 => Some(CAP_BYTES_V9),
         _ => None,
     }
 }
@@ -152,9 +158,11 @@ pub enum PolicyDecision {
 struct PolicyEntry {
     path: String,
     caps: CapSet,
+    anon_limit_mib: u32,
 }
 
 struct LoadedPolicy {
+    version: u8,
     /// Signed header flags — see `FLAGS_MASK`. Read only after signature verify,
     /// which is what makes `FLAG_MAINTENANCE_PERMITTED` a second factor rather
     /// than a build-time switch.
@@ -271,7 +279,8 @@ fn parse(body: &[u8]) -> Option<LoadedPolicy> {
     }
     // Version selects the per-entry stride; an unknown version is a parse failure,
     // never a guess — misreading the stride would shift every subsequent field.
-    let cap_bytes = cap_bytes_for(body[4])?;
+    let version = body[4];
+    let cap_bytes = cap_bytes_for(version)?;
     let flags = body[5];
     if flags & !FLAGS_MASK != 0 {
         return None;
@@ -400,8 +409,23 @@ fn parse(body: &[u8]) -> Option<LoadedPolicy> {
         } else {
             (false, false)
         };
+        let anon_limit_mib = if cap_bytes >= CAP_BYTES_V9 {
+            let v = u32::from_le_bytes([
+                caps_raw[CAP_BYTES_V8],
+                caps_raw[CAP_BYTES_V8 + 1],
+                caps_raw[CAP_BYTES_V8 + 2],
+                caps_raw[CAP_BYTES_V8 + 3],
+            ]);
+            if v > MAX_ANON_LIMIT_MIB {
+                return None;
+            }
+            v
+        } else {
+            0
+        };
         entries.push(PolicyEntry {
             path: String::from(path),
+            anon_limit_mib,
             caps: CapSet {
                 block_io: caps_raw[0] != 0,
                 network: caps_raw[1] != 0,
@@ -427,7 +451,11 @@ fn parse(body: &[u8]) -> Option<LoadedPolicy> {
             },
         });
     }
-    Some(LoadedPolicy { flags, entries })
+    Some(LoadedPolicy {
+        version,
+        flags,
+        entries,
+    })
 }
 
 /// Self-test of the full signed-policy path: verify + parse a known dev-signed
@@ -1051,6 +1079,37 @@ pub fn lookup(path: &str) -> PolicyDecision {
     }
 }
 
+/// Admitted Tier-2 anonymous memory budget for `path` (CP1 D-M4).
+///
+/// - `Some(bytes)`: authoritative policy limit (`0` refuses `AnonMemory`).
+/// - `None`: no policy column governs `path` in this development posture, so
+///   the caller falls back to `cell_quota::default_anon_bytes()` (from
+///   `/etc/cellos/system.toml` `memory.tier2_anon_default_mib`, default `0`).
+pub fn anon_limit_bytes_for(path: &str) -> Option<usize> {
+    let guard = POLICY.lock();
+    match guard.as_ref() {
+        Some(PolicyState::Invalid) => Some(0),
+        Some(PolicyState::Absent) | None => None,
+        Some(PolicyState::Loaded(loaded)) => {
+            if loaded.version >= VERSION_V9 {
+                let mib = loaded
+                    .entries
+                    .iter()
+                    .find(|e| e.path == path)
+                    .map_or(0, |e| e.anon_limit_mib as usize);
+                Some(mib.saturating_mul(1024 * 1024))
+            } else if cfg!(feature = "policy-required") {
+                Some(0)
+            } else {
+                // Development posture with a v1–v8 policy blob (predates the
+                // v9 anon column): fall back to `system.toml`'s default (0
+                // unless explicitly enabled in a dev image).
+                None
+            }
+        }
+    }
+}
+
 /// The minimal trusted core that is NEVER reduced to no-caps by policy — so a
 /// fail-closed mis-fire (bad/absent policy under `policy-required`) cannot brick
 /// a headless robot by stripping the filesystem/shell/network it needs to recover.
@@ -1492,12 +1551,38 @@ mod tests {
             V8_CURL_SIGN,
             HEADER_LEN + 1 + "/bin/curl".len() + CAP_BYTES_V7
         );
-        // Version 9 is unknown.
+        // Version 9 with a v8-length body is truncated and rejected; version 10 is unknown.
+        let mut trunc_v9 = V8_CURL;
+        trunc_v9[4] = VERSION_V9;
+        assert!(parse(&trunc_v9).is_none());
         let mut bad_ver = V8_CURL;
-        bad_ver[4] = 9;
+        bad_ver[4] = 10;
         assert!(parse(&bad_ver).is_none());
         assert_eq!(cap_bytes_for(8), Some(21));
-        assert_eq!(cap_bytes_for(9), None);
+        assert_eq!(cap_bytes_for(9), Some(25));
+        assert_eq!(cap_bytes_for(10), None);
+    }
+
+    #[test]
+    fn v9_entry_round_trips_anon_limit_mib_and_rejects_out_of_range() {
+        let mut v9 = Vec::from(V8_CURL);
+        v9[4] = VERSION_V9;
+        v9.extend_from_slice(&512u32.to_le_bytes());
+        let parsed = parse(&v9).expect("valid v9 policy");
+        assert_eq!(parsed.version, VERSION_V9);
+        assert_eq!(parsed.entries.len(), 1);
+        assert_eq!(parsed.entries[0].anon_limit_mib, 512);
+
+        // Max allowed (16_384 MiB = 16 GiB) parses; 16_385 MiB is rejected.
+        let mut v9_max = Vec::from(V8_CURL);
+        v9_max[4] = VERSION_V9;
+        v9_max.extend_from_slice(&16_384u32.to_le_bytes());
+        assert_eq!(parse(&v9_max).unwrap().entries[0].anon_limit_mib, 16_384);
+
+        let mut v9_over = Vec::from(V8_CURL);
+        v9_over[4] = VERSION_V9;
+        v9_over.extend_from_slice(&16_385u32.to_le_bytes());
+        assert!(parse(&v9_over).is_none());
     }
 
     /// O-11: an entry that predates v8 decodes both KMS SSH rights as `false`, so

@@ -1,12 +1,13 @@
 //! Private Sv39 roots for native RV64 domains; a root remains private until its builder publishes it.
 use super::{
+    anon_extent::{AnonProt, AnonWindow, ANON_WINDOW_END, ANON_WINDOW_START},
     cell_quota::Charge,
     frame::{phys_to_virt, OwnedFrame},
     paging::{Flags, PAGE_SIZE},
     tag_pool::{TagLease, TagPool, TagRefusal},
 };
 use crate::{sync::Spinlock, PhysAddr, VAddr};
-use alloc::{sync::Arc, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, sync::Arc, vec::Vec};
 use core::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use hal::PageTableTrait;
 // Exclusive end of the user VA window, from the HAL.
@@ -58,6 +59,33 @@ pub enum MappingKind {
     ImmutableImage,
     SharedAbi,
     Grant,
+    Anonymous,
+}
+
+const ANON_CHUNK_PAGES: usize = 512;
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+const ANON_CHUNK_BYTES: usize = ANON_CHUNK_PAGES * PAGE_SIZE;
+type AnonChunk = Box<[Option<OwnedFrame>; ANON_CHUNK_PAGES]>;
+
+#[cfg(target_arch = "x86_64")]
+fn new_anon_chunk() -> Result<AnonChunk, AddressSpaceError> {
+    let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+    let mut vec = Vec::new();
+    vec.try_reserve_exact(ANON_CHUNK_PAGES)
+        .map_err(|_| AddressSpaceError::OutOfMemory)?;
+    vec.resize_with(ANON_CHUNK_PAGES, || None);
+    vec.into_boxed_slice()
+        .try_into()
+        .map_err(|_| AddressSpaceError::OutOfMemory)
+}
+
+fn anon_prot_flags(prot: AnonProt) -> Flags {
+    let rw = match prot {
+        AnonProt::None => 0,
+        AnonProt::Read => Flags::READ,
+        AnonProt::ReadWrite => Flags::READ | Flags::WRITE,
+    };
+    user_flags(Flags::from_bits(rw))
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AddressSpaceState {
@@ -458,6 +486,10 @@ impl AddressSpaceBuilder {
             current_harts: AtomicUsize::new(0),
             table_frames: Spinlock::new(table_frames),
             frames: Spinlock::new(frames),
+            anon_op_lock: Spinlock::new(()),
+            anon: Spinlock::new(AnonWindow::new()),
+            anon_chunks: Spinlock::new(BTreeMap::new()),
+            anon_table_frames: Spinlock::new(BTreeMap::new()),
             #[cfg(feature = "test-hooks")]
             supervisor_registrations,
             root: core::mem::ManuallyDrop::new(root),
@@ -489,6 +521,15 @@ pub struct AddressSpace {
     frames: Spinlock<Vec<OwnedFrame>>,
     /// Intermediate Sv39 page-table frames, separate from user mappings.
     table_frames: Spinlock<Vec<OwnedFrame>>,
+    /// Serializes concurrent `AnonMemory` operations on this private root.
+    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+    anon_op_lock: Spinlock<()>,
+    /// Extent-indexed anonymous VA table for `[ANON_WINDOW_START, ANON_WINDOW_END)`.
+    anon: Spinlock<AnonWindow>,
+    /// 2 MiB sparse frame chunks holding `OwnedFrame`s billed to `Account::Anon`.
+    anon_chunks: Spinlock<BTreeMap<usize, AnonChunk>>,
+    /// Intermediate page-table frames created for anonymous mappings, billed to `Account::Anon`.
+    anon_table_frames: Spinlock<BTreeMap<PhysAddr, OwnedFrame>>,
     /// Registry tokens retire before the root/page tables return to the allocator.
     #[cfg(feature = "test-hooks")]
     supervisor_registrations: Vec<crate::memory::domain_supervisor_registry::SupervisorRangeId>,
@@ -552,6 +593,22 @@ impl AddressSpace {
     /// the caller still confirms the live PTE before moving bytes.
     #[allow(dead_code)]
     pub(crate) fn page_proof_for(&self, virtual_address: VAddr) -> Option<(Flags, PhysAddr)> {
+        if (ANON_WINDOW_START..ANON_WINDOW_END).contains(&virtual_address) {
+            let prot = {
+                let anon = self.anon.lock();
+                anon.lookup_page(virtual_address)?
+            };
+            if !prot.readable() {
+                return None;
+            }
+            // SAFETY: caller holds a CopyReader pinning this root and its tables live.
+            let leaf =
+                unsafe { crate::hal::paging::leaf(self.root.physical_address(), virtual_address) }?;
+            if !leaf.valid || !leaf.user || !leaf.read || (prot.writable() && !leaf.write) {
+                return None;
+            }
+            return Some((anon_prot_flags(prot), leaf.pa));
+        }
         let ledger = self.ledger.lock();
         let idx = ledger
             .binary_search_by_key(&virtual_address, |e| e.virtual_address)
@@ -1215,6 +1272,667 @@ impl AddressSpace {
         self.state
             .store(AddressSpaceState::Dying as u8, Ordering::Release);
     }
+
+    #[cfg(target_arch = "x86_64")]
+    fn refresh_anon_pending(&self) {
+        if !crate::memory::deferred_release::tag_invalidation_unconfirmed(self.asid()) {
+            self.anon.lock().clear_pending_invalidation();
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn anon_map_page_in_root(
+        charge: Charge,
+        root: PhysAddr,
+        anon_table_frames: &mut BTreeMap<PhysAddr, OwnedFrame>,
+        pruned_tables: &mut Vec<OwnedFrame>,
+        virtual_address: VAddr,
+        physical_address: PhysAddr,
+        flags: Flags,
+    ) -> Result<(), AddressSpaceError> {
+        let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+        // SAFETY: `anon_op_lock` and `anon_table_frames` serialize anon root mutations.
+        let table = unsafe { &mut *(phys_to_virt(root) as *mut hal::PageTable) };
+        let result = {
+            let mut allocate_table = || {
+                let frame = OwnedFrame::allocate_anon(charge)?;
+                let pa = frame.physical_address();
+                anon_table_frames.insert(pa, frame);
+                Some(pa)
+            };
+            table.map(
+                virtual_address,
+                physical_address,
+                flags,
+                &mut allocate_table,
+            )
+        };
+        if result.is_err() {
+            table.prune_empty(virtual_address, &mut |pa| {
+                if let Some(frame) = anon_table_frames.remove(&pa) {
+                    pruned_tables.push(frame);
+                }
+            });
+            return Err(AddressSpaceError::OutOfMemory);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn drop_empty_anon_chunks(
+        anon_chunks: &mut BTreeMap<usize, AnonChunk>,
+        start: usize,
+        end: usize,
+    ) {
+        let first_chunk = start & !(ANON_CHUNK_BYTES - 1);
+        let last_chunk = (end - 1) & !(ANON_CHUNK_BYTES - 1);
+        let mut chunk_base = first_chunk;
+        loop {
+            let empty = anon_chunks
+                .get(&chunk_base)
+                .is_some_and(|chunk| chunk.iter().all(Option::is_none));
+            if empty {
+                anon_chunks.remove(&chunk_base);
+            }
+            if chunk_base == last_chunk {
+                break;
+            }
+            chunk_base += ANON_CHUNK_BYTES;
+        }
+    }
+
+    /// `AnonMemory` op `ANON_MAP` for x86_64 Tier-2 private roots.
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn anon_map(
+        &self,
+        addr: usize,
+        len: usize,
+        fixed: bool,
+        read: bool,
+        write: bool,
+    ) -> usize {
+        use abi::anon_memory::*;
+        if !self.is_live() || crate::memory::cell_quota::anon_limit_of(self.charge) == 0 {
+            return ERR_NOT_SUPPORTED;
+        }
+        let _op_guard = self.anon_op_lock.lock();
+        self.refresh_anon_pending();
+
+        let target_prot = AnonProt::from_rw(read, write);
+        let base = if fixed {
+            if !AnonWindow::in_window(addr, len) {
+                return if addr < ANON_WINDOW_START {
+                    ERR_PERMISSION_DENIED
+                } else {
+                    ERR_INVALID_INPUT
+                };
+            }
+            addr
+        } else {
+            let Some(found) = self.anon.lock().find_free(len) else {
+                return ERR_OUT_OF_MEMORY;
+            };
+            found
+        };
+        let end = base + len;
+
+        // Pre-validate pending invalidation and extent cap before allocating.
+        let (had_old_readable, had_old_overlap) = {
+            let anon = self.anon.lock();
+            if anon.overlaps_pending(base, end) {
+                return ERR_TRY_AGAIN;
+            }
+            if !anon.can_apply_range(base, len, Some(target_prot)) {
+                return ERR_OUT_OF_MEMORY;
+            }
+            (
+                anon.any_readable_in_range(base, end),
+                anon.any_overlap(base, end),
+            )
+        };
+
+        // Case A: Reservation only (PROT_NONE).
+        if target_prot == AnonProt::None {
+            {
+                let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+                let mut anon = self.anon.lock();
+                if anon.apply_range(base, len, Some(AnonProt::None)).is_err() {
+                    return ERR_OUT_OF_MEMORY;
+                }
+            }
+            if fixed && had_old_overlap {
+                if had_old_readable {
+                    while self.copy_readers.load(Ordering::Acquire) > 0 {
+                        core::hint::spin_loop();
+                    }
+                }
+                let mut retired_frames = Vec::new();
+                {
+                    let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+                    let mut chunks = self.anon_chunks.lock();
+                    let mut table_frames = self.anon_table_frames.lock();
+                    let table = unsafe {
+                        &mut *(phys_to_virt(self.root.physical_address()) as *mut hal::PageTable)
+                    };
+                    for va in (base..end).step_by(PAGE_SIZE) {
+                        let _ = table.unmap(va);
+                        table.prune_empty(va, &mut |pa| {
+                            if let Some(frame) = table_frames.remove(&pa) {
+                                retired_frames.push(frame);
+                            }
+                        });
+                        let chunk_base = va & !(ANON_CHUNK_BYTES - 1);
+                        let slot = (va - chunk_base) / PAGE_SIZE;
+                        if let Some(chunk) = chunks.get_mut(&chunk_base) {
+                            if let Some(frame) = chunk[slot].take() {
+                                retired_frames.push(frame);
+                            }
+                        }
+                    }
+                    Self::drop_empty_anon_chunks(&mut chunks, base, end);
+                }
+                if had_old_readable && !retired_frames.is_empty() {
+                    if crate::memory::tlb_shootdown::confirm_tag_invalidation(self.asid()).is_err()
+                    {
+                        self.anon.lock().mark_pending_invalidation(base, end);
+                        crate::memory::deferred_release::defer_frames(
+                            self.asid(),
+                            self.identity.raw(),
+                            retired_frames,
+                            "anon_map fixed reserve invalidation unacknowledged",
+                        );
+                    } else {
+                        drop(retired_frames);
+                    }
+                } else {
+                    drop(retired_frames);
+                }
+            }
+            return base;
+        }
+
+        // Case B: Commit (`PROT_READ` or `PROT_READ | PROT_WRITE`).
+        let page_count = len / PAGE_SIZE;
+        let mut fresh_frames = Vec::new();
+        {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            if fresh_frames.try_reserve_exact(page_count).is_err() {
+                return ERR_OUT_OF_MEMORY;
+            }
+        }
+        for _ in 0..page_count {
+            let Some(frame) = OwnedFrame::allocate_anon(self.charge) else {
+                return ERR_OUT_OF_MEMORY;
+            };
+            fresh_frames.push(frame);
+        }
+
+        // Ensure all 2 MiB chunk containers exist before touching page tables.
+        {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut chunks = self.anon_chunks.lock();
+            let first_chunk = base & !(ANON_CHUNK_BYTES - 1);
+            let last_chunk = (end - 1) & !(ANON_CHUNK_BYTES - 1);
+            let mut chunk_base = first_chunk;
+            loop {
+                if !chunks.contains_key(&chunk_base) {
+                    let Ok(chunk) = new_anon_chunk() else {
+                        return ERR_OUT_OF_MEMORY;
+                    };
+                    chunks.insert(chunk_base, chunk);
+                }
+                if chunk_base == last_chunk {
+                    break;
+                }
+                chunk_base += ANON_CHUNK_BYTES;
+            }
+        }
+
+        // If replacing existing readable pages via FIXED, close new CopyReaders first
+        // by marking [base, end) PROT_NONE, drop the extent lock, and drain readers.
+        if fixed && had_old_readable {
+            {
+                let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+                let mut anon = self.anon.lock();
+                if anon.apply_range(base, len, Some(AnonProt::None)).is_err() {
+                    return ERR_OUT_OF_MEMORY;
+                }
+            }
+            while self.copy_readers.load(Ordering::Acquire) > 0 {
+                core::hint::spin_loop();
+            }
+        }
+
+        let flags = anon_prot_flags(target_prot);
+        let mut retired_frames = Vec::new();
+        let mut pruned_tables = Vec::new();
+        let mut mapped_count = 0usize;
+        let map_ok = {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut chunks = self.anon_chunks.lock();
+            let mut table_frames = self.anon_table_frames.lock();
+            let mut ok = true;
+            for (idx, frame) in fresh_frames.iter().enumerate() {
+                let va = base + idx * PAGE_SIZE;
+                if Self::anon_map_page_in_root(
+                    self.charge,
+                    self.root.physical_address(),
+                    &mut table_frames,
+                    &mut pruned_tables,
+                    va,
+                    frame.physical_address(),
+                    flags,
+                )
+                .is_err()
+                {
+                    ok = false;
+                    break;
+                }
+                mapped_count += 1;
+            }
+            if ok {
+                for (idx, frame) in fresh_frames.into_iter().enumerate() {
+                    let va = base + idx * PAGE_SIZE;
+                    let chunk_base = va & !(ANON_CHUNK_BYTES - 1);
+                    let slot = (va - chunk_base) / PAGE_SIZE;
+                    if let Some(chunk) = chunks.get_mut(&chunk_base) {
+                        if let Some(old) = chunk[slot].replace(frame) {
+                            retired_frames.push(old);
+                        }
+                    }
+                }
+            } else {
+                // Roll back newly mapped PTEs; retain `fresh_frames` until after tag flush.
+                let table = unsafe {
+                    &mut *(phys_to_virt(self.root.physical_address()) as *mut hal::PageTable)
+                };
+                for idx in (0..mapped_count).rev() {
+                    let va = base + idx * PAGE_SIZE;
+                    let _ = table.unmap(va);
+                    table.prune_empty(va, &mut |pa| {
+                        if let Some(tf) = table_frames.remove(&pa) {
+                            pruned_tables.push(tf);
+                        }
+                    });
+                }
+                Self::drop_empty_anon_chunks(&mut chunks, base, end);
+                pruned_tables.extend(fresh_frames);
+            }
+            ok
+        };
+
+        if !map_ok {
+            if mapped_count > 0 || !pruned_tables.is_empty() {
+                if crate::memory::tlb_shootdown::confirm_tag_invalidation(self.asid()).is_err() {
+                    self.anon.lock().mark_pending_invalidation(base, end);
+                    crate::memory::deferred_release::defer_frames(
+                        self.asid(),
+                        self.identity.raw(),
+                        pruned_tables,
+                        "anon_map rollback invalidation unacknowledged",
+                    );
+                } else {
+                    drop(pruned_tables);
+                }
+            }
+            return ERR_OUT_OF_MEMORY;
+        }
+
+        if fixed && had_old_readable && !retired_frames.is_empty() {
+            if crate::memory::tlb_shootdown::confirm_tag_invalidation(self.asid()).is_err() {
+                crate::memory::deferred_release::defer_frames(
+                    self.asid(),
+                    self.identity.raw(),
+                    retired_frames,
+                    "anon_map fixed replace invalidation unacknowledged",
+                );
+            } else {
+                drop(retired_frames);
+            }
+        } else {
+            drop(retired_frames);
+        }
+
+        {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut anon = self.anon.lock();
+            let _ = anon.apply_range(base, len, Some(target_prot));
+        }
+        base
+    }
+
+    /// `AnonMemory` op `ANON_UNMAP` for x86_64 Tier-2 private roots.
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn anon_unmap(&self, addr: usize, len: usize) -> usize {
+        use abi::anon_memory::*;
+        if !self.is_live() || crate::memory::cell_quota::anon_limit_of(self.charge) == 0 {
+            return ERR_NOT_SUPPORTED;
+        }
+        if !AnonWindow::in_window(addr, len) {
+            return if addr < ANON_WINDOW_START {
+                ERR_PERMISSION_DENIED
+            } else {
+                ERR_INVALID_INPUT
+            };
+        }
+        let end = addr + len;
+        let _op_guard = self.anon_op_lock.lock();
+        self.refresh_anon_pending();
+
+        let (had_readable, had_overlap) = {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut anon = self.anon.lock();
+            if anon.overlaps_pending(addr, end) {
+                return ERR_TRY_AGAIN;
+            }
+            if !anon.can_apply_range(addr, len, None) {
+                return ERR_OUT_OF_MEMORY;
+            }
+            let readable = anon.any_readable_in_range(addr, end);
+            let overlap = anon.any_overlap(addr, end);
+            if overlap && anon.apply_range(addr, len, None).is_err() {
+                return ERR_OUT_OF_MEMORY;
+            }
+            (readable, overlap)
+        };
+
+        if !had_overlap {
+            return 0;
+        }
+
+        if had_readable {
+            while self.copy_readers.load(Ordering::Acquire) > 0 {
+                core::hint::spin_loop();
+            }
+        }
+
+        let mut retired_frames = Vec::new();
+        {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut chunks = self.anon_chunks.lock();
+            let mut table_frames = self.anon_table_frames.lock();
+            let table = unsafe {
+                &mut *(phys_to_virt(self.root.physical_address()) as *mut hal::PageTable)
+            };
+            for va in (addr..end).step_by(PAGE_SIZE) {
+                let _ = table.unmap(va);
+                table.prune_empty(va, &mut |pa| {
+                    if let Some(frame) = table_frames.remove(&pa) {
+                        retired_frames.push(frame);
+                    }
+                });
+                let chunk_base = va & !(ANON_CHUNK_BYTES - 1);
+                let slot = (va - chunk_base) / PAGE_SIZE;
+                if let Some(chunk) = chunks.get_mut(&chunk_base) {
+                    if let Some(frame) = chunk[slot].take() {
+                        retired_frames.push(frame);
+                    }
+                }
+            }
+            Self::drop_empty_anon_chunks(&mut chunks, addr, end);
+        }
+
+        if had_readable || !retired_frames.is_empty() {
+            if crate::memory::tlb_shootdown::confirm_tag_invalidation(self.asid()).is_err() {
+                self.anon.lock().mark_pending_invalidation(addr, end);
+                crate::memory::deferred_release::defer_frames(
+                    self.asid(),
+                    self.identity.raw(),
+                    retired_frames,
+                    "anon_unmap invalidation unacknowledged",
+                );
+            } else {
+                drop(retired_frames);
+            }
+        }
+        0
+    }
+
+    /// `AnonMemory` op `ANON_PROTECT` for x86_64 Tier-2 private roots.
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn anon_protect(&self, addr: usize, len: usize, read: bool, write: bool) -> usize {
+        use abi::anon_memory::*;
+        if !self.is_live() || crate::memory::cell_quota::anon_limit_of(self.charge) == 0 {
+            return ERR_NOT_SUPPORTED;
+        }
+        if !AnonWindow::in_window(addr, len) {
+            return if addr < ANON_WINDOW_START {
+                ERR_PERMISSION_DENIED
+            } else {
+                ERR_INVALID_INPUT
+            };
+        }
+        let end = addr + len;
+        let target_prot = AnonProt::from_rw(read, write);
+        let _op_guard = self.anon_op_lock.lock();
+        self.refresh_anon_pending();
+
+        let had_readable = {
+            let anon = self.anon.lock();
+            if anon.overlaps_pending(addr, end) {
+                return ERR_TRY_AGAIN;
+            }
+            if !anon.fully_covered(addr, end) {
+                return ERR_OUT_OF_MEMORY;
+            }
+            if !anon.can_apply_range(addr, len, Some(target_prot)) {
+                return ERR_OUT_OF_MEMORY;
+            }
+            anon.any_readable_in_range(addr, end)
+        };
+
+        // Case 1: Downgrade to PROT_NONE (unmap PTEs, retain backing frames).
+        if target_prot == AnonProt::None {
+            {
+                let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+                let mut anon = self.anon.lock();
+                if anon.apply_range(addr, len, Some(AnonProt::None)).is_err() {
+                    return ERR_OUT_OF_MEMORY;
+                }
+            }
+            if had_readable {
+                while self.copy_readers.load(Ordering::Acquire) > 0 {
+                    core::hint::spin_loop();
+                }
+                {
+                    let _table_guard = self.anon_table_frames.lock();
+                    let table = unsafe {
+                        &mut *(phys_to_virt(self.root.physical_address()) as *mut hal::PageTable)
+                    };
+                    for va in (addr..end).step_by(PAGE_SIZE) {
+                        let _ = table.unmap(va);
+                    }
+                }
+                if crate::memory::tlb_shootdown::confirm_tag_invalidation(self.asid()).is_err() {
+                    self.anon.lock().mark_pending_invalidation(addr, end);
+                }
+            }
+            return 0;
+        }
+
+        // Case 2: Upgrade/change to PROT_READ or PROT_READ|PROT_WRITE.
+        // Count uncommitted reserved pages and pre-allocate their frames atomically.
+        let missing_count = {
+            let chunks = self.anon_chunks.lock();
+            let mut missing = 0usize;
+            for va in (addr..end).step_by(PAGE_SIZE) {
+                let chunk_base = va & !(ANON_CHUNK_BYTES - 1);
+                let slot = (va - chunk_base) / PAGE_SIZE;
+                let has_frame = chunks
+                    .get(&chunk_base)
+                    .is_some_and(|chunk| chunk[slot].is_some());
+                if !has_frame {
+                    missing += 1;
+                }
+            }
+            missing
+        };
+        if missing_count * PAGE_SIZE > ANON_COMMIT_MAX_BYTES {
+            return ERR_INVALID_INPUT;
+        }
+
+        let mut fresh_frames = Vec::new();
+        if missing_count > 0 {
+            {
+                let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+                if fresh_frames.try_reserve_exact(missing_count).is_err() {
+                    return ERR_OUT_OF_MEMORY;
+                }
+            }
+            for _ in 0..missing_count {
+                let Some(frame) = OwnedFrame::allocate_anon(self.charge) else {
+                    return ERR_OUT_OF_MEMORY;
+                };
+                fresh_frames.push(frame);
+            }
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut chunks = self.anon_chunks.lock();
+            let first_chunk = addr & !(ANON_CHUNK_BYTES - 1);
+            let last_chunk = (end - 1) & !(ANON_CHUNK_BYTES - 1);
+            let mut chunk_base = first_chunk;
+            loop {
+                if !chunks.contains_key(&chunk_base) {
+                    let Ok(chunk) = new_anon_chunk() else {
+                        return ERR_OUT_OF_MEMORY;
+                    };
+                    chunks.insert(chunk_base, chunk);
+                }
+                if chunk_base == last_chunk {
+                    break;
+                }
+                chunk_base += ANON_CHUNK_BYTES;
+            }
+        }
+
+        // If downgrading RW -> R on any page, update extent protection to Read first
+        // and drain CopyReaders before changing PTEs.
+        let is_read_only_target = target_prot == AnonProt::Read;
+        if is_read_only_target && had_readable {
+            {
+                let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+                let mut anon = self.anon.lock();
+                if anon.apply_range(addr, len, Some(AnonProt::Read)).is_err() {
+                    return ERR_OUT_OF_MEMORY;
+                }
+            }
+            while self.copy_readers.load(Ordering::Acquire) > 0 {
+                core::hint::spin_loop();
+            }
+        }
+
+        let flags = anon_prot_flags(target_prot);
+        let mut newly_committed_vas = Vec::new();
+        let mut pruned_tables = Vec::new();
+        let map_ok = {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut chunks = self.anon_chunks.lock();
+            let mut table_frames = self.anon_table_frames.lock();
+            let mut ok = true;
+            for va in (addr..end).step_by(PAGE_SIZE) {
+                let chunk_base = va & !(ANON_CHUNK_BYTES - 1);
+                let slot = (va - chunk_base) / PAGE_SIZE;
+                let existing_pa = chunks
+                    .get(&chunk_base)
+                    .and_then(|chunk| chunk[slot].as_ref())
+                    .map(OwnedFrame::physical_address);
+                if let Some(pa) = existing_pa {
+                    let table = unsafe {
+                        &mut *(phys_to_virt(self.root.physical_address()) as *mut hal::PageTable)
+                    };
+                    if table.protect(va, flags).is_err()
+                        && Self::anon_map_page_in_root(
+                            self.charge,
+                            self.root.physical_address(),
+                            &mut table_frames,
+                            &mut pruned_tables,
+                            va,
+                            pa,
+                            flags,
+                        )
+                        .is_err()
+                    {
+                        ok = false;
+                        break;
+                    }
+                } else {
+                    let Some(frame) = fresh_frames.pop() else {
+                        ok = false;
+                        break;
+                    };
+                    let pa = frame.physical_address();
+                    if Self::anon_map_page_in_root(
+                        self.charge,
+                        self.root.physical_address(),
+                        &mut table_frames,
+                        &mut pruned_tables,
+                        va,
+                        pa,
+                        flags,
+                    )
+                    .is_err()
+                    {
+                        fresh_frames.push(frame);
+                        ok = false;
+                        break;
+                    }
+                    if let Some(chunk) = chunks.get_mut(&chunk_base) {
+                        chunk[slot] = Some(frame);
+                    }
+                    newly_committed_vas.push(va);
+                }
+            }
+            if !ok {
+                let table = unsafe {
+                    &mut *(phys_to_virt(self.root.physical_address()) as *mut hal::PageTable)
+                };
+                for va in newly_committed_vas.iter().copied().rev() {
+                    let _ = table.unmap(va);
+                    table.prune_empty(va, &mut |pa| {
+                        if let Some(tf) = table_frames.remove(&pa) {
+                            pruned_tables.push(tf);
+                        }
+                    });
+                    let chunk_base = va & !(ANON_CHUNK_BYTES - 1);
+                    let slot = (va - chunk_base) / PAGE_SIZE;
+                    if let Some(chunk) = chunks.get_mut(&chunk_base) {
+                        if let Some(f) = chunk[slot].take() {
+                            pruned_tables.push(f);
+                        }
+                    }
+                }
+                Self::drop_empty_anon_chunks(&mut chunks, addr, end);
+            }
+            ok
+        };
+
+        if !map_ok {
+            if !newly_committed_vas.is_empty() || !pruned_tables.is_empty() {
+                if crate::memory::tlb_shootdown::confirm_tag_invalidation(self.asid()).is_err() {
+                    self.anon.lock().mark_pending_invalidation(addr, end);
+                    crate::memory::deferred_release::defer_frames(
+                        self.asid(),
+                        self.identity.raw(),
+                        pruned_tables,
+                        "anon_protect rollback invalidation unacknowledged",
+                    );
+                } else {
+                    drop(pruned_tables);
+                }
+            }
+            return ERR_OUT_OF_MEMORY;
+        }
+
+        if is_read_only_target && had_readable {
+            if crate::memory::tlb_shootdown::confirm_tag_invalidation(self.asid()).is_err() {
+                self.anon.lock().mark_pending_invalidation(addr, end);
+            }
+        } else {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut anon = self.anon.lock();
+            let _ = anon.apply_range(addr, len, Some(target_prot));
+        }
+        0
+    }
 }
 
 /// Build a Tier 2 domain address space covering the kernel supervisor mapping,
@@ -1319,6 +2037,21 @@ impl Drop for AddressSpace {
         let root = unsafe { core::mem::ManuallyDrop::take(&mut self.root) };
         let mut frames: Vec<OwnedFrame> = self.frames.lock().drain(..).collect();
         frames.extend(self.table_frames.lock().drain(..));
+        {
+            let _kernel_scope = crate::memory::heap::ChargeScope::enter(Charge::KERNEL);
+            let mut chunks = self.anon_chunks.lock();
+            for chunk in chunks.values_mut() {
+                for slot in chunk.iter_mut() {
+                    if let Some(frame) = slot.take() {
+                        frames.push(frame);
+                    }
+                }
+            }
+            chunks.clear();
+            let mut anon_tables = self.anon_table_frames.lock();
+            let drained_tables = core::mem::take(&mut *anon_tables);
+            frames.extend(drained_tables.into_values());
+        }
         if let Some(lease) = unconfirmed {
             // The invalidation is unconfirmed, so the root and every frame behind
             // it are retained — including the tag's lease, still reserved and

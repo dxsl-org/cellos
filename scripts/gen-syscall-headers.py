@@ -42,7 +42,9 @@ HEADERS = [
          ("VI_SYS_YIELD", "Yield"), ("VI_SYS_GET_RANDOM", "GetRandom"), ("VI_SYS_MEM_INFO", "MemInfo"),
          ("VI_SYS_LOG", "Log"), ("VI_SYS_OPEN", "Open"), ("VI_SYS_READ", "Read"),
          ("VI_SYS_CLOSE", "Close"), ("VI_SYS_SEEK", "Seek"), ("VI_SYS_FILEOP", "FileOp"),
-         ("VI_SYS_WRITE", "Write"), ("VI_SYS_GETTIME", "GetTime"), ("VI_SYS_FSTAT", "Fstat")],
+         ("VI_SYS_CHDIR", "Chdir"), ("VI_SYS_GETCWD", "Getcwd"),
+         ("VI_SYS_WRITE", "Write"), ("VI_SYS_GETTIME", "GetTime"), ("VI_SYS_FSTAT", "Fstat"),
+         ("VI_SYS_RENAME", "Rename"), ("VI_SYS_ANON_MEMORY", "AnonMemory")],
     ),
 ]
 
