@@ -19,7 +19,7 @@ Chuyển toàn bộ các điểm tiêu thụ CellProof bên trong Cellos sang d�
 ## Requirements
 
 - **Functional:**
-  - **`libs/wire`:** Thêm dependency `cellproof-core = { path = "../../cellproof/crates/cellproof-core", default-features = false }`. Rút gọn `libs/wire/src/verify.rs` xuống lớp re-export mỏng:
+  - **`libs/wire`:** Thêm dependency `cellproof-core = { path = "../../cellproof/crates/cellproof-core", default-features = false }` (**0 crate mật mã/JSON ngoài**). Rút gọn `libs/wire/src/verify.rs` xuống lớp re-export mỏng:
     ```rust
     pub use cellproof_core::wire::*;
     pub use crate::verify_schema::{
@@ -28,9 +28,11 @@ Chuyển toàn bộ các điểm tiêu thụ CellProof bên trong Cellos sang d�
     ```
     Giữ nguyên `libs/wire/src/verify_schema.rs` trong `libs/wire/`.
   - **`cells/tools/cellbox/src/cmd_verify.rs`:**
+    - Dùng `cellproof-core = { path = "../../../cellproof/crates/cellproof-core", default-features = false }` (hoặc chỉ bật thêm `receipt-json` nếu cần thay bộ đọc `*.proof.json`, **tuyệt đối không bật feature `signing`** để giữ `ed25519-dalek`/`curve25519-dalek` ngoài `/bin/cellbox` và Tier-1 closure).
     - Xóa bản trùng lặp `decode_proof_note`, `extract_elf_proof_note` và bản quét thô `preflight_scan_text`.
     - Gọi trực tiếp `cellproof_core::receipt::{unpack_elf_note, extract_elf64_proof_note}`, `cellproof_core::anticheat::scan_source`, và `cellproof_core::subsets::check_language_subset` để `cellbox verify scan` trong bare-metal Cellos đạt năng lực Anti-Cheat + Subset đầy đủ trong `< 1 ms`.
   - **`cells/apps/hypha/tools/spec/src/lib.rs`:**
+    - Dùng `cellproof-core = { path = "../../../../../cellproof/crates/cellproof-core", default-features = false }`.
     - Ủy quyền logic confinement và format `spec.lock` sang `cellproof_core::spec_guard::SpecRoot::new("/data/hypha/specs")`, giữ nguyên 100% public API và unit tests của `hypha-tool-spec`.
   - **Rust `CPW1` Worker Daemon (`cellproof daemon`):**
     - Hỗ trợ đồng thời khung `CPW1` thô (`magic == b"CPW1"`) và khung length-prefixed (`<u32 LE><frame>`) khớp từng byte với `tools/cellproof-daemon/server.py:488-560`.
@@ -65,13 +67,15 @@ flowchart LR
 2. Cập nhật `cells/tools/cellbox` dùng `cellproof-core` cho `scan`, `receipt`, và `pack-job`; kiểm tra kích thước ELF `/bin/cellbox` vẫn nằm gọn dưới `PKG_MAX`.
 3. Cập nhật `cells/apps/hypha/tools/spec` dùng `cellproof_core::spec_guard::SpecRoot`; chạy `cargo test -p hypha-tool-spec`.
 4. Cài đặt `cellproof daemon` (CPW1 TCP + `--watch-dir`) và chạy chéo `tools/cellproof-daemon/test_daemon.py` trỏ thẳng vào daemon Rust mới.
-5. Chạy toàn bộ bộ test hồi quy `pytest scripts/tests/test_cellproof_*.py` và `scripts/cellproof_dev_day.py`.
+5. Cập nhật/kiểm tra Tier-1 closure (`python3 scripts/gen-tier1-closure.py --check` — tái tạo `scripts/tier1-closure.generated.toml` nếu có thêm crate trong closure) và chạy `python3 scripts/cellos-sign --check --strict`.
+6. Chạy toàn bộ bộ test hồi quy `pytest scripts/tests/test_cellproof_*.py`, `python3 scripts/test_cellproof_ci.py`, và `scripts/cellproof_dev_day.py`.
 
 ## Verification & Success Criteria
 
-- [ ] `cargo test -p wire -p app-cellbox -p hypha-tool-spec` PASS 100%.
-- [ ] `cargo check -p wire --target x86_64-unknown-none` PASS 100%.
-- [ ] `pytest tools/cellproof-daemon/test_daemon.py scripts/tests/test_cellproof_*.py` PASS 100% khi chạy đối chiếu với `cellproof daemon` Rust.
+- [ ] `cargo test --target x86_64-unknown-linux-gnu -p wire -p app-cellbox -p hypha-tool-spec` PASS 100%.
+- [ ] `cargo check --target x86_64-unknown-none -Z build-std=core,alloc -p wire -p app-cellbox -p hypha-tool-spec` PASS 100%.
+- [ ] `python3 scripts/gen-tier1-closure.py --check && python3 scripts/cellos-sign --check --strict` PASS 100% (0 crate `ed25519-dalek` lọt vào Tier-1 closure của `libs/wire` / `cellbox`).
+- [ ] `pytest tools/cellproof-daemon/test_daemon.py scripts/tests/test_cellproof_*.py` và `python3 scripts/test_cellproof_ci.py` PASS 100% khi chạy đối chiếu với `cellproof daemon` Rust.
 - [ ] `git diff --stat libs/abi libs/types kernel` trống hoàn toàn (0 thay đổi trên Law 1 / `CELL-CONTRACT-0024`).
 - [ ] Kích thước binary `/bin/cellbox` không vượt quá trần `PKG_MAX = 2 MiB`.
 

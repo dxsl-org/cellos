@@ -34,7 +34,6 @@ verify inspect-reply REPLY.cpw1 [--allow-partial] [--records] [--json] | \
 verify receipt ELF_OR_NOTE_OR_JSON [--require V1|V2|V3|V4] [--allow-partial] [--records] [--json]";
 
 const NOTE_MAGIC: &[u8; 4] = b"CPRF";
-const NOTE_SECTION_NAME: &[u8] = b".note.cellproof";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecodedResidual {
@@ -73,63 +72,22 @@ pub struct DecodedProofNote {
     pub spec_prefix_hex: String,
 }
 
-/// Decode and validate a 64-byte `.note.cellproof` binary payload (`CPRF` v1).
+/// Decode and validate a 64-byte `.note.cellproof` binary payload (`CPRF` v1) via `cellproof-core`.
 pub fn decode_proof_note(blob: &[u8]) -> Result<DecodedProofNote, &'static str> {
-    if blob.len() != PROOF_NOTE_LEN {
-        return Err("note length is not 64 bytes");
-    }
-    if &blob[0..4] != NOTE_MAGIC {
-        return Err("bad .note.cellproof magic");
-    }
-    if blob[4] != 1 {
-        return Err("unsupported .note.cellproof version");
-    }
-    let assurance = AssuranceLevelWire::from_wire(blob[5]).ok_or("unknown assurance level code")?;
-    let flags = u16::from_le_bytes([blob[6], blob[7]]);
-    let proved_count = u16::from_le_bytes([blob[8], blob[9]]);
-    let total_count = u16::from_le_bytes([blob[10], blob[11]]);
-    let reserved = u32::from_le_bytes([blob[12], blob[13], blob[14], blob[15]]);
-    if reserved != 0 || (flags & !0x7) != 0 {
-        return Err("non-zero reserved bits in .note.cellproof");
-    }
-    let anticheat_passed = (flags & 1) != 0;
-    let vacuity_passed = (flags & 2) != 0;
-    let has_residuals = (flags & 4) != 0;
-    match assurance {
-        AssuranceLevelWire::V1
-        | AssuranceLevelWire::V2
-        | AssuranceLevelWire::V3
-        | AssuranceLevelWire::V4 => {
-            if !anticheat_passed
-                || !vacuity_passed
-                || has_residuals
-                || total_count == 0
-                || proved_count != total_count
-            {
-                return Err("inconsistent flags/counts for full V1..V4 proof note");
-            }
-        }
-        AssuranceLevelWire::PartialVerified => {
-            if !anticheat_passed
-                || !vacuity_passed
-                || !has_residuals
-                || proved_count == 0
-                || proved_count >= total_count
-            {
-                return Err("PartialVerified note must carry residuals and proved < total (<100%)");
-            }
-        }
-        AssuranceLevelWire::V0 => {}
-    }
+    let summary = cellproof_core::receipt::unpack_elf_note(blob).map_err(|e| e.code)?;
+    let assurance = AssuranceLevelWire::from_wire(
+        cellproof_core::receipt::assurance_code(summary.assurance_level).unwrap_or(0),
+    )
+    .ok_or("unknown assurance level code")?;
     Ok(DecodedProofNote {
         assurance,
-        anticheat_passed,
-        vacuity_passed,
-        has_residuals,
-        proved_count,
-        total_count,
-        receipt_sha256_hex: hex(&blob[16..48]),
-        spec_prefix_hex: hex(&blob[48..64]),
+        anticheat_passed: summary.anticheat_passed,
+        vacuity_passed: summary.vacuity_passed,
+        has_residuals: summary.has_residuals,
+        proved_count: summary.proved_count,
+        total_count: summary.total_count,
+        receipt_sha256_hex: hex(&summary.receipt_sha256),
+        spec_prefix_hex: hex(&summary.spec_sha256_prefix),
     })
 }
 
@@ -495,53 +453,12 @@ pub fn decode_proof_json(raw: &[u8]) -> Result<DecodedProofReceipt, &'static str
     })
 }
 
-/// Extract `.note.cellproof` from an ELF64 LE binary if present.
+/// Extract `.note.cellproof` from an ELF64 LE binary if present via `cellproof-core`.
 pub fn extract_elf_proof_note(elf: &[u8]) -> Result<Option<[u8; PROOF_NOTE_LEN]>, &'static str> {
-    if elf.len() < 0x40 || &elf[0..4] != b"\x7fELF" || elf[4] != 2 || elf[5] != 1 {
-        return Ok(None);
-    }
-    let shoff = u64::from_le_bytes(elf[0x28..0x30].try_into().unwrap()) as usize;
-    let shentsize = u16::from_le_bytes([elf[0x3a], elf[0x3b]]) as usize;
-    let shnum = u16::from_le_bytes([elf[0x3c], elf[0x3d]]) as usize;
-    let shstrndx = u16::from_le_bytes([elf[0x3e], elf[0x3f]]) as usize;
-    if shnum == 0 {
-        return Ok(None);
-    }
-    if shentsize < 0x40 || shstrndx >= shnum || shoff.saturating_add(shentsize * shnum) > elf.len()
-    {
-        return Err("malformed ELF64 section header table");
-    }
-    let str_hdr = shoff + shstrndx * shentsize;
-    let str_off =
-        u64::from_le_bytes(elf[str_hdr + 0x18..str_hdr + 0x20].try_into().unwrap()) as usize;
-    let str_sz =
-        u64::from_le_bytes(elf[str_hdr + 0x20..str_hdr + 0x28].try_into().unwrap()) as usize;
-    if str_off.saturating_add(str_sz) > elf.len() {
-        return Err("malformed ELF64 .shstrtab bounds");
-    }
-    let strtab = &elf[str_off..str_off + str_sz];
-    for i in 0..shnum {
-        let at = shoff + i * shentsize;
-        let name_off = u32::from_le_bytes(elf[at..at + 4].try_into().unwrap()) as usize;
-        let sh_type = u32::from_le_bytes(elf[at + 4..at + 8].try_into().unwrap());
-        if sh_type == 8 || name_off >= strtab.len() {
-            continue;
-        }
-        let end = strtab[name_off..]
-            .iter()
-            .position(|&b| b == 0)
-            .map(|p| name_off + p)
-            .unwrap_or(strtab.len());
-        if &strtab[name_off..end] == NOTE_SECTION_NAME {
-            let off = u64::from_le_bytes(elf[at + 0x18..at + 0x20].try_into().unwrap()) as usize;
-            let sz = u64::from_le_bytes(elf[at + 0x20..at + 0x28].try_into().unwrap()) as usize;
-            if off.saturating_add(sz) > elf.len() || sz != PROOF_NOTE_LEN {
-                return Err("malformed .note.cellproof section size");
-            }
-            let mut arr = [0u8; PROOF_NOTE_LEN];
-            arr.copy_from_slice(&elf[off..off + PROOF_NOTE_LEN]);
-            return Ok(Some(arr));
-        }
+    if let Some(slice) = cellproof_core::receipt::extract_elf64_proof_note(elf) {
+        let mut arr = [0u8; PROOF_NOTE_LEN];
+        arr.copy_from_slice(slice);
+        return Ok(Some(arr));
     }
     Ok(None)
 }
@@ -607,131 +524,46 @@ fn json_escape(s: &str) -> String {
 pub struct LocalFinding {
     pub file: String,
     pub line: usize,
-    pub rule: &'static str,
-    pub detail: &'static str,
+    pub rule: String,
+    pub detail: String,
 }
 
-fn has_word(hay: &str, word: &str) -> bool {
-    let hb = hay.as_bytes();
-    let wb = word.as_bytes();
-    if wb.is_empty() || wb.len() > hb.len() {
-        return false;
-    }
-    let is_id = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let mut i = 0;
-    while i + wb.len() <= hb.len() {
-        if &hb[i..i + wb.len()] == wb {
-            let prev_ok = i == 0 || !is_id(hb[i - 1]);
-            let next_ok = i + wb.len() == hb.len() || !is_id(hb[i + wb.len()]);
-            if prev_ok && next_ok {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
-/// Fast, in-shell anti-cheat & subset preflight scanner (catches obvious cheats in < 1 ms).
+/// Fast, in-shell anti-cheat & subset preflight scanner powered by `cellproof-core` (< 1 ms).
 pub fn preflight_scan_text(file: &str, lang: VerifyLanguage, text: &str) -> Vec<LocalFinding> {
+    let lang_str = match lang {
+        VerifyLanguage::Rust => "rust",
+        VerifyLanguage::C => "c",
+        VerifyLanguage::Cpp => "cpp",
+        VerifyLanguage::Zig => "zig",
+        VerifyLanguage::Python => "python",
+        VerifyLanguage::Lean4Manual => "lean4",
+    };
     let mut out_v = Vec::new();
-    for (idx, raw_line) in text.lines().enumerate() {
-        let ln = idx + 1;
-        let trimmed = raw_line.trim();
-        match lang {
-            VerifyLanguage::Python => {
-                if trimmed.to_ascii_lowercase().starts_with("# crosshair: off")
-                    || trimmed.to_ascii_lowercase().starts_with("#crosshair: off")
-                {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "PY_CROSSHAIR_OFF",
-                        detail: "comment directive disabling CrossHair forbidden",
-                    });
-                }
-                let code_part = raw_line.split('#').next().unwrap_or("");
-                if has_word(code_part, "eval") || has_word(code_part, "exec") {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "PY_DYNAMIC_EXEC",
-                        detail: "eval/exec forbidden in verified Monty-Python subset",
-                    });
-                }
-            }
-            VerifyLanguage::Lean4Manual => {
-                let code_part = raw_line.split("--").next().unwrap_or("");
-                if has_word(code_part, "sorry") || has_word(code_part, "admit") {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "LEAN_SORRY",
-                        detail: "sorry/admit proof bypass forbidden",
-                    });
-                }
-                if has_word(code_part, "axiom") {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "LEAN_USER_AXIOM",
-                        detail: "unapproved user axiom declaration forbidden",
-                    });
-                }
-            }
-            VerifyLanguage::Rust => {
-                let code_part = raw_line.split("//").next().unwrap_or("");
-                if code_part.contains("verifier::admit")
-                    || code_part.contains("verifier::external_body")
-                    || code_part.contains("kani::assume(false)")
-                {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "RUST_PROOF_BYPASS",
-                        detail: "Verus/Kani proof bypass forbidden",
-                    });
-                }
-            }
-            VerifyLanguage::Zig => {
-                let code_part = raw_line.split("//").next().unwrap_or("");
-                if code_part.contains("@setRuntimeSafety(false)") {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "ZIG_SAFETY_OFF",
-                        detail: "@setRuntimeSafety(false) forbidden without V3+ proof",
-                    });
-                }
-            }
-            VerifyLanguage::C | VerifyLanguage::Cpp => {
-                let code_part = raw_line.split("//").next().unwrap_or("");
-                if code_part.contains("__ESBMC_assume(0)")
-                    || code_part.contains("__ESBMC_assume(false)")
-                    || code_part.contains("__CPROVER_assume(0)")
-                    || code_part.contains("__builtin_unreachable(")
-                {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "C_ASSUME_FALSE",
-                        detail: "vacuous BMC assume(0) / __builtin_unreachable forbidden",
-                    });
-                }
-                if lang == VerifyLanguage::Cpp
-                    && code_part.contains("extern \"C\"")
-                    && code_part.contains('(')
-                    && code_part.contains(')')
-                    && !code_part.contains("noexcept")
-                {
-                    out_v.push(LocalFinding {
-                        file: String::from(file),
-                        line: ln,
-                        rule: "CPP_ADR0034_NOEXCEPT",
-                        detail: "extern \"C\" C++ entrypoint must be marked noexcept (ADR-0034)",
-                    });
-                }
-            }
+    if let Ok(ac) = cellproof_core::anticheat::scan_source(
+        text,
+        lang_str,
+        file,
+        cellproof_core::anticheat::ScanOptions {
+            allow_unsafe_rust: false,
+        },
+    ) {
+        for v in ac.violations {
+            out_v.push(LocalFinding {
+                file: v.file,
+                line: v.line,
+                rule: v.rule_id,
+                detail: v.message,
+            });
+        }
+    }
+    if let Ok(sub) = cellproof_core::subsets::check_language_subset(text, lang_str, file) {
+        for f in sub.findings {
+            out_v.push(LocalFinding {
+                file: f.file,
+                line: f.line_start,
+                rule: f.rule_id,
+                detail: f.message,
+            });
         }
     }
     out_v
@@ -958,7 +790,7 @@ fn cmd_scan(args: &[String]) -> i32 {
                 json_escape(&item.file),
                 item.line,
                 item.rule,
-                json_escape(item.detail)
+                json_escape(&item.detail)
             ));
         }
         out(format!("{{\"passed\":{passed},\"violations\":[{items}]}}\n").as_bytes());

@@ -277,6 +277,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "cellproof-core",
  "ostd",
  "sha2 0.11.1",
  "terminal-sdk",
@@ -894,6 +895,10 @@ dependencies = [
  "wire",
  "xmas-elf",
 ]
+
+[[package]]
+name = "cellproof-core"
+version = "0.1.0"
 
 [[package]]
 name = "cfg-if"
@@ -2503,6 +2508,7 @@ dependencies = [
  "abi",
  "agent-proto",
  "cell-build",
+ "cellproof-core",
  "ostd",
  "postcard",
 ]
@@ -4523,6 +4529,7 @@ name = "wire"
 version = "0.1.0"
 dependencies = [
  "abi",
+ "cellproof-core",
  "postcard",
  "serde",
  "types",

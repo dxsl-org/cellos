@@ -181,6 +181,10 @@ name = "cellos-fs"
 path = "libs/cellos-fs"
 
 [[package]]
+name = "cellproof-core"
+path = "cellproof/crates/cellproof-core"
+
+[[package]]
 name = "display-proto"
 path = "libs/display-proto"
 

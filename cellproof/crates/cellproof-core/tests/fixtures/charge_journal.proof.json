@@ -1,0 +1,63 @@
+{
+  "anticheat_passed": true,
+  "artifact_path": null,
+  "artifact_sha256": null,
+  "assurance_level": "V2",
+  "language": "rust",
+  "obligations": [
+    {
+      "detail": "witness={'len': 32}",
+      "elapsed_ms": 2,
+      "function": "verified_stream_partition",
+      "kind": "vacuity_sat",
+      "obligation_id": "charge_journal::vacuity_sat",
+      "solver": "ast-boundary-search",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 274,
+      "function": "verified_newer_of",
+      "kind": "contract",
+      "obligation_id": "charge_journal::verified_newer_of",
+      "solver": "verus+z3",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 274,
+      "function": "verified_stream_partition",
+      "kind": "contract",
+      "obligation_id": "charge_journal::verified_stream_partition",
+      "solver": "verus+z3",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 274,
+      "function": "witness_journal_slot_and_stream",
+      "kind": "contract",
+      "obligation_id": "charge_journal::witness_journal_slot_and_stream",
+      "solver": "verus+z3",
+      "status": "Proved"
+    }
+  ],
+  "proved_count": 4,
+  "residual_assumptions": [],
+  "schema_version": 1,
+  "smt_seed": 42,
+  "source_closure_sha256": "6b75b53ce15eb4716c0f8657267e9cb1e14edfa2dda0a911727db83140cb6baa",
+  "source_files": {
+    "libs/durable-charge-journal/src/head_record.rs": "55d04468f4e60495a8573cafbb24fa96785d8a443534785a0a392139afc3ae20",
+    "libs/durable-charge-journal/src/slot_select.rs": "1fddfc58fc45b053517e78bf7c9531b1b6873e537a411b283b5988e02ff28c01",
+    "tools/proofs/rust-core/src/charge_journal_proofs.rs": "976ec5ce59afad03aa463e116ca2d3d2be87b1a39444b1e27b9093533f8d2656"
+  },
+  "spec_path": "tools/proofs/specs/charge_journal.spec.toml",
+  "spec_sha256": "f2d3ff604b7ff96180ad82a20c5f577cb08c335922fff3de302fdf0f8a2d6057",
+  "target_name": "charge_journal",
+  "total_count": 4,
+  "vacuity_passed": true,
+  "verified_ratio": 1.0,
+  "verifier_tool": "verus",
+  "verifier_version": "0.2026.12.13.c2ee748"
+}

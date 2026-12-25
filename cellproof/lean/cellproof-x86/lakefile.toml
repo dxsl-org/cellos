@@ -1,0 +1,6 @@
+name = "cellproof-x86"
+version = "0.1.0"
+defaultTargets = ["CellProofX86"]
+
+[[lean_lib]]
+name = "CellProofX86"

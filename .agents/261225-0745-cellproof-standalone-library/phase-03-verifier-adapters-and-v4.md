@@ -37,11 +37,12 @@ Mọi adapter đều tuân thủ đúng đường ống 5 bước chuẩn tắc:
     - Kiểm tra `subsets::zig`, biên dịch & kiểm chứng file `.zean.lean` với `Std.Tactic.BVDecide`, hậu kiểm `#print axioms` + `leanchecker` replay.
   - **5. Intel x86-64 ELF64 Binary Equivalence (`X86ElfLeanV4Adapter`):**
     - Di chuyển gói Lean 4 `tools/proofs/x86-elf-lean/` vào `cellproof/lean/cellproof-x86/` (giữ tương thích đường dẫn cho Cellos ở Phase 04).
-    - Nâng mã máy symbol chính xác (exact symbol match, từ chối ambiguous/substring match như `select_symbol_block` trong `x86_elf_lean.py:114-160`), fail-closed `Instr.unsupported` trên mọi opcode/memory op ngoài tập con mô hình hóa.
+    - **Giải mã ELF64 + x86-64 in-process thuần Safe Rust (không scrape stdout của `objdump`):** Đọc trực tiếp section `.symtab`/`.strtab`/`.text` của file ELF64 LE (`e_machine == 62`) để lấy chính xác dải byte `[st_value .. st_value + st_size]` của symbol (exact symbol match, từ chối symbol rỗng/thiếu/trùng tên), sau đó giải mã bằng crate thuần Safe Rust (`iced-x86` với cấu hình `#![forbid(unsafe_code)]`, 0 C FFI) sang AST `Instr` của `CellProofX86`. Fail-closed `Instr.unsupported` trên mọi opcode/memory op ngoài tập con mô hình hóa. Nhờ không gọi `objdump`, bộ nâng mã V4 chạy tất định y hệt nhau trên Linux, Windows và macOS mà không phụ thuộc GNU binutils hay `llvm-objdump`.
     - Cưỡng chế tách biệt tuyệt đối **`v4_spec_file` (đã ghim `v4_spec_sha256` khóa bởi con người)** và **`v4_proof_file` (không đáng tin do AI viết)** + `leanchecker` replay.
     - Ghi rõ ranh giới nền tảng: V4 áp dụng cho **ELF64 System V AMD64 (`e_machine == 62`)**; các target Windows PE/COFF (Microsoft x64 ABI) và macOS Mach-O ARM64 sử dụng mức V1–V3 (hoặc cross-build ELF qua WSL/Container khi cần V4).
-  - **6. TypeScript/JS Pure Core (`TsPureSmtAdapter`):**
-    - Tập con pure deterministic TypeScript (`subsets::ts_pure`, kiểm tra kiểu tường minh, không `any`/`eval`/DOM/`async`), dịch biểu thức hợp đồng JSDoc (`@requires`/`@ensures`) và thân hàm thuần sang SMT-LIB2 chạy qua `z3 -in` (không cần cài thêm runtime prover cồng kềnh).
+  - **6. TypeScript/JS Pure Core (`TsPureSmtAdapter` — phạm vi bảo toàn soundness):**
+    - **Quy tắc soundness bất di bất dịch:** Tuyệt đối **KHÔNG** ánh xạ kiểu `number` (IEEE-754 `f64` có `NaN`, `+/-0`, tràn chính xác `> 2^53 - 1`) sang kiểu số nguyên toán học `Int` của SMT/Z3 (nguy cơ báo `Proved` giả trên hàm có sai số dấu phẩy động).
+    - Trong Phase 03, `subsets::ts_pure` và `TsPureSmtAdapter` chỉ chấp nhận **`bigint` và `boolean`** (cộng thêm số nguyên an toàn `SafeInt53` chỉ khi có tiền điều kiện biên tường minh `[-2^53+1, 2^53-1]` và chỉ dùng phép toán nguyên; từ chối cứng `/` chia thực, literal float, `NaN`, `Infinity`, ép kiểu ngầm, `any`, `eval`, DOM, `async`). Hỗ trợ đầy đủ số học dấu phẩy động IEEE-754 (`Float64` SMT theory) nằm ngoài phạm vi Phase 03; ưu tiên đạt **100% parity cho 5 ngôn ngữ gốc + ELF64 V4** làm cổng Slice B bắt buộc trước.
 - **Non-functional:** Mọi adapter nhận `&dyn CommandRunner`, hoàn toàn có thể test độc lập bằng fixture/mock và chạy được qua Host / WSL2 / Docker.
 
 ## Architecture
@@ -78,7 +79,7 @@ cellproof/
 - [ ] `cargo test --manifest-path cellproof/Cargo.toml -p cellproof-engine` PASS 100% trên toàn bộ unit tests và golden counterexample parser tests.
 - [ ] Chạy thử 5 ngôn ngữ thật trên tập `tools/proofs/examples/` cho kết quả khớp `AssuranceLevel` (`V2`/`V3`/`V4`/`PartialVerified`) với bộ `pytest scripts/tests/test_cellproof_multilang.py scripts/tests/test_cellproof_v4_x86.py`.
 - [ ] V4 từ chối cứng (`SecurityRefused`) nếu thiếu tách biệt `v4_spec_file` / `v4_proof_file` hoặc `v4_spec_sha256` không khớp.
-- [ ] `TsPureSmtAdapter` chứng minh thành công hàm pure TS hợp lệ và trả đúng `CounterexampleRecord` khi có lỗi off-by-one hoặc chia 0.
+- [ ] `TsPureSmtAdapter` chứng minh thành công hàm pure TS dùng `bigint`/`boolean`/`SafeInt53` hợp lệ, trả đúng `CounterexampleRecord` khi có lỗi off-by-one hoặc chia 0, và **từ chối cứng** hàm dùng phép chia float `/` hay số thực `number` không bị chặn biên (không có soundness bug `f64 -> Int`).
 
 ## Security Considerations
 
@@ -87,7 +88,7 @@ cellproof/
 
 ## Risk Notes
 
-- `objdump -d -M intel` có thể khác định dạng giữa GNU binutils và `llvm-objdump`. `x86_elf_v4.rs` nên giữ bộ parser tương thích cả hai (hoặc ưu tiên chuẩn `objdump -d -M intel --no-show-raw-insn` / crate giải mã thuần Rust như `iced-x86` ở bước tối ưu sau).
+- Cần xác nhận cấu hình feature của `iced-x86` (`decoder`, `std`, không dùng feature cần `unsafe`) tuân thủ chính sách cấp phép `MIT` và tiêu chuẩn an toàn của `cellproof-engine` (`cargo deny check licenses`, không kéo thêm C FFI). Nếu cần tách biệt tối đa, đóng gói parser ELF64 tối giản (~120 LOC Safe Rust) ngay trong `x86_elf_v4.rs` để tránh kéo crate phụ không cần thiết.
 
 ## Deviation Log
 

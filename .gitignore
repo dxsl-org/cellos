@@ -8,6 +8,8 @@ Cargo.lock
 !/tests/integration/Cargo.lock
 # The Monty cells are their own workspace; its lock pins Monty's dependency graph.
 !/cells/runtimes/python/Cargo.lock
+# CellProof standalone workspace pins its own lockfile for out-of-tree CI gates.
+!/cellproof/Cargo.lock
 !/tools/cellos-guest-bridge/Cargo.lock
 
 # Fetched Linux VM guest artifacts (scripts/fetch-alpine*.sh cache dirs)
