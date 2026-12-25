@@ -1295,9 +1295,15 @@ mod cellos_net {
                         return Ok(data.len());
                     }
                     Ok(_) => {
-                        match self.net.tcp_state(self.socket) {
-                            Ok(0x01..=0x03) => {}
-                            _ => return Ok(0),
+                        // Do NOT treat CloseWait (0x06) or other closing states as immediate
+                        // EOF here: the peer's response payload + FIN (`Connection: close`)
+                        // can arrive right after `tcp_recv` returned empty, leaving buffered
+                        // bytes in `smoltcp`'s rx_buffer that the next `tcp_recv` must drain.
+                        // Only `0x00` (Closed / missing socket) cannot yield further data;
+                        // once `!can_recv() && !may_recv()`, `tcp_recv` itself returns
+                        // `Err(TCP_RECV_EOF)`.
+                        if matches!(self.net.tcp_state(self.socket), Ok(0x00)) {
+                            return Ok(0);
                         }
                         if now_ms() >= deadline {
                             return Err(String::from("fatal: TCP read timed out"));

@@ -656,8 +656,7 @@ $table_args = @(
     "disk_v3.img",
     "/bin/vfs=$vfs_bin",
     "/bin/config=$config_bin",
-    "/bin/cellbox=$shell_bin",
-    "/bin/cellbox-ssh=$shell_bin"
+    "/bin/cellbox=$shell_bin"
 )
 if ($lua_bin)   { $table_args += "/bin/lua=$lua_bin" }
 # Games moved off VIFS1 (G2 kernel-shrink) — spawn from the cell-store via VFS.

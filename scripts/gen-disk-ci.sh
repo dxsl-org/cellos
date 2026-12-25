@@ -486,7 +486,6 @@ table_args=(
     "/bin/vfs=$REL/service-vfs"
     "/bin/config=$REL/service-config"
     "/bin/cellbox=$REL/cellbox"
-    "/bin/cellbox-ssh=$REL/cellbox"
 )
 add_row() { [[ -f $1 ]] && table_args+=("$2=$1"); return 0; }
 
