@@ -61,3 +61,14 @@ Codec header `0xC2`/C2CB chặt (magic, cờ, reserved, độ dài, CRC). CRC32 
 2. H-1, H-2 (danh tính guest, provenance của pipe): sửa phía ostd/diag_responder. H-2 cần boundary record nếu chạm kernel.
 3. H-3, H-4, H-5, H-7 (độ bền bridge và CLI), kèm test hồi quy.
 4. Medium/Low theo lát cắt.
+
+---
+
+## Cập nhật khắc phục & tái kiểm định độc lập — 2026-12-25
+
+**Kết luận sau khắc phục: DUYỆT (`APPROVE`).**
+
+- Toàn bộ **2 Critical (C-1, C-2)**, **8 High (H-1..H-8)**, **Medium** (Schema, Stream/Upgrade, CLI, Guest Bridge, VMM Gate, Qualification) và **Low** (kể cả build `--locked` bản static `x86_64-unknown-linux-musl` đạt **537,280 B / 525 KiB < 1 MiB**) đã được khắc phục và kiểm chứng.
+- **Tái review độc lập vòng 2 (`hc-review`, 2 reviewer song song)** phát hiện thêm 5 lỗi Important + 8 Minor mới (`ssh://` Oneway/BulkUpgrade schema mismatch, kiểm slot `inflight` trước `submit_raw_bound`, chặn VirtIO TX chain > 32 KiB trong `Mutex<Machine>`, rò slot `UpgradedBulk` khi client ghi upload ở `credit=0`, rate-limit log `gate-deny`, `StreamError <= 4`, `OnewayReaper::submit_and_flush_checked`, track `tools/cellos-guest-bridge/Cargo.lock`, musl target + log archiving trong CI) — toàn bộ đã được sửa và kiểm chứng lại.
+- **Tồn lưu kiến trúc đã ghi nhận:** dưới khóa Law 1 (không sửa `libs/abi`/`libs/types`/`kernel`), nhánh từ chối `LocalPipe` trước `admit_local_pipe` cố ý không `sys_pipe_close` handle chưa chứng minh nguồn gốc (đã ghi chú trong `libs/ostd/src/c2c_upgrade.rs`, chờ boundary record `PipeShare` provenance ở pha sau).
+- **Kiểm chứng mới nhất (2026-12-25):** `wire` 116 pass, `ostd` 148 pass, `service-hypervisor` 73 pass (0 SIGSEGV) + `guest-c2c-bridge-dev` 76 pass, `app-cellbox` 438 pass, `vm-runner --features c2c-diag-responder` 3 pass, `cellos-guest-bridge` 8 pass, `clippy -D warnings` (guest-bridge + `x86_64-unknown-none` + `riscv64gc-unknown-none-elf`), `cellos-sign --check` / `check-lanes.py` / `check-service-wire-literals.py` OK, rebuild mới cả 2 ISO x86_64 + `qemu-c2c-varlink-smoke.py` + `c2c-varlink-x86` **PASS** (9.76s, KVM).

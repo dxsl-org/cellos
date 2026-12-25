@@ -4,47 +4,47 @@
       "command": "cargo test --locked --target x86_64-unknown-linux-gnu -p wire -p ostd -p app-cellbox",
       "status": "pass",
       "exitCode": 0,
-      "timestamp": "2026-12-21T04:09:10.000Z",
-      "summary": "All wire, ostd (including partial-write FramedBulkStream regression test), and app-cellbox (including ledger, oneshot, man::PAGES, C2cUri, CompletionSlot, and missing-CompletionV1 fail-closed RC=78 test) tests passed."
+      "timestamp": "2026-12-25T02:37:00.000Z",
+      "summary": "116 wire (including 112B FIPS SHA-256, golden c2c_diag digest, duplicate-field, NaN/Inf, StreamErr<=4, C2CB magic resync), 148 ostd (including CallPrincipal isolation, C2cStreamReader round-trip, H-2 pipe watermark/no-close-on-reject, round-robin pump), and 438 app-cellbox (including H-5/H-7, ssh Oneway/BulkUpgrade, remote_status check, 512 KiB stream cap) tests passed."
     },
     {
-      "command": "cd tools/cellos-guest-bridge && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings",
+      "command": "cargo test --locked --target x86_64-unknown-linux-gnu -p service-hypervisor && cargo test --locked --target x86_64-unknown-linux-gnu -p service-hypervisor --features guest-c2c-bridge-dev && cargo test --locked --target x86_64-unknown-linux-gnu -p vm-runner --features c2c-diag-responder",
       "status": "pass",
       "exitCode": 0,
-      "timestamp": "2026-12-21T04:09:18.000Z",
-      "summary": "All 7 tests across cellos-guest-bridge and c2c-guest-e2e-driver passed (real PTY 0x00..=0xFF raw termios2, sysfs + /sys/bus/virtio/devices hvc0/hvc1 discovery, 8-client HOL-free mux, credit-paced stream + StreamCancel, 64 KiB upgraded bulk + BulkCredit + SHUT_WR FIN_TX + crash BulkAbort, and credit=0 respect) with 0 clippy warnings."
+      "timestamp": "2026-12-25T02:37:05.000Z",
+      "summary": "73 default service-hypervisor tests (0 SIGSEGV in virtio_mmio), 76 guest-c2c-bridge-dev tests (AC-24 gate, slot_generation, deadline expiry, teardown_after_open), and 3 vm-runner c2c-diag-responder tests (H-1 cross-guest & native isolation) passed."
     },
     {
-      "command": "cargo test --locked --target x86_64-unknown-linux-gnu -p vm-runner --features c2c-diag-responder && cargo test --locked --target x86_64-unknown-linux-gnu -p service-hypervisor --features guest-c2c-bridge-dev",
+      "command": "cd tools/cellos-guest-bridge && cargo test --locked --target x86_64-unknown-linux-gnu && cargo clippy --locked --all-targets -- -D warnings && cargo build --locked --release --target x86_64-unknown-linux-musl --bins",
       "status": "pass",
       "exitCode": 0,
-      "timestamp": "2026-12-21T04:09:15.000Z",
-      "summary": "All vm-runner responder tests and service-hypervisor tests (including AC-24 service_id <= 31 hard-deny, schema_digest8 check, FLAG_GUEST_PROXIED stamping, stream ID virtualization, pre-handshake StreamCancel aliasing prevention, reset/VM-exit teardown, and 16-slot RX saturation) passed."
+      "timestamp": "2026-12-25T02:37:30.000Z",
+      "summary": "8 tests passed (including real mux active_clients == 0 reap, H-3/H-4, credit=0 bulk abort), 0 clippy warnings, and static-pie stripped musl cellos-guest-bridge binary verified at 537,280 bytes (525 KiB < 1 MiB)."
     },
     {
       "command": "CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS='-C relocation-model=pic' cargo clippy --locked --target x86_64-unknown-none -Z build-std=core,alloc -p wire -p ostd -p vm-runner --features c2c-diag-responder -p service-hypervisor --features guest-c2c-bridge-dev -- -D warnings && cargo clippy --locked --target riscv64gc-unknown-none-elf -Z build-std=core,alloc -p wire -p ostd -p service-hypervisor -- -D warnings",
       "status": "pass",
       "exitCode": 0,
-      "timestamp": "2026-12-21T04:10:30.000Z",
-      "summary": "Zero warnings across bare-metal x86_64-unknown-none and riscv64gc-unknown-none-elf targets; default hypervisor release binary verified free of Slot-7 d0000e00/c2c-bridge symbols."
+      "timestamp": "2026-12-25T02:37:35.000Z",
+      "summary": "Zero warnings across bare-metal x86_64-unknown-none and riscv64gc-unknown-none-elf targets."
     },
     {
       "command": "python3 scripts/cellos-sign --check && python3 scripts/check-lanes.py && python3 scripts/check-service-wire-literals.py",
       "status": "pass",
       "exitCode": 0,
-      "timestamp": "2026-12-21T04:13:50.000Z",
-      "summary": "cellos-sign --check (F5, F1 unsafe confinement, tier class, Tier-1 closure): OK; lanes: OK (86 scripts, 76 integration targets); service wire literals: OK."
+      "timestamp": "2026-12-25T02:37:40.000Z",
+      "summary": "cellos-sign --check (F5, F1 161 crates/1380 files, tier class, Tier-1 closure): OK; lanes: OK (87 scripts, 76 integration targets); service wire literals: OK (2918 files)."
     },
     {
       "command": "python3 scripts/x86/qemu-c2c-varlink-smoke.py && cargo test --locked --manifest-path tests/integration/Cargo.toml --target x86_64-unknown-linux-gnu --test c2c-varlink-x86 -- --nocapture",
       "status": "pass",
       "exitCode": 0,
-      "timestamp": "2026-12-21T04:11:49.000Z",
-      "summary": "Post-remediation QEMU x86_64 KVM E2E smoke and integration test passed in 9.27s: Leg 1 host cellbox c2c typed pipelines + 32 KiB LocalPipe + --stdio-rpc; Leg 2 Tier-3 Linux guest /dev/hvc0 -> /run/cellos/c2c.sock (0600) Varlink + 64 KiB upgrade + all 6 AC-24 negative controls with zero kernel panics, cell faults, or syscall denials."
+      "timestamp": "2026-12-25T02:39:30.000Z",
+      "summary": "Freshly rebuilt host & guest x86_64 witness ISOs passed full KVM E2E smoke and c2c-varlink-x86 integration test (9.76s): strict post-echo JSON parsing + zlib.crc32 check + H-5/H-7 live negative controls on Leg 1; Layer-1 [hv-c2c] gate-deny proofs, bounded vCPU timer heartbeat, 0600 Varlink socket, GuestProxyDenied, StreamSeq cancel, and 64 KiB upgrade on Leg 2."
     }
   ],
   "beforeAfter": {
     "before": "Manual byte-0 service discriminants without compile-time schema digest or .varlink introspection; no credit-bounded 1-op-1-reply C2C streaming or sentinel-verified LocalPipe upgrade; no cellbox c2c CLI; no Tier-3 Linux guest Varlink /run/cellos/c2c.sock daemon or AC-24 Slot-7 VMM gate.",
-    "after": "Declarative c2c_interface! (0xC2, SCHEMA_DIGEST8, .varlink emitter, typed AppError vs CallOutcome), credit-bounded streaming + 8-slot OnewayReaper + sentinel-verified LocalPipe upgrade, locality-explicit cellbox c2c typed pipeline CLI, and dev-only Tier-3 Linux guest Varlink daemon + AC-24 Slot-7 VMM gate verified end-to-end on QEMU x86_64 and approved by independent adversarial review."
+    "after": "Declarative c2c_interface! (0xC2, SCHEMA_DIGEST8, .varlink emitter, typed AppError vs CallOutcome), credit-bounded streaming + 8-slot OnewayReaper + sentinel-verified LocalPipe upgrade, locality-explicit cellbox c2c typed pipeline CLI, and dev-only Tier-3 Linux guest Varlink daemon (525 KiB static musl) + AC-24 Slot-7 VMM gate verified end-to-end on freshly rebuilt QEMU x86_64 ISOs and approved after two independent review rounds."
   }
 }
