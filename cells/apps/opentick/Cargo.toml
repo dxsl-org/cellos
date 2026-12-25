@@ -1,0 +1,20 @@
+[package]
+name = "app-opentick"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "OpenTick native HTTP/1.1 + SSE trading terminal server Cell for Cellos"
+
+[[bin]]
+name = "opentick"
+path = "src/main.rs"
+
+[dependencies]
+abi = { path = "../../../libs/abi", version = "0.1.0" }
+opentick-core = { path = "../../../libs/opentick-core", version = "0.1.0" }
+ostd = { path = "../../../libs/ostd", version = "0.2.0" }
+serde = { version = "1", default-features = false, features = ["derive"] }
+wire = { path = "../../../libs/wire", version = "0.1.0" }
+
+[build-dependencies]
+cell-build = { path = "../../../libs/cell-build", version = "0.2.0" }

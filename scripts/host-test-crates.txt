@@ -71,6 +71,8 @@ lua ci
 mesa-anv-shim untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 nic-driver ci
 ocel untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
+opentick-core untested host-tested via cargo test -p opentick-core (not yet wired into ci.yml)
+opentick-gui untested host-tested via cargo test --manifest-path gui/Cargo.toml -p opentick-gui (not yet wired into gui ci.yml)
 ocel-pdf-proto untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 ocel-quickjs untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 ocel-service-proto untested no ci.yml step runs it as of 2026-11-10; host build not yet tried

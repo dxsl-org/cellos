@@ -1,0 +1,8 @@
+[package]
+name = "opentick-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Clean no_std Rust port of RitOnchain/opentick core trading, charting, indicator, and API engine for Cellos"
+
+[dependencies]

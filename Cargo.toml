@@ -49,6 +49,7 @@ members = [
     "libs/ai-sdk",
     "libs/attestation",
     "libs/http-core",
+    "libs/opentick-core",
     "libs/render-core",
     "libs/text-engine",
     "libs/mlibc-shim",
@@ -163,6 +164,7 @@ members = [
     "cells/apps/hypha/tools/sys",     # Hypha P3 — system introspection tool cell
     "cells/apps/hypha/tools/spawn",   # Hypha P3 — cell lifecycle tool cell
     "cells/apps/haily-agent",
+    "cells/apps/opentick",
     "cells/apps/vm-runner",
 
     # Cells - Demos (hardware/feature demos + games)
