@@ -666,7 +666,11 @@ mod tests {
         assert_eq!(table.reap_owner(hv_owner), 2);
 
         // 2) Full C2cStreamReader open_with -> pull_next_with -> Done lifecycle (zero cancel on drop)
-        CANCEL_CALLS.store(0, Ordering::SeqCst);
+        static ROUND_TRIP_CANCEL_CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn record_round_trip_cancel(_tid: usize, _frame: &[u8], _ticks: u64) {
+            ROUND_TRIP_CANCEL_CALLS.fetch_add(1, Ordering::SeqCst);
+        }
+        ROUND_TRIP_CANCEL_CALLS.store(0, Ordering::SeqCst);
         let fake_binding = ServiceBinding {
             tid: 99,
             cell_id: 12,
@@ -680,7 +684,7 @@ mod tests {
                 fail_at: None,
             },
             1,
-            record_cancel,
+            record_round_trip_cancel,
             |framed, recv_buf| {
                 let (hdr, _) = C2cMethodHeader::decode_from_window(framed).unwrap();
                 assert_eq!(hdr.export_id, StreamSeq::EXPORT_ID);
@@ -731,6 +735,6 @@ mod tests {
         assert!(!reader.is_active());
         assert!(reader.pull_next_with(|_, _| unreachable!()).is_none());
         drop(reader);
-        assert_eq!(CANCEL_CALLS.load(Ordering::SeqCst), 0);
+        assert_eq!(ROUND_TRIP_CANCEL_CALLS.load(Ordering::SeqCst), 0);
     }
 }
