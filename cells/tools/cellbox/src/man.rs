@@ -369,6 +369,12 @@ pub const PAGES: &[Page] = &[
     p("uptime", "show how long the system has run", "uptime", &[]),
     p("vappend", "append text to a file", "vappend PATH TEXT...", &[]),
     p("vcat", "print a file through the VFS", "vcat PATH", &[]),
+    p("verify", "CellProof formal verification & proof-receipt tools", "verify init|lock-spec|scan|pack-job|check|submit|inspect-reply|receipt ...", &[
+        "Locks specification digests, runs anti-cheat/subset preflight, packs and submits",
+        "CPW1 C2C verification requests (verify check/submit delegate TCP to /bin/cellbox-ssh),",
+        "emits typed pipeline rows (--records) or JSON (--json), and inspects .note.cellproof",
+        "ELF sections, CPW1 replies, or *.proof.json receipts (V1..V4, <100% PartialVerified + residuals).",
+    ]),
     p("vwrite", "write text to a file", "vwrite PATH TEXT...", &[]),
     p("watch", "run a command repeatedly, full screen", "watch [-n SECONDS] [-t] COMMAND", &[
         "Redraws the command's output every 2 seconds (-n) until Ctrl-C. -t hides the title line. Needs the interactive terminal.",

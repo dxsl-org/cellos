@@ -1320,6 +1320,7 @@ pub const BUILTINS: &[&str] = &[
     "uptime",
     "vappend",
     "vcat",
+    "verify",
     "vwrite",
     "wc",
     "cp",
@@ -2978,10 +2979,23 @@ fn run_typed(
     };
     // The producer's completion status, published when the chain releases it.
     let (source, completion) = typed::observe_completion(source);
-    let search = plan.search.as_ref().map(|_| SearchMember {
-        index: plan.search_index,
-        completion,
-    });
+    let search = if plan.search.is_some() {
+        Some(SearchMember {
+            index: plan.search_index,
+            completion,
+            propagate_status: plan.search_status,
+            always_propagate_nonzero: false,
+        })
+    } else if matches!(plan.head, Head::Producer) {
+        Some(SearchMember {
+            index: 0,
+            completion,
+            propagate_status: plan.typed_cmds == cmds.len(),
+            always_propagate_nonzero: plan.typed_cmds == cmds.len(),
+        })
+    } else {
+        None
+    };
 
     // Rows feeding external commands: serialized into the first stage's stdin as it
     // consumes them (bounded memory, consumer-driven), never collected.
@@ -3107,17 +3121,18 @@ fn run_typed(
             }
         }
     }
-    // The search member's status; reported as an earlier failure unless it is the
+    // The producer member's status; reported as an earlier failure unless it is the
     // pipeline status itself (D76-8, D76-15).
     let search_status = search
         .as_ref()
-        .map(|search| search.record(members, &latch, !plan.search_status));
+        .map(|search| search.record(members, &latch, !search.propagate_status));
     // Ctrl-C ends the job with 130 whoever saw it; a Collected run writes nothing.
     if latch.is_set() {
         shell_console("^C\n");
         return INTERRUPTED_STATUS;
     }
 
+    let propagates = search.as_ref().is_some_and(|s| s.should_propagate());
     let bytes = match outcome {
         LocalOutcome::Streamed(Ok(end)) => {
             if end == typed::StreamEnd::Interrupted {
@@ -3125,7 +3140,7 @@ fn run_typed(
                 return end.status();
             }
             return match search_status {
-                Some(status) if plan.search_status => status,
+                Some(status) if propagates => status,
                 _ => end.status(),
             };
         }
@@ -3139,7 +3154,7 @@ fn run_typed(
         }
     };
     let success = match search_status {
-        Some(status) if plan.search_status => status,
+        Some(status) if propagates => status,
         _ => 0,
     };
 
@@ -3180,14 +3195,21 @@ fn run_typed(
     success
 }
 
-/// The `rg` stage of a typed job: its pipeline index and completion slot.
+/// A producer stage (`rg`, `c2c`, …) of a typed job: its pipeline index and completion slot.
 struct SearchMember {
     index: usize,
     completion: typed::CompletionSlot,
+    propagate_status: bool,
+    always_propagate_nonzero: bool,
 }
 
 impl SearchMember {
-    /// Store the search's status in its member (130 after Ctrl-C) and return it.
+    fn should_propagate(&self) -> bool {
+        self.propagate_status
+            || (self.always_propagate_nonzero && self.completion.get().is_some_and(|c| c != 0))
+    }
+
+    /// Store the producer's status in its member (130 after Ctrl-C) and return it.
     /// With `report`, a nonzero status that is not the pipeline status is listed
     /// like any other failed non-final stage (`NAME exited with status N`).
     fn record(&self, members: &mut [(String, i32)], latch: &InterruptLatch, report: bool) -> i32 {
@@ -3526,6 +3548,7 @@ fn catalog_handler(prog: &str) -> Option<Catalog> {
         "shutdown" => Status(|_| crate::cmd_sys::cmd_shutdown()),
         "machine" => Status(crate::cmd_machine::cmd_machine),
         "pkg" => Status(crate::pkg::cmd_pkg),
+        "verify" => Status(crate::cmd_verify::cmd_verify),
         "basename" => Status(crate::cmd_text::cmd_basename),
         "cut" => Status(crate::cmd_text::cmd_cut),
         "diff" => Status(crate::cmd_text::cmd_diff),
@@ -6346,6 +6369,20 @@ pub(crate) fn spawn_git_net_foreground(git_args: &[String]) -> i32 {
     run_foreground(crate::ssh::SSH_PATH, &child_argv, false).0
 }
 
+/// Run `verify submit HOST:PORT ...` in `/bin/cellbox-ssh` so `/bin/cellbox` retains
+/// zero network authority (`D79-9`) while supporting TCP `CPW1` worker transport.
+#[cfg(all(not(test), not(feature = "shell_test")))]
+pub(crate) fn spawn_verify_net_foreground(verify_args: &[String]) -> i32 {
+    if !serial_active() {
+        shell_stderrln("verify submit: requires an active terminal session");
+        return 1;
+    }
+    let mut child_argv = Vec::with_capacity(verify_args.len() + 1);
+    child_argv.push(String::from("verify"));
+    child_argv.extend(verify_args.iter().cloned());
+    run_foreground(crate::ssh::SSH_PATH, &child_argv, false).0
+}
+
 fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option<SshCompletion>) {
     if state::bg_spawn() {
         shell_stderrln("shell: SDK background launch requires explicit nonterminal streams");
@@ -6373,18 +6410,26 @@ fn run_foreground(prog: &str, args: &[String], completion: bool) -> (i32, Option
         Ok(env) => env,
         Err(code) => return (code, None),
     };
-    // `/bin/sshd` and networked `git` inside `/bin/cellbox-ssh` access VFS paths by name
-    // (`/srv/sshd/**`, `/data/.gitconfig`, target worktrees), so they must stay unsealed
-    // (empty `cwd` skips `ReserveCwd`), while `PWD` preserves relative-path resolution.
+    // `/bin/sshd` and networked `git`/`verify` inside `/bin/cellbox-ssh` access VFS paths
+    // by name (`/srv/sshd/**`, `/data/.gitconfig`, target worktrees), so they must stay
+    // unsealed (empty `cwd` skips `ReserveCwd`), while `PWD` preserves relative resolution.
     let git_net_worker =
         path == crate::ssh::SSH_PATH && args.first().map(String::as_str) == Some("git");
+    let verify_net_worker =
+        path == crate::ssh::SSH_PATH && args.first().map(String::as_str) == Some("verify");
     if git_net_worker {
         env.push((
             String::from(crate::context_session::GIT_NET_KEY),
             String::from(crate::context_session::GIT_NET_VAL),
         ));
     }
-    let child_cwd: &[u8] = if path == "/bin/sshd" || git_net_worker {
+    if verify_net_worker {
+        env.push((
+            String::from(crate::context_session::VERIFY_NET_KEY),
+            String::from(crate::context_session::VERIFY_NET_VAL),
+        ));
+    }
+    let child_cwd: &[u8] = if path == "/bin/sshd" || git_net_worker || verify_net_worker {
         if !env.iter().any(|(k, _)| k == "PWD") {
             env.push((String::from("PWD"), cwd.clone()));
         }

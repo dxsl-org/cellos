@@ -46,5 +46,6 @@ pub mod proto;
 pub mod ring_channel;
 pub mod session;
 pub mod ssh_completion;
+pub mod verify;
 pub mod vfs_file_handles;
 pub mod vmm_session;

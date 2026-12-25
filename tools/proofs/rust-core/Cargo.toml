@@ -1,0 +1,12 @@
+[package]
+name = "cellproof-rust-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone verification workspace kept outside the root bare-metal workspace
+# so Verus (rustc 1.100.1) runs cleanly without touching Cellos's nightly sysroot.
+[workspace]
+
+[lib]
+path = "src/lib.rs"

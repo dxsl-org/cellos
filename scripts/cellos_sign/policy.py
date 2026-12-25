@@ -52,6 +52,17 @@ from __future__ import annotations
 import datetime as _dt
 from dataclasses import dataclass, field
 from pathlib import Path
+import sys
+
+_SCRIPTS_ROOT = str(Path(__file__).resolve().parent.parent)
+if _SCRIPTS_ROOT not in sys.path:
+    sys.path.insert(0, _SCRIPTS_ROOT)
+
+from cellproof.receipt import (
+    ProofReceipt,
+    ReceiptVerificationError,
+    verify_receipt_freshness,
+)
 
 from . import scan, tcb, tier_class
 from .allowlist import Allowlist
@@ -318,6 +329,47 @@ def check(
                           detail=finding.detail)
             )
 
+    # ── Layer 5: Proof-carrying allowlist receipts ────────────────────────────
+    verified_proof_keys: set[str] = set()
+    proof_Targets = (
+        [("file", e) for e in allow.files.values() if e.proof_receipt is not None]
+        + [("crate", e) for e in allow.crates.values() if e.proof_receipt is not None]
+        + [
+            ("tier_exception", x.entry)
+            for x in allow.tier_exceptions.values()
+            if x.entry.proof_receipt is not None
+        ]
+    )
+    for kind, entry in proof_Targets:
+        assert entry.proof_receipt is not None
+        crate_label = (
+            entry.key if kind in ("crate", "tier_exception") else _crate_of(entry.key, owners)
+        )
+        try:
+            receipt = ProofReceipt.load(repo / entry.proof_receipt)
+            verify_receipt_freshness(
+                receipt,
+                repo,
+                min_assurance=entry.min_assurance or "V2",
+                allow_partial=False,
+            )
+            if kind == "file" and entry.key not in receipt.source_files:
+                raise ReceiptVerificationError(
+                    "UncoveredTarget",
+                    f"receipt does not cover [[file]] path `{entry.key}`",
+                )
+            if kind != "tier_exception" and entry.review_by is None:
+                verified_proof_keys.add(entry.key)
+        except ReceiptVerificationError as exc:
+            result.violations.append(
+                Violation(
+                    layer="proof-receipt",
+                    crate=crate_label,
+                    path=entry.key,
+                    detail=f"proof_receipt `{entry.proof_receipt}` failed: {exc}",
+                )
+            )
+
     # ── Ratchet hygiene (reported, fatal only under --strict for stale entries —
     # the ratchet never loosens itself, but a shrinking list must be visible so
     # it can be tightened) ────
@@ -327,6 +379,8 @@ def check(
         name for name in set(allow.crates) - used_crate_entries
         if name not in absent_crates - present_names)
     for e in allow.stale(today):
+        if e.key in verified_proof_keys:
+            continue
         desc = (
             f"{e.key} (approved {e.date}, {e.age_days(today)}d ago"
             + (f", review_by {e.review_by}" if e.review_by else "")

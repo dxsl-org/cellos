@@ -48,6 +48,7 @@ ostd::declare_custom_heap!(4 * 1024 * 1024);
 const TOOL_FS_PATH: &str = "/bin/hypha-tool-fs";
 const TOOL_SYS_PATH: &str = "/bin/hypha-tool-sys";
 const TOOL_SPAWN_PATH: &str = "/bin/hypha-tool-spawn";
+const TOOL_SPEC_PATH: &str = "/bin/hypha-tool-spec";
 
 #[cfg(not(test))]
 ostd::cell_main!(cell_main);
@@ -76,6 +77,13 @@ fn cell_main() {
             tid
         ));
         router.spawn_cell = tid;
+    }
+    if let SyscallResult::Ok(tid) = sys_spawn_from_path(TOOL_SPEC_PATH) {
+        println(&format!(
+            "[haily-agent] Bound SPEC tool cell at tid: {}",
+            tid
+        ));
+        router.spec_cell = tid;
     }
 
     // 2. Discover C2C Network Broker & HTTP Gateway
@@ -231,6 +239,7 @@ pub fn process_haily_task(tools: &ToolRouter, req: &HailyRequest) -> HailyRespon
         status: String::from("Completed"),
         reply: reply_parts.join(" | "),
         tool_invocations,
+        verify_report: None,
     }
 }
 
@@ -272,10 +281,42 @@ mod tests {
         assert!(ToolRouter::requires_approval("write_file"));
         assert!(ToolRouter::requires_approval("spawn_cell"));
         assert!(ToolRouter::requires_approval("kill_cell"));
+        assert!(ToolRouter::requires_approval("pin_spec"));
 
         assert!(!ToolRouter::requires_approval("read_file"));
         assert!(!ToolRouter::requires_approval("list_dir"));
         assert!(!ToolRouter::requires_approval("sys_info"));
         assert!(!ToolRouter::requires_approval("lookup_service"));
+    }
+
+    #[test]
+    fn test_haily_response_roundtrips_typed_verify_report() {
+        let resp = HailyResponse {
+            session_id: String::from("sess-verify"),
+            status: String::from("Completed"),
+            reply: String::from("V2 proved"),
+            tool_invocations: 1,
+            verify_report: Some(dto::VerifyReportDto {
+                verdict: String::from("Proved"),
+                assurance_level: String::from("V2"),
+                proved_count: 2,
+                total_count: 2,
+                residual_count: 0,
+                counterexample: String::new(),
+                obligations: alloc::vec![dto::VerifyObligationDto {
+                    function: String::from("clamp_u32"),
+                    kind: String::from("contract"),
+                    status: String::from("Proved"),
+                    solver: String::from("verus+z3"),
+                    elapsed_ms: 42,
+                    detail: String::new(),
+                }],
+            }),
+        };
+        let bytes = postcard::to_allocvec(&resp).expect("serialize");
+        let decoded: HailyResponse = postcard::from_bytes(&bytes).expect("deserialize");
+        let rep = decoded.verify_report.expect("verify_report present");
+        assert_eq!(rep.assurance_level, "V2");
+        assert_eq!(rep.obligations.len(), 1);
     }
 }

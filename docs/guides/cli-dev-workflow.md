@@ -192,9 +192,70 @@ cherry-pick, hooks, submodules and `blame` stay on the host. Cellos keeps no exe
 committed as `100755` keeps that mode, new files are `100644`. A blob is at most 2 MiB and a work
 tree walk stops at 20,000 entries.
 
+## Formal verification and proof-carrying packages (`CellProof`)
+
+For security-critical logic written with AI assistance across Cellos's five supported developer
+languages (**Rust**, **C**, **C++**, **Zig**, and **Monty-Python**), `cellbox` provides the
+`verify` builtin backed by an off-device or C2C worker daemon (`tools/cellproof-daemon/server.py`,
+`wire::verify` `CPW1` v1 protocol) and host package gates in `scripts/cellos-pkg-build.py` and
+`scripts/cellos-sign`:
+
+```sh
+# on Cellos (cellbox sh): scaffold, pin the spec, scan for cheats, and verify on a CPW1 worker
+verify init c /data/debit
+verify lock-spec /data/debit/spec.toml
+verify scan /data/debit/verified.c
+# one-step check (or split into pack-job + submit):
+verify check /data/debit/verified.c --spec /data/debit/spec.toml \
+    --worker 10.0.2.2:9477 -o /data/debit/rep.cpw1 --json
+verify inspect-reply --records /data/debit/rep.cpw1 | where status == "Proved"
+```
+
+`/bin/cellbox` retains zero network authority (`D79-9`): `init`, `lock-spec`, `scan`, `pack-job`,
+`inspect-reply` and `receipt` run locally in-process, while `verify check` and `verify submit`
+delegate only the TCP `CPW1` exchange to `/bin/cellbox-ssh` (`CELLBOX_VERIFY_NET=1`). Under
+`/data/hypha/specs`, `hypha-tool-fs` refuses AI file mutations (`ProtectedSpecNamespace`); updating
+a pinned specification requires operator confirmation through `hypha-tool-spec` (`Spec-Guard`).
+
+On the host, attach a verified `ProofReceipt` (embedding a 64-byte `.note.cellproof` `CPRF` v1
+section before Ed25519 `.vicell.sig` signing) and enforce a minimum assurance floor:
+
+```bash
+python3 scripts/cellos-pkg-build.py build -p hello-pkg --arch x86_64 \
+    --attach-proof hello-pkg.v4.proof.json --require-proof V4 --sign
+```
+
+On Cellos, inspect an installed binary or `CPW1` reply at any time:
+
+```sh
+verify receipt /data/bin/hello-pkg --require V4 --json
+```
+
+**Honest assurance ceilings (`V0..V4` and `PartialVerified`):**
+- **`V1`–`V3` (source/IR proofs within Verifiable Subsets, 100% of checked obligations):** `V1`
+  CrossHair + Z3 symbolic contracts on Monty-Python; `V2` Verus + Z3 contracts on Rust and
+  CN/ESBMC bounded contracts on C/C++; `V3` foundational Lean 4 (`--trust=0`, `0 sorryAx`) theorems
+  on Zig/Zean models. Every tier runs two-layer anti-cheat scanning plus Z3 precondition
+  satisfiability (`Non-Vacuity`) checks so vacuous `requires(false)` specs are rejected.
+- **`V4` (Intel x86-64 ELF `.text` machine-code equivalence):** lifts the compiled `x86_64` ELF64
+  symbol's `.text` instructions into `tools/proofs/x86-elf-lean` (`CellProofX86`) and proves
+  bit-exact System V AMD64 equivalence in Lean 4 (`--trust=0`, `bv_decide`, `0 sorryAx`). Any
+  unmodeled opcode decodes to `Instr.unsupported` and fails closed. `V4` removes compiler
+  optimization bugs on the proved pure function from the TCB; it does not prove whole-Cell IPC or
+  hardware timing properties.
+- **Out-of-subset code and `PartialVerified (< 100%)`:** constructs outside a language's automated
+  subset ([cellproof-verifiable-subsets.md](cellproof-verifiable-subsets.md), such as C++
+  `try`/`catch`/`throw`, `goto`, raw FFI inline assembly, or dynamic `eval`) are refused automatic
+  certification (`SubsetRefused`). A developer may supply a machine-checked `.manual.lean` proof
+  (`0 sorryAx`) plus a `residuals.toml` boundary ledger covering every non-automated span; the
+  resulting receipt is stamped **`PartialVerified`** with `proved_count < total_count` (`< 100%`)
+  and is refused by `verify receipt`, `cellos-pkg-build.py` and `cellos-sign` unless
+  `--allow-partial` is explicitly passed.
+
 ## Acceptance: one developer day
 
-`scripts/qemu-cli-dev-day.sh` (RV64) and `scripts/x86/qemu-cli-dev-day.sh` (`x86_64`)
+`scripts/qemu-cli-dev-day.sh` (RV64 / `x86_64`) and `scripts/qemu-cellproof-dev-day.sh` (`x86_64`
+CellProof formal-verification qualification)
 check this page end to end on QEMU. Each builds a dev sshd image with a throw-away key
 (on `x86_64` it first verifies that `sshd` is off at boot, refuses to start while disabled,
 enables and starts it from the local serial console, verifies remote SSH cannot run `sshd`,

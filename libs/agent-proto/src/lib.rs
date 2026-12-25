@@ -60,3 +60,26 @@ pub enum AgentToolResponse {
     Ok { result_json: String },
     Err { message: String },
 }
+
+/// Typed formal-verification obligation record exchanged over IPC (no regex/table scraping).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyObligationDto {
+    pub function: String,
+    pub kind: String,
+    pub status: String,
+    pub solver: String,
+    pub elapsed_ms: u32,
+    pub detail: String,
+}
+
+/// Typed formal-verification job summary consumed by Hypha / Haily AI proof loops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyReportDto {
+    pub verdict: String,
+    pub assurance_level: String,
+    pub proved_count: u16,
+    pub total_count: u16,
+    pub residual_count: u16,
+    pub counterexample: String,
+    pub obligations: alloc::vec::Vec<VerifyObligationDto>,
+}

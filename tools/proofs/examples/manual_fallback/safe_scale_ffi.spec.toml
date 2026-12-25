@@ -1,0 +1,7 @@
+function = "safe_scale_ffi"
+requires = "units <= 4096 && factor <= 4096"
+ensures = "result <= 16777216"
+
+[params]
+units = "u32"
+factor = "u32"

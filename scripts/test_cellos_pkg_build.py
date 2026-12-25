@@ -164,5 +164,51 @@ class MirrorsTheRustSource(unittest.TestCase):
         self.assertIn(f"pub const TIER_UNTRUSTED: u8 = {pb.PROTECTION_CLASS_UNTRUSTED};", flags)
 
 
+class ProofNotePolicy(unittest.TestCase):
+    def _sample_note(self, level: str = "V2", partial: bool = False) -> bytes:
+        flags = 0x7 if partial else 0x3
+        proved, total = (2, 3) if partial else (3, 3)
+        return struct.pack(
+            "<4sBBHHHI32s16s",
+            b"CPRF",
+            1,
+            pb.ASSURANCE_ORDER[level],
+            flags,
+            proved,
+            total,
+            0,
+            b"\xaa" * 32,
+            b"\xbb" * 16,
+        )
+
+    def test_enforces_required_proof_level_and_partial_flag(self):
+        bare = elf({b"__ViCell_manifest": manifest()})
+        self.assertIsNone(pb.enforce_proof_policy(bare, require_proof=None))
+        with self.assertRaises(pb.Refused):
+            pb.enforce_proof_policy(bare, require_proof="V1")
+
+        v2_elf = elf({b"__ViCell_manifest": manifest(), b".note.cellproof": self._sample_note("V2")})
+        note = pb.enforce_proof_policy(v2_elf, require_proof="V2")
+        self.assertEqual(note["assurance_level"], "V2")
+        with self.assertRaises(pb.Refused):
+            pb.enforce_proof_policy(v2_elf, require_proof="V3")
+
+        partial_elf = elf({
+            b"__ViCell_manifest": manifest(),
+            b".note.cellproof": self._sample_note("PartialVerified", partial=True),
+        })
+        with self.assertRaises(pb.Refused):
+            pb.enforce_proof_policy(partial_elf, require_proof="PartialVerified", allow_partial=False)
+        p_note = pb.enforce_proof_policy(
+            partial_elf, require_proof="PartialVerified", allow_partial=True
+        )
+        self.assertTrue(p_note["has_residuals"])
+        self.assertLess(p_note["proved_count"], p_note["total_count"])
+
+        corrupt_elf = elf({b"__ViCell_manifest": manifest(), b".note.cellproof": b"BAD!" * 16})
+        with self.assertRaises(pb.Refused):
+            pb.enforce_proof_policy(corrupt_elf, require_proof=None)
+
+
 if __name__ == "__main__":
     unittest.main()

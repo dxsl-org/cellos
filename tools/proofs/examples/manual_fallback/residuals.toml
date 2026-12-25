@@ -1,0 +1,7 @@
+[[residual]]
+id = "cpp-exc-boundary-01"
+file = "tools/proofs/examples/manual_fallback/safe_scale_ffi.cpp"
+line_start = 5
+line_end = 18
+reason = "C++ try/catch/throw unwinding inside libc++abi cannot be auto-discharged by deductive VCGen; catch-all before extern C noexcept guarantees 0 fallback."
+approver = "cellos-owner"

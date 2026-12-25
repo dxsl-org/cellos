@@ -158,6 +158,12 @@ tier = "manual"
 reason = "not named by any workflow as of 2026-11-10; current pass/fail unknown"
 
 [[lane]]
+path = "scripts/qemu-cellproof-dev-day.sh"
+arch = "x86_64"
+tier = "manual"
+reason = "requires external formal-verification toolchains (Lean 4.37.1, Verus, ESBMC, Zig 0.13, CrossHair/Z3) from scripts/install-verifiers-host.sh plus ~90 s isolated x86_64 dev-sshd image build"
+
+[[lane]]
 path = "scripts/qemu-cli-dev-day.sh"
 arch = "riscv64"
 tier = "pr"

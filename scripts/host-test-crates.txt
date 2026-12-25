@@ -63,6 +63,7 @@ http-core ci
 hypha-core ci
 hypha-llm-gateway ci
 hypha-tool-fs ci
+hypha-tool-spec ci
 hypha-tool-spawn ci
 intel-gpu-core untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 kms-codec ci

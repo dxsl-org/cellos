@@ -1,0 +1,53 @@
+{
+  "anticheat_passed": true,
+  "artifact_path": null,
+  "artifact_sha256": null,
+  "assurance_level": "V3",
+  "language": "rust",
+  "obligations": [
+    {
+      "detail": "witness={'path_len': 11}",
+      "elapsed_ms": 2,
+      "function": "verify_confine_bytes",
+      "kind": "vacuity_sat",
+      "obligation_id": "hypha_workspace::vacuity_sat",
+      "solver": "ast-boundary-search",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 412,
+      "function": "verify_confine_bytes",
+      "kind": "theorem",
+      "obligation_id": "hypha_workspace::verify_confine_bytes",
+      "solver": "verus+z3",
+      "status": "Proved"
+    },
+    {
+      "detail": "",
+      "elapsed_ms": 412,
+      "function": "witness_confine_accepts_valid_path",
+      "kind": "theorem",
+      "obligation_id": "hypha_workspace::witness_confine_accepts_valid_path",
+      "solver": "verus+z3",
+      "status": "Proved"
+    }
+  ],
+  "proved_count": 3,
+  "residual_assumptions": [],
+  "schema_version": 1,
+  "smt_seed": 42,
+  "source_closure_sha256": "d0c2d000061b40bc924bb8c59977bc596f2f4d6e9cae559c449331ef481d7a9a",
+  "source_files": {
+    "cells/apps/hypha/tools/fs/src/workspace.rs": "c942b43fc1afe8f09e8fc7853a0f31414b30c748832c004dbd332e8abe2d132b",
+    "tools/proofs/rust-core/src/hypha_workspace_proofs.rs": "09c21ba69c678875efdec5e81ef66fff44b8240f337f7390eda1ecc83544a056"
+  },
+  "spec_path": "tools/proofs/specs/hypha_workspace.spec.toml",
+  "spec_sha256": "6c811554e0751f2784f81fa185b9924feb4e1e18de852007b9fc00d9a5332151",
+  "target_name": "hypha_workspace",
+  "total_count": 3,
+  "vacuity_passed": true,
+  "verified_ratio": 1.0,
+  "verifier_tool": "verus",
+  "verifier_version": "0.2026.12.13.c2ee748"
+}

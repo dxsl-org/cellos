@@ -16,7 +16,20 @@ use core::fmt::Write;
 
 /// Tools whose effect outlives the turn and therefore need operator approval.
 pub fn needs_confirmation(name: &str) -> bool {
-    matches!(name, "spawn_cell" | "kill_cell" | "write_file")
+    matches!(name, "spawn_cell" | "kill_cell" | "write_file" | "pin_spec")
+}
+
+/// Canonicalize `pin_spec` arguments and stamp `operator_confirmed` strictly from
+/// the console gate result, discarding any untrusted flag supplied by the model.
+pub fn stamp_operator_confirmed(args_json: &str, confirmed: bool) -> Result<String, &'static str> {
+    let (path, content, _) = hypha_tool_spec::parse_pin_spec_args(args_json)
+        .map_err(|_| "pin_spec: malformed JSON arguments")?;
+    Ok(alloc::format!(
+        "{{\"path\":\"{}\",\"content\":\"{}\",\"operator_confirmed\":{}}}",
+        hypha_tool_spec::json_escape_str(&path),
+        hypha_tool_spec::json_escape_str(&content),
+        if confirmed { "true" } else { "false" }
+    ))
 }
 
 /// The exact call, terminal-safe, followed by the question.

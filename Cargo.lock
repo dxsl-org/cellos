@@ -2443,6 +2443,7 @@ dependencies = [
  "cell-build",
  "hypha-tool-fs",
  "hypha-tool-spawn",
+ "hypha-tool-spec",
  "ostd",
  "postcard",
  "wire",
@@ -2474,6 +2475,17 @@ dependencies = [
 
 [[package]]
 name = "hypha-tool-spawn"
+version = "0.1.0"
+dependencies = [
+ "abi",
+ "agent-proto",
+ "cell-build",
+ "ostd",
+ "postcard",
+]
+
+[[package]]
+name = "hypha-tool-spec"
 version = "0.1.0"
 dependencies = [
  "abi",

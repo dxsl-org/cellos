@@ -95,6 +95,7 @@ mod cmd_sys;
 mod cmd_text;
 mod cmd_tools;
 mod cmd_util;
+mod cmd_verify;
 mod cmd_wrap;
 mod commands;
 mod context_session;
@@ -172,6 +173,13 @@ fn cellbox_main() {
                 && argv.first().map(alloc::string::String::as_str) == Some("git")
             {
                 ostd::syscall::sys_exit(git::run_net_child(&context, &argv[1..]) as u32 as usize);
+            }
+            if context_session::is_verify_net(context.environment())
+                && argv.first().map(alloc::string::String::as_str) == Some("verify")
+            {
+                ostd::syscall::sys_exit(
+                    cmd_verify::run_net_child(&context, &argv[1..]) as u32 as usize,
+                );
             }
             match oneshot::classify(context.frontend_grant().is_some(), &argv) {
                 // The ssh client Cell, which the shell itself starts from

@@ -33,6 +33,7 @@ from pathlib import Path
 
 DEFAULT_PATH = "scripts/unsafe-allowlist.toml"
 _REQUIRED = ("reason", "approver", "date", "class")
+_PROOF_LEVELS = frozenset({"V1", "V2", "V3", "V4"})
 
 # The six allowlist classes. Their meaning, from the entries that use them:
 #   driver-mmio     volatile MMIO and DMA descriptor setup in a driver cell;
@@ -68,6 +69,8 @@ class Entry:
     klass: str
     review_by: _dt.date | None
     tracking: str | None
+    proof_receipt: str | None = None
+    min_assurance: str | None = None
 
     def age_days(self, today: _dt.date) -> int:
         return (today - self.date).days
@@ -152,7 +155,15 @@ def _entry(
             isinstance(value, str) and not value.strip()
         ):
             raise AllowlistError(f"{where}: missing required non-empty `{field}`")
-    unknown = set(raw) - {key_field, *_REQUIRED, *extra, "review_by", "tracking"}
+    unknown = set(raw) - {
+        key_field,
+        *_REQUIRED,
+        *extra,
+        "review_by",
+        "tracking",
+        "proof_receipt",
+        "min_assurance",
+    }
     if unknown:
         raise AllowlistError(f"{where}: unknown field(s) {sorted(unknown)}")
     klass = str(raw["class"]).strip()
@@ -160,6 +171,24 @@ def _entry(
         raise AllowlistError(
             f"{where}: unknown class {klass!r} — use one of {sorted(CLASSES)}"
         )
+    proof_raw = raw.get("proof_receipt")
+    proof_receipt: str | None = None
+    if proof_raw is not None:
+        if not isinstance(proof_raw, str) or not proof_raw.strip():
+            raise AllowlistError(f"{where}: `proof_receipt` must be a non-empty string path")
+        proof_receipt = proof_raw.strip()
+    min_raw = raw.get("min_assurance")
+    min_assurance: str | None = None
+    if min_raw is not None:
+        if proof_receipt is None:
+            raise AllowlistError(f"{where}: `min_assurance` requires `proof_receipt`")
+        if not isinstance(min_raw, str) or min_raw.strip() not in _PROOF_LEVELS:
+            raise AllowlistError(
+                f"{where}: `min_assurance` must be one of {sorted(_PROOF_LEVELS)}, got {min_raw!r}"
+            )
+        min_assurance = min_raw.strip()
+    elif proof_receipt is not None:
+        min_assurance = "V2"
     review_by = raw.get("review_by")
     return Entry(
         key=key,
@@ -169,6 +198,8 @@ def _entry(
         klass=klass,
         review_by=_as_date(review_by, where) if review_by is not None else None,
         tracking=str(raw["tracking"]).strip() if raw.get("tracking") else None,
+        proof_receipt=proof_receipt,
+        min_assurance=min_assurance,
     )
 
 

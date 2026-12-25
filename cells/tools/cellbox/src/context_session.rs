@@ -99,6 +99,14 @@ pub const GIT_NET_KEY: &str = "CELLBOX_GIT_NET";
 /// The only value of [`GIT_NET_KEY`] that selects the networked `git` worker entry.
 pub const GIT_NET_VAL: &str = "1";
 
+/// Launch-context environment entry telling `/bin/cellbox-ssh` to submit a `CPW1`
+/// formal verification request over TCP (`verify submit HOST:PORT ...`) using its
+/// reviewed outbound client ceiling while keeping `/bin/cellbox` zero-network.
+pub const VERIFY_NET_KEY: &str = "CELLBOX_VERIFY_NET";
+
+/// The only value of [`VERIFY_NET_KEY`] that selects the networked `verify` worker entry.
+pub const VERIFY_NET_VAL: &str = "1";
+
 /// True when the launch context's environment marks a remote SSH-hosted shell.
 #[cfg(any(test, not(feature = "shell_test")))]
 pub fn is_remote_ssh<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
@@ -113,6 +121,14 @@ pub fn is_git_net<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>)
     environment
         .into_iter()
         .any(|(key, value)| key == GIT_NET_KEY && value == GIT_NET_VAL)
+}
+
+/// True when the launch context selects the networked `verify` child entry.
+#[cfg(any(test, not(feature = "shell_test")))]
+pub fn is_verify_net<'a>(environment: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    environment
+        .into_iter()
+        .any(|(key, value)| key == VERIFY_NET_KEY && value == VERIFY_NET_VAL)
 }
 
 static REMOTE_SSH_SESSION: core::sync::atomic::AtomicBool =

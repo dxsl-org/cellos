@@ -22,9 +22,10 @@ abi         = { path = "../../../../libs/abi", version = "0.1.0" }
 wire        = { path = "../../../../libs/wire", version = "0.1.0" }
 agent-proto = { path = "../../../../libs/agent-proto", version = "0.1.0" }
 postcard    = { version = "1", default-features = false, features = ["alloc"] }
-# Policy constants only (workspace root, spawn allowlist) for the model preamble.
+# Policy constants only (workspace root, spawn allowlist, spec-guard root) for the model preamble.
 hypha-tool-fs    = { path = "../tools/fs", version = "0.1.0" }
 hypha-tool-spawn = { path = "../tools/spawn", version = "0.1.0" }
+hypha-tool-spec  = { path = "../tools/spec", version = "0.1.0" }
 
 [build-dependencies]
 cell-build = { path = "../../../../libs/cell-build", version = "0.2.0" }

@@ -2439,7 +2439,7 @@ jobs:
           cargo test -p abi -p wire -p display-proto --target x86_64-unknown-linux-gnu
           cargo test -p text-engine --target x86_64-unknown-linux-gnu
           cargo test -p ai-proto -p ai-sdk -p hypha-llm-gateway -p hypha-core \
-            -p hypha-tool-fs -p hypha-tool-spawn --target x86_64-unknown-linux-gnu
+            -p hypha-tool-fs -p hypha-tool-spec -p hypha-tool-spawn --target x86_64-unknown-linux-gnu
           cargo test -p tensor-math -p ai-engine --target x86_64-unknown-linux-gnu
           cargo bench -p ai-engine --target x86_64-unknown-linux-gnu --no-run
           # cellos-kernel's own `#[cfg(test)]` modules: the launch-profile pins,
@@ -2677,6 +2677,12 @@ jobs:
       # already runs it over the same workspace, and a second run buys nothing.
       - name: Unit-test the gate itself
         run: python3 scripts/test_cellos_sign.py
+
+      - name: Unit-test CellProof anti-cheat, receipt, sign-gate, pkg-build and CPW1 daemon
+        run: |
+          python3 scripts/ensure-ci-python-deps.py
+          python3 scripts/test_cellproof_ci.py
+          python3 scripts/test_cellos_pkg_build.py
 
       # --strict here is the one place a ceiling above the tree, a stale or missing
       # Tier-1 root, or an unused tier exception fails; `--sign` only notes them.

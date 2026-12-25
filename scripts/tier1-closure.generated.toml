@@ -104,6 +104,7 @@ tier1_roots = [
     "hypha-llm-gateway",
     "hypha-tool-fs",
     "hypha-tool-spawn",
+    "hypha-tool-spec",
     "hypha-tool-sys",
     "input-test",
     "mesa-anv-shim",
@@ -2058,6 +2059,12 @@ name = "hypha-tool-spawn"
 package = "hypha-tool-spawn"
 dir = "cells/apps/hypha/tools/spawn"
 src = "cells/apps/hypha/tools/spawn/src/main.rs"
+
+[[bin]]
+name = "hypha-tool-spec"
+package = "hypha-tool-spec"
+dir = "cells/apps/hypha/tools/spec"
+src = "cells/apps/hypha/tools/spec/src/main.rs"
 
 [[bin]]
 name = "hypha-tool-sys"

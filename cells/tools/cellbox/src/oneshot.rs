@@ -97,6 +97,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("uptime", Class::Run),
     ("vappend", Class::Run),
     ("vcat", Class::Run),
+    ("verify", Class::Run),
     ("vwrite", Class::Run),
     ("wc", Class::Run),
     ("basename", Class::Run),
@@ -604,7 +605,7 @@ mod tests {
         expected.extend(["[", "."]);
         expected.extend(STAGES);
         assert_eq!(set, expected);
-        assert_eq!(TABLE.len(), 133);
+        assert_eq!(TABLE.len(), 134);
         let count = |class: Class| TABLE.iter().filter(|(_, c)| *c == class).count();
         assert_eq!(
             [
@@ -615,7 +616,7 @@ mod tests {
                 count(Class::Reserved),
                 count(Class::Stage)
             ],
-            [97, 20, 1, 8, 1, 6]
+            [98, 20, 1, 8, 1, 6]
         );
         for stage in STAGES {
             assert_eq!(class_of(stage), Some(Class::Stage));

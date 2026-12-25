@@ -158,6 +158,7 @@ members = [
     "cells/apps/hypha/llm-gateway",   # Hypha P0 — LLM network gateway
     "cells/apps/hypha/core",          # Hypha P1 — agent brain (chat loop)
     "cells/apps/hypha/tools/fs",      # Hypha P2 — filesystem tool cell
+    "cells/apps/hypha/tools/spec",    # Hypha P5 — CellProof Spec-Guard tool cell
     "cells/apps/hypha/tools/sys",     # Hypha P3 — system introspection tool cell
     "cells/apps/hypha/tools/spawn",   # Hypha P3 — cell lifecycle tool cell
     "cells/apps/haily-agent",

@@ -123,6 +123,7 @@ pub const LEDGER: &[Entry] = &[
     e(Builtin, "uptime", InSuite),
     e(Builtin, "vappend", InSuite),
     e(Builtin, "vcat", InSuite),
+    e(Builtin, "verify", InSuite),
     e(Builtin, "vwrite", InSuite),
     e(Builtin, "wc", InSuite),
     e(Builtin, "basename", InSuite),
@@ -295,7 +296,7 @@ mod tests {
         // installer), plus the twelve B4 text/path tools (`cmd_text`), `df`/`du`/`xargs` and the
         // `cmd_files` tools `ln`/`readlink`/`chmod`/`tar`/`gzip`/`gunzip`/`zcat`, the pager
         // `less`/`more` and `man`, and `git` (P6).
-        assert_eq!(names_of(Builtin).len(), 125);
+        assert_eq!(names_of(Builtin).len(), 126);
         assert_eq!(names_of(SysTool).len(), 11);
         assert_eq!(names_of(NetTool).len(), 6);
     }

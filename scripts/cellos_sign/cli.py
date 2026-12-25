@@ -53,9 +53,15 @@ def _report(result: policy.Result, status: toolchain.ToolchainStatus, quiet: boo
     elif not quiet:
         print(f"OK:   F5 — {status.detail}")
 
-    f1 = [v for v in result.violations if v.layer not in ("tier-class", "tcb")]
+    f1 = [v for v in result.violations if v.layer not in ("tier-class", "tcb", "proof-receipt")]
     tier = [v for v in result.violations if v.layer == "tier-class"]
     closure = [v for v in result.violations if v.layer == "tcb"]
+    proofs = [v for v in result.violations if v.layer == "proof-receipt"]
+    if proofs:
+        print("FAIL: proof-receipt — allowlist entry carries a missing, stale, or insufficient")
+        print("      mathematical ProofReceipt:")
+        for violation in sorted(proofs, key=lambda v: (v.crate, v.path)):
+            print(f"  {violation}")
     if f1:
         print("FAIL: F1 — Cells must be #![forbid(unsafe_code)] (Spec 16 §6). Either")
         print("      remove the unsafe / add the attribute, or add a reviewed entry to")
