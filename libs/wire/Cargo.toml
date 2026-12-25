@@ -11,7 +11,7 @@ unsafe_code = "deny"
 [dependencies]
 abi = { path = "../abi", version = "0.1.0" }
 types = { path = "../types", version = "0.1.0" }
-cellproof-core = { path = "../../cellproof/crates/cellproof-core", default-features = false }
+cellproof-core = { path = "../../cellproof/crates/cellproof-core", version = "0.1.0", default-features = false }
 postcard = { version = "1", default-features = false, features = ["postcard-derive"] }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 

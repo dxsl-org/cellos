@@ -19,6 +19,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cellproof-core"
+version = "0.1.0"
+
+[[package]]
 name = "cobs"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -154,6 +158,7 @@ name = "wire"
 version = "0.1.0"
 dependencies = [
  "abi",
+ "cellproof-core",
  "postcard",
  "serde",
  "types",
