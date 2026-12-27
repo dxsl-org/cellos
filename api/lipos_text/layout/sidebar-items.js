@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["ELLIPSIS"],"fn":["break_opportunities"],"struct":["LayoutOptions","Line","TextLayout"]};

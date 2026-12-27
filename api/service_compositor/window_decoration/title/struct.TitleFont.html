@@ -11,7 +11,7 @@ compositor (<code>Fonts::new</code> would link every bundled face).</p>
     area: <a class="struct" href="../../../display_proto/struct.Rect.html" title="struct display_proto::Rect">Rect</a>,
     dirty: <a class="struct" href="../../../display_proto/struct.Rect.html" title="struct display_proto::Rect">Rect</a>,
     text: &amp;str,
-    color: <a class="type" href="../../../lipos_raster/type.Bgra.html" title="type lipos_raster::Bgra">Bgra</a>,
+    color: Bgra,
 )</h4></section></summary><div class="docblock"><p>Draw <code>text</code> left-aligned and vertically centred in <code>area</code>, clipped to
 <code>area ∩ dirty</code>. A title wider than <code>area</code> is cut at a character
 boundary and ends with an ellipsis instead of a half glyph.</p>

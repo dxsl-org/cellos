@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["ELLIPSIS"],"enum":["FontFamily","FontWeight","HorizontalAlignment","TextDirection","TextOverflow","TextWrap","VerticalAlignment"],"fn":["font_covers"],"struct":["BidiRun","FontData","FontId","Fonts","LayoutOptions","Line","ShapedGlyph","TextLayout","TextRun","TextStyle"],"trait":["FallbackSource"]};

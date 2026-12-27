@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"mod":["adapters","dom","engine","geometry","http","indicators","json","math","replay","series","state","types"]};

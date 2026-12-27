@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_FONT_PX"],"fn":["supported_size","usable_px"],"struct":["GlyphAtlas","GlyphMetrics"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["is_combining_mark","normalized_chars"]};

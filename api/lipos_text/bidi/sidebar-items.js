@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["TextDirection"],"fn":["level_runs","needs_bidi","visual_order"],"struct":["ParagraphLevels"]};

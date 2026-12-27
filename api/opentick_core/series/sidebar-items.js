@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["find_bar_index","resample","tail"],"struct":["CandleSeries"]};

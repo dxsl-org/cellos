@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["encode_bounded","serialized_len_bounded"],"struct":["JsServiceSession"]};

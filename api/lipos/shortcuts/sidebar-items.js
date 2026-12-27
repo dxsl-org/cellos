@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["ShortcutPolicy"],"struct":["KeyCombo","ShortcutId","Shortcuts"]};

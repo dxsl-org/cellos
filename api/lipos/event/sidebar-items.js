@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["PIXELS_PER_LINE"],"enum":["Event","KeyCode","MouseButton","ScrollUnit"],"struct":["EventCx","Modifiers"]};

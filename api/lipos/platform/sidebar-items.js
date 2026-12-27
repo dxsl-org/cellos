@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["CursorIcon","ResizeEdge","WindowState"],"struct":["ChromeRegions","LocalPlatform"],"trait":["Platform"]};

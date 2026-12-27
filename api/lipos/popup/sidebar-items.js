@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["Placement"],"fn":["place"],"struct":["PopupHandle"]};

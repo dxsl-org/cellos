@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["nearest_stop","visual_neighbor"],"struct":["BidiRun","ShapedGlyph","TextRun"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["UNBOUNDED"],"enum":["Axis","Length"],"struct":["Constraints","LayoutCx","Padding","Point","Rect","Size"]};

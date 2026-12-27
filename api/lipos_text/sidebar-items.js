@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"mod":["bidi","fallback","font_atlas","fonts","layout","placement","run","typography"]};

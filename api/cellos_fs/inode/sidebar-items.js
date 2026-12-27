@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["read_inode","write_inode"],"struct":["DirPayload"]};

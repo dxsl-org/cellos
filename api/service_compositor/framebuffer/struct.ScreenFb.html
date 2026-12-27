@@ -31,13 +31,13 @@ start and end (rounded corners), so what was painted below shows there.</p>
     &amp;mut self,
     drag: &amp;<a class="struct" href="../pointer_router/stack_drag/struct.DragFeedback.html" title="struct service_compositor::pointer_router::stack_drag::DragFeedback">DragFeedback</a>,
     dirty: <a class="struct" href="../../display_proto/struct.Rect.html" title="struct display_proto::Rect">Rect</a>,
-    accent: <a class="type" href="../../lipos_raster/type.Bgra.html" title="type lipos_raster::Bgra">Bgra</a>,
+    accent: Bgra,
 )</h4></section></summary><div class="docblock"><p>A Win+drag’s ghost frame and its target’s tab strip, as 1px outlines.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.paint_panel_shadow" class="method"><a class="src rightside" href="../../src/service_compositor/framebuffer.rs.html#178-187">Source</a><h4 class="code-header">pub fn <a href="#method.paint_panel_shadow" class="fn">paint_panel_shadow</a>(
     &amp;mut self,
-    shape: &amp;<a class="struct" href="../../lipos_raster/struct.RoundRect.html" title="struct lipos_raster::RoundRect">RoundRect</a>,
+    shape: &amp;RoundRect,
     dirty: <a class="struct" href="../../display_proto/struct.Rect.html" title="struct display_proto::Rect">Rect</a>,
-    shadow: &amp;<a class="struct" href="../../lipos_raster/shadow/struct.Shadow.html" title="struct lipos_raster::shadow::Shadow">Shadow</a>,
+    shadow: &amp;Shadow,
 )</h4></section></summary><div class="docblock"><p>Soft shadow around a floating panel, blended over what is painted below.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.composite_cursor" class="method"><a class="src rightside" href="../../src/service_compositor/framebuffer.rs.html#191-224">Source</a><h4 class="code-header">pub fn <a href="#method.composite_cursor" class="fn">composite_cursor</a>(
     &amp;mut self,

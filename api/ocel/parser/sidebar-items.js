@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["DocFormat"],"fn":["parse_content","parse_content_with_base","parse_content_with_base_checked","validate_images"],"mod":["css","feed","html","markdown","readability","syntax","web"],"type":["ParsedContent"]};
+window.SIDEBAR_ITEMS = {"enum":["DocFormat","DocNode"],"fn":["cellos_image_loader","parse_content","parse_content_with_base","parse_content_with_base_checked","validate_images"],"mod":["feed","html","markdown","readability","syntax","web"],"struct":["DecodedImage"],"type":["ParsedContent"]};
