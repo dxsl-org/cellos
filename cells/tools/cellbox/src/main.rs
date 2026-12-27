@@ -100,7 +100,7 @@ mod cmd_verify;
 mod cmd_wrap;
 mod commands;
 mod context_session;
-mod deflate;
+pub use vigit::deflate;
 mod edit;
 mod executor;
 mod git;

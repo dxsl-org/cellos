@@ -238,9 +238,9 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "cellos-render",
  "ostd",
  "postcard",
- "render-core",
  "wire",
 ]
 
@@ -256,6 +256,7 @@ dependencies = [
  "terminal-sdk",
  "text-engine",
  "types",
+ "vigit",
  "vigrep",
  "vissh",
  "vitui",
@@ -625,20 +626,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "attestation"
-version = "0.1.0"
-dependencies = [
- "p256",
-]
-
-[[package]]
-name = "authority-protocol"
-version = "0.1.0"
-dependencies = [
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -842,6 +829,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cellos-attestation"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17f3b8ba7bda75b7fb55af36a728c971f6d182b2635f0303700becd9f4da4905"
+dependencies = [
+ "p256",
+]
+
+[[package]]
 name = "cellos-boards"
 version = "0.2.0"
 
@@ -867,6 +863,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab058dccb0acba87aa574e81c57bfa5e46ca88ed156707ca3cbdfbd2d17848d6"
 dependencies = [
  "cellos-tensor",
+]
+
+[[package]]
+name = "cellos-http"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "58d0c0164e63a038fe4f1985f9cded252d3f9039b3c01a036827f2f9e323dfea"
+dependencies = [
+ "embedded-io 0.7.1",
+ "httparse",
+ "serde_json",
 ]
 
 [[package]]
@@ -898,6 +905,16 @@ dependencies = [
  "virtio-drivers",
  "wire",
  "xmas-elf",
+]
+
+[[package]]
+name = "cellos-render"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9c036288e560bae4a846847f3332ceb93bfd55546743031159bfa3ea5c63062"
+dependencies = [
+ "libm",
+ "serde",
 ]
 
 [[package]]
@@ -1500,10 +1517,10 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
- "driver-hid",
  "hal-soc-bcm27xx",
  "ostd",
  "types",
+ "usb-hid-core",
  "wire",
 ]
 
@@ -1567,13 +1584,6 @@ dependencies = [
  "display-proto",
  "ostd",
  "types",
- "wire",
-]
-
-[[package]]
-name = "driver-hid"
-version = "0.1.0"
-dependencies = [
  "wire",
 ]
 
@@ -1836,9 +1846,9 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
- "driver-hid",
  "ostd",
  "types",
+ "usb-hid-core",
  "wire",
 ]
 
@@ -2434,16 +2444,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "http-core"
-version = "0.1.0"
-dependencies = [
- "embedded-io 0.7.1",
- "httparse",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2829,11 +2829,11 @@ name = "ostd"
 version = "0.2.0"
 dependencies = [
  "abi",
+ "cellos-http",
  "display-proto",
  "embedded-io 0.7.1",
  "hashbrown 0.15.5",
  "heapless 0.8.0",
- "http-core",
  "kms-codec",
  "linked_list_allocator",
  "serde",
@@ -3209,14 +3209,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
-name = "render-core"
-version = "0.1.0"
-dependencies = [
- "libm",
- "serde",
-]
-
-[[package]]
 name = "rfc6979"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3570,6 +3562,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "cellos-attestation",
  "ed25519-dalek",
  "embedded-io 0.7.1",
  "embedded-io-async",
@@ -3989,8 +3982,9 @@ dependencies = [
 [[package]]
 name = "text-engine"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a84a477eb163435ce70c71b90f0c3f75b59f41765608e8a9342ebefa9e335d87"
 dependencies = [
- "abi",
  "regex-automata",
  "regex-syntax",
 ]
@@ -4236,6 +4230,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
+name = "usb-hid-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37a36678bcf7c49cebe6bc9d2a8d11a15b26752a841a8985ce851ffc5a4eaaa2"
+
+[[package]]
 name = "vergen"
 version = "9.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4291,6 +4291,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vigit"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13c209a6ad2c1f972615e3f8f6a2ae136ecf5e3393e628ced2032891c9973340"
+dependencies = [
+ "vigrep",
+]
 
 [[package]]
 name = "vigrep"

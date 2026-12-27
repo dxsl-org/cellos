@@ -65,7 +65,6 @@ tier1_roots = [
     "driver-gpio-bcm",
     "driver-gpio-sifive",
     "driver-gpu",
-    "driver-hid",
     "driver-i2c-bcm",
     "driver-i2c-gpio",
     "driver-i40e",
@@ -201,10 +200,6 @@ name = "hal-uart"
 path = "hal/traits/uart"
 
 [[package]]
-name = "http-core"
-path = "libs/http-core"
-
-[[package]]
 name = "kms-codec"
 path = "libs/kms-codec"
 
@@ -229,10 +224,6 @@ name = "ostd"
 path = "libs/ostd"
 
 [[package]]
-name = "render-core"
-path = "libs/render-core"
-
-[[package]]
 name = "sunset"
 path = "third_party/sunset"
 
@@ -244,10 +235,6 @@ kind = "proc-macro"
 [[package]]
 name = "terminal-sdk"
 path = "libs/terminal"
-
-[[package]]
-name = "text-engine"
-path = "libs/text-engine"
 
 [[package]]
 name = "types"
@@ -507,6 +494,20 @@ attrs = 0
 
 [[thirdparty]]
 name = "cellos-gguf"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-http"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-render"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
@@ -1227,6 +1228,13 @@ unsafe = 1
 attrs = 0
 
 [[thirdparty]]
+name = "ocel-image"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "ocel-readability"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1668,6 +1676,13 @@ unsafe = 7
 attrs = 0
 
 [[thirdparty]]
+name = "text-engine"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "thiserror"
 version = "2.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1796,6 +1811,20 @@ attrs = 0
 [[thirdparty]]
 name = "untrusted"
 version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "usb-hid-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "vigit"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0

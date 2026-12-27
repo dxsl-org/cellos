@@ -9,7 +9,6 @@ exclude = [
     "gui",
     "tools/cellos-fs-provision", # offline std host tool; never a bare-metal cell
     "tools/cellos-guest-bridge", # Tier-3 Linux guest Varlink <-> C2CB bridge daemon
-    "tools/mutable-globals",     # offline std host tool: writable-global inventory (Phase 02)
     "third_party/redoxfs",   # vendored fork — own resolver; unused since the CellosFS Native switch
     "third_party/mlibc",     # mlibc vendored copy — built with Meson, not Cargo
     "third_party/monty-src", # pydantic/monty checkout (scripts/fetch-monty.sh) — its own workspace
@@ -42,13 +41,8 @@ members = [
     "libs/posix-shim",
     "libs/ostd",
     "libs/ai-sdk",
-    "libs/attestation",
-    "libs/http-core",
-    "libs/render-core",
-    "libs/text-engine",
     "libs/mlibc-shim",
     "libs/agent-proto",
-    "libs/authority-protocol",
     "libs/boot-config",
     "libs/port-platform",
     "libs/terminal",
@@ -119,7 +113,6 @@ members = [
     "cells/drivers/display-ssd1306",
     "cells/drivers/bcm-display",
     "cells/drivers/dwc2-usb",
-    "cells/drivers/hid",
     
     # Cells - Services
     "cells/services/platform",

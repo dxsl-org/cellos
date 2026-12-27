@@ -6,6 +6,10 @@ extern crate std;
 
 use super::tui::{self, color_mode, run_with, Outcome, Source, MAX_VIEW};
 use super::view::{Notice, RowId, Step, ViewState, INTERRUPTED};
+use crate::text_engine::top::records::frame_items;
+use crate::text_engine::top::sample::{Frame, Rows, Sampler};
+use crate::text_engine::top::text::{self, TopError};
+use crate::text_engine::top::{parse_options, Field, SortSpec, TopOptions, View};
 use abi::cell_session::frontend::{FRONTEND_KIND_GUI, FRONTEND_KIND_SERIAL, FRONTEND_KIND_SSH};
 use abi::telemetry::{
     cell_flags, cell_state, encode_name, header_flags, task_flags, task_state, TelemetryCellV1,
@@ -16,10 +20,6 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use terminal_sdk::codec::{KeyState, KeySymbol, Modifiers};
 use text_engine::pipeline::{Item, Value};
-use text_engine::top::records::frame_items;
-use text_engine::top::sample::{Frame, Rows, Sampler};
-use text_engine::top::text::{self, TopError};
-use text_engine::top::{parse_options, Field, SortSpec, TopOptions, View};
 use vitui::event::{Event, Key};
 use vitui::ratatui::core::buffer::Buffer;
 use vitui::ratatui::core::layout::Rect;
@@ -722,10 +722,10 @@ fn truncation_unavailable_cpu_and_denied_memory_are_marked_never_zero() {
         assert!(!row.contains(&"0.0".to_string()), "{row:?}");
         assert_eq!(
             row[3],
-            text::format_cpu(&text_engine::top::sample::Cpu {
+            text::format_cpu(&crate::text_engine::top::sample::Cpu {
                 ns: None,
                 tenths: None,
-                quality: text_engine::top::sample::Quality::Unavailable,
+                quality: crate::text_engine::top::sample::Quality::Unavailable,
             })
         );
     }

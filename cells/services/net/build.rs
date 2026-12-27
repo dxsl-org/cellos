@@ -1,6 +1,4 @@
-// Reuse the audited std-free SHA-256 rather than adding a build-dependency.
-#[path = "../../../libs/attestation/src/sha256.rs"]
-mod sha256;
+use cellos_attestation::sha256;
 
 /// SHA-256 of the "Cellos Dev CA" certificate whose private key was committed as
 /// `tools/hypha-mock-llm/ca-key.pem` (untracked 2026-11-05, still in git history).
