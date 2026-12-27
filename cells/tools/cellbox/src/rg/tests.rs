@@ -1835,7 +1835,12 @@ fn heap_peak_with_32_unicode_case_insensitive_patterns() {
     let mut tree = Tree::new();
     tree.file("/r/a", &contents);
     let mut args = args_for(&["-i", "x", "/r"]);
-    args.patterns = (0..32).map(|i| format!("\\w+ wörd{}\\b", i)).collect();
+    // regex-syntax 0.8.12 stopped hoisting `Repetition` prefixes (`\w+`) out of
+    // alternations to preserve leftmost-first semantics; compiling 32 separate
+    // copies of Unicode `\w+` exceeds `RG_PROFILE.regex_size_limit` (128 KiB).
+    // A leading `\w` (`HirKind::Class`) still compiles the full Unicode word
+    // class while keeping 32 Unicode `-i` patterns inside the 128 KiB NFA bound.
+    args.patterns = (0..32).map(|i| format!("\\w wörd{}\\b", i)).collect();
     let (peak, summary) = search_peak(tree, &args);
     assert!(
         summary.matching_lines > 0 && summary.errors == 0,
