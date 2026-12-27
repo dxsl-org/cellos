@@ -157,44 +157,16 @@ name = "agent-proto"
 path = "libs/agent-proto"
 
 [[package]]
-name = "ai-engine"
-path = "libs/ai-engine"
-
-[[package]]
-name = "ai-proto"
-path = "libs/ai-proto"
-
-[[package]]
 name = "ai-sdk"
 path = "libs/ai-sdk"
-
-[[package]]
-name = "ai-tokenizer"
-path = "libs/ai-tokenizer"
 
 [[package]]
 name = "cellos-boot-config"
 path = "libs/boot-config"
 
 [[package]]
-name = "cellos-fs"
-path = "libs/cellos-fs"
-
-[[package]]
-name = "cellproof-core"
-path = "cellproof/crates/cellproof-core"
-
-[[package]]
 name = "display-proto"
 path = "libs/display-proto"
-
-[[package]]
-name = "dom-arena"
-path = "gui/libs/dom-arena"
-
-[[package]]
-name = "gguf-rs"
-path = "libs/gguf-rs"
 
 [[package]]
 name = "hal-adc"
@@ -233,41 +205,12 @@ name = "http-core"
 path = "libs/http-core"
 
 [[package]]
-name = "intel-gpu-core"
-path = "libs/intel-gpu-core"
-
-[[package]]
 name = "kms-codec"
 path = "libs/kms-codec"
 
 [[package]]
-name = "lipos"
-path = "gui/libs/lipos"
-
-[[package]]
 name = "lipos-cellos"
 path = "gui/libs/lipos-cellos"
-
-[[package]]
-name = "lipos-designs"
-path = "gui/libs/lipos-designs"
-
-[[package]]
-name = "lipos-fonts"
-path = "gui/libs/lipos-fonts"
-
-[[package]]
-name = "lipos-macros"
-path = "gui/libs/lipos-macros"
-kind = "proc-macro"
-
-[[package]]
-name = "lipos-raster"
-path = "gui/libs/lipos-raster"
-
-[[package]]
-name = "lipos-text"
-path = "gui/libs/lipos-text"
 
 [[package]]
 name = "nic-driver"
@@ -282,20 +225,12 @@ name = "ocel-service-proto"
 path = "gui/libs/ocel-service-proto"
 
 [[package]]
-name = "opentick-core"
-path = "libs/opentick-core"
-
-[[package]]
 name = "ostd"
 path = "libs/ostd"
 
 [[package]]
 name = "render-core"
 path = "libs/render-core"
-
-[[package]]
-name = "scsi-block"
-path = "libs/scsi-block"
 
 [[package]]
 name = "sunset"
@@ -305,10 +240,6 @@ path = "third_party/sunset"
 name = "sunset-sshwire-derive"
 path = "third_party/sunset/sshwire-derive"
 kind = "proc-macro"
-
-[[package]]
-name = "tensor-math"
-path = "libs/tensor-math"
 
 [[package]]
 name = "terminal-sdk"
@@ -321,10 +252,6 @@ path = "libs/text-engine"
 [[package]]
 name = "types"
 path = "libs/types"
-
-[[package]]
-name = "vigrep"
-path = "libs/vigrep"
 
 [[package]]
 name = "vimio"
@@ -551,17 +478,73 @@ unsafe = 40
 attrs = 0
 
 [[thirdparty]]
-name = "byteorder-lite"
+name = "castaway"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 53
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-ai"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
 
 [[thirdparty]]
-name = "castaway"
-version = "0.2.4"
+name = "cellos-ai-proto"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 53
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-fs"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 2
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-gguf"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-tensor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 2
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-terminal"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-tokenizer"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "cellos-vt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "cellproof-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
 attrs = 0
 
 [[thirdparty]]
@@ -796,6 +779,13 @@ unsafe = 0
 attrs = 0
 
 [[thirdparty]]
+name = "dom-arena"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "ecdsa"
 version = "0.16.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -950,13 +940,6 @@ unsafe = 0
 attrs = 0
 
 [[thirdparty]]
-name = "gif"
-version = "0.14.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 0
-attrs = 0
-
-[[thirdparty]]
 name = "group"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1055,13 +1038,6 @@ unsafe = 37
 attrs = 0
 
 [[thirdparty]]
-name = "image-webp"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 0
-attrs = 0
-
-[[thirdparty]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1073,6 +1049,13 @@ name = "inout"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 30
+attrs = 0
+
+[[thirdparty]]
+name = "intel-gpu-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
 attrs = 0
 
 [[thirdparty]]
@@ -1122,6 +1105,48 @@ name = "linked_list_allocator"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 90
+attrs = 0
+
+[[thirdparty]]
+name = "lipos"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "lipos-designs"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "lipos-fonts"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "lipos-html"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "lipos-raster"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "lipos-text"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
 attrs = 0
 
 [[thirdparty]]
@@ -1202,6 +1227,13 @@ unsafe = 1
 attrs = 0
 
 [[thirdparty]]
+name = "ocel-readability"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1211,6 +1243,13 @@ attrs = 0
 [[thirdparty]]
 name = "opaque-debug"
 version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
+name = "opentick-core"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0
@@ -1328,20 +1367,6 @@ unsafe = 0
 attrs = 0
 
 [[thirdparty]]
-name = "qrcodegen-no-heap"
-version = "1.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 0
-attrs = 0
-
-[[thirdparty]]
-name = "quick-error"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 0
-attrs = 0
-
-[[thirdparty]]
 name = "rand"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1451,6 +1476,13 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 3
+attrs = 0
+
+[[thirdparty]]
+name = "scsi-block"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
 attrs = 0
 
 [[thirdparty]]
@@ -1769,6 +1801,13 @@ unsafe = 0
 attrs = 0
 
 [[thirdparty]]
+name = "vigrep"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+unsafe = 0
+attrs = 0
+
+[[thirdparty]]
 name = "vm-fdt"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1820,13 +1859,6 @@ attrs = 0
 [[thirdparty]]
 name = "webpki-roots"
 version = "1.0.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-unsafe = 0
-attrs = 0
-
-[[thirdparty]]
-name = "weezl"
-version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 unsafe = 0
 attrs = 0

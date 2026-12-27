@@ -5,15 +5,26 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = ['libs/cellos-fs/src/format.rs', 'libs/cellos-fs/src/engine.rs',
-           'libs/cellos-fs/src/allocator.rs', 'libs/cellos-fs/src/inode.rs',
-           'libs/cellos-fs/src/disk.rs']
+SOURCE_FILES = ['src/format.rs', 'src/engine.rs', 'src/allocator.rs', 'src/inode.rs', 'src/disk.rs']
+
+
+def cellos_fs_root() -> Path:
+    local = ROOT / 'libs/cellos-fs'
+    if (local / 'src/format.rs').is_file():
+        return local
+    meta = json.loads(subprocess.check_output(['cargo', 'metadata', '--format-version', '1'], cwd=ROOT, text=True))
+    for pkg in meta['packages']:
+        if pkg['name'] == 'cellos-fs':
+            return Path(pkg['manifest_path']).parent
+    raise FileNotFoundError('cellos-fs crate sources not found in workspace or cargo metadata')
 
 
 def certificate():
-    text = (ROOT / SOURCES[0]).read_text()
+    fs_root = cellos_fs_root()
+    text = (fs_root / SOURCE_FILES[0]).read_text()
     def number(name):
         match = re.search(r'pub const ' + name + r':\s*\w+\s*=\s*(\d+);', text)
         if not match:
@@ -138,7 +149,7 @@ def certificate():
             raise AssertionError('undetected control: ' + label)
     return {'format': 'g2-j-finite-proposal-certificate-v2',
             'scope': 'source geometry and conditional set model; not implementation or admission',
-            'source_pins': [{'path': p, 'sha256': hashlib.sha256((ROOT / p).read_bytes()).hexdigest()} for p in SOURCES],
+            'source_pins': [{'path': f'cellos-fs/{p}', 'sha256': hashlib.sha256((fs_root / p).read_bytes()).hexdigest()} for p in SOURCE_FILES],
             'geometry': geometry, 'publication_cuts': cuts, 'negative_controls': controls,
             'session_rule': 'tx4 cp2 used once; no inode/slot cycling; refuse before new dispatch',
             'unproven': ['compiled stack/heap layouts', 'actual CoW/fault transitions', 'charge transfer producer',

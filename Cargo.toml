@@ -7,7 +7,6 @@ exclude = [
     # workspace: see gui/Cargo.toml. Core crates never depend on it
     # (scripts/check-gui-boundary.py).
     "gui",
-    "cellproof",                 # standalone 3-tier Rust formal verification workspace
     "tools/cellos-fs-provision", # offline std host tool; never a bare-metal cell
     "tools/cellos-guest-bridge", # Tier-3 Linux guest Varlink <-> C2CB bridge daemon
     "tools/mutable-globals",     # offline std host tool: writable-global inventory (Phase 02)
@@ -42,34 +41,23 @@ members = [
     "libs/display-proto",
     "libs/posix-shim",
     "libs/ostd",
-    "libs/ai-proto",
-    "libs/tensor-math",
-    "libs/gguf-rs",
-    "libs/ai-tokenizer",
-    "libs/ai-engine",
     "libs/ai-sdk",
     "libs/attestation",
     "libs/http-core",
-    "libs/opentick-core",
     "libs/render-core",
     "libs/text-engine",
     "libs/mlibc-shim",
     "libs/agent-proto",
     "libs/authority-protocol",
     "libs/boot-config",
-    "libs/cellos-fs",
     "libs/port-platform",
     "libs/terminal",
     "libs/vitui",
     "libs/vipolling",
     "libs/vimio",
-    "libs/vigrep",
     "libs/vissh",
     "libs/virtio-pci-transport",
     "libs/nic-driver",
-    "libs/scsi-block",
-    "libs/apple-rtkit",
-    "libs/intel-gpu-core",
     # HAL
     "hal/core",
     "hal/soc/bcm27xx",
@@ -287,8 +275,8 @@ opt-level = 2
 # .agents/260914-cpu-engine-optimization/. Both numbers matter: the cell is what ships today, and
 # `-O3`'s longer unrolled body costs 11% under QEMU's TCG because every f32 op goes through
 # softfloat while code shape decides the rest.
-[profile.release.package.tensor-math]
+[profile.release.package.cellos-tensor]
 opt-level = 2
 
-[profile.release.package.ai-engine]
+[profile.release.package.cellos-ai]
 opt-level = 2

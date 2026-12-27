@@ -132,30 +132,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-engine"
-version = "0.1.0"
-dependencies = [
- "ai-proto",
- "ai-tokenizer",
- "gguf-rs",
- "libm",
- "tensor-math",
- "zerocopy 0.8.55",
-]
-
-[[package]]
-name = "ai-proto"
-version = "0.1.0"
-dependencies = [
- "postcard",
- "serde",
-]
-
-[[package]]
 name = "ai-sdk"
 version = "0.1.0"
 dependencies = [
- "ai-proto",
+ "cellos-ai-proto",
  "ostd",
  "types",
 ]
@@ -165,17 +145,10 @@ name = "ai-test"
 version = "0.1.0"
 dependencies = [
  "abi",
- "ai-proto",
  "ai-sdk",
  "cell-build",
+ "cellos-ai-proto",
  "ostd",
-]
-
-[[package]]
-name = "ai-tokenizer"
-version = "0.1.0"
-dependencies = [
- "gguf-rs",
 ]
 
 [[package]]
@@ -628,10 +601,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apple-rtkit"
-version = "0.1.0"
-
-[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -849,6 +818,30 @@ name = "cell-initial-stack"
 version = "0.1.0"
 
 [[package]]
+name = "cellos-ai"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c6c33715bf28bbcb65cb14c7f257a5a6211231a72f3fbad0deaacf901c6c68f"
+dependencies = [
+ "cellos-ai-proto",
+ "cellos-gguf",
+ "cellos-tensor",
+ "cellos-tokenizer",
+ "libm",
+ "zerocopy 0.8.55",
+]
+
+[[package]]
+name = "cellos-ai-proto"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a36e458d3abc0ae933718253a0eb56d0e0d5bcaf7fbc6427b689007aadbf515a"
+dependencies = [
+ "postcard",
+ "serde",
+]
+
+[[package]]
 name = "cellos-boards"
 version = "0.2.0"
 
@@ -864,6 +857,17 @@ dependencies = [
 [[package]]
 name = "cellos-fs"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ea33f26762e12fac86e158f5f8b60033831d82aa3b797f3285f27b25b34e62c"
+
+[[package]]
+name = "cellos-gguf"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab058dccb0acba87aa574e81c57bfa5e46ca88ed156707ca3cbdfbd2d17848d6"
+dependencies = [
+ "cellos-tensor",
+]
 
 [[package]]
 name = "cellos-kernel"
@@ -897,8 +901,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "cellos-tensor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68b299734806b5ee2c6aae680fd6e2f446e2c7524f19ccaae2291201037b5ebb"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "cellos-tokenizer"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b1d7aa6aa309f4ebf1c5ee989ef4913660a25a3689ff4c9845e9adca0b107d1"
+dependencies = [
+ "cellos-gguf",
+]
+
+[[package]]
 name = "cellproof-core"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab9ff7c845d786d273bae5ca8fff95a06bbcbfab661bedfee1154f317aadef5a"
 
 [[package]]
 name = "cfg-if"
@@ -2082,13 +2106,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gguf-rs"
-version = "0.1.0"
-dependencies = [
- "tensor-math",
-]
-
-[[package]]
 name = "ghash"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2472,9 +2489,9 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "agent-proto",
- "ai-proto",
  "ai-sdk",
  "cell-build",
+ "cellos-ai-proto",
  "ostd",
  "postcard",
 ]
@@ -2585,6 +2602,8 @@ dependencies = [
 [[package]]
 name = "intel-gpu-core"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16bcec33203898b3d63e5366236356a3fae4ffea2ed1fd22d4571969d4c2e11e"
 
 [[package]]
 name = "itertools"
@@ -2802,6 +2821,8 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 [[package]]
 name = "opentick-core"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e31b7cb13cfb97bfcbac9468886a64db5a844c59c751643ffbf88b3e5357258"
 
 [[package]]
 name = "ostd"
@@ -3347,6 +3368,8 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 [[package]]
 name = "scsi-block"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c06ccd8641e937a64759349a4405620bf83b86804f5e6524e5f49ea71e46a7bf"
 
 [[package]]
 name = "sdk-demo"
@@ -3453,9 +3476,9 @@ name = "service-ai"
 version = "0.1.0"
 dependencies = [
  "abi",
- "ai-engine",
- "ai-proto",
  "cell-build",
+ "cellos-ai",
+ "cellos-ai-proto",
  "ostd",
 ]
 
@@ -3474,9 +3497,9 @@ name = "service-httpd"
 version = "0.1.0"
 dependencies = [
  "abi",
- "ai-proto",
  "ai-sdk",
  "cell-build",
+ "cellos-ai-proto",
  "httparse",
  "ostd",
  "serde",
@@ -3945,13 +3968,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tensor-math"
-version = "0.1.0"
-dependencies = [
- "libm",
-]
-
-[[package]]
 name = "terminal-sdk"
 version = "0.1.0"
 dependencies = [
@@ -4279,12 +4295,13 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vigrep"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cbd0a5a8621499af4638167c62b236bf15f6e73bcb79cf43a252f7200c3726c6"
 dependencies = [
  "aho-corasick",
  "bstr",
  "log",
  "memchr",
- "regex",
  "regex-automata",
  "regex-syntax",
 ]

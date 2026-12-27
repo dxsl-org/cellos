@@ -8,6 +8,6 @@ description = "Offline blank-only development CellosFS image provisioning"
 [workspace]
 
 [dependencies]
-cellos-fs = { path = "../../libs/cellos-fs" }
+cellos-fs = "0.1.0"
 sha2 = "0.10.9"
 serde_json = "1.0"

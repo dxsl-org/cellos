@@ -48,11 +48,11 @@
 version = 1
 
 [total]
-unsafe = 587
+unsafe = 583
 attrs = 37
 
 [core_total]
-unsafe = 586
+unsafe = 582
 attrs = 36
 
 # ── kernel/third_party/virtio_drivers (vendored virtio-drivers 0.7.5 fork) ───────
@@ -153,13 +153,6 @@ attrs = 4
 path = "libs/abi/src/syscall.rs"
 unsafe = 0
 attrs = 2
-
-# ── libs/cellos-fs (g2-cow-experiment, hosted only) ───────────────────────────
-
-[[site]]
-path = "libs/cellos-fs/src/cow_experiment.rs"
-unsafe = 2
-attrs = 0
 
 # ── libs/nic-driver (shared NIC DMA ring layout, Phase 18) ────────────────────
 
@@ -288,13 +281,6 @@ attrs = 0
 [[site]]
 path = "libs/ostd/src/vmm.rs"
 unsafe = 12
-attrs = 0
-
-# ── libs/tensor-math (AArch64 NEON kernels) ───────────────────────────────────
-
-[[site]]
-path = "libs/tensor-math/src/neon.rs"
-unsafe = 2
 attrs = 0
 
 # ── libs/virtio-pci-transport ─────────────────────────────────────────────────

@@ -21,6 +21,8 @@ dependencies = [
 [[package]]
 name = "cellproof-core"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab9ff7c845d786d273bae5ca8fff95a06bbcbfab661bedfee1154f317aadef5a"
 
 [[package]]
 name = "cobs"

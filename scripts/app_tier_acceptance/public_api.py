@@ -16,11 +16,7 @@ ROOTS = (
     "libs/ostd/src/lib.rs",
     "libs/types/src/lib.rs",
     *(GUI_ROOTS := (
-        "gui/libs/lipos/src/lib.rs",
-        "gui/libs/lipos-macros/src/lib.rs",
         "gui/libs/lipos-cellos/src/lib.rs",
-        "gui/libs/lipos/Cargo.toml",
-        "gui/libs/lipos-macros/Cargo.toml",
         "gui/libs/lipos-cellos/Cargo.toml",
     )),
 )
