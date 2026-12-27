@@ -5,8 +5,8 @@
     recv_buf: &amp;'r mut [u8],
     timeout_ticks: u64,
 ) -&gt; Result&lt;Resp, <a class="enum" href="enum.IpcError.html" title="enum ostd::ipc::IpcError">IpcError</a>&gt;<div class="where">where
-    Req: <a class="trait" href="https://docs.rs/serde_core/1.0.229/serde_core/ser/trait.Serialize.html" title="trait serde_core::ser::Serialize">Serialize</a>,
-    Resp: <a class="trait" href="https://docs.rs/serde_core/1.0.229/serde_core/de/trait.Deserialize.html" title="trait serde_core::de::Deserialize">Deserialize</a>&lt;'r&gt;,</div></code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p><a href="fn.service_call_bounded.html" title="fn ostd::ipc::service_call_bounded"><code>service_call_bounded</code></a> that decodes the reply into <code>Resp</code>.</p>
+    Req: <a class="trait" href="https://docs.rs/serde_core/1.0.230/serde_core/ser/trait.Serialize.html" title="trait serde_core::ser::Serialize">Serialize</a>,
+    Resp: <a class="trait" href="https://docs.rs/serde_core/1.0.230/serde_core/de/trait.Deserialize.html" title="trait serde_core::de::Deserialize">Deserialize</a>&lt;'r&gt;,</div></code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p><a href="fn.service_call_bounded.html" title="fn ostd::ipc::service_call_bounded"><code>service_call_bounded</code></a> that decodes the reply into <code>Resp</code>.</p>
 <p>Uses the same end-to-end scheduler-tick budget and exact-operation cleanup as
 <a href="fn.service_call_bounded.html" title="fn ostd::ipc::service_call_bounded"><code>service_call_bounded</code></a>. A malformed reply returns <a href="enum.IpcError.html#variant.Decode" title="variant ostd::ipc::IpcError::Decode"><code>IpcError::Decode</code></a> after
 its terminal slot has already been released.</p>

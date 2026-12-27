@@ -2,7 +2,7 @@
     child: &amp;ForegroundChild,
     screen: &amp;mut <a class="struct" href="../screen_reset/struct.RelayScreen.html" title="struct cellbox::screen_reset::RelayScreen">RelayScreen</a>,
     max_chunks: usize,
-) -&gt; Result&lt;bool, <a class="enum" href="../../abi/cell_session/enum.Status.html" title="enum abi::cell_session::Status">Status</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Pump one bounded batch of isolated <code>child_stdout</code>/<code>child_stderr</code> bytes to the
+) -&gt; <a class="type" href="../../ostd/type.Result.html" title="type ostd::Result">Result</a>&lt;bool, <a class="enum" href="../../abi/cell_session/enum.Status.html" title="enum abi::cell_session::Status">Status</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Pump one bounded batch of isolated <code>child_stdout</code>/<code>child_stderr</code> bytes to the
 terminal without holding <code>SERIAL_SESSION.lock()</code> across calls. Returns <code>Ok(true)</code>
 when at least one byte was pumped.</p>
 </div></details></section></div></main></body></html>

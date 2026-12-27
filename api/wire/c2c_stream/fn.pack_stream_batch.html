@@ -6,8 +6,8 @@
     next_item: Next,
     encode_buf: &amp;mut [u8],
 ) -&gt; Result&lt;(<a class="struct" href="struct.StreamChunk.html" title="struct wire::c2c_stream::StreamChunk">StreamChunk</a>&lt;T, E&gt;, usize), <a class="enum" href="enum.StreamError.html" title="enum wire::c2c_stream::StreamError">StreamError</a>&gt;<div class="where">where
-    T: Clone + <a class="trait" href="https://docs.rs/serde_core/1.0.229/serde_core/ser/trait.Serialize.html" title="trait serde_core::ser::Serialize">Serialize</a>,
-    E: Clone + <a class="trait" href="https://docs.rs/serde_core/1.0.229/serde_core/ser/trait.Serialize.html" title="trait serde_core::ser::Serialize">Serialize</a>,
+    T: Clone + <a class="trait" href="https://docs.rs/serde_core/1.0.230/serde_core/ser/trait.Serialize.html" title="trait serde_core::ser::Serialize">Serialize</a>,
+    E: Clone + <a class="trait" href="https://docs.rs/serde_core/1.0.230/serde_core/ser/trait.Serialize.html" title="trait serde_core::ser::Serialize">Serialize</a>,
     Next: FnMut() -&gt; Option&lt;Result&lt;T, E&gt;&gt;,</div></code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Pack up to <code>credit</code> (<code>1..=8</code>) items into a <a href="struct.StreamChunk.html" title="struct wire::c2c_stream::StreamChunk"><code>StreamChunk</code></a> guaranteed to fit
 within <a href="constant.MAX_STREAM_CHUNK_WIRE_BYTES.html" title="constant wire::c2c_stream::MAX_STREAM_CHUNK_WIRE_BYTES"><code>MAX_STREAM_CHUNK_WIRE_BYTES</code></a> when wrapped in <code>C2cWireReply::Ok</code>.</p>
 <p>If an item fails with <code>Err(e)</code> mid-batch, all preceding <code>Ok</code> items are preserved
