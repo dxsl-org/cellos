@@ -330,7 +330,7 @@ pub fn classify_command(argv: &[String]) -> CmdClass {
     }
     if prog == "top" {
         let words: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
-        return match text_engine::top::parse_options(&words) {
+        return match crate::text_engine::top::parse_options(&words) {
             Ok(options) if !options.batch => CmdClass::Session,
             _ => CmdClass::Builtin,
         };

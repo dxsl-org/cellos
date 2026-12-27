@@ -1,7 +1,7 @@
 //! Shell adapter for `top` and `ps`: captures `TelemetrySnapshot` and drives the frames.
 //!
 //! Option parsing, the sampler, records and the text table model are pure and live in
-//! `text_engine::top`. Here: the syscall capture, the blocking delay, the batch writer
+//! `crate::text_engine::top`. Here: the syscall capture, the blocking delay, the batch writer
 //! (`render`) and the interactive Ratatui view (`view` state and drawing, `tui` session
 //! loop).
 
@@ -14,16 +14,16 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+use crate::text_engine::top::sample::{Frame, Rows, Sampler};
+use crate::text_engine::top::text::TopError;
+use crate::text_engine::top::{
+    parse_options, request_flags, SortSpec, TopOptions, View, MAX_SNAPSHOT_BYTES, USAGE_STATUS,
+};
 use abi::telemetry::{header_flags, request, TelemetrySnapshot, CELL_LEN, HEADER_LEN, TASK_LEN};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use ostd::syscall::{self, SyscallError};
-use text_engine::top::sample::{Frame, Rows, Sampler};
-use text_engine::top::text::TopError;
-use text_engine::top::{
-    parse_options, request_flags, SortSpec, TopOptions, View, MAX_SNAPSHOT_BYTES, USAGE_STATUS,
-};
 
 /// Rows the first capture makes room for; a larger population grows the buffer once.
 const INITIAL_ROWS: usize = 64;
@@ -108,7 +108,7 @@ pub fn capture_tasks(tid: Option<u64>) -> Result<Frame, TopError> {
     if let (Some(tid), Rows::Tasks(rows)) = (tid, &mut frame.rows) {
         rows.retain(|row| row.tid == tid);
     }
-    frame.sort(&SortSpec::new(text_engine::top::Field::Tid));
+    frame.sort(&SortSpec::new(crate::text_engine::top::Field::Tid));
     Ok(frame)
 }
 

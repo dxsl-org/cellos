@@ -2,16 +2,16 @@
 //!
 //! [`ViewState`] turns input events into a [`Step`] for the session loop (`tui.rs`) and
 //! draws one frame into a Ratatui buffer. Every number, unit and quality marker on
-//! screen comes from `text_engine::top::text`, the code that prints batch text. The
+//! screen comes from `crate::text_engine::top::text`, the code that prints batch text. The
 //! reducer has no lifecycle action: observing grants no right over what is observed.
 
+use crate::text_engine::top::sample::{Frame, Rows};
+use crate::text_engine::top::text::{self, Column, HeaderMark};
+use crate::text_engine::top::{Field, RowKind, SortSpec, TopOptions, View};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use terminal_sdk::codec::{KeyState, KeySymbol};
-use text_engine::top::sample::{Frame, Rows};
-use text_engine::top::text::{self, Column, HeaderMark};
-use text_engine::top::{Field, RowKind, SortSpec, TopOptions, View};
 use vitui::event::{Event, Key};
 use vitui::ratatui::core::buffer::Buffer;
 use vitui::ratatui::core::layout::{Constraint, Rect};

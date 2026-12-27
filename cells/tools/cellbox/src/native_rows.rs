@@ -8,16 +8,16 @@
 //! `ps` and `ls` produce finite Rows; `top --records` produces Frames (spec §1), one frame per
 //! telemetry capture, so truncation (`complete`/`dropped`) travels with the data.
 
+use crate::text_engine::top::records::{frame_items, task_rows, FrameItems, TaskRows};
+use crate::text_engine::top::sample::Sampler;
+use crate::text_engine::top::text::TopError;
+use crate::text_engine::top::{parse_options, TopOptions};
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use text_engine::pipeline::{Category, InterruptLatch, Item, PipelineError, RowSource, Value};
-use text_engine::top::records::{frame_items, task_rows, FrameItems, TaskRows};
-use text_engine::top::sample::Sampler;
-use text_engine::top::text::TopError;
-use text_engine::top::{parse_options, TopOptions};
 
 use crate::top::TelemetryReader;
 

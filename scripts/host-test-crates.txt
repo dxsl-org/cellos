@@ -16,8 +16,6 @@ app-phase04-terminal-driver untested no ci.yml step runs it as of 2026-11-10; ho
 app-s2tw-probe untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 app-top-load untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 app-wasm ci
-attestation ci
-authority-protocol ci
 cell-initial-stack untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 cellos-boards ci
 cellos-boot-config untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
@@ -28,7 +26,6 @@ driver-bcm-display ci
 driver-bcm57xx ci
 driver-dwc2-usb ci
 driver-e1000e ci
-driver-hid untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 driver-i2c-bcm ci
 driver-i40e ci
 driver-igb ci
@@ -52,7 +49,6 @@ hal-soc-bcm27xx untested no ci.yml step runs it as of 2026-11-10; host build not
 hal-soc-riscv untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 hal-soc-x86 untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 hal-x86 untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-http-core ci
 hypha-core ci
 hypha-llm-gateway ci
 hypha-tool-fs ci
@@ -70,7 +66,6 @@ ocel-service-proto untested no ci.yml step runs it as of 2026-11-10; host build 
 ostd ci
 posix-shim not-host-testable the crate is cfg'd to bare-metal targets and is empty on the host, so its sysio #[test]s never build there (as under libs/api/src/services/posix before the Phase 13 split)
 recovery-demo untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-render-core untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 robot-demo ci
 service-activator gui-ci
 service-compositor gui-ci
@@ -91,7 +86,6 @@ sunset-sshwire-derive untested no ci.yml step runs it as of 2026-11-10; host bui
 supervisor ci
 terminal untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 terminal-sdk untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-text-engine ci
 types ci
 vimio untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vipolling untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
