@@ -12,7 +12,7 @@ path = "src/main.rs"
 types      = { path = "../../../libs/types", version = "0.1.0" }
 abi        = { path = "../../../libs/abi", version = "0.1.0" }
 ostd       = { path = "../../../libs/ostd", version = "0.2.0" }
-scsi-block = { path = "../../../libs/scsi-block", version = "0.1.0" }
+scsi-block = "0.1.0"
 
 [build-dependencies]
 cell-build = { path = "../../../libs/cell-build", version = "0.2.0" }

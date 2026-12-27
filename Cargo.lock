@@ -132,30 +132,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-engine"
-version = "0.1.0"
-dependencies = [
- "ai-proto",
- "ai-tokenizer",
- "gguf-rs",
- "libm",
- "tensor-math",
- "zerocopy 0.8.66",
-]
-
-[[package]]
-name = "ai-proto"
-version = "0.1.0"
-dependencies = [
- "postcard",
- "serde",
-]
-
-[[package]]
 name = "ai-sdk"
 version = "0.1.0"
 dependencies = [
- "ai-proto",
+ "cellos-ai-proto",
  "ostd",
  "types",
 ]
@@ -165,17 +145,10 @@ name = "ai-test"
 version = "0.1.0"
 dependencies = [
  "abi",
- "ai-proto",
  "ai-sdk",
  "cell-build",
+ "cellos-ai-proto",
  "ostd",
-]
-
-[[package]]
-name = "ai-tokenizer"
-version = "0.1.0"
-dependencies = [
- "gguf-rs",
 ]
 
 [[package]]
@@ -265,9 +238,9 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "cellos-render",
  "ostd",
  "postcard",
- "render-core",
  "wire",
 ]
 
@@ -283,6 +256,7 @@ dependencies = [
  "terminal-sdk",
  "text-engine",
  "types",
+ "vigit",
  "vigrep",
  "vissh",
  "vitui",
@@ -628,10 +602,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apple-rtkit"
-version = "0.1.0"
-
-[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -653,20 +623,6 @@ dependencies = [
  "abi",
  "cell-build",
  "ostd",
-]
-
-[[package]]
-name = "attestation"
-version = "0.1.0"
-dependencies = [
- "p256",
-]
-
-[[package]]
-name = "authority-protocol"
-version = "0.1.0"
-dependencies = [
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -849,6 +805,39 @@ name = "cell-initial-stack"
 version = "0.1.0"
 
 [[package]]
+name = "cellos-ai"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c6c33715bf28bbcb65cb14c7f257a5a6211231a72f3fbad0deaacf901c6c68f"
+dependencies = [
+ "cellos-ai-proto",
+ "cellos-gguf",
+ "cellos-tensor",
+ "cellos-tokenizer",
+ "libm",
+ "zerocopy 0.8.66",
+]
+
+[[package]]
+name = "cellos-ai-proto"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a36e458d3abc0ae933718253a0eb56d0e0d5bcaf7fbc6427b689007aadbf515a"
+dependencies = [
+ "postcard",
+ "serde",
+]
+
+[[package]]
+name = "cellos-attestation"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17f3b8ba7bda75b7fb55af36a728c971f6d182b2635f0303700becd9f4da4905"
+dependencies = [
+ "p256",
+]
+
+[[package]]
 name = "cellos-boards"
 version = "0.2.0"
 
@@ -864,6 +853,28 @@ dependencies = [
 [[package]]
 name = "cellos-fs"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ea33f26762e12fac86e158f5f8b60033831d82aa3b797f3285f27b25b34e62c"
+
+[[package]]
+name = "cellos-gguf"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab058dccb0acba87aa574e81c57bfa5e46ca88ed156707ca3cbdfbd2d17848d6"
+dependencies = [
+ "cellos-tensor",
+]
+
+[[package]]
+name = "cellos-http"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "58d0c0164e63a038fe4f1985f9cded252d3f9039b3c01a036827f2f9e323dfea"
+dependencies = [
+ "embedded-io 0.7.1",
+ "httparse",
+ "serde_json",
+]
 
 [[package]]
 name = "cellos-kernel"
@@ -897,8 +908,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "cellos-render"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9c036288e560bae4a846847f3332ceb93bfd55546743031159bfa3ea5c63062"
+dependencies = [
+ "libm",
+ "serde",
+]
+
+[[package]]
+name = "cellos-tensor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68b299734806b5ee2c6aae680fd6e2f446e2c7524f19ccaae2291201037b5ebb"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "cellos-tokenizer"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b1d7aa6aa309f4ebf1c5ee989ef4913660a25a3689ff4c9845e9adca0b107d1"
+dependencies = [
+ "cellos-gguf",
+]
+
+[[package]]
 name = "cellproof-core"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab9ff7c845d786d273bae5ca8fff95a06bbcbfab661bedfee1154f317aadef5a"
 
 [[package]]
 name = "cfg-if"
@@ -1476,10 +1517,10 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
- "driver-hid",
  "hal-soc-bcm27xx",
  "ostd",
  "types",
+ "usb-hid-core",
  "wire",
 ]
 
@@ -1543,13 +1584,6 @@ dependencies = [
  "display-proto",
  "ostd",
  "types",
- "wire",
-]
-
-[[package]]
-name = "driver-hid"
-version = "0.1.0"
-dependencies = [
  "wire",
 ]
 
@@ -1812,9 +1846,9 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
- "driver-hid",
  "ostd",
  "types",
+ "usb-hid-core",
  "wire",
 ]
 
@@ -2082,13 +2116,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gguf-rs"
-version = "0.1.0"
-dependencies = [
- "tensor-math",
-]
-
-[[package]]
 name = "ghash"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2307,6 +2334,17 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
+dependencies = [
+ "allocator-api2",
+ "equivalent",
+ "foldhash 0.2.0",
+]
+
+[[package]]
+name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
@@ -2406,16 +2444,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "http-core"
-version = "0.1.0"
-dependencies = [
- "embedded-io 0.7.1",
- "httparse",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2461,9 +2489,9 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "agent-proto",
- "ai-proto",
  "ai-sdk",
  "cell-build",
+ "cellos-ai-proto",
  "ostd",
  "postcard",
 ]
@@ -2574,6 +2602,8 @@ dependencies = [
 [[package]]
 name = "intel-gpu-core"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16bcec33203898b3d63e5366236356a3fae4ffea2ed1fd22d4571969d4c2e11e"
 
 [[package]]
 name = "itertools"
@@ -2660,11 +2690,11 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lru"
-version = "0.18.5"
+version = "0.16.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
+checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
 dependencies = [
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -2791,17 +2821,19 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 [[package]]
 name = "opentick-core"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e31b7cb13cfb97bfcbac9468886a64db5a844c59c751643ffbf88b3e5357258"
 
 [[package]]
 name = "ostd"
 version = "0.2.0"
 dependencies = [
  "abi",
+ "cellos-http",
  "display-proto",
  "embedded-io 0.7.1",
  "hashbrown 0.15.5",
  "heapless 0.8.0",
- "http-core",
  "kms-codec",
  "linked_list_allocator",
  "serde",
@@ -3101,13 +3133,14 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "ratatui-core"
-version = "0.1.2"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cbb175c433c8e28a809d1f5773a2ae96e68c0ce40db865cbab1020bf33ae479c"
+checksum = "5ef8dea09a92caaf73bff7adb70b76162e5937524058a7e5bff37869cbbec293"
 dependencies = [
  "bitflags 2.13.2",
  "compact_str",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
+ "indoc",
  "itertools",
  "kasuari",
  "lru",
@@ -3120,12 +3153,12 @@ dependencies = [
 
 [[package]]
 name = "ratatui-widgets"
-version = "0.3.2"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66e3d19bcc9130ca376277d93b60767ff121ace3be06f5f95f81dd68956407d1"
+checksum = "d7dbfa023cd4e604c2553483820c5fe8aa9d71a42eea5aa77c6e7f35756612db"
 dependencies = [
  "bitflags 2.13.2",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
  "indoc",
  "instability",
  "itertools",
@@ -3174,14 +3207,6 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
-
-[[package]]
-name = "render-core"
-version = "0.1.0"
-dependencies = [
- "libm",
- "serde",
-]
 
 [[package]]
 name = "rfc6979"
@@ -3335,6 +3360,8 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 [[package]]
 name = "scsi-block"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c06ccd8641e937a64759349a4405620bf83b86804f5e6524e5f49ea71e46a7bf"
 
 [[package]]
 name = "sdk-demo"
@@ -3441,9 +3468,9 @@ name = "service-ai"
 version = "0.1.0"
 dependencies = [
  "abi",
- "ai-engine",
- "ai-proto",
  "cell-build",
+ "cellos-ai",
+ "cellos-ai-proto",
  "ostd",
 ]
 
@@ -3462,9 +3489,9 @@ name = "service-httpd"
 version = "0.1.0"
 dependencies = [
  "abi",
- "ai-proto",
  "ai-sdk",
  "cell-build",
+ "cellos-ai-proto",
  "httparse",
  "ostd",
  "serde",
@@ -3535,6 +3562,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "cell-build",
+ "cellos-attestation",
  "ed25519-dalek",
  "embedded-io 0.7.1",
  "embedded-io-async",
@@ -3830,18 +3858,18 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "strum"
-version = "0.28.0"
+version = "0.27.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9628de9b8791db39ceda2b119bbe13134770b56c138ec1d3af810d045c04f9bd"
+checksum = "af23d6f6c1a224baef9d3f61e287d2761385a5b88fdab4eb4c6f11aeb54c4bcf"
 dependencies = [
  "strum_macros",
 ]
 
 [[package]]
 name = "strum_macros"
-version = "0.28.0"
+version = "0.27.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab85eea0270ee17587ed4156089e10b9e6880ee688791d45a905f5b1ca36f664"
+checksum = "7695ce3845ea4b33927c055a39dc438a45b059f7c1b3d91d38d10355fb8cbca7"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -3933,13 +3961,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tensor-math"
-version = "0.1.0"
-dependencies = [
- "libm",
-]
-
-[[package]]
 name = "terminal-sdk"
 version = "0.1.0"
 dependencies = [
@@ -3961,8 +3982,9 @@ dependencies = [
 [[package]]
 name = "text-engine"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a84a477eb163435ce70c71b90f0c3f75b59f41765608e8a9342ebefa9e335d87"
 dependencies = [
- "abi",
  "regex-automata",
  "regex-syntax",
 ]
@@ -4208,6 +4230,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
+name = "usb-hid-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37a36678bcf7c49cebe6bc9d2a8d11a15b26752a841a8985ce851ffc5a4eaaa2"
+
+[[package]]
 name = "vergen"
 version = "9.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4265,14 +4293,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vigit"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13c209a6ad2c1f972615e3f8f6a2ae136ecf5e3393e628ced2032891c9973340"
+dependencies = [
+ "vigrep",
+]
+
+[[package]]
 name = "vigrep"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cbd0a5a8621499af4638167c62b236bf15f6e73bcb79cf43a252f7200c3726c6"
 dependencies = [
  "aho-corasick",
  "bstr",
  "log",
  "memchr",
- "regex",
  "regex-automata",
  "regex-syntax",
 ]

@@ -16,7 +16,7 @@ abi  = { path = "../../../libs/abi", version = "0.1.0" }
 wire = { path = "../../../libs/wire", version = "0.1.0", features = ["hostile-backend-recovery"] }
 display-proto = { path = "../../../libs/display-proto", version = "0.1.0" }
 service-net-broker = { path = "../../services/net-broker", version = "0.1.0" }
-cellos-fs = { path = "../../../libs/cellos-fs", version = "0.1.0" }
+cellos-fs = "0.1.0"
 
 [[bin]]
 name = "bench"

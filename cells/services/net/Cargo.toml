@@ -94,3 +94,4 @@ path = "src/main.rs"
 
 [build-dependencies]
 cell-build = { path = "../../../libs/cell-build", version = "0.2.0" }
+cellos-attestation = "0.1.0"

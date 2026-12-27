@@ -837,7 +837,7 @@ pub fn cmd_ps(args: &[String]) -> i32 {
         Ok(options) => options,
         Err(usage) => {
             crate::executor::shell_stderrln(usage);
-            return text_engine::top::USAGE_STATUS;
+            return crate::text_engine::top::USAGE_STATUS;
         }
     };
     let mut frame = match crate::top::capture_tasks(filter_tid) {
@@ -848,12 +848,12 @@ pub fn cmd_ps(args: &[String]) -> i32 {
         }
     };
     if sort_by_state {
-        frame.sort(&text_engine::top::SortSpec::new(
-            text_engine::top::Field::State,
+        frame.sort(&crate::text_engine::top::SortSpec::new(
+            crate::text_engine::top::Field::State,
         ));
     }
     let mut text = String::new();
-    text_engine::top::text::render_frame(&frame, None, &mut text);
+    crate::text_engine::top::text::render_frame(&frame, None, &mut text);
     crate::executor::shell_print(&text);
     0
 }
@@ -1117,8 +1117,8 @@ mod ps_top_tests {
         ] {
             assert_eq!(classify_command(&argv(bad)), CmdClass::Builtin, "{:?}", bad);
             let words: Vec<&str> = bad[1..].to_vec();
-            assert!(text_engine::top::parse_options(&words).is_err());
+            assert!(crate::text_engine::top::parse_options(&words).is_err());
         }
-        assert_eq!(text_engine::top::USAGE_STATUS, 2);
+        assert_eq!(crate::text_engine::top::USAGE_STATUS, 2);
     }
 }

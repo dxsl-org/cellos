@@ -4,10 +4,7 @@
 # format: <crate> <status> [reason...]
 
 abi ci
-ai-engine ci
-ai-proto ci
 ai-sdk ci
-ai-tokenizer ci
 app-c2c-render untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 app-cellbox ci
 app-chrome untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
@@ -19,22 +16,16 @@ app-phase04-terminal-driver untested no ci.yml step runs it as of 2026-11-10; ho
 app-s2tw-probe untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 app-top-load untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 app-wasm ci
-apple-rtkit untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-attestation ci
-authority-protocol ci
 cell-initial-stack untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 cellos-boards ci
 cellos-boot-config untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-cellos-fs ci
 cellos-kernel ci
 desktop untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 display-proto ci
-dom-arena untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 driver-bcm-display ci
 driver-bcm57xx ci
 driver-dwc2-usb ci
 driver-e1000e ci
-driver-hid untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 driver-i2c-bcm ci
 driver-i40e ci
 driver-igb ci
@@ -52,26 +43,22 @@ driver-xhci untested no ci.yml step runs it as of 2026-11-10; host build not yet
 edu-export-proto untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 fb-console untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 files untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-gguf-rs ci
 hal-arm ci
 hal-soc-arm-virt ci
 hal-soc-bcm27xx untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 hal-soc-riscv untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 hal-soc-x86 untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 hal-x86 untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-http-core ci
 hypha-core ci
 hypha-llm-gateway ci
 hypha-tool-fs ci
 hypha-tool-spec ci
 hypha-tool-spawn ci
-intel-gpu-core untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 kms-codec ci
 lua ci
 mesa-anv-shim untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 nic-driver ci
 ocel untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-opentick-core untested host-tested via cargo test -p opentick-core (not yet wired into ci.yml)
 opentick-gui untested host-tested via cargo test --manifest-path gui/Cargo.toml -p opentick-gui (not yet wired into gui ci.yml)
 ocel-pdf-proto untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 ocel-quickjs untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
@@ -79,9 +66,7 @@ ocel-service-proto untested no ci.yml step runs it as of 2026-11-10; host build 
 ostd ci
 posix-shim not-host-testable the crate is cfg'd to bare-metal targets and is empty on the host, so its sysio #[test]s never build there (as under libs/api/src/services/posix before the Phase 13 split)
 recovery-demo untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-render-core untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 robot-demo ci
-scsi-block untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 service-activator gui-ci
 service-compositor gui-ci
 service-config ci
@@ -99,22 +84,14 @@ service-vfs ci
 sunset untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 sunset-sshwire-derive untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 supervisor ci
-tensor-math ci
 terminal untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 terminal-sdk untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-text-engine ci
 types ci
-vigrep untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vimio untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vipolling untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 virtio-pci-transport untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vissh untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 vitui untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
-lipos gui-ci
 lipos-cellos gui-ci
-lipos-designs gui-ci
-lipos-macros gui-ci
-lipos-raster gui-ci
-lipos-text gui-ci
 vm-runner untested no ci.yml step runs it as of 2026-11-10; host build not yet tried
 wire ci

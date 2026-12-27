@@ -9,8 +9,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
-lipos = { path = "@ROOT@/gui/libs/lipos" }
-lipos-raster = { path = "@ROOT@/gui/libs/lipos-raster" }
-lipos-text = { path = "@ROOT@/gui/libs/lipos-text" }
+lipos = "0.5.1"
+lipos-raster = "0.5.1"
+lipos-text = "0.5.1"
 
 [workspace]

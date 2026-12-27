@@ -11,14 +11,14 @@
 use super::view::{Step, ViewState, INTERRUPTED};
 use super::TelemetryReader;
 use crate::executor::{TerminalKey, TerminalKeys, TuiSink};
+use crate::text_engine::top::sample::{Frame, Sampler};
+use crate::text_engine::top::text::TopError;
+use crate::text_engine::top::{TopOptions, View, USAGE_STATUS};
 use abi::cell_session::frontend::{FRONTEND_ATTACHED, FRONTEND_KIND_GUI, LOST_FRONTEND};
 use abi::cell_session::Status;
 use alloc::format;
 use alloc::string::String;
 use terminal_sdk::session::TerminalSession;
-use text_engine::top::sample::{Frame, Sampler};
-use text_engine::top::text::TopError;
-use text_engine::top::{TopOptions, View, USAGE_STATUS};
 use vitui::event::Event;
 use vitui::ratatui::core::layout::Size;
 use vitui::session::{SessionError, TuiSession};

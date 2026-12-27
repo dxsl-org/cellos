@@ -35,15 +35,16 @@ ostd = { path = "../../../libs/ostd", version = "0.2.0" }
 types = { path = "../../../libs/types", version = "0.1.0" }
 abi = { path = "../../../libs/abi", version = "0.1.0" }
 wire = { path = "../../../libs/wire", version = "0.1.0" }
-cellproof-core = { path = "../../../cellproof/crates/cellproof-core", version = "0.1.0", default-features = false }
+cellproof-core = { version = "0.1.0", default-features = false }
 terminal-sdk = { path = "../../../libs/terminal", version = "0.1.0" }
 # Pure argv/pattern/record/grep/sed/awk/top logic — a sibling crate rather than a
 # module so it can be host-tested without ostd's panic/alloc lang items.
-text-engine = { path = "../../../libs/text-engine", version = "0.1.0" }
+text-engine = "0.1.0"
+vigit = "0.1.0"
 # Ratatui on the shell's own session: the interactive `top` view.
 vitui = { path = "../../../libs/vitui", version = "0.1.0" }
 # ripgrep 15.2.0 matcher/searcher/ignore adaptation + serial VFS walker: `rg`.
-vigrep = { path = "../../../libs/vigrep", version = "0.1.0" }
+vigrep = "0.1.0"
 # Sunset SSH client narrowed to the cellbox profile: `ssh` (Phase 09).
 vissh = { path = "../../../libs/vissh", version = "0.1.0" }
 zeroize = { version = "1", default-features = false }

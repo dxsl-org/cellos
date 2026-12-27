@@ -18,7 +18,7 @@ driver-disk = { path = "../../drivers/disk", version = "0.1.0" }
 # fails — which silently made the cell-store unreadable for interactive spawns.
 fatfs = { git = "https://github.com/rafalh/rust-fatfs", rev = "c4b88477b22ca7e5131fbd8891f62a5deaa88e6e", version = "0.4.0", default-features = false, features = ["alloc", "lfn"] }
 
-cellos-fs = { path = "../../../libs/cellos-fs", version = "0.1.0" }
+cellos-fs = "0.1.0"
 
 [features]
 default = []

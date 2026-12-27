@@ -1,6 +1,6 @@
+use crate::text_engine::top::sample::Frame;
+use crate::text_engine::top::{text, TopOptions};
 use alloc::format;
-use text_engine::top::sample::Frame;
-use text_engine::top::{text, TopOptions};
 
 /// Write one batch frame: a status line (sample time on the monotonic clock, frames
 /// left) and the shared text table, so `top -b` prints the same numbers as

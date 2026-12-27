@@ -14,8 +14,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PROTO="libs/ai-proto/src/lib.rs"
-PROTO_CODES="libs/ai-proto/src/lib.rs"
+if [[ -f "libs/ai-proto/src/lib.rs" ]]; then
+    PROTO="libs/ai-proto/src/lib.rs"
+else
+    PROTO="$(python3 -c '
+import json, pathlib, subprocess, sys
+meta = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1"], text=True))
+for pkg in meta["packages"]:
+    if pkg["name"] == "cellos-ai-proto":
+        print(pathlib.Path(pkg["manifest_path"]).parent / "src" / "lib.rs")
+        sys.exit(0)
+sys.exit(1)
+')"
+fi
+PROTO_CODES="$PROTO"
 SDK="libs/ai-sdk/src/lib.rs"
 SDK_TRANSPORT="libs/ai-sdk/src/transport.rs"
 SDK_OSTD="libs/ai-sdk/src/ostd_transport.rs"

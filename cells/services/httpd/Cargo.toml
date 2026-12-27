@@ -9,7 +9,7 @@ name = "service-httpd"
 path = "src/main.rs"
 
 [dependencies]
-ai-proto = { path = "../../../libs/ai-proto", version = "0.1.0" }
+ai-proto = { package = "cellos-ai-proto", version = "0.1.0" }
 ai-sdk = { path = "../../../libs/ai-sdk", version = "0.1.0", features = ["ostd-transport"] }
 ostd     = { path = "../../../libs/ostd", version = "0.2.0" }
 abi      = { path = "../../../libs/abi", version = "0.1.0" }

@@ -583,8 +583,8 @@ fn netstat_cell(cell_id: u64, names: &[(u64, alloc::string::String)]) -> alloc::
 /// Live Cell names by id from one telemetry capture (the `ps`/`top` source);
 /// empty when telemetry is unavailable, which leaves bare ids in the column.
 fn netstat_cell_names() -> Vec<(u64, alloc::string::String)> {
-    use text_engine::top::sample::{Rows, Sampler};
-    use text_engine::top::View;
+    use crate::text_engine::top::sample::{Rows, Sampler};
+    use crate::text_engine::top::View;
     let view = View::Cells;
     match crate::top::TelemetryReader::new(view).capture(&mut Sampler::new(), view) {
         Ok(frame) => match frame.rows {

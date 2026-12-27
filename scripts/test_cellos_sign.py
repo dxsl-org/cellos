@@ -1147,7 +1147,7 @@ class ClosureFileTests(unittest.TestCase):
         closure = tcb.load_closure(REPO_ROOT)
         names = {m["name"] for m in closure.proc_macros}
         self.assertLessEqual({"zerocopy-derive", "defmt-macros", "serde_derive", "enumn"}, names)
-        self.assertEqual(closure.packages.get("lipos-macros"), "gui/libs/lipos-macros")
+        self.assertEqual(closure.packages.get("lipos-cellos"), "gui/libs/lipos-cellos")
         targets = tomllib_load(REPO_ROOT / tcb.CLOSURE_PATH)["targets"]
         self.assertIn("aarch64-unknown-none-softfloat", targets)
         fatfs = [t for t in closure.thirdparty if t["name"] == "fatfs"]

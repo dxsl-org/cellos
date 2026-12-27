@@ -9,7 +9,7 @@ description = "AiClient — the Spec 24 §6 public programming surface for the C
 unsafe_code = "deny"
 
 [dependencies]
-ai-proto = { path = "../ai-proto", version = "0.1.0" }
+ai-proto = { package = "cellos-ai-proto", version = "0.1.0" }
 types = { path = "../types", version = "0.1.0" }
 ostd = { path = "../ostd", version = "0.2.0", optional = true }
 

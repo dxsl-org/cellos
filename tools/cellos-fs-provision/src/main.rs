@@ -154,21 +154,13 @@ fn require_blank(file: &mut File, window: Window) -> Result<(), String> {
     }
     Ok(())
 }
-// Embedded exact library and formatter source identity, not an unverified git label.
+// Embedded exact formatter source and lockfile identity (Cargo.lock pins cellos-fs's crates.io SHA-256).
 fn source_identity() -> String {
     let mut hash = Sha256::new();
     for (name, bytes) in [
         ("formatter/Cargo.toml", include_bytes!("../Cargo.toml").as_slice()),
         ("formatter/Cargo.lock", include_bytes!("../Cargo.lock").as_slice()),
         ("formatter/main.rs", include_bytes!("main.rs").as_slice()),
-        ("cellos-fs/Cargo.toml", include_bytes!("../../../libs/cellos-fs/Cargo.toml").as_slice()),
-        ("cellos-fs/lib.rs", include_bytes!("../../../libs/cellos-fs/src/lib.rs").as_slice()),
-        ("cellos-fs/engine.rs", include_bytes!("../../../libs/cellos-fs/src/engine.rs").as_slice()),
-        ("cellos-fs/disk.rs", include_bytes!("../../../libs/cellos-fs/src/disk.rs").as_slice()),
-        ("cellos-fs/format.rs", include_bytes!("../../../libs/cellos-fs/src/format.rs").as_slice()),
-        ("cellos-fs/allocator.rs", include_bytes!("../../../libs/cellos-fs/src/allocator.rs").as_slice()),
-        ("cellos-fs/inode.rs", include_bytes!("../../../libs/cellos-fs/src/inode.rs").as_slice()),
-        ("cellos-fs/crc32.rs", include_bytes!("../../../libs/cellos-fs/src/crc32.rs").as_slice()),
     ] {
         hash.update((name.len() as u64).to_le_bytes()); hash.update(name.as_bytes());
         hash.update((bytes.len() as u64).to_le_bytes()); hash.update(bytes);

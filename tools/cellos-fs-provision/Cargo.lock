@@ -14,6 +14,8 @@ dependencies = [
 [[package]]
 name = "cellos-fs"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ea33f26762e12fac86e158f5f8b60033831d82aa3b797f3285f27b25b34e62c"
 
 [[package]]
 name = "cellos-fs-provision"

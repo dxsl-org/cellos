@@ -137,8 +137,8 @@ jobs:
       # of synchronization.
       - name: Check writable-global inventory
         run: |
-          cargo test --target x86_64-unknown-linux-gnu --manifest-path tools/mutable-globals/Cargo.toml
-          cargo run --release --target x86_64-unknown-linux-gnu --manifest-path tools/mutable-globals/Cargo.toml -- --check
+          cargo install --locked mutable-globals --version 0.1.0
+          mutable-globals --check
 
       # Every lane script and tests/integration target has a tier in
       # scripts/lanes.toml (pr / nightly / manual / retired); pr and nightly
@@ -2450,11 +2450,8 @@ jobs:
           cargo test -p types       --target x86_64-unknown-linux-gnu
           cargo test -p kms-codec   --target x86_64-unknown-linux-gnu
           cargo test -p abi -p wire -p display-proto --target x86_64-unknown-linux-gnu
-          cargo test -p text-engine --target x86_64-unknown-linux-gnu
-          cargo test -p ai-proto -p ai-sdk -p hypha-llm-gateway -p hypha-core \
+          cargo test -p ai-sdk -p hypha-llm-gateway -p hypha-core \
             -p hypha-tool-fs -p hypha-tool-spec -p hypha-tool-spawn --target x86_64-unknown-linux-gnu
-          cargo test -p tensor-math -p ai-engine --target x86_64-unknown-linux-gnu
-          cargo bench -p ai-engine --target x86_64-unknown-linux-gnu --no-run
           # cellos-kernel's own `#[cfg(test)]` modules: the launch-profile pins,
           # the resource-registry allowlist, syscall arg mapping and user-copy
           # bounds. They compile for the host like the crates above, but one
@@ -2488,10 +2485,6 @@ jobs:
           # forgotten flag away from the same rot as the two above.
           # `service-net-broker` documents --lib for exactly this reason: its
           # `main.rs` modules are bare-metal only.
-          cargo test -p ai-tokenizer -p attestation -p authority-protocol \
-            --target x86_64-unknown-linux-gnu
-          cargo test -p cellos-fs -p http-core -p gguf-rs \
-            --target x86_64-unknown-linux-gnu
           cargo test -p service-kms -p service-net \
             --target x86_64-unknown-linux-gnu
           cargo test -p cellos-boards -p app-cellbox -p service-input \
@@ -3173,33 +3166,6 @@ jobs:
           if-no-files-found: error
           overwrite: false
           retention-days: 90
-
-  cellproof-standalone:
-    name: CellProof Standalone Gate
-    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","X64","cellos-ci"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master 2026-11-10
-        with:
-          toolchain: nightly-2026-11-21
-          components: rustfmt,clippy
-          targets: x86_64-unknown-none,x86_64-pc-windows-gnu,aarch64-apple-darwin
-
-      - if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: cellproof -> target
-          cache-on-failure: true
-          key: cellproof-standalone
-
-      - name: Install cargo-deny
-        run: scripts/ensure-cargo-deny.sh
-
-      - name: Run out-of-tree CellProof standalone gate
-        run: bash scripts/check-cellproof-standalone.sh "${RUNNER_TEMP:-/tmp}/cellproof-standalone-ci"
 
   security:
     name: Security Scan
