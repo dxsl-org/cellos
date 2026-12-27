@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["Value"],"fn":["from_slice","get_str","to_string","to_vec"],"macro":[["json",1]],"struct":["Error"]};

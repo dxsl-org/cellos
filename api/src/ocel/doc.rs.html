@@ -2177,5 +2177,48 @@
 <a href=#2177 id=2177 data-nosnippet>2177</a>            );
 <a href=#2178 id=2178 data-nosnippet>2178</a>        }
 <a href=#2179 id=2179 data-nosnippet>2179</a>    }
-<a href=#2180 id=2180 data-nosnippet>2180</a>}
+<a href=#2180 id=2180 data-nosnippet>2180</a>
+<a href=#2181 id=2181 data-nosnippet>2181</a>    <span class="attr">#[test]
+<a href=#2182 id=2182 data-nosnippet>2182</a>    </span><span class="kw">fn </span>successive_images_advance_layout_and_share_pixel_storage() {
+<a href=#2183 id=2183 data-nosnippet>2183</a>        <span class="kw">use </span>alloc::rc::Rc;
+<a href=#2184 id=2184 data-nosnippet>2184</a>        <span class="kw">let </span>pixels = Rc::new(<span class="macro">alloc::vec!</span>[<span class="number">10</span>, <span class="number">40</span>, <span class="number">210</span>, <span class="number">255</span>]);
+<a href=#2185 id=2185 data-nosnippet>2185</a>        <span class="kw">let </span><span class="kw-2">mut </span>document = Document::new();
+<a href=#2186 id=2186 data-nosnippet>2186</a>        document.nodes = <span class="macro">alloc::vec!</span>[
+<a href=#2187 id=2187 data-nosnippet>2187</a>            DocNode::Image {
+<a href=#2188 id=2188 data-nosnippet>2188</a>                width: <span class="number">1</span>,
+<a href=#2189 id=2189 data-nosnippet>2189</a>                height: <span class="number">1</span>,
+<a href=#2190 id=2190 data-nosnippet>2190</a>                pixels: Rc::clone(<span class="kw-2">&amp;</span>pixels),
+<a href=#2191 id=2191 data-nosnippet>2191</a>            },
+<a href=#2192 id=2192 data-nosnippet>2192</a>            DocNode::Image {
+<a href=#2193 id=2193 data-nosnippet>2193</a>                width: <span class="number">1</span>,
+<a href=#2194 id=2194 data-nosnippet>2194</a>                height: <span class="number">1</span>,
+<a href=#2195 id=2195 data-nosnippet>2195</a>                pixels: Rc::clone(<span class="kw-2">&amp;</span>pixels),
+<a href=#2196 id=2196 data-nosnippet>2196</a>            },
+<a href=#2197 id=2197 data-nosnippet>2197</a>        ];
+<a href=#2198 id=2198 data-nosnippet>2198</a>        document.compute_layout(<span class="kw-2">&amp;mut </span>Fonts::new(), <span class="number">200</span>);
+<a href=#2199 id=2199 data-nosnippet>2199</a>        <span class="macro">assert_eq!</span>(
+<a href=#2200 id=2200 data-nosnippet>2200</a>            document.layout_boxes[<span class="number">1</span>].y_offset,
+<a href=#2201 id=2201 data-nosnippet>2201</a>            document.layout_boxes[<span class="number">0</span>].y_offset + <span class="number">17
+<a href=#2202 id=2202 data-nosnippet>2202</a>        </span>);
+<a href=#2203 id=2203 data-nosnippet>2203</a>        <span class="macro">assert!</span>(Rc::ptr_eq(
+<a href=#2204 id=2204 data-nosnippet>2204</a>            <span class="kw-2">&amp;</span>pixels,
+<a href=#2205 id=2205 data-nosnippet>2205</a>            <span class="kw-2">&amp;</span>document.layout_boxes[<span class="number">0</span>].image.as_ref().unwrap().<span class="number">2
+<a href=#2206 id=2206 data-nosnippet>2206</a>        </span>));
+<a href=#2207 id=2207 data-nosnippet>2207</a>    }
+<a href=#2208 id=2208 data-nosnippet>2208</a>
+<a href=#2209 id=2209 data-nosnippet>2209</a>    <span class="attr">#[test]
+<a href=#2210 id=2210 data-nosnippet>2210</a>    </span><span class="kw">fn </span>wide_images_fit_viewport_without_changing_aspect_ratio() {
+<a href=#2211 id=2211 data-nosnippet>2211</a>        <span class="kw">use </span>alloc::rc::Rc;
+<a href=#2212 id=2212 data-nosnippet>2212</a>        <span class="kw">let </span><span class="kw-2">mut </span>document = Document::new();
+<a href=#2213 id=2213 data-nosnippet>2213</a>        document.nodes = <span class="macro">alloc::vec!</span>[DocNode::Image {
+<a href=#2214 id=2214 data-nosnippet>2214</a>            width: <span class="number">400</span>,
+<a href=#2215 id=2215 data-nosnippet>2215</a>            height: <span class="number">200</span>,
+<a href=#2216 id=2216 data-nosnippet>2216</a>            pixels: Rc::new(<span class="macro">alloc::vec!</span>[<span class="number">0</span>; <span class="number">400 </span>* <span class="number">200 </span>* <span class="number">4</span>]),
+<a href=#2217 id=2217 data-nosnippet>2217</a>        }];
+<a href=#2218 id=2218 data-nosnippet>2218</a>        document.compute_layout(<span class="kw-2">&amp;mut </span>Fonts::new(), <span class="number">232</span>);
+<a href=#2219 id=2219 data-nosnippet>2219</a>        <span class="macro">assert_eq!</span>(document.layout_boxes[<span class="number">0</span>].height, <span class="number">116</span>);
+<a href=#2220 id=2220 data-nosnippet>2220</a>        document.compute_layout(<span class="kw-2">&amp;mut </span>Fonts::new(), <span class="number">832</span>);
+<a href=#2221 id=2221 data-nosnippet>2221</a>        <span class="macro">assert_eq!</span>(document.layout_boxes[<span class="number">0</span>].height, <span class="number">216</span>);
+<a href=#2222 id=2222 data-nosnippet>2222</a>    }
+<a href=#2223 id=2223 data-nosnippet>2223</a>}
 </code></pre></div></section></main></body></html>

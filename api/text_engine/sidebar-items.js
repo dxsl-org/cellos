@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"mod":["args","awk","editor","grep","matcher","pipeline","records","sed","top"]};

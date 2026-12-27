@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["args","records"]};
+window.SIDEBAR_ITEMS = {"mod":["args","records","top"]};

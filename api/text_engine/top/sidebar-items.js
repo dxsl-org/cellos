@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["CELL_FIELDS","DEFAULT_DELAY_NS","MAX_FRAME_ROWS","MAX_SNAPSHOT_BYTES","TASK_FIELDS","USAGE","USAGE_STATUS","USAGE_TASK_MEMORY"],"enum":["Field","RowKind","View"],"fn":["parse_options","request_flags"],"mod":["records","sample","text"],"struct":["SortSpec","TopOptions"]};

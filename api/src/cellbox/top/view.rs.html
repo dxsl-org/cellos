@@ -2,16 +2,16 @@
 <a href=#2 id=2 data-nosnippet>2</a>//!
 <a href=#3 id=3 data-nosnippet>3</a>//! [`ViewState`] turns input events into a [`Step`] for the session loop (`tui.rs`) and
 <a href=#4 id=4 data-nosnippet>4</a>//! draws one frame into a Ratatui buffer. Every number, unit and quality marker on
-<a href=#5 id=5 data-nosnippet>5</a>//! screen comes from `text_engine::top::text`, the code that prints batch text. The
+<a href=#5 id=5 data-nosnippet>5</a>//! screen comes from `crate::text_engine::top::text`, the code that prints batch text. The
 <a href=#6 id=6 data-nosnippet>6</a>//! reducer has no lifecycle action: observing grants no right over what is observed.
 <a href=#7 id=7 data-nosnippet>7</a>
-<a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">use </span>alloc::format;
-<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span>alloc::string::String;
-<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span>alloc::vec::Vec;
-<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span>terminal_sdk::codec::{KeyState, KeySymbol};
-<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span>text_engine::top::sample::{Frame, Rows};
-<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>text_engine::top::text::{<span class="self">self</span>, Column, HeaderMark};
-<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>text_engine::top::{Field, RowKind, SortSpec, TopOptions, View};
+<a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">use </span><span class="kw">crate</span>::text_engine::top::sample::{Frame, Rows};
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::text_engine::top::text::{<span class="self">self</span>, Column, HeaderMark};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::text_engine::top::{Field, RowKind, SortSpec, TopOptions, View};
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span>alloc::format;
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span>alloc::string::String;
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>alloc::vec::Vec;
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>terminal_sdk::codec::{KeyState, KeySymbol};
 <a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>vitui::event::{Event, Key};
 <a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>vitui::ratatui::core::buffer::Buffer;
 <a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>vitui::ratatui::core::layout::{Constraint, Rect};

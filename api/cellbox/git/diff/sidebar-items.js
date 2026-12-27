@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["CONTEXT","NULL_SHORT"],"fn":["changes","counts","hunks","is_binary","patch","script"],"struct":["Change"],"type":["Script","Side"]};

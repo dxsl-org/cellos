@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["derive_cdi","derive_chain"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CellState","Key","Quality","Rows","SysMem","TaskState"],"fn":["cell_sample","compare","in_view","note_cpu","opt","quality_rank","row_name","system_memory","task_sample"],"struct":["Baseline","CellSample","Clock","Cpu","FieldSet","Frame","FrameMeta","Join","Mark","Sampler","TaskSample"]};

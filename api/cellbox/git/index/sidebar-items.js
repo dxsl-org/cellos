@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["NS"],"fn":["be32","encode","parse","split_ns"],"struct":["Entry"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_LED_REPORT"],"struct":["LedOutput"]};

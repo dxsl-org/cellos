@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["DEVICE_EVENT_LEN"],"enum":["EvdevEvent","HidKind"],"fn":["decode_boot_report","encode_device_event"],"mod":["decode","keymap","leds","report"],"struct":["BootState","HidDecoder","HidDeviceId"]};
