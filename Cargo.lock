@@ -937,9 +937,9 @@ dependencies = [
 
 [[package]]
 name = "cellproof-core"
-version = "0.1.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab9ff7c845d786d273bae5ca8fff95a06bbcbfab661bedfee1154f317aadef5a"
+checksum = "3304debfc5a3b9b84f8d0fc02f222ab5561efcd1791ff2349ba456ca04daac98"
 
 [[package]]
 name = "cfg-if"
