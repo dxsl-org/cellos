@@ -15,5 +15,5 @@ terminal-sdk = { path = "../terminal", version = "0.1.0" }
 # dependency on ratatui-widgets re-enables `all-widgets`/`calendar`).
 # Held at 0.1.0 / 0.3.0: ratatui-core >= 0.1.2 queries `Backend::get_cursor_position`
 # on `Viewport::Fixed` entry/clear, which fails with `CursorUnknown` on query-free `CellosBackend`.
-ratatui-core = { version = "=0.1.0", default-features = false }
-ratatui-widgets = { version = "=0.3.0", default-features = false }
+ratatui-core = { version = "=0.1.2", default-features = false }
+ratatui-widgets = { version = "=0.3.2", default-features = false }
