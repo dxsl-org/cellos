@@ -10,7 +10,7 @@ license.workspace = true
 [dependencies]
 types    = { path = "../../../libs/types", version = "0.1.0" }
 ostd     = { path = "../../../libs/ostd", version = "0.2.0" }
-wasmi    = { version = "1", default-features = false, features = ["prefer-btree-collections"] }
+wasmi    = { version = "2", default-features = false, features = ["prefer-btree-collections"] }
 
 [build-dependencies]
 cell-build = { path = "../../../libs/cell-build", version = "0.2.0" }
